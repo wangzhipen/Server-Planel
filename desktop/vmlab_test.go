@@ -590,7 +590,7 @@ func TestImageFiles(t *testing.T) {
 		t.Fatalf("found %q", got)
 	}
 	ubuntu, _ := labImageByID("ubuntu-22.04")
-	if got := sumsURL(ubuntu.Sources[0], ubuntu); got != "https://mirrors.ustc.edu.cn/ubuntu-cloud-images/releases/jammy/release/SHA256SUMS" {
+	if got := sumsURL(ubuntu.Sources[0], ubuntu); got != "https://mirror.nju.edu.cn/ubuntu-cloud-images/releases/jammy/release/SHA256SUMS" {
 		t.Fatalf("mirror sums at %q", got)
 	}
 }

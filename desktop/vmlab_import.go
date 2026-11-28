@@ -62,34 +62,53 @@ func sumsURL(source string, image labImage) string {
 
 // sourceSums is the checksum each source should match: the list that source
 // publishes when it has one, else the project's. A mirror's list is trusted
-// as far as its files are: both come from the same server over HTTPS.
+// as far as its files are: both come from the same server over HTTPS. The
+// project's list and the mirrors' are read at once, so a slow project site
+// abroad no longer holds up a download from a mirror (B3, 2026-11-28).
 func sourceSums(ctx context.Context, image labImage) (map[string]string, error) {
-	official, officialErr := publishedSum(ctx, image)
-	sums := map[string]string{}
+	var official string
+	var officialErr error
+	own := map[string]string{}
 	var mu sync.Mutex
 	var wait sync.WaitGroup
+	wait.Add(1)
+	go func() {
+		defer wait.Done()
+		probe, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		official, officialErr = publishedSum(probe, image)
+	}()
 	for _, source := range image.Sources {
+		url := sumsURL(source, image)
+		if url == "" || strings.EqualFold(url, image.Sums[0]) {
+			continue
+		}
 		wait.Add(1)
-		go func(source string) {
+		go func(source, url string) {
 			defer wait.Done()
-			sum := official
-			if url := sumsURL(source, image); url != "" && !strings.EqualFold(url, image.Sums[0]) {
-				probe, cancel := context.WithTimeout(ctx, 15*time.Second)
-				defer cancel()
-				if list, err := fetchText(probe, url); err == nil {
-					if own, ok := checksumFor(list, image.File); ok {
-						sum = own
-					}
+			probe, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			if list, err := fetchText(probe, url); err == nil {
+				if sum, ok := checksumFor(list, image.File); ok {
+					mu.Lock()
+					own[source] = sum
+					mu.Unlock()
 				}
 			}
-			if sum != "" {
-				mu.Lock()
-				sums[source] = sum
-				mu.Unlock()
-			}
-		}(source)
+		}(source, url)
 	}
 	wait.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	sums := map[string]string{}
+	for _, source := range image.Sources {
+		if sum := own[source]; sum != "" {
+			sums[source] = sum
+		} else if official != "" {
+			sums[source] = official
+		}
+	}
 	if len(sums) == 0 {
 		if officialErr != nil {
 			return nil, officialErr

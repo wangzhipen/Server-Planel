@@ -460,7 +460,32 @@ func (l *Lab) boot(id string) error {
 		}
 		return l.saveMachine(vm)
 	}
+	// Hardware acceleration refused every CPU model (WHPX and QEMU disagree on
+	// some processors, AMD ones most): start without it rather than not at
+	// all, and say so on the machine.
+	if engine.Accel == "whpx" {
+		for _, cpu := range cpuModels("tcg", "") {
+			pid, output, err := launchQEMU(engine.Path, append(qemuArgs(launch, dir, "tcg", cpu), netArgs...), filepath.Join(dir, "qemu.log"))
+			if err != nil {
+				failures = append(failures, "without acceleration: "+output)
+				continue
+			}
+			vm.PID, vm.Accel, vm.StartedAt, vm.Want, vm.RestartNeeded = pid, "tcg", time.Now(), "running", false
+			vm.Event, vm.EventDetail, vm.EventAt = labEventAccelFallback, firstLine(strings.Join(failures, "; ")), time.Now()
+			appendHistory(&vm, labHistory{Kind: labEventAccelFallback, Detail: vm.EventDetail})
+			logf("vmlab: %s started without hardware acceleration: %s", vm.Name, strings.Join(failures, "; "))
+			return l.saveMachine(vm)
+		}
+	}
 	return errors.New("QEMU did not start: " + strings.Join(failures, "; "))
+}
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	if len(line) > 300 {
+		line = line[:300]
+	}
+	return line
 }
 
 func describeCPU(cpu string) string {

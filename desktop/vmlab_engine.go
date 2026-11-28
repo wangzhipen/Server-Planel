@@ -173,6 +173,12 @@ func runElevated(ctx context.Context, program, parameters string) error {
 
 // runElevatedCode is runElevated that leaves the exit code to the caller.
 func runElevatedCode(ctx context.Context, program, parameters string) (uint32, error) {
+	return runElevatedTicking(ctx, program, parameters, nil)
+}
+
+// runElevatedTicking is runElevatedCode that calls tick about every two
+// seconds while the program runs, with how long it has run.
+func runElevatedTicking(ctx context.Context, program, parameters string, tick func(time.Duration)) (uint32, error) {
 	verb, _ := windows.UTF16PtrFromString("runas")
 	file, err := windows.UTF16PtrFromString(program)
 	if err != nil {
@@ -185,16 +191,26 @@ func runElevatedCode(ctx context.Context, program, parameters string) (uint32, e
 		if errors.Is(callErr, windows.ERROR_CANCELLED) {
 			return 0, errors.New("it was not allowed at the Windows administrator prompt")
 		}
-		return 0, callErr
+		// Administrator prompts turned off by policy, or an account that may not
+		// elevate at all.
+		if errors.Is(callErr, windows.ERROR_ACCESS_DENIED) || errors.Is(callErr, windows.ERROR_ELEVATION_REQUIRED) {
+			return 0, errors.New("Windows did not show the administrator prompt; this account or a policy does not allow it")
+		}
+		return 0, fmt.Errorf("Windows could not start it as administrator: %w", callErr)
 	}
 	if info.process == 0 {
 		return 0, nil
 	}
 	defer windows.CloseHandle(info.process)
+	began, lastTick := time.Now(), time.Now()
 	for {
 		event, err := windows.WaitForSingleObject(info.process, 500)
 		if err != nil {
 			return 0, err
+		}
+		if tick != nil && time.Since(lastTick) >= 2*time.Second {
+			lastTick = time.Now()
+			tick(time.Since(began))
 		}
 		if event == windows.WAIT_OBJECT_0 {
 			var code uint32

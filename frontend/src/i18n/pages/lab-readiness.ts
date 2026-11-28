@@ -1,0 +1,41 @@
+// The lab's preparation list: hardware acceleration, by what is in the way,
+// and the proxy notice.
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "labReady",
+  {
+    accelTitle: "硬件加速（Windows 虚拟机监控程序平台）",
+    accelOn: "已开启，虚拟机以接近原生的速度运行",
+    accelRestart: "已开启，重启电脑后生效；重启后点「重新检测」",
+    accelFirmware: "CPU 的虚拟化在 BIOS/UEFI 里关着，Windows 开不了硬件加速，这一步只能在电脑上手动改：开机时按 F2、Del、F10 或 Esc（因品牌而异）进入 BIOS，打开 Intel Virtualization Technology（VT-x）或 AMD SVM Mode，保存并重启，再点「重新检测」。",
+    accelLaunchOff: "Windows 功能已经开启，但 Windows 没有启动虚拟机监控程序：常见于装过旧版 VMware/VirtualBox，或用 bcdedit 关闭过。点「修复」恢复启动设置，然后重启电脑。",
+    accelOff: "没有开启时虚拟机会很慢。一键开启 Windows 功能（家庭版也有，不需要 Hyper-V），通常需要 1–5 分钟，完成后要重启电脑。",
+    accelConflicts: "注意：这台电脑装的 {list} 版本较旧，开启后它将无法运行虚拟机；请先升级到 VMware Workstation 15.5 或 VirtualBox 6 以上。",
+    turnOn: "一键开启",
+    repair: "修复",
+    tryAnyway: "仍然尝试开启",
+    conflictConfirm: "这台电脑装的 {list} 版本较旧，开启 Windows 虚拟机监控程序平台后，它将无法运行自己的虚拟机（升级到 VMware Workstation 15.5 / VirtualBox 6 以上即可共存）。仍然开启？",
+    conflictConfirmLabel: "仍然开启",
+    accelFallback: "{when} 硬件加速启动失败，已改用慢速模式（软件模拟）开机：虚拟机能用但较慢；可在客户端日志 qemu.log 里查看原因",
+    proxyTitle: "检测到代理软件的虚拟网卡（{name}）",
+    proxyDetail: "下载镜像时会自动同时尝试绕过它直连国内镜像站。虚拟机自己的网络仍会经过它：如果虚拟机里安装软件很慢或失败，把国内镜像站加入代理的直连规则，或在 TUN 设置里排除它们。",
+  },
+  {
+    accelTitle: "Hardware acceleration (Windows Hypervisor Platform)",
+    accelOn: "On; machines run at near-native speed",
+    accelRestart: "Turned on; it works after the computer restarts. Press Check again afterwards",
+    accelFirmware: "CPU virtualization is off in the BIOS/UEFI, so Windows cannot turn acceleration on, and only you can change it: at power-on press F2, Del, F10 or Esc (it depends on the maker) to enter the BIOS, turn on Intel Virtualization Technology (VT-x) or AMD SVM Mode, save and restart, then press Check again.",
+    accelLaunchOff: "The Windows feature is on, but Windows does not start the hypervisor. This is common after older VMware or VirtualBox, or after bcdedit turned it off. Press Repair to restore the start setting, then restart the computer.",
+    accelOff: "Without it machines are slow. Turn the Windows feature on (Home editions have it; Hyper-V is not needed). It usually takes 1 to 5 minutes and the computer must restart afterwards.",
+    accelConflicts: "Note: {list} on this computer is too old and will not run its machines once this is on; update to VMware Workstation 15.5 or VirtualBox 6 or later first.",
+    turnOn: "Turn on",
+    repair: "Repair",
+    tryAnyway: "Try anyway",
+    conflictConfirm: "{list} on this computer is too old: once the Windows Hypervisor Platform is on, it cannot run its own machines (VMware Workstation 15.5 / VirtualBox 6 and later work alongside it). Turn it on anyway?",
+    conflictConfirmLabel: "Turn on anyway",
+    accelFallback: "{when}: hardware acceleration refused it, so it was started without (software emulation); it works but is slower. The reason is in its qemu.log",
+    proxyTitle: "A proxy tool's virtual adapter is on ({name})",
+    proxyDetail: "Image downloads also try going around it, straight to mirrors in China. The machines' own traffic still goes through it: if installing software inside a machine is slow or fails, add the mirrors to the proxy's direct rules or exclude them in its TUN settings.",
+  },
+);

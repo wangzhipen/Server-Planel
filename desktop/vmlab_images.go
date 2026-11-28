@@ -41,6 +41,9 @@ type labImage struct {
 }
 
 func labCatalog() []labImage {
+	// Mirrors checked from a server in China on 2026-11-28: TUNA no longer
+	// carries ubuntu-cloud-images (404) and USTC refuses image downloads (403),
+	// so neither is listed.
 	ubuntuMinimal := "ubuntu-cloud-images/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img"
 	ubuntuJammy := "ubuntu-cloud-images/releases/jammy/release/ubuntu-22.04-server-cloudimg-amd64.img"
 	rocky := "rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2"
@@ -48,21 +51,21 @@ func labCatalog() []labImage {
 		{
 			ID: "ubuntu-24.04-minimal", Name: "Ubuntu Minimal", Version: "24.04 LTS", Family: "debian", SizeMB: 260, MinDisk: 4, Login: "ubuntu",
 			File:     "ubuntu-24.04-minimal-cloudimg-amd64.img",
-			Sources:  []string{"https://mirrors.ustc.edu.cn/" + ubuntuMinimal, "https://mirrors.tuna.tsinghua.edu.cn/" + ubuntuMinimal, "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img"},
+			Sources:  []string{"https://mirror.nju.edu.cn/" + ubuntuMinimal, "https://mirrors.zju.edu.cn/" + ubuntuMinimal, "https://mirror.lzu.edu.cn/" + ubuntuMinimal, "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img"},
 			Sums:     []string{"https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS"},
 			Homepage: "https://cloud-images.ubuntu.com/minimal/",
 		},
 		{
 			ID: "ubuntu-22.04", Name: "Ubuntu Server", Version: "22.04 LTS", Family: "debian", SizeMB: 660, MinDisk: 5, Login: "ubuntu",
 			File:     "ubuntu-22.04-server-cloudimg-amd64.img",
-			Sources:  []string{"https://mirrors.ustc.edu.cn/" + ubuntuJammy, "https://mirrors.tuna.tsinghua.edu.cn/" + ubuntuJammy, "https://cloud-images.ubuntu.com/releases/jammy/release/ubuntu-22.04-server-cloudimg-amd64.img"},
+			Sources:  []string{"https://mirror.nju.edu.cn/" + ubuntuJammy, "https://mirrors.zju.edu.cn/" + ubuntuJammy, "https://cloud-images.ubuntu.com/releases/jammy/release/ubuntu-22.04-server-cloudimg-amd64.img"},
 			Sums:     []string{"https://cloud-images.ubuntu.com/releases/jammy/release/SHA256SUMS"},
 			Homepage: "https://cloud-images.ubuntu.com/releases/jammy/",
 		},
 		{
 			ID: "rocky-9", Name: "Rocky Linux", Version: "9", Family: "rhel", SizeMB: 620, MinDisk: 10, Login: "rocky",
 			File:     "Rocky-9-GenericCloud-Base.latest.x86_64.qcow2",
-			Sources:  []string{"https://mirrors.aliyun.com/rockylinux/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2", "https://mirrors.ustc.edu.cn/" + rocky, "https://dl.rockylinux.org/pub/" + rocky},
+			Sources:  []string{"https://mirrors.aliyun.com/rockylinux/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2", "https://mirror.nju.edu.cn/" + rocky, "https://mirror.lzu.edu.cn/" + rocky, "https://mirrors.hust.edu.cn/" + rocky, "https://dl.rockylinux.org/pub/" + rocky},
 			Sums:     []string{"https://dl.rockylinux.org/pub/" + rocky + ".CHECKSUM"},
 			Homepage: "https://rockylinux.org/download",
 		},
@@ -109,15 +112,49 @@ func digestFor(sum string) hash.Hash {
 // labHTTP reaches the internet the way the computer does (its proxy settings
 // included), not through a panel.
 func labHTTP(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 20 * time.Second, TLSHandshakeTimeout: 15 * time.Second}}
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: labProxy, ResponseHeaderTimeout: 20 * time.Second, TLSHandshakeTimeout: 15 * time.Second}}
 }
 
+// fetchText reads a small file, by the computer's route and around its proxy
+// at once when a proxy TUN is up; the first answer wins.
 func fetchText(ctx context.Context, url string) (string, error) {
+	candidates := labCandidates([]string{url})
+	if len(candidates) == 1 {
+		return fetchTextBy(ctx, url)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type answer struct {
+		text string
+		err  error
+	}
+	answers := make(chan answer, len(candidates))
+	for _, candidate := range candidates {
+		go func(candidate string) {
+			text, err := fetchTextBy(ctx, candidate)
+			answers <- answer{text, err}
+		}(candidate)
+	}
+	var firstErr error
+	for range candidates {
+		got := <-answers
+		if got.err == nil {
+			return got.text, nil
+		}
+		if firstErr == nil {
+			firstErr = got.err
+		}
+	}
+	return "", firstErr
+}
+
+func fetchTextBy(ctx context.Context, candidate string) (string, error) {
+	url := plainSource(candidate)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
-	response, err := labHTTP(40 * time.Second).Do(request)
+	response, err := labClientFor(candidate, 40*time.Second).Do(request)
 	if err != nil {
 		return "", err
 	}
@@ -136,15 +173,15 @@ func fetchText(ctx context.Context, url string) (string, error) {
 // the same build (the same checksum); a source far slower than a mirror
 // should be is left for the next one in the first round.
 func fetchVerified(ctx context.Context, sources []string, sumOf func(source string) string, target string, progress func(done, total int64, source string)) error {
-	ordered := sources
-	if len(sources) > 1 {
-		ordered = rankSources(ctx, sources)
+	ordered := labCandidates(sources)
+	if len(ordered) > 1 {
+		ordered = rankSources(ctx, ordered)
 	}
 	var failures []string
 	lastSum := ""
 	for attempt := 0; attempt < 3; attempt++ {
 		for _, source := range ordered {
-			sum := sumOf(source)
+			sum := sumOf(plainSource(source))
 			if sum == "" {
 				continue
 			}
@@ -175,7 +212,9 @@ func fetchVerified(ctx context.Context, sources []string, sumOf func(source stri
 }
 
 // rankSources fetches the first 512 KB of every source at once and orders
-// them by how fast that came; sources that failed go last, in their order.
+// them by how fast that came once the first byte arrived (a slow handshake to
+// a fast server abroad says little about its speed); sources that failed, or
+// answered with a web page instead of the file, go last, in their order.
 func rankSources(ctx context.Context, sources []string) []string {
 	type probe struct {
 		index int
@@ -184,25 +223,25 @@ func rankSources(ctx context.Context, sources []string) []string {
 	results := make(chan probe, len(sources))
 	for index, source := range sources {
 		go func(index int, source string) {
-			probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
-			request, err := http.NewRequestWithContext(probeCtx, http.MethodGet, source, nil)
+			request, err := http.NewRequestWithContext(probeCtx, http.MethodGet, plainSource(source), nil)
 			if err != nil {
 				results <- probe{index, 0}
 				return
 			}
 			request.Header.Set("Range", "bytes=0-524287")
-			began := time.Now()
-			response, err := labHTTP(0).Do(request)
+			response, err := labClientFor(source, 0).Do(request)
 			if err != nil {
 				results <- probe{index, 0}
 				return
 			}
 			defer response.Body.Close()
-			if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+			if (response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent) || isWebPage(response) {
 				results <- probe{index, 0}
 				return
 			}
+			began := time.Now()
 			read, _ := io.Copy(io.Discard, io.LimitReader(response.Body, 512*1024))
 			results <- probe{index, float64(read) / time.Since(began).Seconds()}
 		}(index, source)
@@ -228,10 +267,21 @@ func indexOf(values []string, value string) int {
 	return -1
 }
 
+// isWebPage: a mirror that no longer has the file often answers with an HTML
+// page (an error or a search page) and status 200 or 403.
+func isWebPage(response *http.Response) bool {
+	return strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/html")
+}
+
+// hostOf names a source's server, marked when it is fetched around the proxy.
 func hostOf(source string) string {
-	rest := strings.TrimPrefix(strings.TrimPrefix(source, "https://"), "http://")
+	direct := strings.HasPrefix(source, labDirectPrefix)
+	rest := strings.TrimPrefix(strings.TrimPrefix(plainSource(source), "https://"), "http://")
 	if index := strings.IndexByte(rest, '/'); index > 0 {
-		return rest[:index]
+		rest = rest[:index]
+	}
+	if direct {
+		return rest + " (direct)"
 	}
 	return rest
 }
@@ -263,7 +313,7 @@ func fetchOne(ctx context.Context, source, sum, target string, progress func(don
 			digest = digestFor(sum)
 		}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, plainSource(source), nil)
 	if err != nil {
 		return err
 	}
@@ -275,11 +325,14 @@ func fetchOne(ctx context.Context, source, sum, target string, progress func(don
 	}
 	// No overall timeout: a large image over a slow line is fine as long as
 	// bytes keep arriving (the watchdog below).
-	response, err := labHTTP(0).Do(request)
+	response, err := labClientFor(source, 0).Do(request)
 	if err != nil {
 		return err
 	}
 	defer response.Body.Close()
+	if isWebPage(response) {
+		return fmt.Errorf("HTTP %d: a web page instead of the file", response.StatusCode)
+	}
 	flags := os.O_CREATE | os.O_WRONLY
 	switch {
 	case response.StatusCode == http.StatusPartialContent && offset > 0:

@@ -22,7 +22,7 @@ export type LabSample = { at: string; cpu: number; memUsedMb?: number; memTotalM
 export type LabSnapshot = { name: string; at: string; auto: boolean; note?: string };
 export type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: number; lan?: boolean; note?: string };
 export type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
-export type LabReadiness = { virtFirmware: boolean; platformPending: boolean; defenderExcluded: boolean; autostart: boolean; laptop: boolean; lidSleeps: boolean; storage: string };
+export type LabReadiness = { virtFirmware: boolean; platformPending: boolean; defenderExcluded: boolean; autostart: boolean; laptop: boolean; lidSleeps: boolean; storage: string; platformFeature?: string; hypervisorRunning?: boolean; platformState?: "on" | "restart" | "firmware" | "launchOff" | "off" | "unknown"; conflicts?: string[]; proxyTun?: string };
 export type LabWarning = { kind: "disk-critical" | "disk-low" | "disk-overcommit" | "memory-low"; level: "critical" | "warning"; freeMb: number; needMb?: number };
 export type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; templates?: LabTemplate[]; trash?: LabTrashItem[]; autostartDelay?: number; scenarios?: LabScenario[]; scenarioRuns?: LabScenarioRun[]; qemu: { version: string; sizeMb: number; local?: boolean; installerVersion?: string; installerMb?: number } };
 
@@ -79,6 +79,21 @@ const labErrors: { match: RegExp; zh: string; en: string }[] = [
   { match: /^names starting with auto- are kept/, zh: "auto- 开头的名称留给自动快照使用。", en: "$&" },
   { match: /^name the snapshot in 1 to 40 characters/, zh: "快照名称为 1–40 个字符。", en: "$&" },
   { match: /^the image is being downloaded/, zh: "镜像正在下载，等下载完成再试。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error 0x800F0922\)/, zh: "Windows 没能开启这个功能：有更新或重启在等待，或者上次更改功能没有完成；先重启电脑、等 Windows 更新装完，再点一次。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error 0x800F(081F|0950)\)/, zh: "Windows 找不到这个功能需要的文件：先运行 Windows 更新，或在「启用或关闭 Windows 功能」里勾选「Windows 虚拟机监控程序平台」。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error 0x800F080C\)/, zh: "这个版本的 Windows 没有「Windows 虚拟机监控程序平台」（需要 Windows 10 1803 或更新版本）：升级 Windows 后再试。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error 0x800F0831\)/, zh: "缺少这个功能依赖的系统更新：先运行 Windows 更新，再点一次。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error 0x800F0902\)/, zh: "Windows 正在安装其他内容：等它完成后再点一次。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error 0x80070005\)/, zh: "Windows 拒绝了这次更改：可能被组策略或安全软件拦截，请在安全软件里放行或联系管理员。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error 0x80070422\)/, zh: "Windows 更新或 Windows 模块安装程序服务被关闭了：在「服务」里把它们改为手动或自动，再点一次。", en: "$&" },
+  { match: /^DISM could not turn it on: .*\(error (0x[0-9A-F]+)\)/, zh: "Windows 没能开启这个功能（错误 $1）：可以在「启用或关闭 Windows 功能」里手动勾选「Windows 虚拟机监控程序平台」，详细记录在实验室数据目录的 logs\\hypervisor-platform.log 里。", en: "$&" },
+  { match: /^the feature is on, but Windows did not take the setting that starts the hypervisor/, zh: "功能已开启，但 Windows 没有接受启动虚拟机监控程序的设置：以管理员身份打开命令提示符，运行 bcdedit /set {current} hypervisorlaunchtype auto，然后重启电脑。", en: "$&" },
+  { match: /^Windows did not show the administrator prompt/, zh: "Windows 没有弹出管理员确认：当前账户或组策略不允许提升权限，请用管理员账户操作。", en: "$&" },
+  { match: /^Windows could not start it as administrator: ([\s\S]+)/, zh: "Windows 没能以管理员身份运行：$1", en: "$&" },
+  { match: /^could not download (\S+) from any source \(([\s\S]*)\)$/, zh: "镜像 $1 从所有下载源都没能下载成功：可以用浏览器或下载工具自己下载这个文件，放进「下载」文件夹（实验室会自动识别），或在「系统镜像」里导入；各下载源的情况：$2", en: "$&" },
+  { match: /^could not download (\S+): no source gave its checksum \(([\s\S]*)\)$/, zh: "镜像 $1 的校验值从所有下载源都没有取到，网络可能不通：检查网络或代理后重试，也可以自己下载这个文件在「系统镜像」里导入；详情：$2", en: "$&" },
+  { match: /^QEMU did not start: ([\s\S]*)$/, zh: "QEMU 没有启动：$1", en: "$&" },
+  { match: /^could not download QEMU: ([\s\S]*)$/, zh: "QEMU 下载失败：可以从 qemu.weilnetz.de 自己下载安装包安装，或使用带 QEMU 的离线安装包；详情：$1", en: "$&" },
   { match: /^the file does not match the published checksum|^the file matches no published checksum/, zh: "文件与官方发布的校验值不一致：可能没有下载完整，重新下载或换一个文件。", en: "$&" },
   { match: /^that file is not a disk image/, zh: "这个文件不是磁盘镜像，或者没有下载完整。", en: "$&" },
   { match: /^no source has a published checksum/, zh: "所有下载源都取不到官方校验值：检查网络或代理后再试。", en: "$&" },
@@ -152,6 +167,36 @@ const labErrors: { match: RegExp; zh: string; en: string }[] = [
   { match: /^high availability is on, but only (\d+) of (\d+) servers are running K3s/, zh: "高可用已开启，但只有 $1 / $2 台服务器在运行 K3s。", en: "$&" },
   { match: /^choose one of the idle times in the list/, zh: "从列表里选择空闲时间。", en: "$&" },
 ];
+
+// Job progress the client reports in English, in the person's language.
+const labJobs: { match: RegExp; zh: string; en: string }[] = [
+  { match: /^Turning on the Windows Hypervisor Platform \((\S+); it usually takes 1 to 5 minutes\)$/, zh: "正在开启 Windows 虚拟机监控程序平台（已用 $1，通常需要 1–5 分钟）", en: "$&" },
+  { match: /^Turning on the Windows Hypervisor Platform \(approve the Windows prompt\)$/, zh: "正在开启 Windows 虚拟机监控程序平台（请在 Windows 弹出的管理员确认里点「是」）", en: "$&" },
+  { match: /^Turning on the Windows Hypervisor Platform$/, zh: "正在开启 Windows 虚拟机监控程序平台", en: "$&" },
+  { match: /^Adding a Defender exclusion \(approve the Windows prompt\)$/, zh: "正在添加 Defender 排除项（请在 Windows 弹出的管理员确认里点「是」）", en: "$&" },
+  { match: /^Reading the published checksum of (.+)$/, zh: "正在读取 $1 的官方校验值", en: "$&" },
+  { match: /^Waiting for the download of (.+)$/, zh: "等待 $1 下载完成", en: "$&" },
+  { match: /^Downloading (.+) from (\S+) \(direct\) \((\d+) \/ (\d+) MB\)$/, zh: "正在下载 $1：$2（绕过代理直连），$3 / $4 MB", en: "$&" },
+  { match: /^Downloading (.+) from (\S+) \((\d+) \/ (\d+) MB\)$/, zh: "正在下载 $1：$2，$3 / $4 MB", en: "$&" },
+  { match: /^Downloading QEMU \((\d+) \/ (\d+) MB\)$/, zh: "正在下载 QEMU：$1 / $2 MB", en: "$&" },
+  { match: /^Downloading QEMU$/, zh: "正在下载 QEMU", en: "$&" },
+  { match: /^Unpacking QEMU$/, zh: "正在解压 QEMU", en: "$&" },
+  { match: /^Installing QEMU \(approve the Windows prompt\)$/, zh: "正在安装 QEMU（请在 Windows 弹出的管理员确认里点「是」）", en: "$&" },
+  { match: /^Downloading (.+)$/, zh: "正在下载 $1", en: "$&" },
+  { match: /^Checking (.+) \((\d+) \/ (\d+) MB\)$/, zh: "正在校验 $1：$2 / $3 MB", en: "$&" },
+  { match: /^The checksum is not in the published lists; checking the file with qemu-img$/, zh: "官方列表里没有这个校验值，正在用 qemu-img 检查文件", en: "$&" },
+  { match: /^Creating the disk$/, zh: "正在创建硬盘", en: "$&" },
+  { match: /^Writing first-boot settings$/, zh: "正在写入首次启动设置", en: "$&" },
+  { match: /^Starting (.+)$/, zh: "正在启动 $1", en: "$&" },
+  { match: /^Machines ready: (\d+) of (\d+)$/, zh: "已就绪的虚拟机：$1 / $2", en: "$&" },
+];
+
+export function labJobText(message: string, tx: (zh: string, en: string) => string) {
+  for (const { match, zh } of labJobs) {
+    if (match.test(message)) return tx(message.replace(match, zh), message);
+  }
+  return message;
+}
 
 export function labErrorText(message: string, tx: (zh: string, en: string) => string) {
   for (const { match, zh, en } of labErrors) {

@@ -400,6 +400,8 @@ const labEventDiskFull = "disk-full" // paused because its disk could not be wri
 
 const labEventForwardSkipped = "forward-skipped" // started without forwards whose ports were taken
 
+const labEventAccelFallback = "accel-fallback" // hardware acceleration refused it; started without
+
 // noticeDiskError records, once, that QEMU paused a machine because writing
 // its disk failed (nearly always a full drive). Resume works once there is room.
 func (l *Lab) noticeDiskError(vm labVM) {

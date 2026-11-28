@@ -473,7 +473,10 @@ func (l *Lab) ensureImage(ctx context.Context, image labImage, job *labJob, from
 	l.report(job, from, "Reading the published checksum of "+image.Name)
 	sums, err := sourceSums(ctx, image)
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return err
+		}
+		return fmt.Errorf("could not download %s: no source gave its checksum (%v)", image.File, err)
 	}
 	err = fetchVerified(ctx, image.Sources, func(source string) string { return sums[source] }, target, func(done, total int64, source string) {
 		if total > 0 {
@@ -484,6 +487,10 @@ func (l *Lab) ensureImage(ctx context.Context, image labImage, job *labJob, from
 	// timeout keeps its part file to resume from.
 	if err != nil && cancelledByUser(ctx) {
 		_ = os.Remove(target + ".part")
+	}
+	if err != nil && ctx.Err() == nil {
+		// Says which file, so the person can fetch it in a browser and import it.
+		return fmt.Errorf("could not download %s from any source (%v)", image.File, err)
 	}
 	return err
 }

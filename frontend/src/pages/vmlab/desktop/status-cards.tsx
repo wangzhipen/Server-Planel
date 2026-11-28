@@ -1,5 +1,6 @@
 // Readiness, warnings, events and images: the lab's status cards.
 import "@/i18n/pages/lab-disk-check";
+import "@/i18n/pages/lab-readiness";
 import { useState } from "react";
 import { AlertTriangle, ShieldCheck, Download, HardDrive, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { gb, type LabImage, type LabJob, type LabMachine, type LabState, type LabWarning } from "@/pages/vmlab-desktop-shared";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import { useConfirm } from "@/components/confirm-dialog";
+import { labJobText } from "@/pages/vmlab-desktop-shared";
 
 export function Fact({ icon, label, value, detail, action }: { icon: React.ReactNode; label: string; value: string; detail?: string; action?: React.ReactNode }) {
   return (
@@ -21,9 +24,10 @@ export function Fact({ icon, label, value, detail, action }: { icon: React.React
 }
 
 export function JobBar({ job }: { job: LabJob }) {
+  const { tx } = useI18n();
   return (
     <div className="space-y-1">
-      <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{job.message}<span className="num ml-auto">{Math.round(job.progress * 100)}%</span></p>
+      <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{labJobText(job.message, tx)}<span className="num ml-auto">{Math.round(job.progress * 100)}%</span></p>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.max(2, job.progress * 100)}%` }} /></div>
     </div>
   );
@@ -32,18 +36,26 @@ export function JobBar({ job }: { job: LabJob }) {
 // Readiness is the preparation list: what this computer needs before
 // machines run well, each with its fix.
 export function Readiness({ state, acting, onRun }: { state: LabState; acting: string; onRun: (key: string, path: string, body?: unknown) => void }) {
-  const { tx } = useI18n();
+  const { tx, t } = useI18n();
+  const [confirm, confirmDialog] = useConfirm();
   const { engine, readiness } = state;
   const jobRunning = (target: string) => state.jobs.some((job) => job.state === "running" && job.target === target);
+  // Older clients send no platformState: read it from the older fields.
+  const platform = engine.whpx ? "on" : readiness?.platformState || (readiness?.platformPending ? "restart" : readiness && !readiness.virtFirmware ? "firmware" : "off");
+  const conflicts = (readiness?.conflicts || []).join(", ");
+  const accelDetail = { on: t("labReady.accelOn"), restart: t("labReady.accelRestart"), firmware: t("labReady.accelFirmware"), launchOff: t("labReady.accelLaunchOff"), off: t("labReady.accelOff"), unknown: t("labReady.accelOff") }[platform]
+    + (conflicts && platform !== "on" ? " " + t("labReady.accelConflicts", { list: conflicts }) : "");
+  const accelLabel = platform === "launchOff" ? t("labReady.repair") : platform === "firmware" ? t("labReady.tryAnyway") : t("labReady.turnOn");
+  const turnOnPlatform = async () => {
+    if (conflicts && !await confirm(t("labReady.conflictConfirm", { list: conflicts }), { destructive: true, confirmLabel: t("labReady.conflictConfirmLabel") })) return;
+    onRun("setup:platform", "setup/platform");
+  };
   const items: { key: string; ok: boolean; optional?: boolean; title: string; detail: string; action?: { label: string; run: () => void; busy: boolean } }[] = [
     { key: "engine", ok: engine.found, title: tx("虚拟化引擎 QEMU", "QEMU"), detail: engine.found ? `QEMU ${engine.version || ""}` : tx("见上方安装说明", "See the install step above") },
     {
-      key: "accel", ok: engine.whpx, title: tx("硬件加速（Windows 虚拟机监控程序平台）", "Hardware acceleration (Windows Hypervisor Platform)"),
-      detail: engine.whpx ? tx("已开启，虚拟机以接近原生的速度运行", "On; machines run at near-native speed")
-        : readiness?.platformPending ? tx("已开启，重启电脑后生效；重启后点「重新检测」", "Turned on; it works after the computer restarts. Press Check again afterwards")
-          : readiness && !readiness.virtFirmware ? tx("没有开启时虚拟机会很慢。CPU 的虚拟化可能在 BIOS/UEFI 里关着：开机时进入 BIOS，打开 Intel VT-x 或 AMD-V（SVM），再点下面的按钮开启 Windows 功能", "Without it machines are slow. CPU virtualization may be off in the BIOS/UEFI: enter it at power-on and turn on Intel VT-x or AMD-V (SVM), then turn the Windows feature on below")
-            : tx("没有开启时虚拟机会很慢。一键开启 Windows 功能（家庭版也有，不需要 Hyper-V），之后需要重启电脑", "Without it machines are slow. Turn the Windows feature on (Home editions have it; Hyper-V is not needed); the computer must restart afterwards"),
-      action: engine.whpx || readiness?.platformPending ? undefined : { label: tx("一键开启", "Turn on"), run: () => onRun("setup:platform", "setup/platform"), busy: jobRunning("setup:platform") || acting === "setup:platform" },
+      key: "accel", ok: engine.whpx, title: t("labReady.accelTitle"),
+      detail: accelDetail,
+      action: platform === "on" || platform === "restart" ? undefined : { label: accelLabel, run: () => void turnOnPlatform(), busy: jobRunning("setup:platform") || acting === "setup:platform" },
     },
     {
       key: "defender", ok: Boolean(readiness?.defenderExcluded), optional: true, title: tx("Defender 排除（可选）", "Defender exclusion (optional)"),
@@ -70,6 +82,7 @@ export function Readiness({ state, acting, onRun }: { state: LabState; acting: s
   const done = items.filter((item) => item.ok).length;
   return (
     <div className="rounded-lg border">
+      {confirmDialog}
       <PlainButton type="button" className="flex w-full items-center gap-2 p-3 text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {missing > 0 ? <AlertTriangle className="h-4 w-4 text-warning" /> : <ShieldCheck className="h-4 w-4 text-success" />}
         <span className="font-medium">{missing > 0 ? tx("准备清单：还有 {n} 项需要处理", "Preparation: {n} to do", { n: missing }) : tx("准备就绪", "Ready")}</span>
@@ -88,6 +101,15 @@ export function Readiness({ state, acting, onRun }: { state: LabState; acting: s
               {item.action && <Button size="sm" variant="outline" className="h-7 shrink-0" disabled={item.action.busy} onClick={item.action.run}>{item.action.busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{item.action.label}</Button>}
             </li>
           ))}
+          {readiness?.proxyTun && (
+            <li className="flex items-start gap-2 text-sm">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{t("labReady.proxyTitle", { name: readiness.proxyTun })}</p>
+                <p className="text-xs text-muted-foreground">{t("labReady.proxyDetail")}</p>
+              </div>
+            </li>
+          )}
         </ul>
       )}
     </div>
@@ -156,6 +178,7 @@ export function EventLine({ machine }: { machine: LabMachine }) {
     "hung-reset": [tx("{when} 虚拟机内的系统长时间没有响应，已自动重启", "{when}: the system inside stopped answering and was reset", { when }), machine.eventDetail || "", true],
     "forward-skipped": [tx("{when} 部分端口转发没有生效：端口被其他程序占用", "{when}: some port forwards were skipped because other programs use their ports", { when }), machine.eventDetail || "", true],
     "disk-repaired": [t("labDiskCheck.repaired", { when }), machine.eventDetail || "", false],
+    "accel-fallback": [t("labReady.accelFallback", { when }), machine.eventDetail || "", true],
     "disk-damaged": [t("labDiskCheck.damaged", { when }), machine.eventDetail || "", true],
     "start-failed": [tx("{when} 自动开机没有成功", "{when}: could not be started again", { when }), machine.eventDetail || "", true],
     idle: [machine.eventDetail?.startsWith("shut down") ? tx("{when} 空闲已久，已自动关机", "{when}: shut down after being idle", { when }) : tx("{when} 空闲已久，已自动暂停；点「继续」恢复", "{when}: paused after being idle; press Resume", { when }), "", false],
