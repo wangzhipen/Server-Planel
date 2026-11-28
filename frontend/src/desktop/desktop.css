@@ -388,6 +388,8 @@ html[data-backdrop] .dt-card { background: hsl(var(--card) / var(--bd-card)); }
    instead of pushing back, reload and pop-out out of the bar. */
 .dt-bar-slot { display: flex; flex-shrink: 1; align-items: center; min-width: 0; margin-right: 6px; overflow-x: auto; scrollbar-width: none; }
 .dt-bar-slot::-webkit-scrollbar { display: none; }
+/* An open menu hangs below the bar; a scrolling box would cut it off. */
+.dt-bar-slot:has([role="menu"]) { overflow: visible; }
 .dt-bar-slot .page-bar-actions { flex-wrap: nowrap; white-space: nowrap; }
 .dt-bar-slot .page-bar-actions :is(button, select, input) { height: 30px; font-size: 13px; }
 .dt-bar-slot .page-bar-actions button { padding-inline: 10px; }

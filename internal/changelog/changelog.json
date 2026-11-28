@@ -1,5 +1,12 @@
 [
   {
+    "release": 457,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"client","zh":"修复：桌面客户端标题栏的「更多操作」点开后看不到菜单","en":"Fixed: the desktop client's title bar More actions menu opened out of sight"}
+    ]
+  },
+  {
     "release": 456,
     "date": "2026-11-29",
     "items": [
