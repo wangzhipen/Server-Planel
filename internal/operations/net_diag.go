@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // Network diagnostics toolbox: safe, bounded, zero-shell-injection probes for
@@ -45,7 +47,9 @@ func ValidateDiagTarget(target string) (string, error) {
 
 // RunLocalNetworkDiag executes DNS, TCP, or TLS diagnostics directly with Go's
 // standard net/crypto libraries (works identically on Linux and Windows).
-func RunLocalNetworkDiag(ctx context.Context, in NetworkDiagInput) (NetworkDiagResult, error) {
+// allowInternal lets the dial reach loopback and private ranges (admins only);
+// link-local and metadata addresses are refused always, as for panel probes.
+func RunLocalNetworkDiag(ctx context.Context, in NetworkDiagInput, allowInternal bool) (NetworkDiagResult, error) {
 	kind := strings.ToLower(strings.TrimSpace(in.Kind))
 	target, err := ValidateDiagTarget(in.Target)
 	if err != nil && kind != "port_owner" {
@@ -73,7 +77,7 @@ func RunLocalNetworkDiag(ctx context.Context, in NetworkDiagInput) (NetworkDiagR
 		if in.Port < 1 || in.Port > 65535 {
 			return res, errors.New("port must be between 1 and 65535")
 		}
-		dialer := net.Dialer{Timeout: 5 * time.Second}
+		dialer := netguard.Dialer(5*time.Second, allowInternal)
 		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(target, strconv.Itoa(in.Port)))
 		res.LatencyMs = time.Since(started).Milliseconds()
 		if err != nil {
@@ -93,7 +97,7 @@ func RunLocalNetworkDiag(ctx context.Context, in NetworkDiagInput) (NetworkDiagR
 		if port < 1 || port > 65535 {
 			return res, errors.New("port must be between 1 and 65535")
 		}
-		dialer := &net.Dialer{Timeout: 6 * time.Second}
+		dialer := netguard.Dialer(6*time.Second, allowInternal)
 		conn, err := tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(target, strconv.Itoa(port)), &tls.Config{
 			ServerName: target,
 			MinVersion: tls.VersionTLS12,

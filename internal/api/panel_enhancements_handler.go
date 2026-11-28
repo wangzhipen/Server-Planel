@@ -140,7 +140,7 @@ func (h *PanelEnhancementsHandler) NetworkDiagnose(c *gin.Context) {
 		}})
 		return
 	}
-	result, err := operations.RunLocalNetworkDiag(c.Request.Context(), in)
+	result, err := operations.RunLocalNetworkDiag(c.Request.Context(), in, actor.Role == "admin")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return

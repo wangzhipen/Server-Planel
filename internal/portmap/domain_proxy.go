@@ -34,6 +34,12 @@ func normalizeDomains(raw []string) ([]string, error) {
 		if len(d) > 253 || !domainLabelRe.MatchString(d) {
 			return nil, fmt.Errorf("%w: invalid domain %q", ErrInvalid, item)
 		}
+		// The proxy answers before the panel's own routes: an IP address or
+		// localhost as a "domain" would hand the panel's own address, login
+		// page included, to the tunnel target.
+		if net.ParseIP(d) != nil || d == "localhost" || strings.HasSuffix(d, ".localhost") {
+			return nil, fmt.Errorf("%w: %q is an address, not a domain name; domain mode needs a real domain name", ErrInvalid, item)
+		}
 		if !seen[d] {
 			seen[d] = true
 			out = append(out, d)

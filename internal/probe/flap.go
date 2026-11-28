@@ -8,13 +8,21 @@ import (
 // A probe that keeps going down and coming back sent a "down" and a
 // "recover" for every short timeout: two site checks sent about 100
 // notifications in two days (PR-01, 2026-11 inspection). The third outage
-// within an hour now sends one "flapping" alert; the downs and recoveries
+// within six hours now sends one "flapping" alert; the downs and recoveries
 // after it are recorded but not sent, and one recovery summary goes out once
-// the check has been up for half an hour.
+// the check has been up for two hours. A flapping check that stays down for
+// ten minutes is an outage, and says so at once.
+//
+// The window was one hour and the summary came after 30 minutes up (r413):
+// the production sites that failed for a minute or two every 30 to 90
+// minutes rarely had three outages in an hour, and when they did, the half
+// hour between outages ended the flapping, so each check still sent 10 to 40
+// notifications a day.
 const (
-	flapWindow = time.Hour
-	flapDowns  = 3
-	flapSettle = 30 * time.Minute
+	flapWindow    = 6 * time.Hour
+	flapDowns     = 3
+	flapSettle    = 2 * time.Hour
+	flapStillDown = 10 * time.Minute
 )
 
 // flapSummarySuffix ends the title of the summary sent when flapping ends.
@@ -86,7 +94,8 @@ func (s *Service) settleFlaps(checks []Check, now time.Time) {
 			}
 			continue
 		}
-		if now.Sub(state.lastChange) < flapSettle {
+		quiet := now.Sub(state.lastChange)
+		if quiet < flapStillDown || check.State != "down" && quiet < flapSettle {
 			continue
 		}
 		settled = append(settled, check)
@@ -96,9 +105,9 @@ func (s *Service) settleFlaps(checks []Check, now time.Time) {
 	s.flapMu.Unlock()
 	for index, check := range settled {
 		if check.State == "down" {
-			s.alert(check, "down", "critical", "拨测告警："+check.Name+" 波动后持续故障", fmt.Sprintf("目标 %s 已连续 %d 分钟不可用。波动期间共故障 %d 次。%s", check.Spec.Target, int(flapSettle/time.Minute), outages[index], check.LastSummary))
+			s.alert(check, "down", "critical", "拨测告警："+check.Name+" 波动后持续故障", fmt.Sprintf("目标 %s 已连续 %d 分钟不可用。波动期间共故障 %d 次。%s", check.Spec.Target, int(flapStillDown/time.Minute), outages[index], check.LastSummary))
 			continue
 		}
-		s.alert(check, "recover", "info", "拨测恢复："+check.Name+flapSummarySuffix, fmt.Sprintf("目标 %s 已连续 %d 分钟正常。波动期间共故障 %d 次，期间的故障和恢复没有逐条通知。%s", check.Spec.Target, int(flapSettle/time.Minute), outages[index], check.LastSummary))
+		s.alert(check, "recover", "info", "拨测恢复："+check.Name+flapSummarySuffix, fmt.Sprintf("目标 %s 已连续 %d 小时正常。波动期间共故障 %d 次，期间的故障和恢复没有逐条通知。%s", check.Spec.Target, int(flapSettle/time.Hour), outages[index], check.LastSummary))
 	}
 }

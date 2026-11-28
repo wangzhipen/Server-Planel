@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // Stage 3 & Stage 4 operations:
@@ -169,7 +171,9 @@ func (s *Service) fireRemediationWebhook(check Check, incident Incident) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", "ServerPanel-Probe-Webhook/1.0")
-		client := &http.Client{Timeout: 5 * time.Second}
+		// Sent from the panel, so it follows the probe's address rule:
+		// metadata never, private ranges only when the check allows them.
+		client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: netguard.Dialer(5*time.Second, check.Spec.AllowPrivate).DialContext}}
 		resp, err := client.Do(req)
 		if err == nil && resp != nil {
 			_ = resp.Body.Close()

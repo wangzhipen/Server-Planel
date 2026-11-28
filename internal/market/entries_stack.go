@@ -281,8 +281,8 @@ var cloudEntries = []Entry{
 			{ID: "v1.35", Label: "1.35", Fallback: []string{"v1.35"}},
 			{ID: "v1.36", Label: "1.36", Fallback: []string{"v1.36"}},
 		},
-		NotesZh: []string{"root 账号可直接使用 kubectl（kubeconfig：/etc/rancher/k3s/k3s.yaml，权限 600，只有 root 可读）。", "80/443 被占用时会关闭内置的 Traefik 入口和负载均衡，避免与现有网站冲突。", "镜像拉取已配置国内加速（/etc/rancher/k3s/registries.yaml）。"},
-		NotesEn: []string{"kubectl works for root right away (kubeconfig: /etc/rancher/k3s/k3s.yaml, mode 600, root only).", "If 80/443 are taken, the bundled Traefik ingress and load balancer are disabled.", "Image pulls go through a China mirror (/etc/rancher/k3s/registries.yaml)."},
+		NotesZh: []string{"root 账号可直接使用 kubectl（kubeconfig：/etc/rancher/k3s/k3s.yaml，权限 600，只有 root 可读）。", "80/443 被占用时会关闭内置的 Traefik 入口和负载均衡，避免与现有网站冲突。", "镜像拉取会经过这些加速服务：docker.m.daocloud.io、第三方公共代理 dockerproxy.net（Docker Hub 镜像），ghcr.m.daocloud.io 等（写在 /etc/rancher/k3s/registries.yaml）；主机上已有这个文件时保持不变，想用自己的镜像源可先写好它。"},
+		NotesEn: []string{"kubectl works for root right away (kubeconfig: /etc/rancher/k3s/k3s.yaml, mode 600, root only).", "If 80/443 are taken, the bundled Traefik ingress and load balancer are disabled.", "Image pulls go through these mirrors: docker.m.daocloud.io and the third-party public proxy dockerproxy.net (Docker Hub images), ghcr.m.daocloud.io and others (in /etc/rancher/k3s/registries.yaml); an existing file on the host is kept, so write your own first to use your own mirrors."},
 		recipe: recipe{
 			Install: `stage downloading
 need_tool curl curl

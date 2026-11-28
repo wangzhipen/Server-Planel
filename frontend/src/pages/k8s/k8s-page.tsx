@@ -230,7 +230,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
             <div className="space-y-2 text-sm">
               <span className="font-medium">{localize("安装到哪台主机", "Host to install on")}</span>
               <HostSelect value={hostId} onChange={setHostId} />
-              <p className="text-xs text-muted-foreground">{localize("在所选 Linux 主机上安装单节点 K3s（国内镜像源），装好后自动接入面板。之后可以在「集群设置 → 节点」里把其他主机加入，扩成多节点集群。主机需要至少 2 核 2 GB 内存。", "Installs single-node K3s (with China mirrors) on the chosen Linux host and adds it to the panel. Add more hosts as nodes later under Cluster settings → Nodes. The host needs at least 2 cores and 2 GB of memory.")}</p>
+              <p className="text-xs text-muted-foreground">{localize("在所选 Linux 主机上安装单节点 K3s（国内镜像源），装好后自动接入面板。之后可以在「集群设置 → 节点」里把其他主机加入，扩成多节点集群。主机需要至少 2 核 2 GB 内存。集群拉取 Docker Hub 镜像会经过 docker.m.daocloud.io 和第三方公共代理 dockerproxy.net（主机上已有 /etc/rancher/k3s/registries.yaml 时保持不变）。", "Installs single-node K3s (with China mirrors) on the chosen Linux host and adds it to the panel. Add more hosts as nodes later under Cluster settings → Nodes. The host needs at least 2 cores and 2 GB of memory. The cluster pulls Docker Hub images through docker.m.daocloud.io and the third-party public proxy dockerproxy.net (an existing /etc/rancher/k3s/registries.yaml on the host is kept).")}</p>
               {taskId && <div className="max-h-64 overflow-auto rounded-md border"><MarketTaskView taskId={taskId} /></div>}
               {stage && <p className="text-xs text-primary">{stage}</p>}
             </div>

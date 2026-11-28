@@ -4,6 +4,8 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { askAI } from "@/lib/ask-ai";
+import { LoadFailed } from "@/components/load-failed";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +15,7 @@ type MetricForecast = {
   slopePerDay: number;
   daysUntilFull: number;
   warning7Days: boolean;
+  sampleCount?: number;
 };
 
 type HostCapacityItem = {
@@ -50,6 +53,14 @@ export function FleetCapacityCard() {
   const hosts = query.data?.hosts ?? [];
   const summary = query.data?.summary;
   const notable = hosts.filter((h) => h.risk !== "healthy").slice(0, 6);
+  // Every host healthy is not "no data": say which it is.
+  const noSamples = hosts.filter((h) => !h.disk.sampleCount).length;
+  const emptyText =
+    hosts.length === 0 || noSamples === hosts.length
+      ? t("fleetCapacity.empty")
+      : noSamples > 0
+        ? t("fleetCapacity.allHealthyPartial", { n: hosts.length - noSamples, m: noSamples })
+        : t("fleetCapacity.allHealthy", { n: hosts.length });
 
   return (
     <Card>
@@ -86,8 +97,12 @@ export function FleetCapacityCard() {
           </div>
         )}
 
-        {notable.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t("fleetCapacity.empty")}</p>
+        {!query.data && query.error ? (
+          <LoadFailed error={query.error} onRetry={() => query.reload()} />
+        ) : !query.data ? (
+          <Skeleton className="h-10 w-full" />
+        ) : notable.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{emptyText}</p>
         ) : (
           <ul className="divide-y rounded-lg border">
             {notable.map((item) => (

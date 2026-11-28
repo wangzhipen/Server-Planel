@@ -76,7 +76,7 @@ func newAlertHub(services Services) *alerthub.Hub {
 	}
 	if services.Database != nil {
 		hub.Start(context.Background())
-		go reconcileAlertHub(hub, services.Alerts, services.K8s, services.Security)
+		go reconcileAlertHub(hub, services.Alerts, services.K8s, services.Security, knownHosts(services.Hosts))
 		go reportRolledBackUpgrade(context.Background(), hub, os.Getenv("PANEL_DATA_DIR"))
 		go watchPanelBackups(hub, panelBackupStore())
 	}
@@ -88,10 +88,12 @@ func newAlertHub(services Services) *alerthub.Hub {
 // engine no longer has firing, cluster alerts the K8s module has resolved
 // and clock alerts of hosts back in sync. It first runs once the engine has
 // evaluated after start-up, then every hour.
-func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service) {
+func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service, hostIDs func() (map[string]bool, error)) {
 	time.Sleep(3 * time.Minute)
 	for {
 		reconcileAlertHubOnce(hub, service, clusters, securityCenter)
+		refreshMonitorAlerts(hub, service)
+		closeDeletedHostAlerts(hub, hostIDs)
 		time.Sleep(time.Hour)
 	}
 }
@@ -178,6 +180,111 @@ func newRemedies(services Services) *remedy.Service {
 		return ""
 	}
 	return service
+}
+
+// refreshMonitorAlerts brings host-rule alerts that are still firing up to
+// date in the alert center (inspection A-04). Its record keeps the hold and
+// the title of the moment it fired: one held because the host was offline
+// stayed "held: host offline" after the host came back, unless the rule had
+// reminders, and kept a renamed host's old name ("lab-1"). Firing it again
+// lifts the hold (and tells the user, who never heard of it) and takes the
+// current title; one already sent is only updated.
+func refreshMonitorAlerts(hub *alerthub.Hub, service *alerts.Service) {
+	if hub == nil || hub.Store == nil || service == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	items, _, err := service.List(ctx, alertHubUser, alerts.Filter{State: string(alerts.Firing), Limit: 500})
+	if err != nil {
+		log.Printf("alert hub refresh: %v", err)
+		return
+	}
+	channelOf := func(ruleID string) []string {
+		if service.Store == nil || ruleID == "" {
+			return nil
+		}
+		if rule, err := service.Store.GetRule(ctx, ruleID); err == nil && strings.TrimSpace(rule.ChannelID) != "" {
+			return []string{strings.TrimSpace(rule.ChannelID)}
+		}
+		return nil
+	}
+	if refreshed := refreshMonitorAlertItems(ctx, hub, items, channelOf); refreshed > 0 {
+		log.Printf("alert hub refresh: updated %d host-rule alerts", refreshed)
+	}
+}
+
+func refreshMonitorAlertItems(ctx context.Context, hub *alerthub.Hub, items []alerts.Instance, channelOf func(string) []string) int {
+	refreshed := 0
+	for _, item := range items {
+		key := monitorAlertKey(item)
+		event, found, err := hub.Store.Active(ctx, "monitor", key)
+		if err != nil || !found {
+			continue
+		}
+		message := alertMessage(item, alerts.Firing)
+		held := event.Suppressed == "host_offline" && item.HostID != "" && hub.HostDown != nil && !hub.HostDown(item.HostID)
+		if !held && event.Title == message.Title {
+			continue
+		}
+		signal := alerthub.Signal{Source: "monitor", Key: key, Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, HostDown: item.Metric == "agent_offline", Channels: channelOf(item.RuleID)}
+		if signal.HostDown {
+			signal.Group = alerthub.GroupHostDown
+		}
+		hub.Fire(ctx, signal)
+		refreshed++
+	}
+	return refreshed
+}
+
+// closeDeletedHostAlerts resolves open alerts of hosts that were deleted: no
+// check of theirs runs again, so nothing else would ever close them (a
+// deleted test host's clock alert stayed firing for a week).
+func closeDeletedHostAlerts(hub *alerthub.Hub, hostIDs func() (map[string]bool, error)) {
+	if hub == nil || hub.Store == nil || hostIDs == nil {
+		return
+	}
+	known, err := hostIDs()
+	if err != nil || len(known) == 0 {
+		// Without the host list every alert would look orphaned.
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	closed := 0
+	events, _, err := hub.List(ctx, alerthub.Filter{State: alerthub.Firing, Limit: 500})
+	if err != nil {
+		log.Printf("alert hub deleted hosts: %v", err)
+		return
+	}
+	for _, event := range events {
+		if event.HostID == "" || known[event.HostID] {
+			continue
+		}
+		hub.Fire(ctx, alerthub.Signal{Source: event.Source, Key: event.Key, Level: event.Level, HostID: event.HostID, Resolved: true, NoAI: true})
+		closed++
+	}
+	if closed > 0 {
+		log.Printf("alert hub: closed %d alerts of deleted hosts", closed)
+	}
+}
+
+// knownHosts lists the IDs of every host, deleted ones excluded.
+func knownHosts(resolver *hosts.AccessResolver) func() (map[string]bool, error) {
+	if resolver == nil {
+		return nil
+	}
+	return func() (map[string]bool, error) {
+		items, err := resolver.AccessibleHosts(alertHubUser)
+		if err != nil {
+			return nil, err
+		}
+		ids := make(map[string]bool, len(items))
+		for _, host := range items {
+			ids[host.ID] = true
+		}
+		return ids, nil
+	}
 }
 
 func k8sAlertKey(key string) bool {

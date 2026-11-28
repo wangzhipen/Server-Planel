@@ -17,6 +17,8 @@ definePageMessages(
     askAI: "AI 排查",
     askPrompt: "请排查主机 {host} 的容量趋势风险（磁盘当前 {disk}%，内存当前 {mem}%），定位占用最高的目录或进程并给出清理/扩容建议。",
     empty: "暂无可分析的主机历史采样。",
+    allHealthy: "{n} 台主机近 7 天都没有写满或降配风险。",
+    allHealthyPartial: "{n} 台主机近 7 天都没有写满或降配风险；另有 {m} 台还没有历史采样。",
     refresh: "刷新分析",
   },
   {
@@ -34,6 +36,8 @@ definePageMessages(
     askAI: "Ask AI",
     askPrompt: "Investigate capacity risk on host {host} (disk {disk}%, memory {mem}%): find top directories or processes and recommend cleanup or scaling.",
     empty: "No host history samples available yet.",
+    allHealthy: "No exhaustion or idle risk on any of the {n} hosts over the last 7 days.",
+    allHealthyPartial: "No exhaustion or idle risk on {n} hosts over the last 7 days; {m} more have no history samples yet.",
     refresh: "Refresh",
   },
 );

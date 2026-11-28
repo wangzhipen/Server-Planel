@@ -1,5 +1,14 @@
 [
   {
+    "release": 452,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"安全：内网穿透的域名模式不再接受 IP 地址当域名（否则会接管面板自己的访问地址）；网络诊断的 TCP/TLS 检测和拨测故障 Webhook 不能再访问云元数据地址，非管理员（或未勾选「允许内网」的拨测）不能再访问面板服务器的本机和内网地址","en":"Security: domain-mode tunnels refuse an IP address as the domain (it would take over the panel's own address); TCP/TLS diagnostics and probe remediation webhooks can no longer reach cloud metadata addresses, nor the panel server's loopback and private ranges for non-admins (or probes without \"allow private\")"},
+      {"area":"panel","zh":"告警：因主机离线而暂缓的告警在主机恢复后会重新提醒，主机改名后告警标题跟着更新，已删除主机的告警自动关闭；反复断续的拨测合并提醒的窗口加长，邮件明显减少","en":"Alerts: one held while its host was offline is told once the host is back, titles follow a renamed host, alerts of deleted hosts close; intermittent probes are grouped over a longer window, so far fewer emails"},
+      {"area":"panel","zh":"容量趋势预测：所有主机都健康、正在加载或读取失败时，不再一律显示「暂无历史采样」；防重叠的定时任务对「a; b」这类组合命令整条加锁和记日志；安装 K3s 时写明镜像拉取经过哪些加速服务","en":"Capacity forecast no longer says \"no history samples\" when every host is healthy, loading or failed to load; no-overlap cron jobs lock and log a compound command such as \"a; b\" as a whole; the K3s install names the mirrors images are pulled through"}
+    ]
+  },
+  {
     "release": 451,
     "date": "2026-11-28",
     "items": [

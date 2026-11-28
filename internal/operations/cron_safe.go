@@ -52,6 +52,11 @@ func WrapSafeCronCommand(spec SafeCronSpec) (SafeCronResult, error) {
 	if timeout > 0 {
 		wrapped = fmt.Sprintf("timeout %ds /bin/sh -c '%s'", timeout, strings.ReplaceAll(wrapped, "'", `'\''`))
 	}
+	if timeout == 0 && (spec.NoOverlap || strings.TrimSpace(spec.LogFile) != "") {
+		// One shell for the whole command: without it "a; b" would lock and
+		// log only one of the two.
+		wrapped = fmt.Sprintf("/bin/sh -c '%s'", strings.ReplaceAll(wrapped, "'", `'\''`))
+	}
 	if spec.NoOverlap {
 		wrapped = fmt.Sprintf("flock -n /run/lock/sp-cron-%s.lock %s", name, wrapped)
 	}
