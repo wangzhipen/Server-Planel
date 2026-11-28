@@ -286,12 +286,23 @@ func verifyChain(ctx context.Context, database *sql.DB, dialect chainDialect, ke
 	if err := ensureChainHead(ctx, database); err != nil {
 		return result, err
 	}
-	var headSeq, prunedSeq int64
-	var headHash, prunedHash string
-	if err := database.QueryRowContext(ctx, `SELECT seq,hash,pruned_seq,pruned_hash FROM audit_chain WHERE id=1`).Scan(&headSeq, &headHash, &prunedSeq, &prunedHash); err != nil {
+	// One snapshot for the head and the records: a record written between
+	// the two reads looked like a broken chain.
+	options := &sql.TxOptions{ReadOnly: true}
+	if dialect.postgres {
+		options.Isolation = sql.LevelRepeatableRead
+	}
+	tx, err := database.BeginTx(ctx, options)
+	if err != nil {
 		return result, err
 	}
-	if err := database.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events WHERE chain_seq IS NULL`).Scan(&result.Unchained); err != nil {
+	defer tx.Rollback()
+	var headSeq, prunedSeq int64
+	var headHash, prunedHash string
+	if err := tx.QueryRowContext(ctx, `SELECT seq,hash,pruned_seq,pruned_hash FROM audit_chain WHERE id=1`).Scan(&headSeq, &headHash, &prunedSeq, &prunedHash); err != nil {
+		return result, err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events WHERE chain_seq IS NULL`).Scan(&result.Unchained); err != nil {
 		return result, err
 	}
 	expected, previous := prunedSeq+1, prunedHash
@@ -299,7 +310,7 @@ func verifyChain(ctx context.Context, database *sql.DB, dialect chainDialect, ke
 		dialect.timeColumn("started_at") + `,` + dialect.timeColumn("completed_at") + `,` + dialect.timeColumn("created_at") +
 		`,chain_seq,prev_hash,row_hash FROM audit_events WHERE chain_seq IS NOT NULL AND chain_seq >= ? ORDER BY chain_seq LIMIT 1000`)
 	for {
-		rows, err := database.QueryContext(ctx, query, expected)
+		rows, err := tx.QueryContext(ctx, query, expected)
 		if err != nil {
 			return result, err
 		}

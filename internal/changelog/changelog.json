@@ -1,5 +1,12 @@
 [
   {
+    "release": 453,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"审计链校验改为读取同一时刻的记录：校验过程中恰好写入新记录时，不再误报「面板审计链断裂」","en":"The audit chain is verified from one point in time: a record written during the check no longer raises a false \"panel audit chain broken\""}
+    ]
+  },
+  {
     "release": 452,
     "date": "2026-11-29",
     "items": [
