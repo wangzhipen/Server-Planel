@@ -122,6 +122,11 @@ AGENT_FINGERPRINT=$(cd "$SOURCE_POSIX" && go run ./cmd/agentfp)
 
 # -s -w drops the symbol table and DWARF data (about 60% smaller compressed);
 # panics and pprof keep function names and lines, which come from pclntab.
+# The Windows client (deploy/build-desktop-client.sh) builds alongside the
+# binaries below: it writes only under $OUT/desktop.
+REPO_ROOT="$REPO_ROOT" SOURCE_POSIX="$SOURCE_POSIX" SOURCE_NATIVE="$SOURCE_NATIVE" OUT_POSIX="$OUT_POSIX" OUT_NATIVE="$OUT_NATIVE" \
+  VERSION="$VERSION" PRODUCT_VERSION="$PRODUCT_VERSION" COMMIT="$COMMIT" bash "$REPO_ROOT/deploy/build-desktop-client.sh" &
+CLIENT_PID=$!
 LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.ProductVersion=$PRODUCT_VERSION -X github.com/dapenginfo/server-panel-v4/internal/componentidentity.Commit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.AgentFingerprint=$AGENT_FINGERPRINT"
 (
   cd "$SOURCE_POSIX"
@@ -143,11 +148,8 @@ LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract
   failed=0
   for pid in $pids; do wait "$pid" || failed=1; done
   exit "$failed"
-)
-
-# The Windows client (deploy/build-desktop-client.sh).
-REPO_ROOT="$REPO_ROOT" SOURCE_POSIX="$SOURCE_POSIX" SOURCE_NATIVE="$SOURCE_NATIVE" OUT_POSIX="$OUT_POSIX" OUT_NATIVE="$OUT_NATIVE" \
-  VERSION="$VERSION" PRODUCT_VERSION="$PRODUCT_VERSION" COMMIT="$COMMIT" bash "$REPO_ROOT/deploy/build-desktop-client.sh"
+) || { wait "$CLIENT_PID" || true; echo "release binaries failed to build" >&2; exit 1; }
+wait "$CLIENT_PID" || { echo "the Windows client failed to build" >&2; exit 1; }
 
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
 mkdir -p "$OUT_POSIX/deploy/vm" "$OUT_POSIX/deploy/deps"

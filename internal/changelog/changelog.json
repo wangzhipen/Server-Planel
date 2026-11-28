@@ -1,5 +1,12 @@
 [
   {
+    "release": 451,
+    "date": "2026-11-28",
+    "items": [
+      {"area":"panel","zh":"内部维护：测试和发布流程提速，功能没有变化","en":"Maintenance: faster tests and releases; nothing changes in use"}
+    ]
+  },
+  {
     "release": 450,
     "date": "2026-11-28",
     "items": [

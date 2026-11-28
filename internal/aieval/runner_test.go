@@ -3,6 +3,8 @@ package aieval
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -109,8 +111,16 @@ func TestRunnerFailures(t *testing.T) {
 		t.Fatalf("interrupted run %+v %v", old, err)
 	}
 
-	// A provider that answers every request with an error fails the run.
-	broken := &Runner{AI: ai.NewService(runner.DB, ai.Config{ProviderID: "down", BaseURL: "http://127.0.0.1:1", Model: "m", APIKey: "key", AllowHTTP: true, AllowPrivate: true}), DB: runner.DB, Concurrency: 8, TaskTimeout: 10 * time.Second}
+	// A provider that answers every request with an error fails the run. It
+	// refuses the key: a refused connection would be retried with backoff
+	// until each task's timeout (80 s for the set).
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"invalid api key"}}`))
+	}))
+	defer down.Close()
+	broken := &Runner{AI: ai.NewService(runner.DB, ai.Config{ProviderID: "down", BaseURL: down.URL, Model: "m", APIKey: "key", AllowHTTP: true, AllowPrivate: true}), DB: runner.DB, Concurrency: 8, TaskTimeout: 10 * time.Second}
 	if err := broken.EnsureSchema(ctx); err != nil {
 		t.Fatal(err)
 	}
