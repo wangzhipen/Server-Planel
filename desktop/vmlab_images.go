@@ -231,6 +231,8 @@ func rankSources(ctx context.Context, sources []string) []string {
 				return
 			}
 			request.Header.Set("Range", "bytes=0-524287")
+			// Timed from the request: a source slow to answer is a slow source.
+			began := time.Now()
 			response, err := labClientFor(source, 0).Do(request)
 			if err != nil {
 				results <- probe{index, 0}
@@ -241,7 +243,6 @@ func rankSources(ctx context.Context, sources []string) []string {
 				results <- probe{index, 0}
 				return
 			}
-			began := time.Now()
 			read, _ := io.Copy(io.Discard, io.LimitReader(response.Body, 512*1024))
 			results <- probe{index, float64(read) / time.Since(began).Seconds()}
 		}(index, source)
