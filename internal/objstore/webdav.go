@@ -214,8 +214,23 @@ func (w *webdavWriter) Close() error {
 	// the upload's context may already be cancelled.
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if response, err := w.target.request(ctx, http.MethodDelete, w.temp, nil, nil); err == nil {
+	// The server may still be in the cut-off PUT: the object is then locked, or
+	// not there yet, so a refusal and the first "not found" are tried again.
+	for attempt, missing := 0, 0; attempt < 5 && missing < 2; attempt++ {
+		if attempt > 0 {
+			time.Sleep(200 * time.Millisecond)
+		}
+		response, err := w.target.request(ctx, http.MethodDelete, w.temp, nil, nil)
+		if err != nil {
+			break
+		}
 		response.Body.Close()
+		if response.StatusCode < 300 {
+			break
+		}
+		if response.StatusCode == http.StatusNotFound {
+			missing++
+		}
 	}
 	return w.err
 }
