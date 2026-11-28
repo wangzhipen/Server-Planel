@@ -43,7 +43,8 @@ run_go() {
 run_desktop() {
   [ "${OS:-}" = "Windows_NT" ] || return 0
   echo "== go test (desktop)"
-  (cd "$ROOT/desktop" && go vet . && go test "${COUNT[@]}" .)
+  # Win32 and COM hand out pointers as integers, which unsafeptr always reports.
+  (cd "$ROOT/desktop" && go vet -unsafeptr=false . && go test "${COUNT[@]}" .)
   # The reliability smoke test opens the real client against a fake panel
   # (desktop/tools/smoke); it shows windows, so it runs only when asked.
   if [ "${DESKTOP_SMOKE:-}" = 1 ]; then
