@@ -1,6 +1,8 @@
 // Uploads and downloads: chunked over the session, resumable on the server,
 // from drops, the local pane and the desktop clipboard.
+import "@/i18n/pages/file-folders";
 import { fileNameError } from "@/lib/file-experience";
+import { collectDropped, DropTooLargeError, hasFolder, takeDropEntries } from "@/lib/drop-folders";
 import { formatBytes } from "@/lib/formatters";
 
 // What an Agent without staged uploads accepts in one upload.
@@ -105,8 +107,30 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     setDropping(false);
     if (!dropEnabled) { setError(localize("现在不能上传：等当前操作结束，或确认已连接到主机", "Cannot upload right now: wait for the current action to finish, or check the host connection")); return; }
     const items = Array.from(event.dataTransfer.items || []) as DataTransferItem[];
-    if (items.some((item) => item.webkitGetAsEntry?.()?.isDirectory)) { setError(localize("暂不支持拖入文件夹，请先压缩或逐个拖入文件；没有上传任何内容", "Folders cannot be dropped yet. Compress it or drop its files; nothing was uploaded")); return; }
+    const dropped = takeDropEntries(items);
+    if (hasFolder(dropped)) { void startFolderUpload(dropped); return; }
     startUpload(Array.from(event.dataTransfer.files));
+  }
+  // A dropped folder is uploaded with its folders: they are created first,
+  // then each file goes into its own. An existing folder of the same name is
+  // not merged into.
+  async function startFolderUpload(dropped: FileSystemEntry[]) {
+    if (operationRef.current) return;
+    const clash = dropped.find((entry) => entries.some((existing) => existing.name === entry.name));
+    if (clash) { setError(t("fileFolders.folderExists", { name: clash.name })); return; }
+    let collected: Awaited<ReturnType<typeof collectDropped>>;
+    try {
+      collected = await collectDropped(dropped);
+    } catch (value) {
+      setError(value instanceof DropTooLargeError ? t("fileFolders.tooMany", { limit: value.limit }) : t("fileFolders.readFailed", { error: errorMessage(value, t) }));
+      return;
+    }
+    const { files, dirs } = collected;
+    if ([...files.map((item) => item.file.name), ...dirs.map((dir) => dir.split("/").pop() || "")].some((name) => fileNameError(name))) { setError(localize("上传名称不合法或与目录冲突，请更名后重试", "An upload name is invalid or clashes with a directory; rename and retry")); return; }
+    const limit = Number(fileCapabilities.maxTransfer) > 0 ? Number(fileCapabilities.maxTransfer) : LEGACY_UPLOAD_LIMIT;
+    const tooLarge = files.find((item) => item.file.size > limit);
+    if (tooLarge) { setError(t(limit === LEGACY_UPLOAD_LIMIT ? "inspectionFixes.uploadTooLargeOldAgent" : "inspectionFixes.uploadTooLarge", { name: tooLarge.file.name, limit: formatBytes(limit) })); return; }
+    await uploadFiles(files.map((item) => item.file), false, [], files.map((item) => item.dir), dirs);
   }
   // A path (and files to upload into it) handed over from another page, such
   // as a file dropped on a terminal or a path Ctrl+clicked in its output. A
@@ -174,11 +198,15 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     if (conflicts.length) { setOverwriteNames(conflicts.map((f) => f.name)); setOverwriteAction(() => () => void uploadFiles(files, copyAfter, conflicts.map((f) => f.name))); }
     else void uploadFiles(files, copyAfter);
   }
-  async function uploadFiles(files: File[], copyAfter = false, replace: string[] = []) {
-    if (!files.length || !path || busy) return;
+  // dirOf, for a dropped folder, is each file's folder below the current one;
+  // makeDirs are the folders to create first (empty ones included).
+  async function uploadFiles(files: File[], copyAfter = false, replace: string[] = [], dirOf: string[] = [], makeDirs: string[] = []) {
+    if (!files.length && !makeDirs.length) return;
+    if (!path || busy) return;
+    const base = path.replace(/[\\/]$/, "");
     const items = files.map((file, index) => ({
       id: `${Date.now()}-${index}-${file.name}`,
-      name: file.name,
+      name: dirOf[index] ? `${dirOf[index]}/${file.name}` : file.name,
       size: file.size,
       uploaded: 0,
       status: "pending" as const,
@@ -194,6 +222,16 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     let succeeded = false;
     const uploadedPaths: string[] = [];
     try {
+      for (const dir of makeDirs) {
+        try {
+          await request({ action: "mkdir", path: `${base}/${dir}` });
+        } catch (value) {
+          setError(t("fileFolders.mkdirFailed", { name: dir, error: errorMessage(value, t) }));
+          for (const item of items) updateUpload(item.id, { status: "cancelled" });
+          void loadPath(path, false);
+          return;
+        }
+      }
       for (const item of items) {
         if (uploadCancelRef.current) {
           updateUpload(item.id, { status: "cancelled" });
@@ -201,8 +239,10 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
         }
         const file = uploadFilesRef.current.get(item.id);
         if (file) {
-          const complete = await transferUpload(item, file, path, operation, replace.includes(file.name));
-          if (complete) uploadedPaths.push(`${path.replace(/[\\/]$/, "")}/${file.name}`);
+          const dir = dirOf[items.indexOf(item)];
+          const directory = dir ? `${base}/${dir}` : path;
+          const complete = await transferUpload(item, file, directory, operation, !dir && replace.includes(file.name));
+          if (complete) uploadedPaths.push(`${directory.replace(/[\\/]$/, "")}/${file.name}`);
           succeeded = complete || succeeded;
         }
       }

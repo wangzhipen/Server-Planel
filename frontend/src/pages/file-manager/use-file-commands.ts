@@ -4,6 +4,7 @@ import { fileNameError, runFileBatch } from "@/lib/file-experience";
 import { Archive, File, FileSymlink, Folder, FolderSymlink, Image } from "lucide-react";
 import "@/i18n/pages/file-link";
 import "@/i18n/pages/file-toasts";
+import "@/i18n/pages/file-folders";
 import { freeName } from "@/pages/file-manager/free-name";
 import { localize } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -15,8 +16,35 @@ import type { useFileSession } from "@/pages/file-manager/use-file-session";
 import type { useFileActions } from "@/pages/file-manager/use-file-actions";
 import type { useFileTransfers } from "@/pages/file-manager/use-file-transfers";
 
+// The most files one folder copy goes through.
+const FOLDER_COPY_LIMIT = 5000;
+
 export function useFileCommands(ctx: ReturnType<typeof useFileManagerState> & ReturnType<typeof useFileSession> & ReturnType<typeof useFileActions> & ReturnType<typeof useFileTransfers>) {
   const { archiveDraft, archiveTask, beginOperation, busy, clipboard, creation, entries, fileCapabilities, finishOperation, host, linuxTools, listing, loadPath, newName, operationRef, path, recordError, recoveredTransfers, requestFile, searchDraft, selected, setArchiveDraft, setArchiveError, setClipboard, setCreation, setDeleteResults, setError, setNameError, setNewName, setOverwriteAction, setOverwriteNames, setResultVerb, setSearch, setSelected, socket, t, toast, uploads, visibleEntries } = ctx;
+  // A folder is copied as its tree: each folder is made, each file copied by
+  // the host. Links to folders are left out, so a link loop cannot run on.
+  // Stops past FOLDER_COPY_LIMIT files; what was copied stays.
+  async function copyFolder(request: (value: Frame, timeout?: number) => Promise<Frame>, from: string, to: string) {
+    if (to.startsWith(`${from.replace(/[\\/]$/, "")}/`)) throw new Error(t("fileFolders.copyIntoItself"));
+    let copied = 0;
+    const walk = async (source: string, target: string) => {
+      await request({ action: "mkdir", path: target });
+      const listing = await request({ action: "list", path: source });
+      if (!Array.isArray(listing.payload)) throw new Error(t("fileFolders.copyNotList", { name: source }));
+      for (const child of listing.payload as Entry[]) {
+        if (!child.name || child.name === "." || child.name === "..") continue;
+        const childSource = child.path || `${source.replace(/[\\/]$/, "")}/${child.name}`;
+        const childTarget = `${target.replace(/[\\/]$/, "")}/${child.name}`;
+        if (child.directory) {
+          if (!child.symlink) await walk(childSource, childTarget);
+          continue;
+        }
+        if (++copied > FOLDER_COPY_LIMIT) throw new Error(t("fileFolders.copyTooMany", { limit: FOLDER_COPY_LIMIT }));
+        await request({ action: "copy", path: childSource, target: childTarget }, 300_000);
+      }
+    };
+    await walk(from, to);
+  }
   async function runSearch() {
     const query = searchDraft.trim();
     if (!query) { setSearch(null); return; }
@@ -51,8 +79,8 @@ export function useFileCommands(ctx: ReturnType<typeof useFileManagerState> & Re
         if (target === entry.path) throw new Error(localize("已在当前目录", "Already in this folder"));
         if (names.has(entry.name)) throw new Error(localize("目标目录已有同名项，未覆盖", "An item with this name exists; nothing was overwritten"));
         if (clipboard.mode === "copy") {
-          if (entry.directory) throw new Error(localize("目录暂不支持复制，可打包后复制", "Folders cannot be copied yet"));
-          await request({ action: "copy", path: entry.path, target }, 300_000);
+          if (entry.directory) await copyFolder(request, entry.path, target);
+          else await request({ action: "copy", path: entry.path, target }, 300_000);
         } else {
           if (entry.directory && fileCapabilities.directoryMove === false) throw new Error(localize("当前连接不支持移动目录", "This connection cannot move folders"));
           await request({ action: "move", path: entry.path, target });
