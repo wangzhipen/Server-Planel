@@ -1,5 +1,15 @@
 [
   {
+    "release": 450,
+    "date": "2026-11-28",
+    "items": [
+      {"area":"client","zh":"虚拟实验室硬件加速：能识别「功能已开但虚拟机监控程序没启动」和「BIOS 没开虚拟化」，分别给出「修复」按钮和 BIOS 指引；一次管理员确认同时开启功能并恢复 bcdedit 启动设置；开启过程显示已用时间；DISM 失败按错误码说明原因；旧版 VMware/VirtualBox 开启前先确认","en":"Lab hardware acceleration: tells apart a feature that is on with no running hypervisor and virtualization off in the BIOS, with a Repair button and BIOS steps; one administrator prompt turns the feature on and restores the bcdedit start setting; shows elapsed time; explains DISM failures by code; asks first when an old VMware or VirtualBox is installed"},
+      {"area":"client","zh":"虚拟实验室镜像下载：清华源已不再提供 Ubuntu 云镜像、中科大拒绝镜像下载，换成南京大学、浙江大学、兰州大学、华中科技大学源；开着 Clash 等代理的 TUN 时同时尝试绕过代理直连；读取 Windows 系统代理；官方和镜像校验值同时读取；镜像站返回网页时不再当成文件下载","en":"Lab image downloads: TUNA no longer carries Ubuntu cloud images and USTC refuses image downloads, so NJU, ZJU, LZU and HUST mirrors are used; with a proxy TUN such as Clash on, sources are also tried around it; Windows' proxy setting is followed; official and mirror checksums are read at once; a mirror's web page is no longer saved as the image"},
+      {"area":"client","zh":"虚拟实验室：硬件加速启动虚拟机失败时自动改用慢速模式开机并记录事件；下载和开启进度、下载失败、DISM 错误显示中文并提示可手动下载后导入","en":"Lab: a machine that hardware acceleration refuses starts without it, with an event saying so; download and setup progress, download failures and DISM errors read in Chinese and point to downloading the file yourself and importing it"},
+      {"area":"panel","zh":"文件管理：支持复制文件夹（含子目录，最多 5000 个文件，不跟随指向目录的链接）和拖入文件夹上传（保留目录结构）","en":"File manager: folders can be copied (with their subfolders, up to 5,000 files, without following links to folders) and dropped to upload with their structure"}
+    ]
+  },
+  {
     "release": 449,
     "date": "2026-11-27",
     "items": [
