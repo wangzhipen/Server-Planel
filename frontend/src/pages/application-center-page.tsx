@@ -1,9 +1,9 @@
 // The application center: the catalog, installed apps, stacks, software,
 // Compose and deployments, one tab each. The views live in pages/apps/.
+import { LoadingState } from "@/components/ui/states";
 import { useI18n } from "@/i18n";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { Suspense, lazy } from "react";
-import { Loader2 } from "lucide-react";
 import { localize } from "@/i18n";
 import { SoftwareManagementPage } from "@/pages/software-management-page";
 import { appRelativePath, hostIdFromPath } from "@/app/routes";
@@ -56,21 +56,21 @@ export function ApplicationCenterPage({
     return (
       <main className="space-y-5">
         <AppsSwitch active="containers" onNavigate={onNavigate} />
-        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />}><DockerPage /></Suspense>
+        <Suspense fallback={<LoadingState />}><DockerPage /></Suspense>
       </main>
     );
   if (relative.startsWith("/apps/compose"))
     return (
       <main className="space-y-5">
         <AppsSwitch active="compose" onNavigate={onNavigate} />
-        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />}><ComposePage hostId={hostIdFromPath(pathname)} /></Suspense>
+        <Suspense fallback={<LoadingState />}><ComposePage hostId={hostIdFromPath(pathname)} /></Suspense>
       </main>
     );
   if (relative.startsWith("/apps/deployments"))
     return (
       <main className="space-y-5">
         <AppsSwitch active="deployments" onNavigate={onNavigate} />
-        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />}><DeploymentsPage /></Suspense>
+        <Suspense fallback={<LoadingState />}><DeploymentsPage /></Suspense>
       </main>
     );
   // The original managed templates stay reachable at their own address.

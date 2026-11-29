@@ -30,6 +30,9 @@ import { ErrorNotice } from "@/components/error-notice";
 import { PostmortemDialog } from "@/pages/alert-postmortem";
 import { releaseBefore, type DeployRun } from "@/pages/git-deploy";
 import { Input } from "@/components/ui/input";
+import { DetailDrawer } from "@/components/detail-drawer";
+import { EmptyState, LoadingState } from "@/components/ui/states";
+import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { type HostOption, inputClass, levelBadge, pageSize, sourceLabel, sources, stateBadge, type Tx } from "@/pages/alerts/shared";
@@ -89,7 +92,14 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
   const isAdmin = session.data?.user?.role === "admin";
   const silences = useV8Query<V8AlertCenterSilences>((signal) => v8Api.call("GET", "/api/v8/alert-center/silences", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-silences" });
   const summary = events.data?.summary;
-  const items = (events.data?.events || []) as AlertEvent[];
+  const items = useMemo(() => (events.data?.events || []) as AlertEvent[], [events.data]);
+  // The open alert stays while the list reloads or its filter drops it.
+  const [opened, setOpened] = useState<AlertEvent>();
+  useEffect(() => {
+    const found = items.find((item) => item.id === open);
+    if (found) setOpened(found);
+  }, [items, open]);
+  const shown = open && opened?.id === open ? opened : undefined;
   // Git deploys of the last week, to mark alerts that followed a release.
   const deploys = useV8Query<DeployRun[]>((signal) => v8Api.call<{ runs: DeployRun[] }>("GET", `/api/v8/git-deploy/recent?since=${Math.floor(Date.now() / 1000) - 7 * 86400}`, undefined, { signal }).then((response) => response.runs ?? []), [refresh], { enabled: isAdmin, passSignal: true, dedupKey: "git-deploy-recent" });
 
@@ -223,10 +233,10 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
         {events.error && <div className="mb-3"><ErrorNotice error={events.error} onRetry={events.reload} compact /></div>}
         {items.length ? <div className="space-y-3">{grouped.map((grp) => <div key={grp.label || "flat"}>
           {grp.label && <p className="mb-1.5 text-xs font-medium text-muted-foreground">{grp.label} ({grp.list.length})</p>}
-          <ul className="divide-y rounded-xl border">{grp.list.map((event) => <li key={event.id} className="px-3 py-2.5" onContextMenu={(menuEvent) => openContextMenu(menuEvent, eventMenu(event, t, busy === event.id, hostName, { open: () => setOpen(event.id), act: (action) => void act(event, action), silence: (hours) => void silenceLike(event, hours), manageSilences: onSilences }), bilingualText(event.title))}>
+          <ul className="divide-y rounded-xl border">{grp.list.map((event) => <li key={event.id} className={cn("px-3 py-2.5", open === event.id && "bg-primary/5")} onContextMenu={(menuEvent) => openContextMenu(menuEvent, eventMenu(event, t, busy === event.id, hostName, { open: () => setOpen(event.id), act: (action) => void act(event, action), silence: (hours) => void silenceLike(event, hours), manageSilences: onSilences }), bilingualText(event.title))}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Checkbox checked={selected.includes(event.id)} onChange={(e) => toggleSelect(event.id, e.target.checked)} aria-label={t("alertVmLab.k288")} />
-            <PlainButton type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
+            <PlainButton type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(event.id)} aria-haspopup="dialog">
               <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx, t)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{t("alertVmLab.k289")}</Badge>}{(() => { const release = releaseBefore(event, deploys.data || []); return release ? <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400" title={`${release.appName || ""} ${release.commit || ""} ${release.message || ""} · ${formatTimestamp(new Date((release.finished || 0) * 1000).toISOString())}`}>{t("alertVmLab.k290")}</Badge> : null; })()}</div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? t("alertVmLab.k291", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {t("alertVmLab.k292")} {formatTimestamp(event.firstAt)} · {t("alertVmLab.k293")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${t("alertVmLab.k294")}: ${event.silenced}` : ""}</p>
             </PlainButton>
@@ -236,7 +246,23 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
               {event.state !== "resolved" && <Button size="sm" variant="ghost" onClick={() => void act(event, "close")} disabled={busy === event.id}><CheckCheck className="h-3.5 w-3.5" />{t("alertVmLab.k250")}</Button>}
             </div>
           </div>
-          {open === event.id && <div className="mt-2 space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
+        </li>)}</ul></div>)}</div> : events.loading ? <LoadingState /> : !events.error && <EmptyState title={state === "firing" ? t("alertVmLab.k312") : t("alertVmLab.k313")} />}
+        <Pager offset={offset} limit={pageSize} total={events.data?.total ?? 0} onChange={setOffset} />
+      </CardContent>
+    </Card>
+    <DetailDrawer
+      open={Boolean(shown)}
+      onClose={() => setOpen("")}
+      title={shown ? bilingualText(shown.title) : ""}
+      context={shown ? { type: "alert", id: shown.id, name: bilingualText(shown.title) } : undefined}
+      status={shown && <>{levelBadge(shown.level, tx)}{stateBadge(shown, tx)}</>}
+      subtitle={shown && `${sourceLabel(shown.source, tx)}${shown.hostId ? ` · ${hostName(shown.hostId)}` : ""}`}
+      actions={shown && <>
+        {shown.state === "firing" && !shown.ackAt && <Button size="sm" onClick={() => void act(shown, "ack")} disabled={busy === shown.id}><Check className="h-3.5 w-3.5" />{t("alertVmLab.k247")}</Button>}
+        {shown.state !== "resolved" && <Button size="sm" variant="outline" onClick={() => void act(shown, "close")} disabled={busy === shown.id}><CheckCheck className="h-3.5 w-3.5" />{t("alertVmLab.k250")}</Button>}
+      </>}
+    >
+      {shown && (({ event }) => <div className="space-y-3 text-sm">
             <pre className="whitespace-pre-wrap break-words font-sans text-sm">{event.text || "—"}</pre>
             {event.members && event.members.length > 0 && <ul className="space-y-1 rounded-md border bg-background p-2 text-xs" aria-label={t("alertVmLab.k296")}>
               {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{bilingualText(member.title)}</span>{member.hostId && <HostLink hostId={member.hostId} name={hostName(member.hostId)} className="text-primary" />}</li>)}
@@ -261,11 +287,8 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
               </>}
               <Button size="sm" variant="ghost" onClick={onSilences}>{t("alertVmLab.k251")}</Button>
             </div>
-          </div>}
-        </li>)}</ul></div>)}</div> : !events.loading && <p className="py-10 text-center text-sm text-muted-foreground">{state === "firing" ? t("alertVmLab.k312") : t("alertVmLab.k313")}</p>}
-        <Pager offset={offset} limit={pageSize} total={events.data?.total ?? 0} onChange={setOffset} />
-      </CardContent>
-    </Card>
+      </div>)({ event: shown })}
+    </DetailDrawer>
   </>;
 }
 
@@ -284,7 +307,7 @@ function EventTimeline({ event, tx, hostName }: { event: V8AlertCenterEvent; tx:
     const text = timeline.map((item) => `${formatTimestamp(item.at)} [${kindLabel(item.kind)}] ${item.title}${item.detail ? ` — ${item.detail.replace(/\s+/g, " ").slice(0, 300)}` : ""}`).join("\n");
     askAI({ prompt: askPrompts.postmortem(event.title, text), hostId: event.hostId || undefined });
   }
-  if (result.error) return <p className="text-xs text-destructive">{errorMessage(result.error, t)}</p>;
+  if (result.error) return <ErrorNotice error={result.error} onRetry={result.reload} compact />;
   if (!result.data) return <p className="text-xs text-muted-foreground">{t("alertVmLab.k318")}</p>;
   return (
     <div className="space-y-1.5 rounded-md border bg-background p-2.5">
@@ -331,7 +354,7 @@ export function LogClusters({ hostId, tx, hostName }: { hostId: string; tx: Tx; 
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">{result.loading ? t("alertVmLab.k327") : t("alertVmLab.k328", { n: result.data?.lines ?? 0, c: clusters.length })}</p>
         {clusters.length > 0 && <Button size="sm" variant="outline" onClick={analyse}>{t("alertVmLab.k329")}</Button>}
       </div>
-      {result.error && <p className="text-xs text-destructive">{errorMessage(result.error, t)}</p>}
+      {result.error && <ErrorNotice error={result.error} onRetry={result.reload} compact />}
       {result.data?.limited && <p className="text-xs text-amber-600 dark:text-amber-400">{t("alertVmLab.k330")}</p>}
       {!result.loading && !result.error && !result.data?.limited && clusters.length === 0 && <p className="text-xs text-muted-foreground">{t("alertVmLab.k331")}</p>}
       <ul className="max-h-80 space-y-1 overflow-y-auto text-xs">

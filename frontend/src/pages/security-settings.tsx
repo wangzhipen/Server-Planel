@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { securityApi, type SecurityPolicy } from "@/api/account";
@@ -42,7 +43,7 @@ export function SecuritySection() {
       })
       .catch((err) => setError(String((err as { message?: string })?.message || err)));
   }, []);
-  if (!policy) return error ? <p className="text-sm text-destructive">{error}</p> : <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  if (!policy) return error ? <p className="text-sm text-destructive">{error}</p> : <LoadingState />;
   const set = <K extends keyof SecurityPolicy>(key: K, value: SecurityPolicy[K]) => setPolicy((current) => (current ? { ...current, [key]: value } : current));
   async function save() {
     if (!policy) return;

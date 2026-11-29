@@ -1,4 +1,5 @@
 // Insights: unusual hosts and their outlook.
+import { EmptyState } from "@/components/ui/states";
 import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -37,7 +38,7 @@ export function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number
       </CardHeader>
       <CardContent>
         {result.error && <div className="mb-3"><ErrorNotice error={result.error} onRetry={result.reload} compact /></div>}
-        {!result.loading && !result.error && items.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有分析结果：面板启动约 2 分钟后第一次分析，需要已开启监控历史。", "No results yet: the first analysis runs about 2 minutes after the panel starts and needs monitoring history.")}</p>}
+        {!result.loading && !result.error && items.length === 0 && <EmptyState title={tx("还没有分析结果：面板启动约 2 分钟后第一次分析，需要已开启监控历史。", "No results yet: the first analysis runs about 2 minutes after the panel starts and needs monitoring history.")} className="py-6" />}
         <div className="divide-y">
           {items.map((item) => (
             <div key={item.hostId} className="flex flex-col gap-1.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">

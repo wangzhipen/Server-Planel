@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useState } from "react";
 import { statusText } from "@/i18n/status";
@@ -198,7 +199,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
                 <Button size="sm" variant="ghost" onClick={() => { onOpenChange(false); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: "/backups" } })); }}><ExternalLink className="h-4 w-4" />{tx("去备份中心恢复", "Restore in backup center")}</Button>
               </div>
             </div>
-            {artifacts === null ? <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : artifacts.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-center text-muted-foreground">{tx("还没有这个网站的备份", "No backups of this site yet")}</p> : (
+            {artifacts === null ? <LoadingState className="py-6" /> : artifacts.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-center text-muted-foreground">{tx("还没有这个网站的备份", "No backups of this site yet")}</p> : (
               <ul className="max-h-64 divide-y overflow-auto rounded-xl border">
                 {artifacts.slice(0, 30).map((item) => (
                   <li key={item.id} className="flex flex-wrap items-center gap-3 px-3 py-2">

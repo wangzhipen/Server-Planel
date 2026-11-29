@@ -1,6 +1,7 @@
 // Passkeys in Settings → My account (account plan A7): add, name and remove
 // them. Adding and removing ask for the password first (the identity check
 // opens on its own when the server asks for it).
+import { LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/passkeys";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Fingerprint, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
@@ -100,7 +101,7 @@ export function PasskeysCard() {
         <CardDescription>{t("passkeys.description")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {state.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+        {state.loading ? <LoadingState className="py-4" /> : (
           <>
             {blocked && <p role="note" className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">{blocked}</p>}
             {!state.signInAllowed && <p className="text-xs text-muted-foreground">{t("passkeys.secondOnly")}</p>}

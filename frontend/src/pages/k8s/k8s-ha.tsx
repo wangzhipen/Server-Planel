@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { hostDisplayName } from "@/lib/host-name";
 import { useState } from "react";
 
@@ -140,7 +141,7 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{localize("查看", "Show")}</Button>
         </div>
       ) : info.error ? (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{errorMessage(info.error, t)}</p>
+        <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
         <p className="text-xs text-muted-foreground">{localize("正在读取每台服务器的状态…", "Reading each server's state…")}</p>
       ) : !data.ha ? (
@@ -254,7 +255,7 @@ export function ClusterTuning({ cluster }: { cluster: K8sCluster }) {
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{localize("设置", "Set up")}</Button>
         </div>
       ) : info.error ? (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{errorMessage(info.error, t)}</p>
+        <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
         <p className="text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</p>
       ) : (
@@ -321,7 +322,7 @@ export function ClusterTeardown({ cluster }: { cluster: K8sCluster }) {
       {!open ? (
         <Button size="sm" variant="outline" className="border-destructive/40 text-destructive" onClick={() => setOpen(true)}>{localize("准备拆除", "Prepare")}</Button>
       ) : info.error ? (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{errorMessage(info.error, t)}</p>
+        <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
         <p className="text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</p>
       ) : (

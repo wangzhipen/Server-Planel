@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import { useState } from "react";
 import { RefreshCw, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
 
@@ -110,9 +111,7 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
         )}
 
         {report && report.items.length === 0 && (
-          <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">
-            {translate("k8s-availability.noHighAvailabilityRisks")}
-          </p>
+          <EmptyState title={translate("k8s-availability.noHighAvailabilityRisks")} className="py-6" />
         )}
 
         {report && report.items.length > 0 && (

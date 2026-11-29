@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LoadingState } from "@/components/ui/states";
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { CheckCircle2, Circle, Loader2, XCircle } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -259,7 +259,7 @@ export function TaskList({ cluster, kinds }: { cluster: K8sCluster; kinds?: stri
   const all = useV8Query(`k8s-tasks:${cluster.id}`, async (signal) => ((await v8Api.listK8sTasks(cluster.id, { signal })).tasks || []) as Task[], [cluster.id], { staleWhileRevalidate: true });
   const tasks = { data: all.data?.filter((task) => !kinds || kinds.includes(task.kind)) };
   const [open, setOpen] = useState<string | null>(null);
-  if (!tasks.data?.length) return <p className="py-6 text-center text-sm text-muted-foreground">{localize("还没有长任务（存储迁移等会出现在这里）", "No long tasks yet (storage migrations appear here)")}</p>;
+  if (!tasks.data?.length) return <EmptyState title={localize("还没有长任务（存储迁移等会出现在这里）", "No long tasks yet (storage migrations appear here)")} className="py-6" />;
   return (
     <ul className="space-y-2">
       {tasks.data.map((task) => {

@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 
 import { v8Api } from "@/api/v8";
@@ -64,7 +65,7 @@ export function ClusterApiAudit({ cluster }: { cluster: K8sCluster }) {
       ) : !open ? (
         <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{t("k8sApiAudit.check")}</Button>
       ) : info.error ? (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{errorMessage(info.error, t)}</p>
+        <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
         <p className="text-xs text-muted-foreground">{t("k8sApiAudit.loading")}</p>
       ) : (

@@ -22,6 +22,7 @@ import { invalidateAsyncCache } from "@/hooks/use-v8-query";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import { clusterProblem } from "@/pages/k8s/cluster-problem";
+import { cn } from "@/lib/utils";
 import { useK8sClusters, useSession } from "./k8s-data";
 import { CATEGORIES, age, clusterStatus, type K8sCluster } from "./k8s-format";
 import { K8sBackups } from "./k8s-backups";
@@ -32,7 +33,7 @@ import { ClusterApiAudit } from "./k8s-api-audit";
 import { ClusterExports } from "./k8s-exports";
 import { ClusterNodes } from "./k8s-nodes";
 import { ClusterUpgrade } from "./k8s-upgrade";
-import { K8sOverview } from "./k8s-overview";
+import { ClusterGlance, K8sOverview } from "./k8s-overview";
 import { K8sProjects } from "./k8s-projects";
 import { K8sResources } from "./k8s-resources";
 import { SectionPicker } from "./k8s-sections";
@@ -112,7 +113,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
           </div>
         </CardContent></Card>
       )}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className={cn("grid grid-cols-1 gap-3", list.length > 1 && "xl:grid-cols-2")}>
         {list.map((cluster) => {
           const status = clusterStatus(cluster);
           return (
@@ -130,6 +131,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
                   <span className="truncate rounded bg-muted px-1.5 py-0.5">{cluster.server}</span>
                 </div>
                 {cluster.message && cluster.status !== "online" && <ClusterProblemText message={cluster.message} className="line-clamp-2 text-xs text-destructive" />}
+                {cluster.status === "online" && <ClusterGlance cluster={cluster} />}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">{cluster.checkedAt ? localize("{age} 前检查", "checked {age} ago", { age: age(cluster.checkedAt) }) : ""}</span>
                   <div className="flex gap-1.5">

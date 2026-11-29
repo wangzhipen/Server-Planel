@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { hostDisplayName } from "@/lib/host-name";
 import { cn } from "@/lib/utils";
@@ -474,7 +475,7 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
         <Button size="sm" variant="outline" onClick={() => void exportGrafana()} title={tx("下载后可导入 Grafana，数据源选面板的 Prometheus", "Import into Grafana with the panel's Prometheus as the data source")}><Download className="h-3.5 w-3.5" />{tx("导出 Grafana", "Export for Grafana")}</Button>
       </div>
     </div>
-    {!hostId ? <p className="py-10 text-center text-sm text-muted-foreground">{tx("请先选择主机", "Choose a host")}</p>
+    {!hostId ? <EmptyState title={tx("请先选择主机", "Choose a host")} />
       : long ? <LongTermBoard hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} />
       : catalog.error ? <ErrorNotice error={catalog.error} onRetry={catalog.reload} />
       : probe.error && !probed ? <ErrorNotice error={probe.error} onRetry={probe.reload} />

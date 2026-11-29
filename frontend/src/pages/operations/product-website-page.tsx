@@ -1,9 +1,8 @@
 // Websites: creating, editing and removing nginx sites, with certificates.
 import { PageActions } from "@/components/page-shell";
 import { ErrorNotice } from "@/components/error-notice";
-import { useRemembered } from "@/lib/remembered";
-import { useEffect, useState } from "react";
-import { BarChart3, FolderOpen, Lock, Gauge, MoreHorizontal, Power, Radar, ScrollText, FileText, Loader2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Archive, BarChart3, FolderOpen, Lock, Gauge, MoreHorizontal, Power, Radar, ScrollText, Settings2, FileText, Loader2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { WebsiteAccessDialog, WebsiteStatsDialog } from "@/pages/website-access";
 import { v8Api, type V8HostOperationRequest } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
@@ -14,19 +13,22 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { SiteSpeedDialog, SiteTamperDialog } from "@/pages/security-site";
+import { DataTable } from "@/components/data-table";
+import { DetailDrawer, DetailFields } from "@/components/detail-drawer";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
 import { CertOverviewDialog } from "@/pages/website-ssl-extras";
 import { SiteSettingsDialog } from "@/pages/website-settings";
 import { SiteBackupDialog, ensureSiteBackup, removeSiteBackups } from "@/pages/website-backup";
 import "@/i18n/pages/site-delete";
-import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
+import { MenuItem, Popover } from "@/components/ui/popover";
 import { type ManagedSite, parseExistingSites, parseWebsiteList, websiteFailure } from "@/pages/operations/website-parsers";
-import { Busy, type JsonRecord, operationResponseSucceeded, Output, type ReadyProps, record, Shell } from "@/pages/operations/shared";
-import { Input } from "@/components/ui/input";
+import { type JsonRecord, operationResponseSucceeded, Output, type ReadyProps, record, Shell } from "@/pages/operations/shared";
 import { draftFor, SiteForm, type SiteDraft } from "@/pages/operations/site-form";
 import { BlueprintLaunch, type BlueprintSummary } from "@/pages/operations/blueprint-launch";
 import "@/i18n/pages/blueprints";
 import { onPanelNavigate, prefillFor } from "@/lib/panel-links";
+
+type SiteAction = { icon: ReactNode; label: string; title?: string; disabled?: boolean; destructive?: boolean; onSelect: () => void };
 
 export function ProductWebsitePage({
   hostId,
@@ -50,7 +52,7 @@ export function ProductWebsitePage({
   const [certTick, setCertTick] = useState(0);
   const [certOverview, setCertOverview] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [query, setQuery] = useRemembered("websites.query", "");
+  const [detailFile, setDetailFile] = useState("");
   // A link from the assistant (plan I2) opens the new-site form filled in;
   // the user checks it and saves it themselves.
   useEffect(() => {
@@ -80,8 +82,7 @@ export function ProductWebsitePage({
         // Windows hosts run sites on the Agent-managed nginx for Windows.
         const windowsHost = /windows/i.test(String((state.capabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? ""));
         const rootBase = windowsHost ? "C:/www/" : "/var/www/";
-        const needle = query.trim().toLowerCase();
-        const sites = listed.sites.filter((site) => !needle || `${site.domain} ${site.root} ${site.proxy}`.toLowerCase().includes(needle));
+        const detailSite = listed.sites.find((site) => site.file === detailFile);
         async function call(action: string, extra: JsonRecord) {
           const response = await v8Api.runHostOperation(state.hostId, "website", { area: "website", action, ...extra } as V8HostOperationRequest);
           const result = record(response.result);
@@ -166,6 +167,34 @@ export function ProductWebsitePage({
           }
         }
         const certFor = (site: ManagedSite) => certs.find((cert) => cert.domain === site.domain);
+        const siteState = (site: ManagedSite) => <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span>;
+        const siteTags = (site: ManagedSite) => <span className="flex flex-wrap gap-1">
+          <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : site.kind === "php" ? "PHP" : tx("静态网站", "Static site")}</Badge>
+          {site.authUser ? <Badge variant="outline">{tx("密码保护", "Password")}</Badge> : null}
+          {site.allow?.length ? <Badge variant="outline">{tx("IP 白名单", "Allowlist")}</Badge> : null}
+          {site.rateLimit ? <Badge variant="outline">{tx("限流 {n}/s", "Limit {n}/s", { n: site.rateLimit })}</Badge> : null}
+          {site.k8s ? <Badge variant="outline" title={tx("由 K8s 模块发布：{ref}", "Published by the K8s module: {ref}", { ref: site.k8s.split(" ")[1] || "" })}>{tx("来自 K8s", "From K8s")}</Badge> : null}
+        </span>;
+        const siteButtons = (site: ManagedSite) => <>
+          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? tx("这个站点由 K8s 模块管理，请在 K8s 的网络页修改", "Managed by the K8s module; change it on the K8s network page") : undefined}>{tx("编辑", "Edit")}</Button>
+          {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
+        </>;
+        // Everything else a site can do: the row's menu and the drawer's buttons.
+        const siteActions = (site: ManagedSite) => ([
+          state.hostId && !windowsHost && { icon: <Settings2 />, label: tx("设置", "Settings"), disabled: !site.enabled, title: !site.enabled ? tx("请先启用网站", "Enable the site first") : undefined, onSelect: () => setSettingsSite(site) },
+          state.hostId && !site.proxy && site.root && { icon: <Archive />, label: tx("备份", "Backup"), onSelect: () => setBackupSite(site) },
+          !site.proxy && state.hostId && { icon: <FolderOpen />, label: tx("打开网站目录", "Open site folder"), onSelect: () => { window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } })); } },
+          { icon: <FileText />, label: tx("查看配置文件", "View config"), onSelect: () => { void show(site, "config"); } },
+          { icon: <ScrollText />, label: tx("访问日志", "Access log"), onSelect: () => { void show(site, "access_logs"); } },
+          { icon: <ScrollText />, label: tx("错误日志", "Error log"), onSelect: () => { void show(site, "error_logs"); } },
+          state.hostId && !windowsHost && { icon: <BarChart3 />, label: tx("访问统计", "Traffic"), onSelect: () => { setStatsSite(site); } },
+          state.hostId && !windowsHost && !site.k8s && { icon: <Lock />, label: tx("访问控制", "Access control"), onSelect: () => { setAccessSite(site); } },
+          state.hostId && !windowsHost && { icon: <Gauge />, label: tx("测速与优化", "Speed and tuning"), onSelect: () => { setCare({ site, kind: "speed" }); } },
+          state.hostId && !windowsHost && { icon: <ShieldCheck />, label: tx("防篡改", "Tamper protection"), onSelect: () => { setCare({ site, kind: "tamper" }); } },
+          { icon: <Radar />, label: tx("添加拨测", "Add a probe"), onSelect: () => { const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); } },
+          { icon: <Power />, label: site.enabled ? tx("停用网站", "Disable site") : tx("启用网站", "Enable site"), onSelect: () => { setPending({ site, action: site.enabled ? "disable" : "enable" }); } },
+          !site.k8s && { icon: <Trash2 />, label: tx("删除网站", "Delete site"), destructive: true, onSelect: () => { setPending({ site, action: "delete" }); } },
+        ] as Array<SiteAction | false | undefined | "">).filter(Boolean) as SiteAction[];
         const nginxForeign = listed.nginx?.foreign;
         const nginxMissing = listed.nginx && !listed.nginx.installed;
         const nginxStopped = listed.nginx?.installed && listed.nginx.state !== "active";
@@ -188,64 +217,61 @@ export function ProductWebsitePage({
                     <CardDescription>{tx("共 {count} 个网站", "{count} sites", { count: listed.sites.length })}</CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索域名或目录", "Search domain or path")} className="h-9 w-48 rounded-lg border bg-background px-3 text-sm" />
                     <PageActions primary={<Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>}><Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>{!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{tx("证书总览", "All certificates")}</Button>}</PageActions>
                   </div>
                 </div>
               </CardHeader>
               <CardContent>
-                {state.error ? (
-                  <p className="text-sm text-destructive" role="alert">{errorMessage(state.error, t)}</p>
-                ) : state.busy && !listed.sites.length ? (
-                  <Busy />
-                ) : sites.length ? (
-                  <ul className="divide-y rounded-xl border">
-                    {sites.map((site) => (
-                      <li key={site.file} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
-                        <div className="min-w-0 flex-1 basis-56">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="truncate font-medium">{site.domain}</span>
-                            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span>
-                            <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : site.kind === "php" ? "PHP" : tx("静态网站", "Static site")}</Badge>
-                            {site.authUser ? <Badge variant="outline">{tx("密码保护", "Password")}</Badge> : null}
-                            {site.allow?.length ? <Badge variant="outline">{tx("IP 白名单", "Allowlist")}</Badge> : null}
-                            {site.rateLimit ? <Badge variant="outline">{tx("限流 {n}/s", "Limit {n}/s", { n: site.rateLimit })}</Badge> : null}
-                            {site.k8s ? <Badge variant="outline" title={tx("由 K8s 模块发布：{ref}", "Published by the K8s module: {ref}", { ref: site.k8s.split(" ")[1] || "" })}>{tx("来自 K8s", "From K8s")}</Badge> : null}
-                            <span className="num text-xs text-muted-foreground">:{site.port}</span>
-                            <SiteCertBadge cert={certFor(site)} />
-                          </div>
-                          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy ? `→ ${site.proxy}` : site.root || "—"}</p>
-                        </div>
-                        <div className="flex flex-wrap justify-end gap-1">
-                          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? tx("这个站点由 K8s 模块管理，请在 K8s 的网络页修改", "Managed by the K8s module; change it on the K8s network page") : undefined}>{tx("编辑", "Edit")}</Button>
-                          {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
-                          {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSettingsSite(site)} disabled={!site.enabled} title={!site.enabled ? tx("请先启用网站", "Enable the site first") : undefined}>{tx("设置", "Settings")}</Button> : null}
-                          {state.hostId && !site.proxy && site.root ? <Button size="sm" variant="ghost" onClick={() => setBackupSite(site)}>{tx("备份", "Backup")}</Button> : null}
+                <DataTable
+                  id="websites"
+                  rows={listed.sites}
+                  rowKey={(site) => site.file}
+                  loading={state.busy && !listed.sites.length}
+                  error={state.error || undefined}
+                  onRetry={() => void state.run("list")}
+                  emptyTitle={tx("还没有网站", "No sites yet")}
+                  emptyAction={!nginxMissing ? <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready}><Plus className="h-4 w-4" />{tx("创建第一个网站", "Create your first site")}</Button> : undefined}
+                  searchPlaceholder={tx("搜索域名或目录", "Search domain or path")}
+                  searchText={(site) => `${site.domain} ${site.root} ${site.proxy}`}
+                  onRowClick={(site) => setDetailFile(site.file)}
+                  activeKey={detailFile}
+                  exportName="websites"
+                  columns={[
+                    { key: "domain", header: t("siteDelete.colDomain"), required: true, width: 220, value: (site) => site.domain, cell: (site) => <span className="font-medium">{site.domain}</span> },
+                    { key: "state", header: t("common.status"), width: 100, value: (site) => site.enabled ? "1" : "0", csv: (site) => site.enabled ? "enabled" : "disabled", cell: siteState },
+                    { key: "kind", header: t("siteDelete.colKind"), width: 200, value: (site) => site.proxy ? "proxy" : site.kind || "static", cell: siteTags },
+                    { key: "target", header: t("siteDelete.colTarget"), width: 240, value: (site) => site.proxy || site.root, cell: (site) => <span className="block truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy ? `→ ${site.proxy}` : site.root || "—"}</span> },
+                    { key: "port", header: t("siteDelete.colPort"), width: 80, value: (site) => Number(site.port) || 0, cell: (site) => <span className="num text-xs text-muted-foreground">{site.port}</span> },
+                    { key: "cert", header: "HTTPS", width: 130, value: (site) => certFor(site)?.notAfter || "", cell: (site) => <SiteCertBadge cert={certFor(site)} /> },
+                    { key: "actions", header: t("core.actions"), required: true, align: "right", width: 260, cell: (site) => <span className="flex justify-end gap-1">
+                          {siteButtons(site)}
                           <Popover open={menuSite === site.file} onOpenChange={(open) => setMenuSite(open ? site.file : "")} trigger={<Button size="sm" variant="ghost" aria-label={tx("更多操作", "More actions")} onClick={() => setMenuSite(menuSite === site.file ? "" : site.file)}><MoreHorizontal className="h-4 w-4" /></Button>}>
-                            {!site.proxy && state.hostId && <MenuItem icon={<FolderOpen />} onSelect={() => { setMenuSite(""); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } })); }}>{tx("打开网站目录", "Open site folder")}</MenuItem>}
-                            <MenuItem icon={<FileText />} onSelect={() => { setMenuSite(""); void show(site, "config"); }}>{tx("查看配置文件", "View config")}</MenuItem>
-                            <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "access_logs"); }}>{tx("访问日志", "Access log")}</MenuItem>
-                            <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "error_logs"); }}>{tx("错误日志", "Error log")}</MenuItem>
-                            {state.hostId && !windowsHost && <MenuItem icon={<BarChart3 />} onSelect={() => { setMenuSite(""); setStatsSite(site); }}>{tx("访问统计", "Traffic")}</MenuItem>}
-                            {state.hostId && !windowsHost && !site.k8s && <MenuItem icon={<Lock />} onSelect={() => { setMenuSite(""); setAccessSite(site); }}>{tx("访问控制", "Access control")}</MenuItem>}
-                            <MenuSeparator />
-                            {state.hostId && !windowsHost && <MenuItem icon={<Gauge />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "speed" }); }}>{tx("测速与优化", "Speed and tuning")}</MenuItem>}
-                            {state.hostId && !windowsHost && <MenuItem icon={<ShieldCheck />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "tamper" }); }}>{tx("防篡改", "Tamper protection")}</MenuItem>}
-                            <MenuItem icon={<Radar />} onSelect={() => { setMenuSite(""); const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("添加拨测", "Add a probe")}</MenuItem>
-                            <MenuSeparator />
-                            <MenuItem icon={<Power />} onSelect={() => { setMenuSite(""); setPending({ site, action: site.enabled ? "disable" : "enable" }); }}>{site.enabled ? tx("停用网站", "Disable site") : tx("启用网站", "Enable site")}</MenuItem>
-                            {!site.k8s && <MenuItem icon={<Trash2 />} destructive onSelect={() => { setMenuSite(""); setPending({ site, action: "delete" }); }}>{tx("删除网站", "Delete site")}</MenuItem>}
+                            {siteActions(site).map((action) => <MenuItem key={action.label} icon={action.icon} destructive={action.destructive} disabled={action.disabled} onSelect={() => { setMenuSite(""); action.onSelect(); }}>{action.label}</MenuItem>)}
                           </Popover>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
-                    <p>{listed.sites.length ? tx("没有匹配的网站", "No matching sites") : tx("还没有网站", "No sites yet")}</p>
-                    {!listed.sites.length && !nginxMissing && <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready}><Plus className="h-4 w-4" />{tx("创建第一个网站", "Create your first site")}</Button>}
+                    </span> },
+                  ]}
+                />
+                {detailSite && (({ site }: { site: ManagedSite }) => <DetailDrawer
+                  open
+                  onClose={() => setDetailFile("")}
+                  title={site.domain}
+                  context={{ type: "website", id: site.domain, name: site.domain }}
+                  status={<SiteCertBadge cert={certFor(site)} />}
+                  subtitle={siteState(site)}
+                  actions={<>
+                    {siteButtons(site)}
+                    {siteActions(site).map((action) => <Button key={action.label} size="sm" variant="outline" className={action.destructive ? "text-destructive" : undefined} disabled={action.disabled} title={action.title} onClick={action.onSelect}>{action.label}</Button>)}
+                  </>}
+                >
+                  <div className="space-y-4">
+                    <DetailFields items={[
+                      [t("siteDelete.colTarget"), <span key="target" className="break-all font-mono text-xs">{site.proxy ? `→ ${site.proxy}` : site.root || "—"}</span>],
+                      [t("siteDelete.colPort"), site.port],
+                      [t("siteDelete.colKind"), siteTags(site)],
+                      [t("siteDelete.colFile"), <span key="file" className="break-all font-mono text-xs">{site.file}</span>],
+                    ]} />
                   </div>
-                )}
+                </DetailDrawer>)({ site: detailSite })}
                 {state.lastAction === "list" && (() => {
                   const existing = parseExistingSites(state.output);
                   if (!existing.length) return null;

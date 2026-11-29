@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { uiLocale } from "@/lib/formatters";
 import { useEffect, useState } from "react";
@@ -66,7 +67,7 @@ export function ResourceMonitor({ hostId }: { hostId: string }) {
         <Button size="sm" variant="outline" className="ml-auto" onClick={() => setPaused((value) => !value)}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}{paused ? tx("继续", "Resume") : tx("暂停", "Pause")}</Button>
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {!data ? (error ? null : <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />) : <>
+      {!data ? (error ? null : <LoadingState />) : <>
         {data.hints.length ? <div className="space-y-1 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm">{data.hints.map((hint) => <p key={hint}>{hint}</p>)}</div> : null}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <Card><CardContent className="space-y-2 pt-5"><div className="flex justify-between text-sm"><span>CPU</span><span className="font-medium">{data.cpu}%</span></div><Bar value={data.cpu} /><p className="text-xs text-muted-foreground">{tx("IO 等待", "IO wait")} {data.iowait}% · {tx("负载", "Load")} {data.load.join(" / ")} · {data.cores.length} {tx("核", "cores")}</p></CardContent></Card>

@@ -1,9 +1,9 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import "@/i18n/pages/alert-silence";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { spanText } from "@/pages/alert-postmortem";
@@ -37,7 +37,7 @@ export function AlertStats({ refresh, hostName }: { refresh: number; hostName: (
       </div>
     </CardHeader>
     <CardContent className="space-y-4">
-      {result.error && <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>}
+      {result.error && <ErrorNotice error={result.error} onRetry={result.reload} compact />}
       {!stats ? !result.error && <div className="h-40 animate-pulse rounded-lg bg-muted/40" /> : <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {tile(tx("告警总数", "Alerts"), String(stats.total))}

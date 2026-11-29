@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
@@ -98,8 +99,8 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
       </CardHeader>
       <CardContent>
         {projects.error ? <ErrorNotice error={projects.error} onRetry={projects.reload} compact />
-          : projects.loading && !list.length ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />
-          : !list.length ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("这台服务器上还没有 Compose 项目", "No Compose projects on this server yet")}</p>
+          : projects.loading && !list.length ? <LoadingState className="py-6" />
+          : !list.length ? <EmptyState title={tx("这台服务器上还没有 Compose 项目", "No Compose projects on this server yet")} className="py-6" />
           : <div className="divide-y rounded-lg border">
             {list.map((project) => {
               const running = /running/i.test(project.status);

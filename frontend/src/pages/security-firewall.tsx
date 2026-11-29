@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { AIFillButton } from "@/components/ai-entry/lazy";
@@ -5,7 +6,7 @@ import { parseFirewallLines } from "@/lib/ai-fill";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { errorMessage } from "@/errors";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -125,7 +126,7 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
     <Card>
       <CardHeader className="pb-3"><CardTitle className="text-base">{tx("防火墙与端口暴露", "Firewall and exposed ports")}</CardTitle><CardDescription>{tx("主机防火墙规则与正在监听的端口（ss）；不含云安全组", "Host firewall rules and listening sockets (ss); cloud security groups are not included")}</CardDescription></CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? <>
+        {report.loading && !data ? <LoadingState className="py-4" /> : data ? <>
           <p className="text-xs text-muted-foreground">{tx("检查时间", "Checked")} {formatTimestamp(report.data?.createdAt)} · {data.note}</p>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant={data.managed ? "outline" : "warning"}>{backend}</Badge>

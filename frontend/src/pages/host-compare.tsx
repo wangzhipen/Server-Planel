@@ -1,5 +1,7 @@
 // One host compared with another (O3): what only one has, what differs,
 // and a confirmed plan that brings this host in line with the other.
+import { ErrorNotice } from "@/components/error-notice";
+import { EmptyState } from "@/components/ui/states";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -81,7 +83,7 @@ export function HostComparePanel({ hostId, isAdmin, categoryName }: { hostId: st
           {others.map((host) => <option key={host.id} value={host.id}>{host.name || host.id}</option>)}
         </Select>
       </label>
-      {!other ? null : compare.error ? <p className="text-sm text-destructive">{errorMessage(compare.error, t)}</p> : compare.loading && !result ? <div className="h-24 animate-pulse rounded-lg bg-muted/60" /> : result ? (
+      {!other ? null : compare.error ? <ErrorNotice error={compare.error} onRetry={compare.reload} compact /> : compare.loading && !result ? <div className="h-24 animate-pulse rounded-lg bg-muted/60" /> : result ? (
         <HostDifferences result={result} categoryName={categoryName} chosen={chosen} onChosen={setChosen} selectable={isAdmin && !plan} />
       ) : null}
       {isAdmin && result && result.alignable > 0 && !plan && (
@@ -109,7 +111,7 @@ export function HostDifferences({ result, categoryName, chosen, onChosen, select
     <>
       {!result.fingerprint && <p role="note" className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{t("changes.oldAgent")}</p>}
       {result.crossDistro && <p role="note" className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{t("changes.crossDistro")}</p>}
-      {!rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">{t("changes.noHostDifference")}</p> : (
+      {!rows.length ? <EmptyState title={t("changes.noHostDifference")} className="py-6" /> : (
         <ul className="divide-y divide-border/60 text-sm">
           {rows.map((row) => (
             <li key={identity(row)} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">

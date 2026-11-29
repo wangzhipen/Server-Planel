@@ -1,4 +1,5 @@
 // Image registries the cluster pulls from.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -33,7 +34,7 @@ export function RegistryList({ cluster, readOnly }: { cluster: K8sCluster; readO
         <p className="text-sm text-muted-foreground">{localize("私有镜像仓库的登录凭据。创建应用时可以直接选择；密码只写入集群，不会再显示。", "Logins for private registries, selectable in the create wizard. Passwords are only written to the cluster and never shown again.")}</p>
         {!readOnly && <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}><Plus className="h-4 w-4" />{localize("添加凭据", "Add credentials")}</Button>}
       </div>
-      {!registries.data ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p> : grouped.size === 0 ? <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">{localize("还没有镜像仓库凭据", "No registry credentials yet")}</p> : (
+      {!registries.data ? <LoadingState label={localize("加载中…", "Loading…")} className="py-6" /> : grouped.size === 0 ? <EmptyState title={localize("还没有镜像仓库凭据", "No registry credentials yet")} className="py-6" /> : (
         <ul className="divide-y rounded-lg border">
           {[...grouped.entries()].map(([name, items]) => (
             <li key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm">

@@ -1,4 +1,5 @@
 // Backing up the panel's own data.
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { appPath } from "@/app/routes";
 import { useEffect, useState } from "react";
@@ -51,7 +52,7 @@ export function PanelBackupCard() {
       </CardHeader>
       <CardContent className="space-y-4">
         {failed && <p className="text-sm text-destructive">{failed}</p>}
-        {!state && !failed && <Loader2 className="mx-auto h-5 w-5 animate-spin" />}
+        {!state && !failed && <LoadingState className="py-4" />}
         {state && <>
           {!state.scheduled && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{tx("本机还没有安装每日备份服务，升级面板后会自动安装。", "The daily backup service is not installed here yet; the next panel upgrade installs it.")}</p>}
           {state.last && <p className={`text-sm ${state.last.ok ? "text-muted-foreground" : "text-destructive"}`}>

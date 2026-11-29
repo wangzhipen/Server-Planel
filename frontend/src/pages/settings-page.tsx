@@ -1,4 +1,5 @@
 // Settings: the sections and their navigation.
+import { ErrorNotice } from "@/components/error-notice";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { openAppPath } from "@/lib/app-navigate";
 import "@/i18n/pages/about-version";
@@ -23,7 +24,7 @@ import { capabilityCategoryLabel, capabilityEntries, capabilityStateLabel } from
 import { appPath } from "@/app/routes";
 import { PageHeader } from "@/components/page-header";
 import { compareRuntimeContract, getRuntimeManifest } from "@/api/runtime";
-import { ErrorCard, type JsonRecord, Loading, useV8Hosts } from "@/pages/host-workspace/shared";
+import { type JsonRecord, Loading, useV8Hosts } from "@/pages/host-workspace/shared";
 import { SettingsField, SettingsFieldsCard, SettingsInfoItem } from "@/pages/settings-fields";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -319,7 +320,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         description={currentSection === "account" ? tx("个人资料、密码、两步验证和登录设备。", "Profile, password, two-factor authentication and signed-in devices.") : currentSection === "terminal" ? tx("Web 终端的字体、配色、光标、滚动缓冲和复制粘贴行为。", "Font, colours, cursor, scrollback and copy/paste of the web terminal.") : currentSection === "system" ? tx("对外地址、Relay、端口映射范围、更新检查和配置导入导出。", "Public address, Relay, port-mapping range, update check and configuration import/export.") : t(`settings.sectionDescriptions.${currentSection}`)}
       />
       <ModuleTabs label={t("settings.navigation")} value={currentSection} onValueChange={(key) => openAppPath(appPath(`/settings/${key}`))} items={settingsSections.map((item) => ({ value: item.key, label: item.label }))} />
-      {settings.error && currentSection !== "account" && currentSection !== "security" && <ErrorCard error={settings.error} />}
+      {settings.error && currentSection !== "account" && currentSection !== "security" && <ErrorNotice error={settings.error} onRetry={settings.reload} />}
       {currentSection === "account" && <AccountSection />}
       {currentSection === "general" && <Card>
         <CardHeader>
@@ -475,7 +476,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           {features.loading ? (
             <Loading />
           ) : features.error ? (
-            <ErrorCard error={features.error} />
+            <ErrorNotice error={features.error} onRetry={features.reload} />
           ) : (
             <div className="space-y-6">
               {[...capabilityGroups.entries()].map(([category, entries]) => (

@@ -1,3 +1,5 @@
+import { ErrorNotice } from "@/components/error-notice";
+import { LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/autonomy";
 import { useEffect, useState } from "react";
 import { BellRing, ChevronRight, Link2, Loader2, Moon, Save, Send, ShieldCheck, Sparkles, Sunrise, Siren } from "lucide-react";
@@ -169,8 +171,8 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
     if (result.data?.settings && !draft) setDraft({ ...result.data.settings, panelUrl: result.data.settings.panelUrl || result.data.suggestedPanelUrl || "" });
   }, [result.data, draft]);
   const templates = result.data?.templates || [];
-  if (result.error) return <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>;
-  if (!draft) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  if (result.error) return <ErrorNotice error={result.error} onRetry={result.reload} compact />;
+  if (!draft) return <LoadingState />;
   const set = (change: (value: Settings) => Settings) => setDraft((value) => value ? change(structuredClone(value)) : value);
   const autoCount = Object.values(draft.autonomy.actions).filter((value) => value === "auto").length;
   const dryCount = Object.values(draft.autonomy.actions).filter((value) => value === "dryrun").length;

@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArchiveRestore, ArrowLeft, ArrowRight, Bell, CheckCircle2, Circle, KeyRound, Loader2, LockKeyhole, PlugZap, RefreshCw, Server } from "lucide-react";
 import { accountApi, type AccountProfile, type PasswordRules } from "@/api/account";
@@ -253,7 +254,7 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
             {steps[step].icon}
             <h2 className="font-medium">{step + 1}. {steps[step].title}</h2>
           </div>
-          {!facts ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : (
+          {!facts ? <LoadingState className="py-6" /> : (
             <p role="status" className={cn("rounded-lg border p-3 text-sm", statuses[step].done ? "border-success/30 bg-success/10" : "border-warning/30 bg-warning/10")}>
               {statuses[step].summary}
             </p>

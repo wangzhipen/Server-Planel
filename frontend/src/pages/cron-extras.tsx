@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { uiLocale } from "@/lib/formatters";
@@ -40,8 +41,8 @@ export function CronHistory({ hostId, scope, name }: { hostId: string; scope: Sc
     return () => { alive = false; };
   }, [hostId, scope, name]);
   if (error) return <p className="text-sm text-destructive">{errorMessage(error, t)}</p>;
-  if (!runs) return <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>;
-  if (!runs.length) return <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有执行记录", "No runs yet")}</p>;
+  if (!runs) return <LoadingState className="py-8" />;
+  if (!runs.length) return <EmptyState title={tx("还没有执行记录", "No runs yet")} className="py-6" />;
   const stats = runStats(runs);
   const recent = runs.slice(-80);
   const top = Math.max(1, ...recent.map((run) => run.seconds ?? 0));

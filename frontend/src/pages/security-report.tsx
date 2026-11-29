@@ -1,7 +1,8 @@
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Download } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -78,7 +79,7 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
         {data ? <span className="text-xs text-muted-foreground">{formatTimestamp(data.from)} — {formatTimestamp(data.to)}</span> : null}
         <Button size="sm" variant="outline" className="ml-auto" onClick={download} disabled={!data}><Download className="h-4 w-4" />{tx("下载报告（HTML，可打印为 PDF）", "Download (HTML, printable to PDF)")}</Button>
       </div>
-      {report.loading && !data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : report.error ? <ErrorNotice error={report.error} onRetry={report.reload} compact /> : data ? <>
+      {report.loading && !data ? <LoadingState /> : report.error ? <ErrorNotice error={report.error} onRetry={report.reload} compact /> : data ? <>
         <div className="grid gap-4 md:grid-cols-4">
           <Stat label={tx("安全评分", "Security score")} value={String(data.score)} tone={data.score >= 90 ? "text-success" : data.score >= 70 ? "text-warning" : "text-destructive"} />
           <Stat label={tx("本期新发现", "New in period")} value={String(data.new)} hint={counts(data.newSeverity)} />

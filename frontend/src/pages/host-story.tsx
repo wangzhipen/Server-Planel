@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Boxes, CheckCircle2, ChevronRight, Container, Globe, History, Loader2, Radar, RefreshCw, ServerCog, Wrench, Hammer, Package, Rocket } from "lucide-react";
@@ -48,9 +49,9 @@ export function HostTimeline({ hostId, hostName, onNavigate }: { hostId: string;
         ) : null)}
         {items.length > 0 && <AskAIButton className="ml-auto" hostId={hostId} label={tx("让 AI 解释这段时间", "Ask AI what happened")} prompt={prompt} />}
       </div>
-      {result.loading && !result.data ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+      {result.loading && !result.data ? <LoadingState className="py-8" />
         : result.error ? <ErrorNotice error={result.error} onRetry={result.reload} compact />
-        : shown.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{tx("这段时间这台主机很安静：没有告警、处置或变更。", "Nothing happened on this host in this range: no alerts, fixes or changes.")}</p>
+        : shown.length === 0 ? <EmptyState title={tx("这段时间这台主机很安静：没有告警、处置或变更。", "Nothing happened on this host in this range: no alerts, fixes or changes.")} className="py-8" />
         : (
           <ol className="relative space-y-0 border-l pl-5">
             {shown.map((item, index) => <TimelineRow key={`${item.kind}-${item.id || ""}-${item.at}-${index}`} item={item} onNavigate={onNavigate} />)}
@@ -131,7 +132,7 @@ function useLiveImpact(hostId: string, enabled: boolean, round: number) {
  * (on an alert) shows only what the panel already knows; the full one also
  * reads the host's websites and containers. */
 export function HostImpact({ hostId, onNavigate, compact }: { hostId: string; onNavigate: (path: string) => void; compact?: boolean }) {
-  const { tx, t } = useI18n();
+  const { tx } = useI18n();
   const [round, setRound] = useState(0);
   const result = useV8Query<{ items?: ImpactItem[] }>((signal) => v8Api.call("GET", `/api/v8/alert-center/hosts/${encodeURIComponent(hostId)}/impact`, undefined, { signal }), [hostId, round], { passSignal: true, staleWhileRevalidate: true, dedupKey: `host-impact-${hostId}-${round}` });
   const live = useLiveImpact(hostId, !compact, round);
@@ -164,9 +165,9 @@ export function HostImpact({ hostId, onNavigate, compact }: { hostId: string; on
         {reading ? <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("正在读取主机上的网站和容器…", "Reading the host's sites and containers…")}</span>
           : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setRound((value) => value + 1)}><RefreshCw className="h-3.5 w-3.5" />{tx("重新盘点", "Check again")}</Button>}
       </div>
-      {result.error && <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>}
+      {result.error && <ErrorNotice error={result.error} onRetry={result.reload} compact />}
       {!reading && !items.length ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">{tx("没有发现依赖这台主机的网站、集群、应用或容器。", "Nothing found that depends on this host: no site, cluster, app or container.")}</p>
+        <EmptyState title={tx("没有发现依赖这台主机的网站、集群、应用或容器。", "Nothing found that depends on this host: no site, cluster, app or container.")} className="py-8" />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {kinds.map((kind) => {

@@ -31,7 +31,9 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { TASK_SOURCES, taskDuration, taskSourceLabel, taskTitle } from "@/pages/task-format";
 import { ErrorNotice } from "@/components/error-notice";
-import { EmptyState, LoadingState } from "@/components/ui/states";
+import { QueryState } from "@/components/ui/states";
+import { DataTable } from "@/components/data-table";
+import { DetailDrawer } from "@/components/detail-drawer";
 import { FailureReasonCard } from "@/components/failure-reason";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -368,24 +370,9 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
   }
 
   // Bulk selection & actions
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const selectAllVisible = () => {
-    setSelectedIds(new Set(list.map((item) => String(item.id || "")).filter(Boolean)));
-  };
-
-  async function runBulk(action: "cancel" | "retry" | "delete") {
-    const ids = Array.from(selectedIds);
+  async function runBulk(action: "cancel" | "retry" | "delete", ids: string[], clear: () => void) {
     if (!ids.length || bulkBusy) return;
     setBulkBusy(true);
     try {
@@ -409,7 +396,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
       if (action === "delete" && selectedId && res.succeeded?.includes(selectedId)) {
         selectTask("");
       }
-      setSelectedIds(new Set());
+      clear();
       reloadAll();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
@@ -874,7 +861,6 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
 
       {!compact && <AIRunsCard hostName={(id) => (id ? hostNames.get(id) : undefined)} />}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_1.25fr]">
         <Card>
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -959,148 +945,63 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                 </PlainButton>
               ))}
             </div>
-            {selectedIds.size > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
-                <span className="font-medium">{t("tasks.selectedCount", { n: selectedIds.size })}</span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => void runBulk("cancel")}>
-                    {t("tasks.bulkCancel")}
-                  </Button>
-                  <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => void runBulk("retry")}>
-                    {t("tasks.bulkRetry")}
-                  </Button>
-                  <Button size="sm" variant="destructive" disabled={bulkBusy} onClick={() => void runBulk("delete")}>
-                    {t("tasks.bulkDelete")}
-                  </Button>
-                  <PlainButton
-                    type="button"
-                    className="px-2 text-muted-foreground hover:text-foreground"
-                    onClick={() => setSelectedIds(new Set())}
-                  >
-                    {t("tasks.clearSelection")}
-                  </PlainButton>
-                </div>
-              </div>
-            )}
           </CardHeader>
           <CardContent>
-            {tasks.loading && !list.length ? (
-              <LoadingState />
-            ) : tasks.error ? (
-              <ErrorNotice error={tasks.error} onRetry={tasks.reload} />
-            ) : !list.length ? (
-              <EmptyState
-                title={query || status || source || hostFilter || since ? t("tasks.noMatch") : t("tasks.emptyTitle")}
-                hint={t("tasks.emptyHint")}
-              />
-            ) : (
-              <div>
-                <div className="mb-1 flex items-center justify-between px-2 text-xs text-muted-foreground">
-                  <PlainButton type="button" className="hover:text-foreground" onClick={selectAllVisible}>
-                    {t("tasks.selectAll")}
-                  </PlainButton>
-                  <span>{total}</span>
-                </div>
-                <div className="divide-y">
-                  {list.map((item, index) => {
-                    const id = value(item, "id");
-                    const itemStatus = value(item, "status");
-                    const host = hostNames.get(String(item.hostId));
-                    const attempt = Number(item.attempt || 1);
-                    const checked = id !== "—" && selectedIds.has(id);
-                    return (
-                      <div
-                        key={id === "—" ? index : id}
-                        className={`flex items-start gap-2 px-2 py-2.5 text-sm hover:bg-muted/50 ${
-                          id === selectedId ? "bg-muted/60" : ""
-                        }`}
-                      >
-                        {id !== "—" && (
-                          <PlainButton
-                            type="button"
-                            role="checkbox"
-                            aria-checked={checked}
-                            aria-label={taskTitle(value(item, "name", "id"))}
-                            onClick={() => toggleSelect(id)}
-                            className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                              checked
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-input bg-background hover:bg-muted"
-                            }`}
-                          >
-                            {checked && <CheckCircle2 className="h-3 w-3" />}
-                          </PlainButton>
-                        )}
-                        <PlainButton
-                          type="button"
-                          className="flex min-w-0 flex-1 items-start gap-2 text-left"
-                          onClick={() => id !== "—" && selectTask(id)}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <p className="truncate font-medium" title={value(item, "name")}>
-                                {taskTitle(value(item, "name", "id"))}
-                              </p>
-                              {attempt > 1 && (
-                                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-                                  #{attempt}
-                                </span>
-                              )}
-                            </div>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {[
-                                host,
-                                taskSourceLabel(value(item, "source")),
-                                formatTimestamp(item.createdAt),
-                              ]
-                                .filter((part) => part && part !== "—")
-                                .join(" · ")}
-                            </p>
-                          </div>
-                          <Badge variant={variant(itemStatus)}>{statusLabel(itemStatus, t)}</Badge>
-                        </PlainButton>
-                      </div>
-                    );
-                  })}
-                  {total > list.length && (
-                    <div className="pt-3 text-center">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={tasks.loading}
-                        onClick={() => setLimit((current) => current + 50)}
-                      >
-                        {tasks.loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                        {t("tasks.loadMore", { n: total })}
-                      </Button>
-                    </div>
-                  )}
-                </div>
+            <DataTable
+              id="tasks"
+              rows={list}
+              rowKey={(item) => value(item, "id")}
+              loading={tasks.loading && !list.length}
+              error={list.length ? undefined : tasks.error}
+              onRetry={tasks.reload}
+              emptyTitle={query || status || source || hostFilter || since ? t("tasks.noMatch") : t("tasks.emptyTitle")}
+              emptyHint={t("tasks.emptyHint")}
+              searchable={false}
+              paged={false}
+              onRowClick={(item) => selectTask(value(item, "id"))}
+              activeKey={selectedId}
+              bulkActions={(chosen, clear) => {
+                const ids = chosen.map((item) => String(item.id || "")).filter(Boolean);
+                return <>
+                  <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => void runBulk("cancel", ids, clear)}>{t("tasks.bulkCancel")}</Button>
+                  <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => void runBulk("retry", ids, clear)}>{t("tasks.bulkRetry")}</Button>
+                  <Button size="sm" variant="destructive" disabled={bulkBusy} onClick={() => void runBulk("delete", ids, clear)}>{t("tasks.bulkDelete")}</Button>
+                </>;
+              }}
+              columns={[
+                { key: "name", header: t("core.task"), required: true, width: 320, value: (item) => taskTitle(value(item, "name", "id")), cell: (item) => {
+                  const attempt = Number(item.attempt || 1);
+                  return <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate font-medium" title={value(item, "name")}>{taskTitle(value(item, "name", "id"))}</span>
+                    {attempt > 1 && <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">#{attempt}</span>}
+                  </span>;
+                } },
+                { key: "status", header: t("common.status"), width: 110, value: (item) => value(item, "status"), cell: (item) => <Badge variant={variant(value(item, "status"))}>{statusLabel(value(item, "status"), t)}</Badge> },
+                { key: "host", header: t("tasks.host"), width: 160, value: (item) => hostNames.get(String(item.hostId)) || "", cell: (item) => hostNames.get(String(item.hostId)) || <span className="text-muted-foreground">{item.hostId ? "—" : t("tasks.panel")}</span> },
+                { key: "source", header: t("tasks.category"), width: 130, value: (item) => taskSourceLabel(value(item, "source")), cell: (item) => <span className="text-muted-foreground">{taskSourceLabel(value(item, "source"))}</span> },
+                { key: "duration", header: t("tasks.duration"), width: 100, cell: (item) => <span className="tabular-nums text-muted-foreground">{taskDuration(item.startedAt, item.finishedAt) || "—"}</span> },
+                { key: "created", header: t("tasks.created"), width: 170, value: (item) => String(item.createdAt || ""), cell: (item) => <span className="whitespace-nowrap text-muted-foreground">{formatTimestamp(item.createdAt)}</span> },
+              ]}
+            />
+            {total > list.length && (
+              <div className="pt-3 text-center">
+                <Button size="sm" variant="outline" disabled={tasks.loading} onClick={() => setLimit((current) => current + 50)}>
+                  {tasks.loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {t("tasks.loadMore", { n: total })}
+                </Button>
               </div>
             )}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <CardTitle className="truncate">
-                  {task ? taskTitle(value(task, "name", "id")) : t("tasks.detailsTitle")}
-                </CardTitle>
-                {task && (
-                  <CardDescription className="mt-0.5 flex flex-wrap items-center gap-2">
-                    <span>{statusLabel(taskStatus, t)}</span>
-                    {value(task, "progress") !== "—" && taskIsActive(taskStatus) && (
-                      <span>· {value(task, "progress")}%</span>
-                    )}
-                    {taskDuration(task.startedAt, task.finishedAt) && (
-                      <span>· {taskDuration(task.startedAt, task.finishedAt)}</span>
-                    )}
-                  </CardDescription>
-                )}
-              </div>
-              <div className="flex flex-wrap shrink-0 gap-1.5">
+      <DetailDrawer
+        open={Boolean(selectedId)}
+        onClose={() => selectTask("")}
+        title={task ? taskTitle(value(task, "name", "id")) : t("tasks.detailsTitle")}
+        context={task ? { type: "task", id: selectedId, name: taskTitle(value(task, "name", "id")) } : undefined}
+        status={task && <Badge variant={variant(taskStatus)}>{statusLabel(taskStatus, t)}</Badge>}
+        subtitle={task && (taskDuration(task.startedAt, task.finishedAt) || undefined)}
+        actions={task && <>
                 {task && taskStatus === "running" && (
                   <Button
                     size="sm"
@@ -1178,21 +1079,17 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                       }
                     />
                   )}
-              </div>
-            </div>
+        </>}
+      >
+        {selectedId && (
+          <QueryState loading={detail.loading} error={detail.error} onRetry={detail.reload} empty={!task}>
+            {task && <div className="space-y-4">
             {task && (taskIsActive(taskStatus) || Number(task.progress || 0) > 0) && (
               <div className="mt-2 flex items-center gap-2">
                 <Progress value={Math.max(0, Math.min(100, Number(task.progress || 0)))} className="h-1.5 flex-1" />
                 <span className="text-xs tabular-nums text-muted-foreground">{Number(task.progress || 0)}%</span>
               </div>
             )}
-          </CardHeader>
-          <CardContent>
-            {detail.loading && !task ? (
-              <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
-            ) : detail.error ? (
-              <ErrorNotice error={detail.error} onRetry={detail.reload} />
-            ) : selectedId && task ? (
               <div className="space-y-4">
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                   <div>
@@ -1501,12 +1398,10 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                   )}
                 </details>
               </div>
-            ) : (
-              <p className="py-10 text-center text-sm text-muted-foreground">{t("tasks.pickTask")}</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+            </div>}
+          </QueryState>
+        )}
+      </DetailDrawer>
     </div>
   );
 }

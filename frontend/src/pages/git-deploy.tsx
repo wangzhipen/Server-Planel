@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useRef, useState } from "react";
 import { GitBranch, History, KeyRound, Loader2, Pencil, Play, Plus, RotateCcw, Save, Trash2, Undo2, Webhook } from "lucide-react";
@@ -136,7 +137,7 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
       </CardHeader>
       <CardContent className="space-y-2">
         {apps.loading && !apps.data && <p className="text-sm text-muted-foreground"><Loader2 className="mr-1 inline h-4 w-4 animate-spin" />{t("common.loading")}</p>}
-        {apps.error && <p className="text-sm text-destructive">{errorMessage(apps.error, t)}</p>}
+        {apps.error && <ErrorNotice error={apps.error} onRetry={apps.reload} compact />}
         {apps.data?.length === 0 && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{tx("还没有应用。添加仓库地址、部署目录和部署命令即可开始。主机需要能访问仓库（公开仓库，或在主机上配置好 SSH 密钥/凭据）。", "No apps yet. Add a repository, a deploy directory and a deploy command to start. The host must reach the repository (public, or with an SSH key or credentials set up on the host).")}</p>}
         {apps.data?.map((app) => (
           <div key={app.id} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center">
@@ -318,7 +319,7 @@ function RunsDialog({ app, message, onClose }: { app: DeployApp; message: (text?
             <div className="space-y-1">
               <p className="text-xs font-medium">{tx("主机上的版本", "Releases on the host")}</p>
               {releases.loading && !releases.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-              {releases.error && <p className="text-xs text-destructive">{errorMessage(releases.error, t)}</p>}
+              {releases.error && <ErrorNotice error={releases.error} onRetry={releases.reload} compact />}
               {releases.data?.length === 0 && <p className="text-xs text-muted-foreground">{tx("没有版本目录。", "No releases.")}</p>}
               {releases.data?.map((release) => (
                 <div key={release.name} className="flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-xs">
@@ -388,7 +389,7 @@ function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
           <DialogDescription>{tx("加密保存在面板里，部署时写入版本目录的 .env（权限 600），构建和部署命令都能读到。每次保存都是一个新版本。", "Stored encrypted in the panel and written to the release's .env (mode 600) on deploy, where the build and deploy commands read them. Every save is a new version.")}</DialogDescription>
         </DialogHeader>
         {env.loading && !env.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-        {env.error && <p className="text-sm text-destructive">{errorMessage(env.error, t)}</p>}
+        {env.error && <ErrorNotice error={env.error} onRetry={env.reload} compact />}
         <div className="space-y-1.5">
           {rows.map((row, index) => (
             <div key={index} className="flex items-center gap-2">

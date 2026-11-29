@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useRef, useState } from "react";
@@ -306,7 +307,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
               </div>
             </div>
             <div className="min-w-0 rounded-md border p-3">
-              {!selected ? <p className="py-10 text-center text-sm text-muted-foreground">{tx("选择一个键查看内容", "Pick a key to see its value")}</p> : !value ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" /> : (
+              {!selected ? <EmptyState title={tx("选择一个键查看内容", "Pick a key to see its value")} /> : !value ? <LoadingState /> : (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="min-w-0 flex-1 break-all font-mono text-sm font-medium">{selected}</p>
@@ -341,7 +342,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
           <RedisBigKeys call={(action, extra) => call(action, extra)} scopeKey={`${hostId}:${conn.host}:${conn.port}:${conn.container || ""}:${conn.db}`} onOpen={(name) => { setTab("keys"); void open(name); }} />
         ) : (
           <div className="overflow-x-auto rounded-md border">
-            {!slow ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin text-muted-foreground" /> : !slow.length ? <p className="px-3 py-6 text-center text-sm text-muted-foreground">{tx("没有慢查询记录", "No slow queries recorded")}</p> : (
+            {!slow ? <LoadingState className="py-6" /> : !slow.length ? <EmptyState title={tx("没有慢查询记录", "No slow queries recorded")} className="py-6" /> : (
               <Table dense><TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead className="text-right">{tx("耗时", "Duration")}</TableHead><TableHead>{tx("命令", "Command")}</TableHead></TableRow></TableHeader>
                 <TableBody>{slow.map((entry) => <TableRow key={entry.id}><TableCell className="whitespace-nowrap">{formatTimestamp(new Date(entry.time * 1000).toISOString())}</TableCell><TableCell className="text-right font-mono">{(entry.durationUs / 1000).toFixed(1)} ms</TableCell><TableCell className="break-all font-mono">{(entry.command || []).join(" ").slice(0, 300)}</TableCell></TableRow>)}</TableBody></Table>
             )}

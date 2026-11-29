@@ -1,5 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
-import { SkeletonRows } from "@/components/ui/states";
+import { EmptyState, SkeletonRows } from "@/components/ui/states";
 import { useEffect, useState } from "react";
 import { Archive, Cloud, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
@@ -46,7 +46,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
   const [schedule, setSchedule] = useState<Schedule | "new" | null>(null);
   const [target, setTarget] = useState<Target | "new" | null>(null);
   const reload = () => { invalidateAsyncCache(KEY); data.reload(); };
-  if (session.data && !admin) return <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">{localize("备份包含密钥原文，只有管理员可以查看和操作。", "Backups contain secrets; only administrators can use them.")}</p>;
+  if (session.data && !admin) return <EmptyState title={localize("备份包含密钥原文，只有管理员可以查看和操作。", "Backups contain secrets; only administrators can use them.")} className="py-6" />;
   if (data.error && !data.data) return <ErrorNotice error={data.error} onRetry={data.reload} />;
   if (!data.data) return <SkeletonRows rows={4} />;
   const { backups, schedules, targets } = data.data;
@@ -73,7 +73,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
             <Button size="sm" onClick={() => setStarting(true)}><Archive className="h-4 w-4" />{localize("立即备份", "Back up now")}</Button>
           </div>
         </div>
-        {backups.length === 0 ? <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">{localize("还没有备份", "No backups yet")}</p> : (
+        {backups.length === 0 ? <EmptyState title={localize("还没有备份", "No backups yet")} className="py-6" /> : (
           <ul className="divide-y rounded-lg border">
             {backups.map((backup) => (
               <li key={backup.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm">

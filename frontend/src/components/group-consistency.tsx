@@ -1,5 +1,6 @@
 // A group's "should look alike" check (O3): the daily switch, a check now,
 // and the hosts that differed from the rest last time.
+import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -54,7 +55,7 @@ export function GroupConsistencyDialog({ groupId, groupName, open, onOpenChange 
           <DialogDescription>{t("changes.groupCheckHint")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
-          {query.error && !check ? <p className="text-sm text-destructive">{errorMessage(query.error, t)}</p> : !check ? <div className="h-16 animate-pulse rounded-lg bg-muted/60" /> : (
+          {query.error && !check ? <ErrorNotice error={query.error} onRetry={query.reload} compact /> : !check ? <div className="h-16 animate-pulse rounded-lg bg-muted/60" /> : (
             <GroupCheckView check={check} busy={busy} onToggle={(enabled) => void send("PUT", { enabled })} onRun={() => void send("POST")} />
           )}
         </DialogBody>

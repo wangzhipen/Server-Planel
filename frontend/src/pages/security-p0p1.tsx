@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { useMemo, useState } from "react";
 import { Ban, CheckCircle2, Download, Globe, KeyRound, Loader2, RefreshCw, ShieldAlert, ShieldCheck, Unlock } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -441,7 +442,7 @@ export function SecurityP0P1Section({
           <CardContent className="space-y-4">
             {k8sQuery.loading && !k8sData ? (
               <div className="py-8 text-center">
-                <Loader2 className="mx-auto h-5 w-5 animate-spin" />
+                <LoadingState className="py-4" />
               </div>
             ) : (
               <>

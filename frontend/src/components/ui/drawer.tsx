@@ -1,8 +1,14 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "react";
+import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { cn } from "@/lib/utils";
 
-export const Drawer = DialogPrimitive.Root;
+/** A page left in the background keeps its drawer, but out of sight: it
+ * must not cover the page that was opened instead. */
+export function Drawer({ open, ...props }: ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+  const visible = useWorkbenchVisible();
+  return <DialogPrimitive.Root {...props} open={open === undefined ? undefined : open && visible} />;
+}
 export const DrawerTrigger = DialogPrimitive.Trigger;
 export const DrawerClose = DialogPrimitive.Close;
 

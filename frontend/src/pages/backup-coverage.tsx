@@ -1,6 +1,7 @@
 // The backup center's 3-2-1 check: for each policy, how many copies of its
 // newest backup exist, on what storage and whether one is offsite, with a
 // one-click way to add a local-only policy to an offsite target.
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/backup-coverage";
 import { useState } from "react";
 import { CloudUpload, Loader2, ShieldAlert } from "lucide-react";
@@ -64,7 +65,7 @@ export function BackupCoverageCard({ refresh, onStorage }: { refresh?: number; o
         <CardDescription>{t("backupCoverage.description")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
-        {query.error && <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>}
+        {query.error && <ErrorNotice error={query.error} onRetry={query.reload} compact />}
         {query.loading && !items.length && <p className="text-sm text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />{t("backupCoverage.loading")}</p>}
         {items.some(needsOffsite) && !targets.length && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed p-3 text-sm">

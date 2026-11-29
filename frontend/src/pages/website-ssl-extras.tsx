@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { hostDisplayName } from "@/lib/host-name";
 import { useState } from "react";
 import { Copy, Globe, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
@@ -205,7 +206,7 @@ export function CertOverviewDialog({ open, onOpenChange }: { open: boolean; onOp
           <Button size="sm" variant="outline" className="ml-auto" onClick={() => setDnsOpen(true)}><Globe className="h-4 w-4" />{tx("DNS 账号", "DNS accounts")}</Button>
         </div>
         {certs.loading && !certs.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-        {certs.error && <p className="text-sm text-destructive">{errorMessage(certs.error, t)}</p>}
+        {certs.error && <ErrorNotice error={certs.error} onRetry={certs.reload} compact />}
         {certs.data?.length === 0 && <p className="text-sm text-muted-foreground">{tx("还没有证书。", "No certificates yet.")}</p>}
         <div className="divide-y rounded-xl border">
           {list.map((cert) => {

@@ -1,9 +1,10 @@
 // Reports the assistant wrote, with feedback.
+import { LoadingState } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import "@/i18n/pages/ai-reports";
 import "@/i18n/pages/duty";
 import { useMemo, useState } from "react";
-import { Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
+import { RefreshCw, Search, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -85,8 +86,8 @@ export function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
         <div className={cn("min-h-0 flex-col overflow-hidden rounded-xl border bg-card", reading ? "hidden md:flex" : "flex")}>
           <p className="shrink-0 border-b px-3 py-2 text-xs text-muted-foreground">{reports.loading && !all.length ? tx("加载中…", "Loading…") : tx("共 {n} 份", "{n} reports", { n: rows.length })}</p>
           <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
-            {reports.loading && !all.length ? <Loader2 className="m-3 h-4 w-4 animate-spin" /> : null}
-            {reports.error && !all.length ? <LoadFailed onRetry={reports.reload} /> : null}
+            {reports.loading && !all.length ? <LoadingState className="py-4" /> : null}
+            {reports.error && !all.length ? <LoadFailed error={reports.error} onRetry={reports.reload} /> : null}
             {!reports.loading && !reports.error && !rows.length ? <p className="p-3 text-xs leading-relaxed text-muted-foreground">{needle ? tx("没有匹配的报告。", "No matching report.") : tx("还没有报告。长任务结束后可以在对话里整理成处理记录；开启告警分析或定时巡检后也会出现在这里。", "No reports yet. Write a long task up from its chat, or turn on alert analysis or inspections.")}</p> : null}
             {rows.map((report) => {
               const active = selected?.id === report.id;

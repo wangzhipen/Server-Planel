@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import "@/i18n/pages/market-next";
 import { ManualChapterButton } from "@/components/manual-chapter-button";
@@ -141,7 +142,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
               </TabBarItem>;
             })}
           </TabBar>}
-          {catalog.error && <p role="alert" className="text-sm text-destructive">{errorMessage(catalog.error, t)}</p>}
+          {catalog.error && <ErrorNotice error={catalog.error} onRetry={catalog.reload} compact />}
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr))]">
             {visible.map((app) => <AppCard key={app.id} app={app} apps={allApps} check={checks.get(app.id)} checking={!checkData && (check.loading || check.refreshing)} onOpen={() => setSelected(app)} />)}
           </div>

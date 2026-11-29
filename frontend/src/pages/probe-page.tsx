@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
@@ -234,7 +235,7 @@ export function LatencyChart({ series, names }: { series: Record<string, Array<{
   const { tx } = useI18n();
   const keys = Object.keys(series).filter((key) => series[key].length);
   const points = keys.flatMap((key) => series[key]);
-  if (!points.length) return <p className="py-10 text-center text-sm text-muted-foreground">{tx("还没有数据", "No data yet")}</p>;
+  if (!points.length) return <EmptyState title={tx("还没有数据", "No data yet")} />;
   const t0 = Math.min(...points.map((p) => p.t)), t1 = Math.max(...points.map((p) => p.t), t0 + 1);
   const vmax = Math.max(1, ...points.filter((p) => p.ok).map((p) => p.v)) * 1.1;
   const width = 720, height = 200, pad = 36;
@@ -299,7 +300,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
             <Button size="sm" variant="outline" onClick={() => onEdit(data)}><Pencil className="h-3.5 w-3.5" />{tx("编辑", "Edit")}</Button>
           </div>}
         </DialogHeader>
-        {!data && detail.error ? <LoadFailed onRetry={detail.reload} /> : null}
+        {!data && detail.error ? <LoadFailed error={detail.error} onRetry={detail.reload} /> : null}
         {data && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -324,7 +325,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
             </div>
             <div className="space-y-2">
               <p className="text-sm font-medium">{tx("告警记录", "Alerts")}</p>
-              {alerts.error && !alerts.data ? <LoadFailed onRetry={alerts.reload} /> : <AlertList alerts={alerts.data || []} />}
+              {alerts.error && !alerts.data ? <LoadFailed error={alerts.error} onRetry={alerts.reload} /> : <AlertList alerts={alerts.data || []} />}
             </div>
           </div>
         )}
@@ -532,7 +533,7 @@ export function ProbePage() {
 
       {view === "incidents" && (incidents.length ? <IncidentList incidents={[...incidents].sort((a, b) => Number(Boolean(a.resolvedAt)) - Number(Boolean(b.resolvedAt)))} names={names} /> : <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("还没有故障记录", "No incidents yet")}</p>)}
 
-      {view === "alerts" && (alerts.loading && !alerts.data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : alerts.error && !alerts.data ? <LoadFailed onRetry={alerts.reload} /> : <AlertList alerts={alerts.data || []} />)}
+      {view === "alerts" && (alerts.loading && !alerts.data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : alerts.error && !alerts.data ? <LoadFailed error={alerts.error} onRetry={alerts.reload} /> : <AlertList alerts={alerts.data || []} />)}
 
       {view === "checks" && (
         checks.error ? <ErrorNotice error={checks.error} onRetry={checks.reload} compact /> : firstLoad ? <ChecksSkeleton /> : !list.length ? (

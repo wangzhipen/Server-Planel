@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/k8s-release";
 import { useEffect, useState } from "react";
 import { GitBranch, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
@@ -108,7 +109,7 @@ export function ReleaseDialog({ cluster, object, onClose }: { cluster: K8sCluste
         </DialogHeader>
         <DialogBody className="space-y-3">
           {options.loading && !data && <p className="text-sm text-muted-foreground">{t("k8sRelease.loading")}</p>}
-          {options.error && <p className="text-sm text-destructive">{errorMessage(options.error, t)}</p>}
+          {options.error && <ErrorNotice error={options.error} onRetry={options.reload} compact />}
           {blocked && <p className="rounded-md bg-warning/10 px-3 py-2 text-sm">{t("k8sRelease.noRelease", { why })}</p>}
           {data && !blocked && (
             <>
@@ -249,7 +250,7 @@ export function K8sReleases({ cluster }: { cluster: K8sCluster }) {
           <h3 className="text-base font-semibold">{t("k8sRelease.section")}</h3>
         </div>
         <p className="text-sm text-muted-foreground">{t("k8sRelease.sectionIntro")}</p>
-        {list.error && <p className="text-sm text-destructive">{errorMessage(list.error, t)}</p>}
+        {list.error && <ErrorNotice error={list.error} onRetry={list.reload} compact />}
         {!list.loading && !list.error && releases.length === 0 && <p className="text-sm text-muted-foreground">{t("k8sRelease.none")}</p>}
         {releases.length > 0 && (
           <ul className="divide-y rounded-lg border">

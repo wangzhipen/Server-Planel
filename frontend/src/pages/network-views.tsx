@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Cable, Globe2, Network, Route, Search, Server, Wifi } from "lucide-react";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { isWindowsOutput, parseLinuxDns, parseLinuxInterfaces, parseLinuxRoutes, parseWindowsDns, parseWindowsInterfaces, parseWindowsRoutes, type NetInterface, type NetRoute } from "@/pages/network-parse";
@@ -151,33 +151,21 @@ export function RoutesView({ output }: { output: string }) {
           </div>
         ) : null}
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{tx("目标网段", "Destination")}</TableHead>
-            <TableHead>{tx("下一跳", "Next hop")}</TableHead>
-            <TableHead>{tx("网卡", "Interface")}</TableHead>
-            <TableHead>{tx("源地址", "Source")}</TableHead>
-            <TableHead className="text-right">{tx("跃点数", "Metric")}</TableHead>
-            <TableHead>{tx("说明", "Meaning")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {shown.map((route, index) => {
-            const protocol = protocolLabels[route.protocol];
-            return (
-              <TableRow key={`${route.destination}-${route.device}-${route.gateway}-${index}`} className={route.linkDown ? "opacity-60" : undefined}>
-                <TableCell className="font-mono text-body-sm">{route.isDefault ? <span className="font-semibold">{route.destination}<span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 font-sans text-micro text-primary">{tx("默认", "Default")}</span></span> : route.destination}</TableCell>
-                <TableCell className="font-mono text-body-sm">{route.gateway || <span className="font-sans text-xs text-muted-foreground">{tx("直连", "Direct")}</span>}</TableCell>
-                <TableCell className="font-mono text-body-sm">{route.device || "—"}{route.linkDown ? <span className="ml-1.5 font-sans text-micro text-muted-foreground">{tx("网卡未连接", "link down")}</span> : null}</TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">{route.source || "—"}</TableCell>
-                <TableCell className="text-right text-xs tabular-nums">{route.metric || "—"}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{routeMeaning(route, tx)}{protocol ? ` · ${tx(protocol[0], protocol[1])}` : ""}</TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <DataTable
+        id="network-routes"
+        rows={shown}
+        rowKey={(route) => `${route.destination}-${route.device}-${route.gateway}-${routes.indexOf(route)}`}
+        rowClassName={(route) => route.linkDown ? "opacity-60" : undefined}
+        exportName="routes"
+        columns={[
+          { key: "destination", header: tx("目标网段", "Destination"), required: true, width: 200, value: (route) => route.destination, cell: (route) => <span className="font-mono text-body-sm">{route.isDefault ? <span className="font-semibold">{route.destination}<span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 font-sans text-micro text-primary">{tx("默认", "Default")}</span></span> : route.destination}</span> },
+          { key: "gateway", header: tx("下一跳", "Next hop"), width: 150, value: (route) => route.gateway || "", cell: (route) => <span className="font-mono text-body-sm">{route.gateway || <span className="font-sans text-xs text-muted-foreground">{tx("直连", "Direct")}</span>}</span> },
+          { key: "device", header: tx("网卡", "Interface"), width: 130, value: (route) => route.device || "", cell: (route) => <span className="font-mono text-body-sm">{route.device || "—"}{route.linkDown ? <span className="ml-1.5 font-sans text-micro text-muted-foreground">{tx("网卡未连接", "link down")}</span> : null}</span> },
+          { key: "source", header: tx("源地址", "Source"), width: 140, value: (route) => route.source || "", cell: (route) => <span className="font-mono text-xs text-muted-foreground">{route.source || "—"}</span> },
+          { key: "metric", header: tx("跃点数", "Metric"), width: 90, align: "right", value: (route) => Number(route.metric || 0), cell: (route) => <span className="text-xs tabular-nums">{route.metric || "—"}</span> },
+          { key: "meaning", header: tx("说明", "Meaning"), width: 260, value: (route) => routeMeaning(route, tx), cell: (route) => { const protocol = protocolLabels[route.protocol]; return <span className="text-xs text-muted-foreground">{routeMeaning(route, tx)}{protocol ? ` · ${tx(protocol[0], protocol[1])}` : ""}</span>; } },
+        ]}
+      />
       <RawOutput output={output} />
     </div>
   );

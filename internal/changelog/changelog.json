@@ -1,5 +1,16 @@
 [
   {
+    "release": 458,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"用户、数据库、网络、传输、任务、网站等其余列表改用统一表格：排序、搜索、选列和导出一致","en":"The remaining lists (users, databases, network, transfers, tasks, websites and more) use the one table: same sorting, search, columns and export"},
+      {"area":"panel","zh":"任务、传输、告警、网站、数据库点一行即在侧边抽屉看详情和操作","en":"Tasks, transfers, alerts, websites and databases open a row's details and actions in a side drawer"},
+      {"area":"panel","zh":"全站的加载、出错、空列表样式统一；读取失败的地方都能直接重试","en":"Loading, error and empty states look the same everywhere, and failed reads offer a retry"},
+      {"area":"panel","zh":"K8s 首页集群卡片直接显示节点、负载、Pod 和用量；Agent 升级提示收成一行","en":"Kubernetes cluster cards show nodes, workloads, pods and use; the Agent upgrade notice is one line"},
+      {"area":"panel","zh":"修复：打开抽屉后切到别的页面，抽屉仍盖在新页面上","en":"Fixed: an open drawer stayed over the page you moved to"}
+    ]
+  },
+  {
     "release": 457,
     "date": "2026-11-29",
     "items": [

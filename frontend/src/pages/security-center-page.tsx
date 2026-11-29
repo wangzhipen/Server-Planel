@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { hostDisplayName } from "@/lib/host-name";
 import { ErrorNotice } from "@/components/error-notice";
@@ -168,7 +169,7 @@ export function SecurityCenterPage() {
 function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { overview?: Overview; loading: boolean; error?: Error | null; hostLabel: (id: string) => string; onOpenHost: (hostId: string) => void }) {
   const { tx, t } = useI18n();
   const labels = useLabels();
-  if (loading && !overview) return <Card><CardContent className="py-10"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></CardContent></Card>;
+  if (loading && !overview) return <Card><CardContent className="py-10"><LoadingState className="py-4" /></CardContent></Card>;
   if (error) return <Card><CardContent className="py-6 text-sm text-destructive" role="alert">{errorMessage(error, t)}</CardContent></Card>;
   if (!overview) return null;
   const severity = overview.severity || {};
@@ -296,8 +297,8 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
           </Select>
           <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-card px-3 text-sm" />
         </div>
-        {events.loading && !events.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : events.data && events.data.events.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">{status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")}</p>
+        {events.loading && !events.data ? <LoadingState /> : events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : events.data && events.data.events.length === 0 ? (
+          <EmptyState title={status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")} />
         ) : (
           <div className="divide-y rounded-xl border">
             <div className="flex min-h-11 flex-wrap items-center gap-2 bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
@@ -545,7 +546,7 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
       </Card>
       <Card>
         <CardContent className="pt-5">
-          {list.loading && !list.data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : list.error ? <ErrorNotice error={list.error} onRetry={list.reload} compact /> : !list.data?.length ? <p className="py-8 text-center text-sm text-muted-foreground">{tx("白名单为空。", "The whitelist is empty.")}</p> : (
+          {list.loading && !list.data ? <LoadingState className="py-8" /> : list.error ? <ErrorNotice error={list.error} onRetry={list.reload} compact /> : !list.data?.length ? <EmptyState title={tx("白名单为空。", "The whitelist is empty.")} className="py-8" /> : (
             <div className="divide-y rounded-xl border">
               {list.data.map((entry) => (
                 <div key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">

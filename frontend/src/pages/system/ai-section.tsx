@@ -1,4 +1,5 @@
 // AI settings: providers, models and usage.
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useState } from "react";
 import { Bot, CheckCircle2, Loader2 } from "lucide-react";
@@ -64,7 +65,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
   const agentProvider = providers.find((item) => providerID(item) === value?.agentProviderId) || selected;
   const lightProvider = providers.find((item) => providerID(item) === value?.lightProviderId) || selected;
   const totals = useMemo(() => usage.reduce((sum, row) => ({ requests: sum.requests + row.requests, failures: sum.failures + row.failures, tokens: sum.tokens + row.tokens }), { requests: 0, failures: 0, tokens: 0 }), [usage]);
-  if (!value) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  if (!value) return <LoadingState />;
   return (
     <div className="space-y-6">
       <Card>

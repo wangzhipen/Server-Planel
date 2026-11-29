@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LoadingState } from "@/components/ui/states";
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { Activity, AlertTriangle, CheckCircle2, Download, RefreshCw, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -314,7 +314,7 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
           </div>
           <Button size="sm" variant="ghost" onClick={exportGrafana} title={localize("导出为 Grafana 面板", "Export as Grafana dashboard")}><Download className="h-4 w-4" />Grafana</Button>
         </div>
-        {!ready ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("请先选择要查看的对象", "Choose what to look at")}</p>
+        {!ready ? <EmptyState title={localize("请先选择要查看的对象", "Choose what to look at")} className="py-6" />
           : charts.error && !charts.data ? <ErrorNotice error={charts.error} onRetry={charts.reload} />
           : <div className="grid gap-3 lg:grid-cols-2">{(charts.data || []).map((chart) => <K8sChart key={chart.id} title={localize(chart.zh, chart.en)} unit={chart.unit} series={chart.series} error={chart.error} />)}</div>}
       </CardContent></Card>

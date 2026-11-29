@@ -1,7 +1,6 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ErrorNotice } from "@/components/error-notice";
+import { DataTable } from "@/components/data-table";
 import { useMemo } from "react";
-import { Download, Gauge, Loader2 } from "lucide-react";
+import { Download, Gauge } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -18,7 +17,7 @@ type Capacity = { needDays?: number; readFailed?: boolean; hostId: string; name:
 
 /** CapacityReport: the last 30 days of every host — which ones need more room and which have plenty to spare. */
 export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNavigate: (path: string) => void }) {
-  const { tx, t } = useI18n();
+  const { tx } = useI18n();
   const result = useV8Query<{ items?: Capacity[] }>((signal) => v8Api.call("GET", "/api/v8/alert-center/capacity", undefined, { signal }), [refresh], { passSignal: true, staleWhileRevalidate: true, dedupKey: "alert-center-capacity" });
   const all = useMemo(() => result.data?.items || [], [result.data]);
   const items = useMemo(() => all.filter((item) => item.verdict !== "nodata"), [all]);
@@ -60,30 +59,23 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
         </div>
       </CardHeader>
       <CardContent>
-        {result.loading && !result.data ? <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
-          : result.error ? <ErrorNotice error={result.error} onRetry={result.reload} compact />
-          : all.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有主机。", "No hosts yet.")}</p>
-          : items.length === 0 ? null
-          : (
-            <div className="overflow-x-auto">
-              <Table className="min-w-[640px]">
-                <TableHeader>
-                  <TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("CPU 平均 / 峰值", "CPU avg / peak")}</TableHead><TableHead>{tx("内存 平均 / 峰值", "Memory avg / peak")}</TableHead><TableHead>{tx("磁盘", "Disk")}</TableHead><TableHead>{tx("结论", "Verdict")}</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.map((item) => (
-                    <TableRow key={item.hostId}>
-                      <TableCell><PlainButton type="button" className="text-left hover:text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(item.hostId)}`)}>{item.name}</PlainButton><p className="text-micro text-muted-foreground">{tx("{n} 天数据", "{n} days of data", { n: Math.round(item.days) })}</p></TableCell>
-                      <TableCell><Usage avg={item.cpuAvg} peak={item.cpuPeak} /></TableCell>
-                      <TableCell><Usage avg={item.memoryAvg} peak={item.memoryPeak} /></TableCell>
-                      <TableCell className="num text-xs"><span className={cn(item.disk >= 90 && "text-destructive")}>{item.disk.toFixed(0)}%</span> <span className="text-muted-foreground">· {diskText(item)}</span></TableCell>
-                      <TableCell>{verdictBadge(item)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+        {items.length > 0 || all.length === 0 || result.error ? <DataTable
+          id="capacity-report"
+          rows={items}
+          rowKey={(item) => item.hostId}
+          loading={result.loading && !result.data}
+          error={result.error}
+          onRetry={result.reload}
+          searchable={items.length > 8}
+          emptyTitle={tx("还没有主机。", "No hosts yet.")}
+          columns={[
+            { key: "host", header: tx("主机", "Host"), required: true, width: 200, value: (item) => item.name, cell: (item) => <><PlainButton type="button" className="text-left hover:text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(item.hostId)}`)}>{item.name}</PlainButton><p className="text-micro text-muted-foreground">{tx("{n} 天数据", "{n} days of data", { n: Math.round(item.days) })}</p></> },
+            { key: "cpu", header: tx("CPU 平均 / 峰值", "CPU avg / peak"), width: 180, value: (item) => item.cpuAvg, cell: (item) => <Usage avg={item.cpuAvg} peak={item.cpuPeak} /> },
+            { key: "memory", header: tx("内存 平均 / 峰值", "Memory avg / peak"), width: 180, value: (item) => item.memoryAvg, cell: (item) => <Usage avg={item.memoryAvg} peak={item.memoryPeak} /> },
+            { key: "disk", header: tx("磁盘", "Disk"), width: 180, value: (item) => item.disk, cell: (item) => <span className="num text-xs"><span className={cn(item.disk >= 90 && "text-destructive")}>{item.disk.toFixed(0)}%</span> <span className="text-muted-foreground">· {diskText(item)}</span></span> },
+            { key: "verdict", header: tx("结论", "Verdict"), width: 180, value: (item) => item.verdict, cell: (item) => verdictBadge(item) },
+          ]}
+        /> : null}
         {noData.length > 0 && <ul className={cn("space-y-1 text-xs text-muted-foreground", items.length > 0 && "mt-3 border-t pt-3")}>
           {noData.map((item) => <li key={item.hostId}><span className="font-medium text-foreground">{item.name}</span>{"："}{item.readFailed ? tx("监控历史读取失败，暂时无法评估", "its monitoring history could not be read") : tx("数据不足，还需约 {n} 天", "not enough data yet, about {n} more days", { n: Math.ceil(item.needDays || 1) })}</li>)}
         </ul>}

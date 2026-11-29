@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
@@ -168,7 +169,7 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
           <CardDescription>{tx("通过面板升级或回滚的软件包，记录在主机的 /var/lib/server-panel/package-history.tsv。", "Packages upgraded or rolled back through the panel, kept on the host in /var/lib/server-panel/package-history.tsv.")}</CardDescription>
         </CardHeader>
         <CardContent>
-          {history.loading && !history.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : history.error ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : changes.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有记录。", "Nothing recorded yet.")}</p> : (
+          {history.loading && !history.data ? <LoadingState className="py-6" /> : history.error ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : changes.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有记录。", "Nothing recorded yet.")}</p> : (
             <div className="max-h-80 overflow-auto rounded-md border">
               <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
                 <TableHeader className="sticky top-0 bg-muted"><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("软件包", "Package")}</TableHead><TableHead>{tx("变更", "Change")}</TableHead><TableHead /></TableRow></TableHeader>
@@ -221,7 +222,7 @@ export function RuntimeVersions({ hostId }: { hostId: string }) {
         <CardDescription>{tx("一台主机装了多个版本时，选一个作为默认（命令行里的 php、python3、java…）。通过 alternatives 切换，网站和服务里写死了路径的不受影响。", "With several versions installed, pick the default (php, python3, java… on the command line). It switches through alternatives; sites and services with a fixed path are not affected.")}</CardDescription>
       </CardHeader>
       <CardContent>
-        {runtimes.loading && !runtimes.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : runtimes.error ? <ErrorNotice error={runtimes.error} onRetry={runtimes.reload} compact /> : list.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有找到 PHP、Python、Java、Node 或 Go。", "No PHP, Python, Java, Node or Go found.")}</p> : (
+        {runtimes.loading && !runtimes.data ? <LoadingState className="py-6" /> : runtimes.error ? <ErrorNotice error={runtimes.error} onRetry={runtimes.reload} compact /> : list.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有找到 PHP、Python、Java、Node 或 Go。", "No PHP, Python, Java, Node or Go found.")}</p> : (
           <div className="space-y-3">
             {list.map((runtime) => (
               <div key={runtime.name} className="rounded-lg border p-3">
@@ -331,7 +332,7 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
       </CardHeader>
       <CardContent className="space-y-3">
         {confirmDialog}
-        {configs.loading && !configs.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : configs.error ? <ErrorNotice error={configs.error} onRetry={configs.reload} compact /> : (
+        {configs.loading && !configs.data ? <LoadingState className="py-6" /> : configs.error ? <ErrorNotice error={configs.error} onRetry={configs.reload} compact /> : (
           <div className="flex flex-wrap gap-2">
             {items.map((item) => (
               <PlainButton key={item.id} type="button" disabled={!item.exists} onClick={() => void open(item.id)} title={item.exists ? item.path : tx("没有找到这个文件", "Not found on this host")} className={cn("rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-40", selected === item.id && "border-primary bg-primary/10")}>
@@ -341,7 +342,7 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
             ))}
           </div>
         )}
-        {loading && <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />}
+        {loading && <LoadingState className="py-6" />}
         {file && !loading && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">

@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { uiLocale } from "@/lib/formatters";
 import { useEffect, useState } from "react";
 import { Bell, CheckCircle2, ExternalLink, Loader2, LogIn, MonitorCog, Palette, RotateCcw, Save, SquareTerminal, Timer } from "lucide-react";
@@ -367,7 +368,7 @@ export function LoginPageSettings() {
       .catch((err) => { if (!controller.signal.aborted) setError(errorMessage(err, t)); });
     return () => controller.abort();
   }, [t]);
-  if (!value) return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />;
+  if (!value) return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <LoadingState className="py-6" />;
   const set = (patch: Partial<LoginPage>) => setValue((current) => (current ? { ...current, ...patch } : current));
   const save = async () => {
     setBusy(true);

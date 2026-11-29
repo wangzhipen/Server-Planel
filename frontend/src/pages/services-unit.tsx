@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Play, XCircle } from "lucide-react";
@@ -155,7 +156,7 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
           <DialogTitle className="font-mono">{unit?.name || service}</DialogTitle>
           <DialogDescription>{unit ? <span className="font-mono">{unit.path || tx("（没有单元文件）", "(no unit file)")}</span> : tx("读取单元…", "Reading the unit…")}</DialogDescription>
         </DialogHeader>
-        {error ? <p className="text-sm text-destructive">{error}</p> : !unit ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
+        {error ? <p className="text-sm text-destructive">{error}</p> : !unit ? <LoadingState className="py-8" /> : (
           <div className="space-y-3">
             <TabBar>
               {([["policy", tx("重启与资源限制", "Restart and limits")], ["file", tx("单元文件", "Unit file")], ["deps", tx("依赖关系", "Dependencies")]] as const).map(([value, label]) => (

@@ -1,4 +1,5 @@
 // Notification channels and their delivery log.
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useState } from "react";
 import { Bell, CheckCircle2, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
@@ -67,7 +68,7 @@ export function ChannelsSection() {
   const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", slack: "https://hooks.slack.com/services/T000/B000/XXXX", discord: "https://discord.com/api/webhooks/…", teams: "https://outlook.office.com/webhook/…", pagerduty: "https://events.pagerduty.com/v2/enqueue", telegram: "https://api.telegram.org", bark: "https://api.day.app/<device key>", ntfy: "https://ntfy.sh/<topic>", serverchan: "https://sctapi.ftqq.com", gotify: "https://gotify.example.com", webhook: "https://example.com/hooks/panel" };
   const reload = () => channelApi.list().then((r) => setChannels(r.channels || [])).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
   useEffect(() => { void reload(); }, []);
-  if (!channels) return <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />;
+  if (!channels) return <LoadingState className="py-6" />;
   const update = (index: number, patch: Partial<Channel>) => setChannels((items) => items && items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   async function save() {
     setBusy("save");
@@ -255,7 +256,7 @@ function DeliveryLog() {
           <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
         </div>
       </div>
-      {!items ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : shown.length === 0 ? <p className="text-xs text-muted-foreground">{tx("还没有发送记录。", "Nothing sent yet.")}</p> : (
+      {!items ? <LoadingState className="py-4" /> : shown.length === 0 ? <p className="text-xs text-muted-foreground">{tx("还没有发送记录。", "Nothing sent yet.")}</p> : (
         <div className="max-h-80 overflow-auto rounded-md border">
           <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
             <TableHeader className="sticky top-0 bg-muted"><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("渠道", "Channel")}</TableHead><TableHead>{tx("消息", "Message")}</TableHead><TableHead>{tx("状态", "Status")}</TableHead><TableHead /></TableRow></TableHeader>

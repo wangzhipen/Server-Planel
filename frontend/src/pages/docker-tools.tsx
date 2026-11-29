@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { sizeBytes } from "@/pages/docker/shared";
 import { DataTable, type DataColumn } from "@/components/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -102,7 +103,7 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
           <Button type="submit" size="sm" variant="outline" loading={working === "create"} disabled={!ready || !name.trim() || Boolean(working)}><Plus className="h-4 w-4" />{localize("新建卷", "New volume")}</Button>
         </form>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {volumes === null ? (loading ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : null) : volumes.length === 0 ? <p className="text-sm text-muted-foreground">{t("docker.noVolumes")}</p> : (
+        {volumes === null ? (loading ? <LoadingState className="py-4" /> : null) : volumes.length === 0 ? <p className="text-sm text-muted-foreground">{t("docker.noVolumes")}</p> : (
           <DataTable id="docker-volumes" columns={columns} rows={volumes} rowKey={(volume) => volume.name} exportName="volumes" />
         )}
       </CardContent>
@@ -162,7 +163,7 @@ export function DockerCleanupDialog({ hostId, open, onOpenChange, onDone }: { ho
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
           {error && <p role="alert" className="text-destructive">{error}</p>}
-          {!preview && !error ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : preview && (
+          {!preview && !error ? <LoadingState className="py-4" /> : preview && (
             <>
               <Table dense>
                 <TableHeader><TableRow><TableHead>{localize("类型", "Type")}</TableHead><TableHead>{localize("总数 / 使用中", "Total / active")}</TableHead><TableHead>{localize("占用", "Size")}</TableHead><TableHead>{localize("可释放", "Reclaimable")}</TableHead></TableRow></TableHeader>
@@ -242,7 +243,7 @@ export function DockerEventsCard({ hostId, ready }: { hostId: string; ready: boo
       </CardHeader>
       <CardContent>
         {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
-        {events === null ? (ready ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : null) : shown.length === 0 ? <p className="text-sm text-muted-foreground">{localize("没有事件", "No events")}</p> : (
+        {events === null ? (ready ? <LoadingState className="py-4" /> : null) : shown.length === 0 ? <p className="text-sm text-muted-foreground">{localize("没有事件", "No events")}</p> : (
           <div className="max-h-80 overflow-auto font-mono text-xs">
             {shown.map((event, index) => (
               <p key={`${event.time}-${event.id}-${event.action}-${index}`} className="flex gap-2 py-0.5">
@@ -314,7 +315,7 @@ export function ContainerLimitsDialog({ hostId, container, onClose }: { hostId: 
           <DialogDescription>{localize("通过 docker update 在线修改，容器不会重启。", "Changed in place with docker update; the container keeps running.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          {!current && !error ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : (
+          {!current && !error ? <LoadingState className="py-4" /> : (
             <>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1"><span className="text-muted-foreground">{localize("CPU（核）", "CPU (cores)")}</span><Input inputMode="decimal" value={cpus} onChange={(event) => setCpus(event.target.value)} placeholder={localize("不限制", "No limit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
@@ -416,7 +417,7 @@ export function ContainerFilesDialog({ hostId, container, onClose }: { hostId: s
               <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"><span className="truncate font-mono">{viewing.path}{viewing.truncated && localize("（只显示前 256 KiB）", " (first 256 KiB)")}</span><span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => void copyOut(viewing.path)} loading={busy === viewing.path}><Copy className="h-4 w-4" />{localize("复制到主机", "Copy to host")}</Button><Button size="sm" variant="ghost" onClick={() => setViewing(null)}>{localize("返回列表", "Back")}</Button></span></div>
               <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-xs">{viewing.content}</pre>
             </div>
-          ) : entries === null ? <Loader2 className="m-6 mx-auto h-5 w-5 animate-spin" /> : entries.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{localize("空文件夹", "Empty folder")}</p> : (
+          ) : entries === null ? <LoadingState className="py-4" /> : entries.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{localize("空文件夹", "Empty folder")}</p> : (
             <Table>
               <TableBody>
                 {entries.map((entry) => (

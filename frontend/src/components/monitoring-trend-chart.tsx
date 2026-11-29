@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { formatRate, formatTimestamp } from "@/lib/formatters";
 import { localize } from "@/i18n";
 import { metricColor } from "@/lib/chart-colors";
@@ -80,7 +81,7 @@ export function MonitoringTrendChart({
           {visible.map((item) => <span key={item.key} className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</span>)}
         </div>
       </div>
-      {loading ? <p className="py-10 text-center text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p> : !rows.length ? <p className="py-10 text-center text-sm text-muted-foreground">{localize("暂无趋势数据", "No trend data yet")}</p> : (
+      {loading ? <LoadingState label={localize("加载中…", "Loading…")} /> : !rows.length ? <EmptyState title={localize("暂无趋势数据", "No trend data yet")} /> : (
         <div className="mt-4 overflow-x-auto">
           <svg viewBox="0 0 600 180" role="img" aria-label={title} className="h-44 min-w-[520px] w-full">
             {[0, 1, 2, 3].map((line) => <line key={line} x1="0" x2="600" y1={20 + line * 42} y2={20 + line * 42} stroke="currentColor" strokeOpacity=".1" />)}

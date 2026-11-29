@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useCallback, useEffect, useState } from "react";
 import { Cloud, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import "@/i18n/pages/cloud-sync";
@@ -217,9 +218,9 @@ export default function CloudSyncDialog({
           )}
 
           {loading && !accounts.length ? (
-            <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+            <LoadingState className="py-6" />
           ) : !accounts.length ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("cloudSync.empty")}</p>
+            <EmptyState title={t("cloudSync.empty")} className="py-6" />
           ) : (
             <div className="space-y-2">
               {accounts.map((acc) => (

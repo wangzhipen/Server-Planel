@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoadingState } from "@/components/ui/states";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -39,7 +39,7 @@ export function IntegrityCard({ hostId, tick, onCheck, onAccept }: { hostId: str
     <Card>
       <CardHeader className="pb-3"><CardTitle className="text-base">{tx("文件完整性与进程", "File integrity and processes")}</CardTitle><CardDescription>{tx("关键文件、系统命令、自启服务、计划任务与可疑进程，和已确认的基线比对", "Key files, system commands, startup services, scheduled tasks and suspicious processes compared with an accepted baseline")}</CardDescription></CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? <>
+        {report.loading && !data ? <LoadingState className="py-4" /> : data ? <>
           <p className="text-xs text-muted-foreground">{tx("采集时间", "Collected")} {formatTimestamp(report.data?.createdAt)} · {tx("基线", "Baseline")} {formatTimestamp(data.baselineAt)} · {data.note}</p>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">{tx("文件 {n}", "{n} files", { n: Object.keys(data.snapshot.files).length })}</Badge>

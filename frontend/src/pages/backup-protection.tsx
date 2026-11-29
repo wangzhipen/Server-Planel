@@ -1,3 +1,5 @@
+import { ErrorNotice } from "@/components/error-notice";
+import { EmptyState } from "@/components/ui/states";
 import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
 import { History, Loader2, ShieldCheck } from "lucide-react";
@@ -86,7 +88,7 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
         <CardDescription>{tx("最近一次成功备份距今多久、是否超过计划间隔；每周自动演练一次：检查文件、校验和、读完整个归档并生成恢复计划，不会写入主机。", "How old the newest good backup is against the schedule. A drill runs weekly: it checks the file and checksum, reads the whole archive and makes a restore plan, without writing to any host.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
-        {query.error && <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>}
+        {query.error && <ErrorNotice error={query.error} onRetry={query.reload} compact />}
         {query.loading && !items.length && <p className="text-sm text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />{tx("正在读取", "Loading")}</p>}
         {items.map((item) => (
           <div key={item.policyId} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center md:justify-between">
@@ -133,8 +135,8 @@ function DrillHistory({ item, onClose, refresh }: { item: Protection; onClose: (
           <DialogDescription>{t("backupDrill.keptYear")}</DialogDescription>
         </DialogHeader>
         <div className="max-h-[60vh] space-y-3 overflow-y-auto">
-          {query.error && <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>}
-          {query.data && !query.data.length && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有演练过", "Not drilled yet")}</p>}
+          {query.error && <ErrorNotice error={query.error} onRetry={query.reload} compact />}
+          {query.data && !query.data.length && <EmptyState title={tx("还没有演练过", "Not drilled yet")} className="py-6" />}
           {(query.data || []).map((drill) => <DrillReport key={drill.id || drill.at} drill={drill} onChanged={() => setAgain((value) => value + 1)} />)}
         </div>
       </DialogContent>

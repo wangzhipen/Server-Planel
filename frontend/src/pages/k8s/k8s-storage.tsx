@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import { useState } from "react";
 import { ArrowRight, HardDrive, RefreshCw } from "lucide-react";
 
@@ -47,7 +48,7 @@ export function StorageMap({ cluster, onOpenClaim }: { cluster: K8sCluster; onOp
   };
   const data = storage.data;
   if (storage.error && !data) return <ErrorNotice error={storage.error} onRetry={storage.reload} />;
-  if (!data) return <p className="py-6 text-center text-sm text-muted-foreground">{localize("正在扫描存储（会在节点上统计实际用量）…", "Scanning storage (measuring usage on the node)…")}</p>;
+  if (!data) return <EmptyState title={localize("正在扫描存储（会在节点上统计实际用量）…", "Scanning storage (measuring usage on the node)…")} className="py-6" />;
   const leftovers = data.claims.filter((claim) => claim.leftover);
   const full = data.claims.filter((claim) => (claim.usagePercent || 0) >= 85);
   const pending = data.claims.filter((claim) => claim.phase === "Pending");

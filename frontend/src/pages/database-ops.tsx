@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useMemo, useState } from "react";
 import { Activity, Gauge, HardDrive, Loader2, RefreshCw, Wrench, XCircle } from "lucide-react";
@@ -152,7 +153,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
         <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { overview.reload(); tables.reload(); if (view === "processes") processes.reload(); }}><RefreshCw className={`h-4 w-4 ${overview.loading || tables.loading || processes.loading ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
       </div>
       {failed ? <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{opsError(failed, t, tx)}</p> : view === "overview" ? (
-        overview.loading && !overview.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : (
+        overview.loading && !overview.data ? <LoadingState className="py-6" /> : (
           <div className="space-y-4">
             <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
               {[
@@ -179,7 +180,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
           </div>
         )
       ) : view === "processes" ? (
-        processes.loading && !processes.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : processes.error ? <p className="text-sm text-destructive">{opsError(processes.error, t, tx)}</p> : (
+        processes.loading && !processes.data ? <LoadingState className="py-6" /> : processes.error ? <p className="text-sm text-destructive">{opsError(processes.error, t, tx)}</p> : (
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showSleep} onChange={(event) => setShowSleep(event.target.checked)} />{tx("显示空闲连接（Sleep）", "Show idle (Sleep) connections")}</label>
             <Table>
@@ -202,7 +203,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
             </Table>
           </div>
         )
-      ) : tables.loading && !tables.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : (
+      ) : tables.loading && !tables.data ? <LoadingState className="py-6" /> : (
         <Table>
           <TableHeader><TableRow><TableHead>{tx("表", "Table")}</TableHead><TableHead>{tx("引擎", "Engine")}</TableHead><TableHead className="text-right">{tx("行数(估)", "Rows (est.)")}</TableHead><TableHead className="text-right">{tx("数据", "Data")}</TableHead><TableHead className="text-right">{tx("索引", "Index")}</TableHead><TableHead className="text-right">{tx("碎片", "Free")}</TableHead><TableHead className="text-right">{tx("维护", "Maintain")}</TableHead></TableRow></TableHeader>
           <TableBody>

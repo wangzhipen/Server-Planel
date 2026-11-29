@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, ShieldCheck } from "lucide-react";
 
@@ -83,7 +84,7 @@ export function GrantsEditor({ user, lines, loading, databases, busy, onApply }:
     <div className="space-y-4">
       <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">{localize("当前授权", "Current grants")}</p>
-        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+        {loading ? <LoadingState className="py-4" /> : (
           <ul className="space-y-1.5">
             {global && global.privileges.length > 0 && (
               <li className="flex flex-wrap items-center gap-1.5 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-xs">

@@ -1,9 +1,10 @@
 // Operational log search (log audit LA3): search the logs Agents collect,
 // follow them live, group them into messages, see the website attack
 // summary, and (administrators) choose what each host collects.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/log-search";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Loader2, Plus, Settings, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
+import { Copy, Plus, Settings, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
 import { askAI } from "@/lib/ask-ai";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -157,12 +158,12 @@ export function LogSearch({ hostNames, isAdmin }: { hostNames: Map<string, strin
       </FilterBar>
       {follow ? <FollowView params={base} hostNames={hostNames} onOpen={setContextOf} />
         : first.error ? <ErrorNotice error={first.error} onRetry={first.reload} compact />
-        : first.loading && !first.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
+        : first.loading && !first.data ? <LoadingState />
         : mode === "clusters" ? <ClusterView data={first.data || undefined} />
         : (
           <div className="space-y-3">
             {first.data?.partial && <p className="text-xs text-warning">{t("logSearch.partial")}</p>}
-            {showSources ? <EmptyState isAdmin={isAdmin} attacks={attacks.data?.summary} onSettings={() => setSettingsOpen(true)} />
+            {showSources ? <SearchIntro isAdmin={isAdmin} attacks={attacks.data?.summary} onSettings={() => setSettingsOpen(true)} />
               : <LineList lines={lines} hostNames={hostNames} onOpen={setContextOf} />}
             {cursor && <div className="flex justify-center"><Button variant="outline" size="sm" loading={loadingMore} onClick={() => void loadMore()}>{t("logSearch.loadMore")}</Button></div>}
           </div>
@@ -173,10 +174,10 @@ export function LogSearch({ hostNames, isAdmin }: { hostNames: Map<string, strin
   );
 }
 
-function EmptyState({ isAdmin, attacks, onSettings }: { isAdmin: boolean; attacks?: AttackSummary; onSettings: () => void }) {
+function SearchIntro({ isAdmin, attacks, onSettings }: { isAdmin: boolean; attacks?: AttackSummary; onSettings: () => void }) {
   const { t } = useI18n();
   const collecting = (useV8Query((signal) => v8Api.call<SettingsResponse>("GET", "/api/v8/log-search/settings", undefined, { signal }), [], { passSignal: true }).data?.usage.lines || 0) > 0 || Boolean(attacks?.sources);
-  if (collecting) return <p className="py-12 text-center text-sm text-muted-foreground">{t("logSearch.empty")}</p>;
+  if (collecting) return <EmptyState title={t("logSearch.empty")} />;
   return (
     <div className="space-y-3 py-10 text-center text-sm text-muted-foreground">
       <p>{t("logSearch.emptyNoSources")}</p>
@@ -265,7 +266,7 @@ function FollowView({ params, hostNames, onOpen }: { params: URLSearchParams; ho
           )}
         />
       ) : (
-        <p className="py-10 text-center text-sm text-muted-foreground">{t("logSearch.empty")}</p>
+        <EmptyState title={t("logSearch.empty")} />
       )}
     </div>
   );
@@ -274,7 +275,7 @@ function FollowView({ params, hostNames, onOpen }: { params: URLSearchParams; ho
 function ClusterView({ data }: { data?: SearchResponse }) {
   const { t } = useI18n();
   const clusters = data?.clusters || [];
-  if (!clusters.length) return <p className="py-12 text-center text-sm text-muted-foreground">{t("logSearch.empty")}</p>;
+  if (!clusters.length) return <EmptyState title={t("logSearch.empty")} />;
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">{t("logSearch.clustered", { n: data?.clustered || 0, m: clusters.length })}{data?.partial ? ` · ${t("logSearch.partial")}` : ""}</p>
@@ -319,8 +320,8 @@ function ContextDialog({ line, hostNames, onClose }: { line: LogLine; hostNames:
           <DialogDescription>{hostNames.get(line.hostId) || line.hostId} · {line.source} · {formatTimestamp(line.at)} · {t("logSearch.contextHint")}</DialogDescription>
         </DialogHeader>
         <div ref={centre} className="min-h-0 overflow-y-auto">
-          {context.error ? <ErrorNotice error={context.error} compact />
-            : !context.data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin text-muted-foreground" />
+          {context.error ? <ErrorNotice error={context.error} onRetry={context.reload} compact />
+            : !context.data ? <LoadingState className="py-8" />
             : <LineList lines={context.data.lines} hostNames={hostNames} highlight={line.id} compact />}
         </div>
         <div className="flex justify-end gap-2">
@@ -461,7 +462,7 @@ function CollectionDialog({ hostNames, initialHost, onClose }: { hostNames: Map<
               {[...hostNames].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </Select>
           </Field>
-          {sources.error ? <ErrorNotice error={sources.error} compact /> : sources.data && (
+          {sources.error ? <ErrorNotice error={sources.error} onRetry={sources.reload} compact /> : sources.data && (
             <>
               {!sources.data.supported && <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{t("logSearch.unsupported")}</p>}
               {!list.length ? <p className="text-sm text-muted-foreground">{t("logSearch.noSources")}</p> : (

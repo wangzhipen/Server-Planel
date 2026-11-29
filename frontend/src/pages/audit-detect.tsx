@@ -1,9 +1,10 @@
 // Detection and investigations (log audit LA4): the rule hits, the rule
 // settings, investigations with their evidence packages, the weekly audit
 // report and the MLPS evidence pack.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/audit-detect";
 import { useMemo, useRef, useState } from "react";
-import { Ban, Download, FileCheck2, FileText, FolderOpen, FolderPlus, Loader2, Send, Settings, ShieldAlert, Trash2, X } from "lucide-react";
+import { Ban, Download, FileCheck2, FileText, FolderOpen, FolderPlus, Send, Settings, ShieldAlert, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -150,8 +151,8 @@ export function AuditDetect({ hostNames, isAdmin, canRead = isAdmin }: { hostNam
             </FilterBar>
           </div>
           {findings.error ? <ErrorNotice error={findings.error} onRetry={findings.reload} compact />
-            : findings.loading && !findings.data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin text-muted-foreground" />
-            : !list.length ? <p className="py-6 text-center text-sm text-muted-foreground">{t("auditDetect.findingsEmpty")}</p>
+            : findings.loading && !findings.data ? <LoadingState className="py-8" />
+            : !list.length ? <EmptyState title={t("auditDetect.findingsEmpty")} className="py-6" />
             : (
               <ol className="divide-y divide-border/50 rounded-xl border border-border/70 text-sm">
                 {list.map((finding) => (
@@ -304,7 +305,7 @@ function RulesDialog({ onClose }: { onClose: () => void }) {
           <DialogDescription>{t("auditDetect.ruleSettingsHint")}</DialogDescription>
         </DialogHeader>
         {rules.error ? <ErrorNotice error={rules.error} onRetry={rules.reload} compact />
-          : !config || !rules.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
+          : !config || !rules.data ? <LoadingState />
           : (
             <div className="max-h-[60dvh] space-y-1 overflow-y-auto pr-1">
               <label className="flex items-center gap-3 rounded-lg bg-muted/40 px-3 py-2.5 text-sm">
@@ -442,7 +443,7 @@ function CaseDetail({ id, hostNames, readOnly = false, onClose }: { id: string; 
           <DialogDescription>{item ? `${formatTimestamp(item.from)} – ${formatTimestamp(item.to)} · ${item.createdBy}` : ""}</DialogDescription>
         </DialogHeader>
         {detail.error ? <ErrorNotice error={detail.error} onRetry={detail.reload} compact />
-          : !item ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
+          : !item ? <LoadingState />
           : editing ? <CaseForm initial={item} hostNames={hostNames} busy={busy} submitLabel={t("auditDetect.caseSave")} onSubmit={(value) => void update(value)} onCancel={() => setEditing(false)} />
           : (
             <div className="max-h-[65dvh] space-y-4 overflow-y-auto pr-1">

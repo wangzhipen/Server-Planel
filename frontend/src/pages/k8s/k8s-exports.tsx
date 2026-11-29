@@ -1,5 +1,6 @@
 // A cluster's hourly namespace exports (log audit LA8): turn them on or
 // off, and take one out into the recycle bin to restore it.
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/k8s-exports";
 import "@/i18n/pages/recycle-bin";
 import { useState } from "react";
@@ -64,7 +65,7 @@ export function ClusterExports({ cluster }: { cluster: K8sCluster }) {
       {!open ? (
         <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{t("k8sExports.check")}</Button>
       ) : query.error && !state ? (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{errorMessage(query.error, t)}</p>
+        <ErrorNotice error={query.error} onRetry={query.reload} compact />
       ) : !data ? (
         <p className="text-xs text-muted-foreground">{t("k8sExports.loading")}</p>
       ) : (

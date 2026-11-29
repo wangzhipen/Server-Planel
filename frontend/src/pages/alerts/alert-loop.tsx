@@ -1,6 +1,7 @@
 // An alert's loop in its drawer (plan I7): four fixed steps, from the AI's
 // analysis to the suggested fix, the check that it worked and a postmortem
 // filed in the knowledge base, without leaving the drawer.
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/alert-loop";
 import { Suspense, lazy, useState, type ReactNode } from "react";
 import { BookOpenCheck, Loader2 } from "lucide-react";
@@ -89,7 +90,7 @@ function PostmortemStep({ event, isAdmin, language }: { event: AlertEvent; isAdm
         {isAdmin && <Button size="sm" variant={report ? "outline" : "default"} className="ml-auto" disabled={writing} onClick={() => void write()}>{writing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BookOpenCheck className="h-3.5 w-3.5" />}{report ? t("alertLoop.review.rewrite") : t("alertLoop.review.write")}</Button>}
       </div>
       {writing && <p className="text-muted-foreground">{t("alertLoop.review.writing")}</p>}
-      {saved.error && <p className="text-destructive">{errorMessage(saved.error, t)}</p>}
+      {saved.error && <ErrorNotice error={saved.error} onRetry={saved.reload} compact />}
       {report?.status === "failed" && report.error && <p className="text-destructive">{report.error}</p>}
       {report?.content && (
         <div className="ai-answer max-h-96 overflow-auto rounded-md border bg-muted/20 p-2.5">

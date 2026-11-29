@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { Gauge, RefreshCw, SlidersHorizontal } from "lucide-react";
@@ -157,9 +158,7 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
             )}
 
             {report.items.length === 0 ? (
-              <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">
-                {translate("k8s-rightsizing.noWorkloadContainersFound")}
-              </p>
+              <EmptyState title={translate("k8s-rightsizing.noWorkloadContainersFound")} className="py-6" />
             ) : (
               <div className="overflow-x-auto">
                 <Table dense>

@@ -15,7 +15,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
+import { DetailDrawer } from "@/components/detail-drawer";
+import { QueryState } from "@/components/ui/states";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Detail, requireSuccess, type Row, rows, taskIsActive, value, variant } from "@/pages/control/shared";
@@ -254,70 +256,29 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
           )}
         </CardContent>
       </Card>
-      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("core.list")}</CardTitle>
-            <CardDescription>
-              {t("core.transferListDescription")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {transfers.loading ? (
-              <Loader2 className="mx-auto my-10 h-5 w-5" />
-            ) : transfers.error ? (
-              <p className="text-sm text-red-600">
-                {errorMessage(transfers.error, t)}
-              </p>
-            ) : !filteredTasks.length ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                {t("core.noMatchingTransfers")}
-              </p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("core.task")}</TableHead>
-                    <TableHead>{t("core.sourceToDestination")}</TableHead>
-                    <TableHead>{t("core.progress")}</TableHead>
-                    <TableHead>{t("common.status")}</TableHead>
-                    <TableHead className="text-right">{t("core.actions")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredTasks.map((item, index) => {
-                    const id = value(item, "id");
-                    const status = value(item, "status").toLowerCase();
-                    const total = Number(item.totalBytes || item.size || 0);
-                    const done = Number(
-                      item.transferredBytes || item.transferred || 0,
-                    );
-                    const progress =
-                      total > 0
-                        ? `${Math.min(100, Math.round((done * 100) / total))}%`
-                        : "—";
-                    return (
-                      <TableRow
-                        key={id === "—" ? index : id}
-                        className="cursor-pointer"
-                        data-state={id === selectedId ? "selected" : undefined}
-                        onClick={() => id !== "—" && setSelectedId(id)}
-                      >
-                        <TableCell className="whitespace-nowrap font-mono text-xs" title={id}>
-                          {id.slice(0, 8)}
-                        </TableCell>
-                        <TableCell className="max-w-72 truncate" title={`${hostLabel(value(item, "sourceHostId"))}:${value(item, "sourcePath")} → ${hostLabel(value(item, "destinationHostId"))}:${value(item, "destinationPath")}`}>
-                          <span className="font-medium">{hostLabel(value(item, "sourceHostId"))}</span>:{value(item, "sourcePath")} →{" "}
-                          <span className="font-medium">{hostLabel(value(item, "destinationHostId"))}</span>:{value(item, "destinationPath")}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap tabular-nums">{progress}</TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <Badge variant={variant(status)}>
-                            {statusLabel(status, t)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex justify-end gap-1">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("core.list")}</CardTitle>
+          <CardDescription>{t("core.transferListDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <DataTable
+            id="transfers"
+            rows={filteredTasks}
+            rowKey={(item) => value(item, "id")}
+            loading={transfers.loading && !filteredTasks.length}
+            error={filteredTasks.length ? undefined : transfers.error}
+            onRetry={transfers.reload}
+            emptyTitle={t("core.noMatchingTransfers")}
+            onRowClick={(item) => setSelectedId(value(item, "id"))}
+            activeKey={selectedId}
+            columns={[
+              { key: "task", header: t("core.task"), width: 100, value: (item) => value(item, "id"), cell: (item) => <span className="font-mono text-xs" title={value(item, "id")}>{value(item, "id").slice(0, 8)}</span> },
+              { key: "route", header: t("core.sourceToDestination"), required: true, width: 380, value: (item) => `${hostLabel(value(item, "sourceHostId"))}:${value(item, "sourcePath")} → ${hostLabel(value(item, "destinationHostId"))}:${value(item, "destinationPath")}`, cell: (item) => <span className="block truncate" title={`${hostLabel(value(item, "sourceHostId"))}:${value(item, "sourcePath")} → ${hostLabel(value(item, "destinationHostId"))}:${value(item, "destinationPath")}`}><span className="font-medium">{hostLabel(value(item, "sourceHostId"))}</span>:{value(item, "sourcePath")} →{" "}
+                          <span className="font-medium">{hostLabel(value(item, "destinationHostId"))}</span>:{value(item, "destinationPath")}</span> },
+              { key: "progress", header: t("core.progress"), width: 100, value: (item) => transferPercent(item) ?? -1, cell: (item) => { const percent = transferPercent(item); return <span className="tabular-nums">{percent === undefined ? "—" : `${percent}%`}</span>; } },
+              { key: "status", header: t("common.status"), width: 110, value: (item) => value(item, "status").toLowerCase(), cell: (item) => { const status = value(item, "status").toLowerCase(); return <Badge variant={variant(status)}>{statusLabel(status, t)}</Badge>; } },
+              { key: "actions", header: t("core.actions"), required: true, align: "right", width: 180, cell: (item) => { const id = value(item, "id"); const status = value(item, "status").toLowerCase(); return <div className="flex justify-end gap-1">
                             {status === "queued" && (
                               <Button
                                 size="sm"
@@ -362,44 +323,18 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
                                 {t("core.cancelTask")}
                               </Button>
                             )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("core.transferDetails")}</CardTitle>
-            <CardDescription>
-              {selectedId || t("core.selectTask")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {!selectedId ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                {t("core.selectTaskHint")}
-              </p>
-            ) : detail.loading ? (
-              <Loader2 className="mx-auto my-10 h-5 w-5" />
-            ) : detail.error ? (
-              <p className="text-sm text-red-600">
-                {errorMessage(detail.error, t)}
-              </p>
-            ) : selectedTask ? (
-              <TransferDetails task={selectedTask} />
-            ) : (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                {t("core.taskNotFound")}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                          </div>; } },
+            ]}
+          />
+        </CardContent>
+      </Card>
+      <DetailDrawer open={Boolean(selectedId)} onClose={() => setSelectedId("")} title={t("core.transferDetails")} subtitle={<span className="font-mono text-xs">{selectedId}</span>} size="md">
+        {selectedId && (
+          <QueryState loading={detail.loading} error={detail.error} onRetry={detail.reload} empty={!selectedTask} emptyTitle={t("core.taskNotFound")}>
+            {selectedTask && <TransferDetails task={selectedTask} />}
+          </QueryState>
+        )}
+      </DetailDrawer>
       <Dialog
         open={Boolean(pendingCancel)}
         onOpenChange={(open) => !open && setPendingCancel("")}
@@ -427,6 +362,12 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
       </Dialog>
     </div>
   );
+}
+
+function transferPercent(item: Row) {
+  const total = Number(item.totalBytes || item.size || 0);
+  const done = Number(item.transferredBytes || item.transferred || 0);
+  return total > 0 ? Math.min(100, Math.round((done * 100) / total)) : undefined;
 }
 
 function TransferDetails({ task }: { task: Row }) {

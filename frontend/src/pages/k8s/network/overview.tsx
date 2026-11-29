@@ -1,4 +1,5 @@
 // The network overview: controllers, routes, add-ons and exposed services.
+import { LoadingState } from "@/components/ui/states";
 import { useState } from "react";
 import { ExternalLink, Globe, Lock, Plus, RefreshCw, Route as RouteIcon, ShieldCheck } from "lucide-react";
 import { ErrorNotice } from "@/components/error-notice";
@@ -42,7 +43,7 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
   const data = network.data;
   const reload = () => { invalidateAsyncCache(networkKey(cluster.id)); network.reload(); };
   if (network.error && !data) return <ErrorNotice error={network.error} onRetry={network.reload} />;
-  if (!data) return <p className="py-6 text-center text-sm text-muted-foreground">{localize("正在读取网络情况…", "Reading the network…")}</p>;
+  if (!data) return <LoadingState label={localize("正在读取网络情况…", "Reading the network…")} className="py-6" />;
   const routes = new Map((data.panel?.routes || []).map((route) => [route.domain, route]));
   const sites = sortObjects(ingresses.items).flatMap((ingress) => (ingress.spec?.rules || []).filter((rule: K8sObject) => rule.host).map((rule: K8sObject) => ({ ingress, host: rule.host as string })));
   const node = data.nodes[0];

@@ -1,6 +1,7 @@
 // The deployment page's cards: plan, catalog, task and log.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { englishServerMessage } from "@/errors/server-messages";
-import { CheckCircle2, Loader2, PackageCheck, RefreshCw, RotateCcw, Server } from "lucide-react";
+import { CheckCircle2, PackageCheck, RefreshCw, RotateCcw, Server } from "lucide-react";
 import type { V8DeploymentPlanResult, V8DeploymentTask } from "@/api/v8";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
@@ -115,7 +116,7 @@ export function CatalogCard({
       </CardHeader>
       <CardContent className="space-y-3">
         {loading ? (
-          <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+          <LoadingState className="py-4" />
         ) : error ? (
           <p className="text-sm text-red-600">{errorMessage(error, t)}</p>
         ) : (
@@ -140,9 +141,7 @@ export function CatalogCard({
           ))
         )}
         {!loading && !error && !catalog.length && (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            {t("common.noData")}
-          </p>
+          <EmptyState title={t("common.noData")} className="py-8" />
         )}
       </CardContent>
     </Card>
@@ -191,7 +190,7 @@ export function TaskCard({
       </CardHeader>
       <CardContent className="space-y-2">
         {loading && (
-          <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+          <LoadingState className="py-4" />
         )}
         {!loading && error ? (
           <p className="text-sm text-red-600">{errorMessage(error, t)}</p>
@@ -226,9 +225,7 @@ export function TaskCard({
           ))
         )}
         {!loading && !error && !tasks.length && (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            {t("deployments.noTasks")}
-          </p>
+          <EmptyState title={t("deployments.noTasks")} className="py-8" />
         )}
       </CardContent>
     </Card>
@@ -301,13 +298,11 @@ export function LogCard({
       </CardHeader>
       <CardContent className="space-y-4">
         {loading ? (
-          <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+          <LoadingState className="py-4" />
         ) : error ? (
           <p className="text-sm text-red-600">{errorMessage(error, t)}</p>
         ) : !logs.length ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            {t("deployments.noLogs")}
-          </p>
+          <EmptyState title={t("deployments.noLogs")} className="py-8" />
         ) : (
           <div className="max-h-72 space-y-2 overflow-auto">
             {logs.map((item) => (

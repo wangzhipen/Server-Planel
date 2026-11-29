@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useState } from "react";
 import { ArrowRightLeft, CheckCircle2, Download, Loader2, RefreshCw, Search, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -118,7 +119,7 @@ export function PanelMigrationCard() {
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {state.error && !current ? <ErrorNotice error={state.error} onRetry={() => setTick((value) => value + 1)} compact />
-          : !current ? <Loader2 className="mx-auto h-5 w-5 animate-spin" />
+          : !current ? <LoadingState className="py-4" />
           : !current.active ? (
             <div className="flex flex-wrap items-end gap-2">
               <label className="min-w-64 flex-1 space-y-1"><span className="text-muted-foreground">{tx("新面板的地址（Agent 能访问到的）", "The new panel's address (reachable by the Agents)")}</span><Input className="h-9 w-full rounded-lg border bg-background px-3 font-mono" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="http://203.0.113.10:8080" /></label>
@@ -188,7 +189,7 @@ function MigrationSteps({ migration, busy, check, onCheck, onHandover, onRefresh
               <Button size="sm" className="h-9" disabled={downloading || passphrase.length < 8 || passphrase !== again} onClick={() => {
                 setDownloading(true);
                 downloadPanelBackup(bundle.name, passphrase).then(() => { setDownloaded(true); setPassphrase(""); setAgain(""); toast(tx("已下载加密的迁移备份", "Encrypted migration backup downloaded")); }).catch((error) => toast(tx("下载失败", "Download failed"), errorMessage(error, t))).finally(() => setDownloading(false));
-              }}>{downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("加密并下载", "Encrypt and download")}</Button>
+              }}>{downloading ? <LoadingState className="py-4" /> : <Download className="h-4 w-4" />}{tx("加密并下载", "Encrypt and download")}</Button>
             </div>
           </>}
       </Step>

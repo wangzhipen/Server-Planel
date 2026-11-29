@@ -1,5 +1,6 @@
+import { LoadingState } from "@/components/ui/states";
 import { Suspense, lazy, useCallback, useEffect, useState, type DragEvent } from "react";
-import { ArrowLeftRight, ArrowUp, File as FileIcon, Folder, FolderPlus, HardDrive, Loader2, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, File as FileIcon, Folder, FolderPlus, HardDrive, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import "@/i18n/pages/dir-sync";
 import { useDesktopRequest } from "@/lib/desktop-request";
 import { Button } from "@/components/ui/button";
@@ -167,7 +168,7 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose, remot
             </div>
           </div>
         ) : loading && !entries.length ? (
-          <div className="flex justify-center py-8"><Loader2 className="h-4 w-4 animate-spin" /></div>
+          <LoadingState className="py-8" />
         ) : error ? (
           <p role="alert" className="p-3 text-sm text-destructive">{error}</p>
         ) : !entries.length ? (

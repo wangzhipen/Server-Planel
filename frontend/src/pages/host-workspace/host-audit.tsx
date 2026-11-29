@@ -1,6 +1,7 @@
 // A host's "logins and audit" card (log audit LA1): what the Agent read from
 // the host's own logs over the last week, how collection is going and
 // whether the stored records are intact.
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/host-audit";
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
@@ -157,7 +158,7 @@ export function HostAuditCard({ hostId, isAdmin }: { hostId: string; isAdmin: bo
       </CardHeader>
       <CardContent className="space-y-4">
         {query.loading && !data && <p className="text-sm text-muted-foreground">{t("hostAudit.loading")}</p>}
-        {query.error && <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>}
+        {query.error && <ErrorNotice error={query.error} onRetry={query.reload} compact />}
         {data && !data.supported && <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">{t("hostAudit.unsupported")}</p>}
         {empty && data?.supported && <p className="text-sm text-muted-foreground">{t("hostAudit.empty")}</p>}
         {summary && !empty && (

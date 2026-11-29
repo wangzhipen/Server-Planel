@@ -1,4 +1,5 @@
 // The panel itself: runtime, logs, releases and upgrade checks.
+import { LoadingState } from "@/components/ui/states";
 import { appPath } from "@/app/routes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, CheckCircle2, Download, Loader2, RefreshCw, Server, Upload } from "lucide-react";
@@ -52,7 +53,7 @@ export function SystemSection() {
   const [includeSecurity, setIncludeSecurity] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { systemApi.get().then((r) => { setSystem(r.system); setRuntime(r.runtime || {}); }).catch((e) => toast(tx("读取失败", "Load failed"), text(e))); }, []);
-  if (!system) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  if (!system) return <LoadingState />;
   const set = <K extends keyof SystemSettings>(key: K, value: SystemSettings[K]) => setSystem({ ...system, [key]: value });
   async function act(name: string, action: () => Promise<void>) {
     setBusy(name);

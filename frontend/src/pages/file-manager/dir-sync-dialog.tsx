@@ -1,5 +1,6 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Download, Loader2, RefreshCw, Upload } from "lucide-react";
+import { ArrowLeftRight, Download, RefreshCw, Upload } from "lucide-react";
 import "@/i18n/pages/dir-sync";
 import { useI18n } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
@@ -214,9 +215,9 @@ export default function DirSyncDialog({
 
           <div className="max-h-80 overflow-auto rounded-lg border">
             {loading ? (
-              <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+              <LoadingState className="py-8" />
             ) : visible.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">{t("dirSync.emptyDiff")}</p>
+              <EmptyState title={t("dirSync.emptyDiff")} className="py-8" />
             ) : (
               <Table>
                 <TableHeader>

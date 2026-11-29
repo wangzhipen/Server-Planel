@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/k8s-delivery";
 import { useEffect, useRef, useState } from "react";
 import { Hammer, Play, Plus, ScrollText, Square, Trash2, Webhook } from "lucide-react";
@@ -75,7 +76,7 @@ export function K8sBuilds({ cluster }: { cluster: K8sCluster }) {
           <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}><Plus className="mr-1 h-4 w-4" />{t("k8sDelivery.builds.add")}</Button>
         </div>
         <p className="text-sm text-muted-foreground">{t("k8sDelivery.builds.intro")}</p>
-        {view.error && !data && <p className="text-sm text-destructive">{errorMessage(view.error, t)}</p>}
+        {view.error && !data && <ErrorNotice error={view.error} onRetry={view.reload} compact />}
         {data && <BuilderNotice builder={data.builder} />}
         {data && (
           <section className="space-y-2">

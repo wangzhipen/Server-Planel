@@ -1,4 +1,5 @@
 // Listening ports and connections, with the sensitive ones flagged.
+import { EmptyState } from "@/components/ui/states";
 import { DataTable, type DataColumn } from "@/components/data-table";
 import { PageActions } from "@/components/page-shell";
 import { listenScope, normalizePortRow, portConflicts, portHolders, portUse, publishedContainerPorts, sortPorts, type PortUse } from "@/lib/host-network";
@@ -109,7 +110,7 @@ export function NetworkPorts({ result, output, connections }: { result: Record<s
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">{connections ? tx("共 {n} 条连接，其中 {e} 条已建立", "{n} connections, {e} established", { n: scoped.length, e: established }) : tx("共 {n} 个监听端口，其中 {o} 个对所有网卡开放", "{n} listening ports, {o} open on every interface", { n: scoped.length, o: scoped.filter((row) => listenScope(row.address) === "all").length })}</p>
       {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问。", "These listen on every interface: {list}. Unless a firewall or security group limits the source, they are reachable from the Internet.", { list: risky.join(listSep()) })}</p>}
-      {rows.length ? <PortTable rows={rows} connections={connections} /> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("没有匹配的条目", "Nothing matches")}</p>}
+      {rows.length ? <PortTable rows={rows} connections={connections} /> : <EmptyState title={tx("没有匹配的条目", "Nothing matches")} className="py-6" />}
       <RawOutput output={output} />
     </div>
   );
@@ -201,7 +202,7 @@ function ListeningPorts({ hostId, address, linux, rows, all }: { hostId?: string
         {check && !validCheck && <span className="text-xs text-muted-foreground">{tx("端口为 1–65535", "Ports run from 1 to 65535")}</span>}
       </div>
       {hostId && validCheck && tcpHolders.length > 0 && <PortReach hostId={hostId} address={address} port={checkPort} localOnly={tcpHolders.every((row) => listenScope(row.address || "") === "local")} />}
-      {rows.length ? <PortTable rows={rows} connections={false} published={published} onProcess={linux ? setDetailPid : undefined} /> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("没有匹配的条目", "Nothing matches")}</p>}
+      {rows.length ? <PortTable rows={rows} connections={false} published={published} onProcess={linux ? setDetailPid : undefined} /> : <EmptyState title={tx("没有匹配的条目", "Nothing matches")} className="py-6" />}
       {detailPid !== null && hostId && <ProcessDetailDialog hostId={hostId} pid={detailPid} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
     </div>
   );

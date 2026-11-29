@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostLink } from "@/components/host-link";
@@ -209,6 +210,7 @@ export function ProductAuditPage() {
   };
   return (
     <div className="space-y-5">
+      <ModuleTabs label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} items={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }, ...(seesAll ? [{ value: "protect", label: t("auditKeep.view") }] : [])]} />
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
         <div className="space-y-1">
           {view === "operations" && <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>}
@@ -220,19 +222,18 @@ export function ProductAuditPage() {
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
         </PageActions>
       </div>
-      <ModuleTabs label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} items={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }, ...(seesAll ? [{ value: "protect", label: t("auditKeep.view") }] : [])]} />
       {view === "protect" && seesAll ? (
-        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
+        <Suspense fallback={<LoadingState />}>
           <AuditKeep hostNames={hostNames} isAdmin={isAdmin} />
         </Suspense>
       ) : view === "detect" ? (
-        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
+        <Suspense fallback={<LoadingState />}>
           <AuditDetect hostNames={hostNames} isAdmin={isAdmin} canRead={seesAll} />
         </Suspense>
       ) : view === "logs" ? (
         <Card>
           <CardContent className="pt-5">
-            <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
+            <Suspense fallback={<LoadingState />}>
               <LogSearch hostNames={hostNames} isAdmin={isAdmin} />
             </Suspense>
           </CardContent>
@@ -314,8 +315,8 @@ export function ProductAuditPage() {
           </FilterBar>
 
           {audit.error ? <ErrorNotice error={audit.error} onRetry={audit.reload} compact />
-            : audit.loading && !events.length ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
-            : !events.length ? <p className="py-12 text-center text-sm text-muted-foreground">{tx("这个范围内没有操作记录", "No entries in this range")}</p>
+            : audit.loading && !events.length ? <LoadingState />
+            : !events.length ? <EmptyState title={tx("这个范围内没有操作记录", "No entries in this range")} />
             : (
               <div className="space-y-5">
                 {groups.map((group) => (

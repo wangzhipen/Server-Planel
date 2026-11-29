@@ -26,7 +26,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
+import { DetailDrawer, DetailFields } from "@/components/detail-drawer";
 import { ensureDatabaseBackup, removeDatabaseBackups } from "@/pages/backup-defaults";
 import { DatabaseCreateWizard, type DatabaseDraft } from "@/pages/database-create-wizard";
 import { Input } from "@/components/ui/input";
@@ -139,7 +140,8 @@ export function DatabaseManagementPage({
   );
   const connected = configured && !databases.error && Boolean(databases.data?.success);
   const [dataDatabase, setDataDatabase] = useState("");
-  useEffect(() => { setDataDatabase(""); }, [hostId, engine]);
+  const [detailDatabase, setDetailDatabase] = useState("");
+  useEffect(() => { setDataDatabase(""); setDetailDatabase(""); }, [hostId, engine]);
   const users = useV8Query(
     (signal) => connected ? v8Api.listDatabaseUsers(hostId, { query, signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),
     [hostId, connected, query, t],
@@ -308,6 +310,7 @@ export function DatabaseManagementPage({
   const current = engines?.[engine];
   const postgresAvailable = engines?.postgresql && engines.postgresql.state !== "missing";
   if (connected && dataDatabase) return <DatabaseDataBrowser key={`${hostId}:${engine}:${port}:${credentialId}:${dataDatabase}`} hostId={hostId} database={dataDatabase} credentialId={credentialId} port={port} engine={engine} onClose={() => setDataDatabase("")} />;
+  const label = { system: tx("系统库", "System"), browse: tx("浏览", "Browse"), drop: tx("删除", "Delete"), tables: tx("表", "Tables"), rows: tx("约行数", "≈ Rows"), size: tx("大小", "Size"), collation: tx("字符集", "Collation") };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
@@ -391,69 +394,88 @@ export function DatabaseManagementPage({
                   <div className="flex flex-wrap items-center gap-2">
                     <Button disabled={acting} onClick={() => setCreatingDatabase(true)}><Plus className="h-4 w-4" />{tx("新建数据库", "New database")}</Button>
                   </div>
-                  {databases.loading ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : databases.error ? <p className="text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p> : (
-                    <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader><TableRow className="bg-muted/30"><TableHead>{tx("数据库", "Database")}</TableHead>{engine === "mysql" && <><TableHead className="text-right">{tx("表", "Tables")}</TableHead><TableHead className="text-right">{tx("约行数", "≈ Rows")}</TableHead><TableHead className="text-right">{tx("大小", "Size")}</TableHead><TableHead className="max-md:hidden">{tx("字符集", "Collation")}</TableHead></>}<TableHead className="text-right">{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
-                      <TableBody>
-                        {[...databaseRows].sort((left, right) => Number(systemDatabases.has(left)) - Number(systemDatabases.has(right)) || left.localeCompare(right)).map((name) => {
-                          const stats = schemaStats.get(name);
-                          const system = systemDatabases.has(name);
-                          const browsable = engine === "mysql" && !system && rowsSupported;
-                          return (
-                            <TableRow key={name} className={system ? "text-muted-foreground" : undefined}>
-                              <TableCell>
-                                <div className="flex items-center gap-2">
+                  <DataTable
+                    id={`databases-${engine}`}
+                    rows={[...databaseRows].sort((left, right) => Number(systemDatabases.has(left)) - Number(systemDatabases.has(right)) || left.localeCompare(right))}
+                    rowKey={(name) => name}
+                    loading={databases.loading && !databaseRows.length}
+                    error={databases.error ? databaseErrorMessage(databases.error, t, tx) : undefined}
+                    onRetry={databases.reload}
+                    rowClassName={(name) => systemDatabases.has(name) ? "text-muted-foreground" : undefined}
+                    onRowClick={setDetailDatabase}
+                    activeKey={detailDatabase}
+                    exportName="databases"
+                    columns={[
+                      { key: "name", header: tx("数据库", "Database"), required: true, width: 240, value: (name) => name, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex items-center gap-2">
                                   <Database className={`h-4 w-4 shrink-0 ${system ? "text-muted-foreground/60" : "text-primary"}`} />
                                   {browsable ? <PlainButton type="button" className="truncate text-left font-mono text-body-sm font-medium text-primary hover:underline" onClick={() => setDataDatabase(name)}>{name}</PlainButton> : <span className="truncate font-mono text-body-sm font-medium">{name}</span>}
-                                  {system && <span className="shrink-0 rounded bg-muted px-1.5 text-micro">{tx("系统库", "System")}</span>}
-                                </div>
-                              </TableCell>
-                              {engine === "mysql" && <>
-                                <TableCell className="whitespace-nowrap text-right tabular-nums">{system ? "—" : stats ? stats.tables : schemaLoading ? "…" : 0}</TableCell>
-                                <TableCell className="whitespace-nowrap text-right tabular-nums">{system ? "—" : stats ? stats.rows.toLocaleString() : schemaLoading ? "…" : 0}</TableCell>
-                                <TableCell className="whitespace-nowrap text-right tabular-nums">{system ? "—" : stats ? formatBytes(stats.bytes) : schemaLoading ? "…" : "0 B"}</TableCell>
-                                <TableCell className="font-mono text-xs text-muted-foreground max-md:hidden">{stats?.collation || "—"}</TableCell>
-                              </>}
-                              <TableCell className="text-right">
-                                <div className="flex justify-end gap-1">
-                                  {browsable && <Button size="sm" variant="ghost" onClick={() => setDataDatabase(name)}>{tx("浏览", "Browse")}</Button>}
+                                  {system && <span className="shrink-0 rounded bg-muted px-1.5 text-micro">{label.system}</span>}
+                                </div>; } },
+                      ...(engine === "mysql" ? [
+                        { key: "tables", header: label.tables, width: 90, align: "right" as const, value: (name: string) => schemaStats.get(name)?.tables, cell: (name: string) => { const stats = schemaStats.get(name); return <span className="tabular-nums">{systemDatabases.has(name) ? "—" : stats ? stats.tables : schemaLoading ? "…" : 0}</span>; } },
+                        { key: "rows", header: label.rows, width: 110, align: "right" as const, value: (name: string) => schemaStats.get(name)?.rows, cell: (name: string) => { const stats = schemaStats.get(name); return <span className="tabular-nums">{systemDatabases.has(name) ? "—" : stats ? stats.rows.toLocaleString() : schemaLoading ? "…" : 0}</span>; } },
+                        { key: "size", header: label.size, width: 110, align: "right" as const, value: (name: string) => schemaStats.get(name)?.bytes, cell: (name: string) => { const stats = schemaStats.get(name); return <span className="tabular-nums">{systemDatabases.has(name) ? "—" : stats ? formatBytes(stats.bytes) : schemaLoading ? "…" : "0 B"}</span>; } },
+                        { key: "collation", header: label.collation, width: 170, value: (name: string) => schemaStats.get(name)?.collation || "", cell: (name: string) => <span className="font-mono text-xs text-muted-foreground">{schemaStats.get(name)?.collation || "—"}</span> },
+                      ] : []),
+                      { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 220, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex justify-end gap-1">
+                                  {browsable && <Button size="sm" variant="ghost" onClick={() => setDataDatabase(name)}>{label.browse}</Button>}
                                   {!system && <Button size="sm" variant="ghost" onClick={() => setTab("sql")}>SQL</Button>}
                                   {engine === "mysql" && !system && !rowsSupported && <span className="self-center text-xs text-muted-foreground" title={tx("升级此主机的 Agent 后可浏览和编辑表数据", "Upgrade this host's Agent to browse and edit table data")}>{tx("需升级 Agent", "Upgrade Agent")}</span>}
-                                  {!system && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                    </div>
-                  )}
+                                  {!system && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{label.drop}</Button>}
+                                </div>; } },
+                    ]}
+                  />
+                  {detailDatabase && (() => {
+                    const name = detailDatabase;
+                    const system = systemDatabases.has(name);
+                    const stats = schemaStats.get(name);
+                    const leave = (next: () => void) => { setDetailDatabase(""); next(); };
+                    return (
+                      <DetailDrawer
+                        open
+                        onClose={() => setDetailDatabase("")}
+                        size="md"
+                        title={name}
+                        context={{ type: "database", id: name, name }}
+                        subtitle={`${engineDefaults[engine].label} · ${host?.name || hostId}`}
+                        status={system ? <span className="rounded bg-muted px-1.5 text-micro font-normal">{label.system}</span> : undefined}
+                        actions={system ? undefined : <>
+                          {engine === "mysql" && rowsSupported && <Button size="sm" onClick={() => leave(() => setDataDatabase(name))}>{label.browse}</Button>}
+                          {isAdmin && <Button size="sm" variant="outline" onClick={() => leave(() => setTab("sql"))}>{"SQL"}</Button>}
+                          {isAdmin && <Button size="sm" variant="outline" onClick={() => leave(() => setTab("pitr"))}>{t("dbPitr.tab")}</Button>}
+                          <Button size="sm" variant="outline" className="text-destructive" onClick={() => leave(() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); })}><Trash2 className="h-3.5 w-3.5" />{label.drop}</Button>
+                        </>}
+                      >
+                        {engine === "mysql" && !system && <DetailFields items={[
+                          [label.tables, stats ? stats.tables : schemaLoading ? "…" : 0],
+                          [label.rows, stats ? stats.rows.toLocaleString() : schemaLoading ? "…" : 0],
+                          [label.size, stats ? formatBytes(stats.bytes) : schemaLoading ? "…" : "0 B"],
+                          [label.collation, <span key="collation" className="font-mono text-xs">{stats?.collation || "—"}</span>],
+                        ]} />}
+                      </DetailDrawer>
+                    );
+                  })()}
                 </>
               ) : (
                 <>
                   <Button onClick={() => setPending({ kind: "createUser" })} disabled={acting}><Plus className="h-4 w-4" />{tx("创建用户", "Create user")}</Button>
-                  {users.loading ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : users.error ? <p className="text-sm text-destructive">{databaseErrorMessage(users.error, t, tx)}</p> : (
-                    <Table>
-                      <TableHeader><TableRow><TableHead>{tx("用户", "User")}</TableHead><TableHead>{engine === "postgresql" ? tx("类型", "Kind") : tx("允许来源", "Host")}</TableHead><TableHead className="text-right">{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
-                      <TableBody>
-                        {userRows.map((item) => (
-                          <TableRow key={`${item.name}@${item.host}`}>
-                            <TableCell className="font-mono text-body-sm font-medium">{item.name}</TableCell>
-                            <TableCell className="font-mono text-xs text-muted-foreground">{engine === "postgresql" ? (item.host === "superuser" ? tx("超级用户", "Superuser") : tx("普通用户", "Login role")) : item.host}</TableCell>
-                            <TableCell>
-                              <div className="flex justify-end gap-1">
+                  <DataTable
+                    id={`database-users-${engine}`}
+                    rows={userRows}
+                    rowKey={(item) => `${item.name}@${item.host}`}
+                    loading={users.loading && !userRows.length}
+                    error={users.error ? databaseErrorMessage(users.error, t, tx) : undefined}
+                    onRetry={users.reload}
+                    columns={[
+                      { key: "name", header: tx("用户", "User"), required: true, width: 240, value: (item) => item.name, cell: (item) => <span className="font-mono text-body-sm font-medium">{item.name}</span> },
+                      { key: "host", header: engine === "postgresql" ? tx("类型", "Kind") : tx("允许来源", "Host"), width: 180, value: (item) => item.host, cell: (item) => <span className="font-mono text-xs text-muted-foreground">{engine === "postgresql" ? (item.host === "superuser" ? tx("超级用户", "Superuser") : tx("普通用户", "Login role")) : item.host}</span> },
+                      { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 240, cell: (item) => <div className="flex justify-end gap-1">
                                 {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setGrantDraft({ database: userDatabases[0] || "", permission: "ALL PRIVILEGES" }); setPending({ kind: "grants", name: item.name }); }}>{tx("权限", "Grants")}</Button>}
                                 {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setNewPassword(""); setPending({ kind: "password", name: item.name }); }}>{tx("改密码", "Password")}</Button>}
                                 {(item.host === "%" || engine === "postgresql" && item.host !== "superuser") && item.name !== saved?.username && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ kind: "dropUser", name: item.name })}>{tx("删除", "Delete")}</Button>}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
+                              </div> },
+                    ]}
+                  />
                   <p className="text-xs text-muted-foreground">{engine === "postgresql" ? tx("每个库可设为只读、读写、全部（所有者）或只连接；只读和读写也覆盖以后新建的表。远程登录还取决于 pg_hba.conf。", "Each database can be read only, read/write, all (owner) or connect only; read levels also cover tables created later. Remote logins also depend on pg_hba.conf.") : tx("面板创建的用户允许任意来源（%）登录；仅本机账号（localhost）只读显示。", "Users created here may connect from any host (%); localhost-only accounts are shown read-only.")}</p>
                 </>
               )}

@@ -1,4 +1,4 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -101,21 +101,19 @@ export function RedisBigKeys({ call, scopeKey, onOpen }: { call: <T>(action: str
         </div>
       )}
       {keys.length > 0 && (
-        <div className="overflow-x-auto">
-          <Table dense>
-            <TableHeader><TableRow><TableHead>{tx("键", "Key")}</TableHead><TableHead>{tx("类型", "Type")}</TableHead><TableHead className="text-right">{tx("长度 / 成员", "Length / members")}</TableHead><TableHead className="text-right">{tx("占用", "Memory")}</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {keys.map((key) => (
-                <TableRow key={key.name} className="cursor-pointer" onClick={() => onOpen(key.name)} title={tx("打开这个键", "Open this key")}>
-                  <TableCell className="max-w-md truncate font-mono">{key.name}</TableCell>
-                  <TableCell>{key.type}</TableCell>
-                  <TableCell className="text-right font-mono">{key.length.toLocaleString()}</TableCell>
-                  <TableCell className="text-right font-mono">{key.bytes ? formatBytes(key.bytes) : "—"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <DataTable
+          id="redis-bigkeys"
+          rows={keys}
+          rowKey={(key) => key.name}
+          onRowClick={(key) => onOpen(key.name)}
+          exportName="redis-keys"
+          columns={[
+            { key: "name", header: tx("键", "Key"), required: true, width: 360, value: (key) => key.name, cell: (key) => <span className="block truncate font-mono" title={key.name}>{key.name}</span> },
+            { key: "type", header: tx("类型", "Type"), width: 100, value: (key) => key.type, cell: (key) => key.type },
+            { key: "length", header: tx("长度 / 成员", "Length / members"), width: 130, align: "right", value: (key) => key.length, cell: (key) => <span className="font-mono">{key.length.toLocaleString()}</span> },
+            { key: "bytes", header: tx("占用", "Memory"), width: 110, align: "right", value: (key) => key.bytes, cell: (key) => <span className="font-mono">{key.bytes ? formatBytes(key.bytes) : "—"}</span> },
+          ]}
+        />
       )}
       {!running && scanned > 0 && keys.length === 0 && <p className="text-sm text-muted-foreground">{tx("没有匹配的键", "No matching keys")}</p>}
     </div>

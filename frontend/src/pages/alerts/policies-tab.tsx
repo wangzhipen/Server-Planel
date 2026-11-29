@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import "@/i18n/pages/alert-vmlab";
 // P2 Alert Center Policies: Routing rules, Inhibition rules, Real-time Flap Detection, On-Call Rotation & Inbound Webhook.
 import { useEffect, useState } from "react";
@@ -107,7 +108,7 @@ export function PoliciesTab({ tx, refresh, hosts }: { tx: Tx; refresh: number; h
   }
 
   if (query.error) return <ErrorNotice error={query.error} onRetry={query.reload} />;
-  if (!draft) return <p className="py-10 text-center text-sm text-muted-foreground">{t("alertVmLab.k5")}</p>;
+  if (!draft) return <EmptyState title={t("alertVmLab.k5")} />;
 
   const webhookUrl = draft.inbound.token ? `${window.location.origin}/hooks/alerts/${draft.inbound.token}` : "";
 

@@ -1,5 +1,6 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useEffect, useMemo, useState } from "react";
-import { History, Loader2, RotateCcw, Search, Send, Star, Trash2 } from "lucide-react";
+import { History, RotateCcw, Search, Send, Star, Trash2 } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -89,7 +90,7 @@ export function ContentSearchDialog({ hostId, dir, open, onOpenChange, onOpenFil
         <label className="flex items-center gap-2 text-sm"><Checkbox checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{localize("不区分大小写", "Ignore case")}</label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="min-h-0 flex-1 space-y-3 overflow-auto">
-          {result && (result.hits.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("没有找到", "No matches")}</p> : <p className="text-xs text-muted-foreground">{localize("{n} 处匹配，{f} 个文件{more}", "{n} matches in {f} files{more}", { n: result.hits.length, f: grouped.length, more: result.truncated ? localize("（结果已截断，请缩小范围）", " (truncated; narrow the search)") : "" })}</p>)}
+          {result && (result.hits.length === 0 ? <EmptyState title={localize("没有找到", "No matches")} className="py-6" /> : <p className="text-xs text-muted-foreground">{localize("{n} 处匹配，{f} 个文件{more}", "{n} matches in {f} files{more}", { n: result.hits.length, f: grouped.length, more: result.truncated ? localize("（结果已截断，请缩小范围）", " (truncated; narrow the search)") : "" })}</p>)}
           {grouped.map(([file, hits]) => (
             <div key={file} className="rounded-lg border">
               <PlainButton type="button" className="flex w-full items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 text-left font-mono text-xs hover:bg-muted" onClick={() => onOpenFile(file)} title={localize("打开编辑", "Open in the editor")}>
@@ -205,7 +206,7 @@ export function VersionsDialog({ hostId, path, current, open, onOpenChange, onRe
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[14rem_1fr]">
           <div className="min-h-0 space-y-1 overflow-auto">
-            {versions === null ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : versions.length === 0 ? <p className="text-sm text-muted-foreground">{localize("还没有历史版本", "No history yet")}</p> : versions.map((version) => (
+            {versions === null ? <LoadingState className="py-4" /> : versions.length === 0 ? <p className="text-sm text-muted-foreground">{localize("还没有历史版本", "No history yet")}</p> : versions.map((version) => (
               <PlainButton key={version.id} type="button" onClick={() => void pick(version)} className={cn("w-full rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted", picked?.id === version.id && "border-primary bg-primary/10")}>
                 <p className="font-medium">{formatTimestamp(version.createdAt)}</p>
                 <p className="text-muted-foreground">{formatBytes(version.size)}{version.username ? " · " + version.username : ""}</p>
@@ -213,7 +214,7 @@ export function VersionsDialog({ hostId, path, current, open, onOpenChange, onRe
             ))}
           </div>
           <div className="min-h-0 overflow-auto rounded-md border font-mono text-xs">
-            {loading ? <Loader2 className="m-4 h-5 w-5 animate-spin" /> : !picked ? <p className="p-4 text-muted-foreground">{localize("选择左侧的版本", "Pick a version on the left")}</p> : stats.added + stats.removed === 0 ? <p className="p-4 text-muted-foreground">{localize("与当前内容相同", "Same as the current content")}</p> : folded.map((line, index) => line === null
+            {loading ? <LoadingState className="py-4" /> : !picked ? <p className="p-4 text-muted-foreground">{localize("选择左侧的版本", "Pick a version on the left")}</p> : stats.added + stats.removed === 0 ? <p className="p-4 text-muted-foreground">{localize("与当前内容相同", "Same as the current content")}</p> : folded.map((line, index) => line === null
               ? <p key={index} className="bg-muted/50 px-2 text-center text-muted-foreground">⋯</p>
               : <p key={index} className={cn("flex whitespace-pre-wrap break-all px-2", line.kind === "add" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300", line.kind === "remove" && "bg-red-500/10 text-red-700 dark:text-red-300")}>
                   <span className="w-10 shrink-0 select-none text-right text-muted-foreground">{line.oldLine ?? ""}</span>

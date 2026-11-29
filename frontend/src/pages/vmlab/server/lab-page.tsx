@@ -1,4 +1,5 @@
 // The server VM lab: machines on a KVM host and the selected one's detail.
+import { ErrorNotice } from "@/components/error-notice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Download, FolderInput, HardDrive, Loader2, Play, Plus, Power, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { v8Api, v8VMLabConsoleURL } from "@/api/v8";
@@ -252,7 +253,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
       </div>
       {capacity.data && !executorReady && <p className="flex gap-2 rounded-lg border border-warning/40 p-3 text-xs text-warning"><AlertTriangle className="h-4 w-4 shrink-0" />{capacity.data.executorReason || t("vmlab.executorUnavailable")}</p>}
       {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><span className="flex-1">{error}</span><PlainButton type="button" aria-label={tx("关闭", "Dismiss")} onClick={() => setError("")}><X className="h-4 w-4" /></PlainButton></p>}
-      {instances.error && <p role="alert" className="text-sm text-destructive">{errorMessage(instances.error, t)}</p>}
+      {instances.error && <ErrorNotice error={instances.error} onRetry={instances.reload} compact />}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
@@ -338,7 +339,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
         </TabsContent>
         <TabsContent value="images" className="mt-3 space-y-3">
           <p className="text-sm text-muted-foreground">{t("vmlab.imageCatalogDescription")}</p>
-          {images.error && <p role="alert" className="text-sm text-destructive">{errorMessage(images.error, t)}</p>}
+          {images.error && <ErrorNotice error={images.error} onRetry={images.reload} compact />}
           <div className="grid gap-3 lg:grid-cols-2">
             {imageItems.map((image) => (
               <article key={image.id} className="rounded-xl border bg-card p-4">

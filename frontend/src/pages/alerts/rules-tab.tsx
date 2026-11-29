@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import "@/i18n/pages/alert-vmlab";
 // Alert rules.
 import { useMemo, useState } from "react";
@@ -226,7 +227,7 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: {
           <Button size="sm" variant="ghost" onClick={() => setDraft({ ...rule })}><Pencil className="h-3.5 w-3.5" />{t("alertVmLab.k166")}</Button>
           <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={t("alertVmLab.k67")} onClick={() => void remove(rule)}><Trash2 className="h-3.5 w-3.5" /></Button>
         </div>
-      </li>)}</ul> : !rules.loading && <p className="py-10 text-center text-sm text-muted-foreground">{t("alertVmLab.k225")}</p>}
+      </li>)}</ul> : !rules.loading && <EmptyState title={t("alertVmLab.k225")} />}
     </CardContent>
     <Dialog open={Boolean(draft)} onOpenChange={(value) => { if (!value && !saving) setDraft(undefined); }}>
       <DialogContent className="max-w-lg">

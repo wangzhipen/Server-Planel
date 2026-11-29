@@ -1,5 +1,6 @@
 // Model evaluation (plan A8): run the operations task set against a model and
 // compare its scorecard with the default model's.
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/ai-eval";
 import { useEffect, useMemo, useState } from "react";
@@ -168,7 +169,7 @@ function EvalDetail({ run, provider, onClose }: { run: EvalRun | null; provider:
       status={report ? <Badge variant="secondary">{report.score}</Badge> : undefined}
       context={{ type: "ai-eval", id: run?.id, name: run?.model }}
     >
-      {!report?.tasks.length ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : (
+      {!report?.tasks.length ? <LoadingState /> : (
         <ul className="space-y-3 px-6 py-4" data-testid="ai-eval-tasks">
           {tasksWorstFirst(report.tasks).map((task) => (
             <li key={task.id} className="rounded-lg border p-3">

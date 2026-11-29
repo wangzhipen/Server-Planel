@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/autonomy";
 import { uiLocale } from "@/lib/formatters";
 import { useEffect, useRef, useState } from "react";
@@ -93,7 +94,7 @@ function RemediationStatus({ remediation, event, hostName, onNavigate }: { remed
 
 /** RemedyPanel: what to do about an alert — the AI's verdict, similar cases and the runbooks that fit, with a reviewed one-click run and an automatic check that it worked. */
 export function RemedyPanel({ event, isAdmin, hosts, hostName, onNavigate, onChanged }: { event: AlertEvent; isAdmin: boolean; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate: (path: string) => void; onChanged: () => void }) {
-  const { tx, t } = useI18n();
+  const { tx } = useI18n();
   const [tick, setTick] = useState(0);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [running, setRunning] = useState<RemedyRunbook | null>(null);
@@ -127,7 +128,7 @@ export function RemedyPanel({ event, isAdmin, hosts, hostName, onNavigate, onCha
         <p className="text-sm font-medium">{tx("处置建议", "What to do")}</p>
         {result.loading && !result.data && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
       </div>
-      {result.error && <p className="text-xs text-destructive">{errorMessage(result.error, t)}</p>}
+      {result.error && <ErrorNotice error={result.error} onRetry={result.reload} compact />}
       {remediation && <RemediationStatus remediation={remediation} event={live} hostName={hostName} onNavigate={onNavigate} />}
 
       <div className="space-y-1">

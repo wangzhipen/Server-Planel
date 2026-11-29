@@ -1,4 +1,5 @@
 // Software on a host: install, upgrade and remove packages and runtimes.
+import { LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -364,7 +365,7 @@ export function SoftwareManagementPage({
         </CardHeader>
         <CardContent>
           {installed.loading ? (
-            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+            <LoadingState />
           ) : installed.error ? (
             <ErrorNotice error={installed.error} onRetry={installed.reload} compact className="my-6" />
           ) : rows(installed.data, "installed").length === 0 ? (
@@ -409,7 +410,7 @@ export function SoftwareManagementPage({
           {submissionError && <p role="alert" className="mb-3 text-sm text-destructive">{submissionError}</p>}
           {observedTaskId && <SoftwareTaskObservation key={observedTaskId} taskId={observedTaskId} />}
           {tasks.loading ? (
-            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+            <LoadingState />
           ) : tasks.error ? (
             <ErrorNotice error={tasks.error} onRetry={tasks.reload} compact className="my-6" />
           ) : rows(tasks.data, "tasks").length === 0 ? (

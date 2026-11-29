@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useState } from "react";
 import { Gauge, Loader2, ShieldCheck } from "lucide-react";
@@ -181,7 +182,7 @@ export function SiteTamperDialog({ hostId, site, open, onOpenChange }: { hostId:
         {confirmDialog}
         <DialogHeader><DialogTitle>{tx("网页防篡改", "Web tamper protection")} — {site.domain}</DialogTitle><DialogDescription>{tx("主机端每分钟检查一次受保护目录（systemd 定时器，没有 systemd 时用 cron），面板每 30 秒收集结果并生成安全事件。", "The host checks the protected directory every minute (systemd timer, or cron), and the panel collects the results every 30 seconds into Security Center events.")}</DialogDescription></DialogHeader>
         <DialogBody className="space-y-4 text-sm">
-          {status.loading && !status.data ? <Loader2 className="h-5 w-5 animate-spin" /> : current ? (
+          {status.loading && !status.data ? <LoadingState className="py-4" /> : current ? (
             <div className="space-y-1 rounded-lg border p-3 text-xs">
               <div className="flex flex-wrap items-center gap-2"><Badge variant={current.status === "active" ? "success" : current.status === "pending" ? "outline" : "danger"}>{current.status === "active" ? tx("保护中", "Protected") : current.status === "pending" ? tx("正在开启", "Enabling") : tx("异常", "Problem")}</Badge><Badge variant="outline">{modes.find((item) => item[0] === current.mode)?.[1] || current.mode}</Badge><span>{tx("{n} 个文件", "{n} files", { n: current.files })}</span>{current.snapshotKb ? <span>{tx("快照", "Snapshot")} {(current.snapshotKb / 1024).toFixed(1)} MB</span> : null}<span className="text-muted-foreground">{tx("定时检查", "Timer")}: {current.timer || "—"}</span></div>
               <p className="text-muted-foreground">{tx("最近检查", "Last check")} {current.lastCheck ? formatTimestamp(current.lastCheck) : "—"}{current.unlockUntil ? ` · ${tx("临时解锁至", "Unlocked until")} ${formatTimestamp(current.unlockUntil)}` : ""}</p>
@@ -217,7 +218,7 @@ export function TamperOverviewCard({ hostId, tick }: { hostId: string; tick: num
     <Card>
       <CardHeader className="pb-3"><CardTitle className="text-base">{tx("网页防篡改", "Web tamper protection")}</CardTitle><CardDescription>{tx("在「网站」页面为每个站点开启；主机端每分钟检查一次。", "Turn it on per site on the Websites page; the host checks every minute.")}</CardDescription></CardHeader>
       <CardContent className="text-sm">
-      {status.loading && !status.data ? <Loader2 className="h-4 w-4 animate-spin" /> : sites.length ? <div className="divide-y">{sites.map((site) => <div key={site.slug} className="flex flex-wrap items-center gap-2 py-1.5 text-xs"><Badge variant={site.status === "active" ? "success" : "danger"}>{modeLabel(site.mode)}</Badge><span className="font-medium">{site.domain}</span><span className="font-mono text-muted-foreground">{site.root}</span><span className="ml-auto text-muted-foreground">{tx("{n} 个文件", "{n} files", { n: site.files })} · {site.lastCheck ? formatTimestamp(site.lastCheck) : "—"}</span>{site.message ? <span className="w-full text-destructive">{site.message}</span> : null}</div>)}</div> : <p className="text-xs text-muted-foreground">{tx("这台主机还没有受保护的网站。", "No protected sites on this host.")}</p>}
+      {status.loading && !status.data ? <LoadingState className="py-4" /> : sites.length ? <div className="divide-y">{sites.map((site) => <div key={site.slug} className="flex flex-wrap items-center gap-2 py-1.5 text-xs"><Badge variant={site.status === "active" ? "success" : "danger"}>{modeLabel(site.mode)}</Badge><span className="font-medium">{site.domain}</span><span className="font-mono text-muted-foreground">{site.root}</span><span className="ml-auto text-muted-foreground">{tx("{n} 个文件", "{n} files", { n: site.files })} · {site.lastCheck ? formatTimestamp(site.lastCheck) : "—"}</span>{site.message ? <span className="w-full text-destructive">{site.message}</span> : null}</div>)}</div> : <p className="text-xs text-muted-foreground">{tx("这台主机还没有受保护的网站。", "No protected sites on this host.")}</p>}
       </CardContent>
     </Card>
   );

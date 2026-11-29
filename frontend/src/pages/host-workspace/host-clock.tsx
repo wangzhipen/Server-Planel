@@ -1,4 +1,5 @@
 // A host's name, time zone and time synchronisation, for administrators.
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/host-clock";
 import { useEffect, useMemo, useState } from "react";
 import { Clock3 } from "lucide-react";
@@ -92,7 +93,7 @@ export function HostClockCard({ hostId }: { hostId: string }) {
       </CardHeader>
       <CardContent className="space-y-5">
         {!clock && !query.error && <p className="text-sm text-muted-foreground">{t("hostClock.loading")}</p>}
-        {query.error && <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>}
+        {query.error && <ErrorNotice error={query.error} onRetry={query.reload} compact />}
         {clock && (
           <>
             <div className="grid gap-4 md:grid-cols-2">

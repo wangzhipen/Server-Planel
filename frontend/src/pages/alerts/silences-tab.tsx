@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import "@/i18n/pages/alert-vmlab";
 // Silences: quiet periods for alerts.
 import "@/i18n/pages/alert-silence";
@@ -176,7 +177,7 @@ export function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; 
             <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={t("alertVmLab.k67")} onClick={() => void remove(silence)}><Trash2 className="h-3.5 w-3.5" /></Button>
           </div>
         </li>;
-      })}</ul> : !silences.loading && <p className="py-10 text-center text-sm text-muted-foreground">{t("alertVmLab.k167")}</p>}
+      })}</ul> : !silences.loading && <EmptyState title={t("alertVmLab.k167")} />}
     </CardContent>
     <Dialog open={Boolean(draft)} onOpenChange={(value) => { if (!value && !saving) setDraft(undefined); }}>
       <DialogContent className="max-w-lg">

@@ -1,5 +1,7 @@
 // Comparing a host's state at two times, and the rules that stop asking
 // about changes made outside the panel (design C).
+import { ErrorNotice } from "@/components/error-notice";
+import { EmptyState } from "@/components/ui/states";
 import { useState } from "react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
@@ -81,8 +83,8 @@ export function StateCompareDialog({ hostId, open, onOpenChange, categoryName, i
           </div>
           {diff.data && !diff.data.fingerprint && <p role="note" className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{t("changes.oldAgent")}</p>}
           {diff.data?.historyFrom && new Date(diff.data.historyFrom) > new Date(from) && <p role="note" className="text-xs text-muted-foreground">{t("changes.historyFrom", { at: formatTimestamp(diff.data.historyFrom) })}</p>}
-          {diff.error ? <p className="text-sm text-destructive">{errorMessage(diff.error, t)}</p> : diff.loading && !diff.data ? <div className="h-24 animate-pulse rounded-lg bg-muted/60" /> : !rows.length ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("changes.noDifference")}</p>
+          {diff.error ? <ErrorNotice error={diff.error} onRetry={diff.reload} compact /> : diff.loading && !diff.data ? <div className="h-24 animate-pulse rounded-lg bg-muted/60" /> : !rows.length ? (
+            <EmptyState title={t("changes.noDifference")} className="py-6" />
           ) : (
             <ul className="divide-y divide-border/60 text-sm">
               {rows.map((row) => (

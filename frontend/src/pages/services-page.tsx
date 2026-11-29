@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { PageActions } from "@/components/page-shell";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
@@ -5,25 +6,7 @@ import { AskAIButton } from "@/components/ask-ai-button";
 import { useRemembered } from "@/lib/remembered";
 import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  FileText,
-  Loader2,
-  RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-  Square,
-  Play,
-  Clipboard,
-  Download,
-  Search,
-  EyeOff,
-  Eye,
-  Layers,
-  Pause,
-  Plus,
-  Settings2,
-  TerminalSquare,
-} from "lucide-react";
+import { FileText, RefreshCw, RotateCcw, ShieldCheck, Square, Play, Clipboard, Download, Search, EyeOff, Eye, Layers, Pause, Plus, Settings2, TerminalSquare } from "lucide-react";
 import "@/i18n/pages/services-craft";
 import { openAppPath } from "@/lib/app-navigate";
 import { v8Api } from "@/api/v8";
@@ -385,15 +368,13 @@ export function ServicesPage({
             </PageActions>
           </div>
           {services.loading ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingState />
           ) : services.error ? (
             <div className="py-6">
               <ErrorNotice error={services.error} onRetry={services.reload} compact />
             </div>
           ) : !visibleServices.length ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">{localize("没有匹配的服务", "No matching services")}</p>
+            <EmptyState title={localize("没有匹配的服务", "No matching services")} />
           ) : (
             <ul className="min-h-0 flex-1 divide-y overflow-auto rounded-xl border">
               {visibleServices.map((service) => {

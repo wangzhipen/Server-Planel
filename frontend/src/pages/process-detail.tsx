@@ -1,10 +1,10 @@
+import { LoadingState } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, ShieldPlus } from "lucide-react";
+import { ChevronDown, ChevronRight, ShieldPlus } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { formatBytes } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
@@ -62,8 +62,8 @@ export function ProcessTree({ hostId, onOpen }: { hostId: string; onOpen: (pid: 
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const tree = useV8Query((signal) => v8Api.call<{ processes: TreeProcess[] }>("GET", `/api/v8/hosts/${encodeURIComponent(hostId)}/processes/tree`, undefined, { signal }).then((response) => response.processes || []), [hostId], { passSignal: true, timeoutMs: 40000, dedupKey: `process-tree-${hostId}` });
   const rows = useMemo(() => flattenTree(tree.data || [], collapsed, query), [tree.data, collapsed, query]);
-  if (tree.error && !tree.data) return <p className="text-sm text-destructive">{errorMessage(tree.error, t)}</p>;
-  if (!tree.data) return <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" />;
+  if (tree.error && !tree.data) return <ErrorNotice error={tree.error} onRetry={tree.reload} compact />;
+  if (!tree.data) return <LoadingState className="py-8" />;
   const toggle = (pid: number) => setCollapsed((current) => { const next = new Set(current); if (next.has(pid)) next.delete(pid); else next.add(pid); return next; });
   return (
     <div className="space-y-2">
@@ -138,7 +138,7 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
             <DialogTitle className="flex flex-wrap items-center gap-2">{data?.name || tx("进程", "Process")} <span className="font-mono text-sm text-muted-foreground">PID {pid}</span>{data?.unit && <Badge variant="secondary">{data.unit}</Badge>}</DialogTitle>
             <DialogDescription className="break-all font-mono text-xs">{data?.command || " "}</DialogDescription>
           </DialogHeader>
-          {detail.error && !data ? <ErrorNotice error={detail.error} onRetry={detail.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
+          {detail.error && !data ? <ErrorNotice error={detail.error} onRetry={detail.reload} compact /> : !data ? <LoadingState className="py-8" /> : (
             <div className="space-y-3">
               <TabBar className="flex-wrap">
                 {tabs.map(([value, label]) => <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>{label}</TabBarItem>)}
@@ -160,7 +160,7 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
               )}
               {tab === "files" && <div className="max-h-80 overflow-auto rounded-md border font-mono text-xs">{data.files.map((file, index) => <p key={index} className="border-b px-2 py-0.5">{file}</p>)}{data.fileCount > data.files.length && <p className="px-2 py-1 text-muted-foreground">{tx("…共 {n} 个，显示前 {m} 个", "…{n} in all, first {m} shown", { n: data.fileCount, m: data.files.length })}</p>}</div>}
               {tab === "env" && <div className="max-h-80 overflow-auto rounded-md border font-mono text-xs">{Object.keys(data.env).sort().map((key) => <p key={key} className="break-all border-b px-2 py-0.5"><span className="text-primary">{key}</span>={data.env[key]}</p>)}{!Object.keys(data.env).length && <p className="p-2 text-muted-foreground">{tx("读不到环境变量", "No environment could be read")}</p>}<p className="px-2 py-1 text-muted-foreground">{tx("名称像密码、密钥、令牌的值已隐藏。", "Values whose names look like passwords, keys or tokens are hidden.")}</p></div>}
-              {tab === "history" && (trend.data ? <TrendChart points={trend.data} /> : trend.error ? <ErrorNotice error={trend.error} onRetry={trend.reload} compact /> : <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />)}
+              {tab === "history" && (trend.data ? <TrendChart points={trend.data} /> : trend.error ? <ErrorNotice error={trend.error} onRetry={trend.reload} compact /> : <LoadingState className="py-6" />)}
             </div>
           )}
         </DialogContent>

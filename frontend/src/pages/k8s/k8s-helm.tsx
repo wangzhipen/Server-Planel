@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { uiLocale } from "@/lib/formatters";
 import { useMemo, useState } from "react";
@@ -129,8 +130,8 @@ export function HelmApps({ cluster }: { cluster: K8sCluster }) {
           {!readOnly && <Button size="sm" onClick={() => setInstalling(true)}><Plus className="h-4 w-4" />{localize("安装应用", "Install an app")}</Button>}
         </div>
       </div>
-      {releases.error && !releases.data ? <ErrorNotice error={releases.error} onRetry={releases.reload} /> : !releases.data ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p> : releases.data.length === 0 ? (
-        <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">{localize("还没有 Helm 应用", "No Helm apps yet")}</p>
+      {releases.error && !releases.data ? <ErrorNotice error={releases.error} onRetry={releases.reload} /> : !releases.data ? <LoadingState label={localize("加载中…", "Loading…")} className="py-6" /> : releases.data.length === 0 ? (
+        <EmptyState title={localize("还没有 Helm 应用", "No Helm apps yet")} className="py-6" />
       ) : (
         <ul className="divide-y rounded-lg border">
           {releases.data.map((release) => (

@@ -6,7 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize } from "@/i18n";
+import { SkeletonRows } from "@/components/ui/states";
+import { localize, useI18n } from "@/i18n";
+import "@/i18n/pages/k8s-glance";
 import { cn } from "@/lib/utils";
 import { age, bytes, cores, formatBytes, formatCores, type K8sCluster, type K8sObject } from "./k8s-format";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -175,5 +177,52 @@ function ProblemList({ problems, onOpen }: { problems: Problem[]; onOpen: (path:
         })}
       </ul>
     </CardContent></Card>
+  );
+}
+
+/** One cluster's nodes, pods and use in a few numbers, for the cluster list. */
+export function ClusterGlance({ cluster }: { cluster: K8sCluster }) {
+  const { t } = useI18n();
+  const overview = useV8Query(async (signal) => (await v8Api.getK8sOverview(cluster.id, { signal })).overview as Overview, [cluster.id], { passSignal: true, staleWhileRevalidate: true, dedupKey: `k8s-overview:${cluster.id}`, timeoutMs: 30_000 });
+  const data = overview.data;
+  if (!data) return overview.error ? null : <SkeletonRows rows={1} className="py-0" />;
+  const pods = data.counts.pods || {};
+  const total = Object.entries(pods).filter(([key]) => !["notReady", "restarting"].includes(key)).reduce((sum, [, count]) => sum + count, 0);
+  const troubled = data.problems?.length ?? (pods.Failed || 0) + (pods.restarting || 0) + (pods.Pending || 0);
+  const workloads = [data.counts.deployments, data.counts.statefulSets, data.counts.daemonSets];
+  const ready = data.nodes.filter((node) => node.ready).length;
+  const measured = data.nodes.filter((node) => node.cpuUsage);
+  const sum = (pick: (node: Node) => number) => measured.reduce((value, node) => value + pick(node), 0);
+  const items: Array<[string, string, boolean]> = [
+    [t("k8sGlance.nodes"), `${ready}/${data.nodes.length}`, ready < data.nodes.length],
+    [t("k8sGlance.workloads"), `${workloads.reduce((value, [, count]) => value + count, 0)}/${workloads.reduce((value, [count]) => value + count, 0)}`, false],
+    [t("k8sGlance.pods"), String(total), false],
+    [t("k8sGlance.troubled"), String(troubled), troubled > 0],
+  ];
+  return (
+    <div className="space-y-3">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {items.map(([label, value, bad]) => (
+          <div key={label} className="rounded-lg bg-muted/40 px-3 py-2">
+            <dt className="truncate text-xs text-muted-foreground">{label}</dt>
+            <dd className={cn("text-lg font-semibold tabular-nums", bad && "text-destructive")}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {measured.length > 0 && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>*]:min-w-0">
+          <Meter label={`CPU ${formatCores(sum((node) => cores(node.cpuUsage)))} / ${formatCores(sum((node) => cores(node.cpu)))}`} used={sum((node) => cores(node.cpuUsage))} total={sum((node) => cores(node.cpu))} />
+          <Meter label={`${t("k8sGlance.memory")} ${formatBytes(sum((node) => bytes(node.memoryUsage)))} / ${formatBytes(sum((node) => bytes(node.memory)))}`} used={sum((node) => bytes(node.memoryUsage))} total={sum((node) => bytes(node.memory))} />
+        </div>
+      )}
+      {data.problems?.length ? <ul className="space-y-1 text-xs">
+        {data.problems.slice(0, 3).map((item) => (
+          <li key={`${item.namespace}/${item.pod}`} className="flex min-w-0 items-center gap-2">
+            <Badge variant={item.diagnoses[0]?.severity === "error" ? "danger" : "warning"}>{item.reason || item.phase}</Badge>
+            <span className="min-w-0 truncate" title={`${item.namespace}/${item.pod}`}>{item.namespace}/{item.pod}</span>
+          </li>
+        ))}
+      </ul> : null}
+    </div>
   );
 }

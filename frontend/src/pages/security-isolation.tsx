@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import { Loader2, ShieldOff, Unplug } from "lucide-react";
@@ -81,7 +82,7 @@ export function IsolationCard({ hostId, hostName, onChanged }: { hostId: string;
           <CardTitle className="flex items-center gap-2 text-base"><Unplug className="h-4 w-4" />{active ? tx("主机已隔离", "Host isolated") : tx("隔离主机", "Isolate host")}</CardTitle>
           <CardDescription>{tx("怀疑主机被入侵时使用：除面板和你保留的地址外，断开所有进出连接（包括已建立的连接、IPv6 和容器流量），DNS 查询照常。重启会解除隔离。", "For a host you suspect is compromised: every connection in and out stops (established ones, IPv6 and containers too) except the panel and addresses you keep; DNS lookups still work. A reboot lifts it.")}</CardDescription>
         </div>
-        {status.loading && !state ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : active ? (
+        {status.loading && !state ? <LoadingState className="py-4" /> : active ? (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void lift()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldOff className="h-4 w-4" />}{tx("解除隔离", "Lift isolation")}</Button>
         ) : (
           <Button size="sm" variant="outline" className="border-destructive/50 text-destructive hover:bg-destructive/10" disabled={busy || Boolean(status.error)} onClick={() => setOpen(true)}><Unplug className="h-4 w-4" />{tx("隔离主机", "Isolate host")}</Button>

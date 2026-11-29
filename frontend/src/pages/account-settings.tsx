@@ -1,4 +1,5 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LoadingState } from "@/components/ui/states";
+import { DataTable } from "@/components/data-table";
 import { useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, Loader2, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff, Trash2, UserRound } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -245,27 +246,22 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
 
 export function SessionsTable({ sessions, onRevoke, busy }: { sessions: SessionInfo[]; onRevoke: (session: SessionInfo) => void; busy?: boolean }) {
   const { tx } = useI18n();
-  if (!sessions.length) return <p className="text-sm text-muted-foreground">{tx("没有有效的登录会话。", "No active sessions.")}</p>;
   return (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableHeader>
-          <TableRow><TableHead>{tx("设备", "Device")}</TableHead><TableHead>{tx("地址", "Address")}</TableHead><TableHead>{tx("登录时间", "Signed in")}</TableHead><TableHead>{tx("最近活动", "Last active")}</TableHead><TableHead>{tx("到期", "Expires")}</TableHead><TableHead /></TableRow>
-        </TableHeader>
-        <TableBody>
-          {sessions.map((session) => (
-            <TableRow key={session.id}>
-              <TableCell title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{tx("当前", "This device")}</Badge>}</TableCell>
-              <TableCell className="font-mono text-xs">{session.clientIp || "—"}</TableCell>
-              <TableCell className="whitespace-nowrap">{formatDateTime(session.createdAt)}</TableCell>
-              <TableCell className="whitespace-nowrap">{session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—"}</TableCell>
-              <TableCell className="whitespace-nowrap">{formatDateTime(session.expiresAt)}</TableCell>
-              <TableCell className="text-right">{!session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{tx("退出", "Sign out")}</Button>}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable
+      id="account-sessions"
+      rows={sessions}
+      rowKey={(session) => session.id}
+      searchable={sessions.length > 8}
+      emptyTitle={tx("没有有效的登录会话。", "No active sessions.")}
+      columns={[
+        { key: "device", header: tx("设备", "Device"), required: true, width: 220, value: (session) => describeAgent(session.userAgent), cell: (session) => <span title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{tx("当前", "This device")}</Badge>}</span> },
+        { key: "address", header: tx("地址", "Address"), width: 130, value: (session) => session.clientIp || "", cell: (session) => <span className="font-mono text-xs">{session.clientIp || "—"}</span> },
+        { key: "createdAt", header: tx("登录时间", "Signed in"), width: 160, value: (session) => session.createdAt, cell: (session) => formatDateTime(session.createdAt) },
+        { key: "lastSeenAt", header: tx("最近活动", "Last active"), width: 160, value: (session) => session.lastSeenAt || "", cell: (session) => session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—" },
+        { key: "expiresAt", header: tx("到期", "Expires"), width: 160, value: (session) => session.expiresAt, cell: (session) => formatDateTime(session.expiresAt) },
+        { key: "actions", header: "", required: true, align: "right", width: 110, cell: (session) => !session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{tx("退出", "Sign out")}</Button> },
+      ]}
+    />
   );
 }
 
@@ -306,7 +302,7 @@ function OwnSessionsCard() {
         <CardDescription>{tx("发现不认识的设备时，立即将其退出并修改密码。", "If you see a device you don't recognize, sign it out and change your password.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <SessionsTable sessions={sessions} busy={busy} onRevoke={(s) => void act(() => accountApi.revokeSession(s.id))} />}
+        {loading ? <LoadingState className="py-4" /> : <SessionsTable sessions={sessions} busy={busy} onRevoke={(s) => void act(() => accountApi.revokeSession(s.id))} />}
         {!loading && sessions.filter((s) => !s.current).length > 0 && (
           <Button variant="outline" disabled={busy} onClick={async () => {
             if (!(await confirm(t("usersExtra.signOutOthersConfirm"), { destructive: true }))) return;
@@ -338,36 +334,21 @@ function OwnLoginsCard() {
         <CardDescription>{t("usersExtra.ownLoginsDesc")}</CardDescription>
       </CardHeader>
       <CardContent>
-        {loading ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : error ? (
-          <p className="text-sm text-destructive">{error}</p>
-        ) : events.length ? (
-          <div className="max-h-72 overflow-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("usersExtra.colTime")}</TableHead>
-                  <TableHead>{t("usersExtra.colEvent")}</TableHead>
-                  <TableHead>{t("usersExtra.colResult")}</TableHead>
-                  <TableHead>{t("usersExtra.colFrom")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {events.map((event, index) => (
-                  <TableRow key={index}>
-                    <TableCell className="whitespace-nowrap text-xs">{formatDateTime(event.at)}</TableCell>
-                    <TableCell className="text-xs">{event.action}</TableCell>
-                    <TableCell><Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome}</Badge></TableCell>
-                    <TableCell className="font-mono text-xs">{event.clientIp || "—"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">{t("usersExtra.ownLoginsEmpty")}</p>
-        )}
+        <DataTable
+          id="own-logins"
+          rows={events.map((event, index) => ({ ...event, key: `${event.at}-${index}` }))}
+          rowKey={(event) => event.key}
+          loading={loading}
+          error={error || undefined}
+          searchable={events.length > 8}
+          emptyTitle={t("usersExtra.ownLoginsEmpty")}
+          columns={[
+            { key: "at", header: t("usersExtra.colTime"), width: 160, value: (event) => event.at, cell: (event) => <span className="text-xs">{formatDateTime(event.at)}</span> },
+            { key: "action", header: t("usersExtra.colEvent"), required: true, value: (event) => event.action, cell: (event) => <span className="text-xs">{event.action}</span> },
+            { key: "outcome", header: t("usersExtra.colResult"), width: 110, value: (event) => event.outcome, cell: (event) => <Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome}</Badge> },
+            { key: "from", header: t("usersExtra.colFrom"), width: 140, value: (event) => event.clientIp || "", cell: (event) => <span className="font-mono text-xs">{event.clientIp || "—"}</span> },
+          ]}
+        />
       </CardContent>
     </Card>
   );
@@ -520,7 +501,7 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
 export function AccountSection() {
   const { tx } = useI18n();
   const account = useAccountProfile();
-  if (account.loading && !account.profile) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  if (account.loading && !account.profile) return <LoadingState />;
   if (!account.profile) return <p className="text-sm text-destructive">{account.error || tx("无法读取账号信息", "Could not load the account")}</p>;
   return (
     <div className="space-y-6">

@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/host-accounts";
 import { useCallback, useEffect, useState } from "react";
 import { FolderOpen, KeyRound, Loader2, Lock, Plus, RefreshCw, ShieldCheck, Trash2, Unlock, UserRound, Users } from "lucide-react";
@@ -134,7 +135,7 @@ function SystemUsers({ hostId }: { hostId: string }) {
         </div>
         {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive">{error}</p>}
         {accounts && !accounts.sudoReady && <p className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">{t("hostAccounts.hostHasNoSudo")}</p>}
-        {!accounts && !error && <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
+        {!accounts && !error && <LoadingState className="py-8" />}
 
         {group !== null && (
           <div className="flex flex-wrap items-end gap-2 rounded-lg border bg-muted/20 p-3">
@@ -273,7 +274,7 @@ function FTPAccounts({ hostId }: { hostId: string }) {
           </div>
         </div>
         {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive">{error}</p>}
-        {!status && !error && <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
+        {!status && !error && <LoadingState className="py-8" />}
 
         {status && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2.5 text-xs">

@@ -1,4 +1,5 @@
 // Runbooks: saved step lists the assistant follows.
+import { EmptyState } from "@/components/ui/states";
 import { useEffect, useState } from "react";
 import { ListChecks, Loader2, Play, Plus, Save, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -140,7 +141,7 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
           </div>
         </div>
       )}
-      {!items.length && !draft && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有预案", "No runbooks yet")}</p>}
+      {!items.length && !draft && <EmptyState title={tx("还没有预案", "No runbooks yet")} className="py-6" />}
       <div className="space-y-2">
         {items.map((item, index) => (
           <div key={item.id || index} className="rounded-xl border p-3">

@@ -1,5 +1,6 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useState } from "react";
-import { Ban, Check, Copy, Loader2, Plus, RefreshCw, Save, ShieldAlert, X } from "lucide-react";
+import { Ban, Check, Copy, Plus, RefreshCw, Save, ShieldAlert, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -399,7 +400,7 @@ export function MappingEventsPanel({
         </Button>
       </div>
       {loading ? (
-        <div className="py-4 text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></div>
+        <div className="py-4 text-center"><LoadingState className="py-4" /></div>
       ) : events.length === 0 ? (
         <p className="text-muted-foreground">{translate("penetration-extras.noEventsRecordedYet")}</p>
       ) : (

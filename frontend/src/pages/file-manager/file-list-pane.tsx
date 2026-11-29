@@ -1,8 +1,9 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { virtualWindow } from "@/lib/data-table";
 // The listing of a folder, beside the local pane when it is open.
 import { MAX_TEXT_BYTES } from "@/lib/file-experience";
-import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Loader2, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle, MoreHorizontal } from "lucide-react";
+import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle, MoreHorizontal } from "lucide-react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { openContextMenu } from "@/lib/context-menu";
 import { handFilesToAgent } from "@/pages/file-manager/hand-off";
@@ -178,9 +179,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
             )}
           </div>
           {listing ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-5 w-5 animate-spin" />
-            </div>
+            <LoadingState />
           ) : visibleEntries.length ? (
             <Table wrapper={{ ref: scroller, className: "min-h-0 flex-1 overflow-auto", onScroll: windowed ? (event) => { const box = event.currentTarget; setScroll({ top: box.scrollTop, height: box.clientHeight }); } : undefined }}>
               <TableHeader className="sticky top-0 z-[1] bg-card">

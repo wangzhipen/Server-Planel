@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import "@/i18n/pages/k8s-delivery";
 import { useRef, useState } from "react";
 import { ExternalLink, LayoutTemplate } from "lucide-react";
@@ -36,7 +37,7 @@ export function K8sBlueprints({ cluster }: { cluster: K8sCluster }) {
           <h3 className="text-base font-semibold">{t("k8sDelivery.blueprints.title")}</h3>
         </div>
         <p className="text-sm text-muted-foreground">{t("k8sDelivery.blueprints.intro")}</p>
-        {list.error && !list.data && <p className="text-sm text-destructive">{errorMessage(list.error, t)}</p>}
+        {list.error && !list.data && <ErrorNotice error={list.error} onRetry={list.reload} compact />}
         <div className="grid gap-2 sm:grid-cols-2">
           {(list.data || []).map((item) => (
             <div key={item.id} className="flex flex-col gap-2 rounded-md border p-3">

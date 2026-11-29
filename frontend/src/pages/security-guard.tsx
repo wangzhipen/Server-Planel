@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import { statusText } from "@/i18n/status";
@@ -84,7 +85,7 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
         <CardDescription>{tx("面板自己的拦截名单（不依赖 firewalld / ufw，没开防火墙也能用）、关键文件实时监控、反弹 Shell 检测和 SSH 新地址登录提醒。规则每 2 分钟和开机时自动重新生效。", "The panel's own block list (works with or without firewalld / ufw), real-time watching of key files, reverse shell detection and alerts for SSH logins from new addresses. Rules are re-applied every 2 minutes and at boot.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {status.loading && !data ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /> : status.error ? <ErrorNotice error={status.error} onRetry={status.reload} compact /> : data ? (
+        {status.loading && !data ? <LoadingState className="py-4" /> : status.error ? <ErrorNotice error={status.error} onRetry={status.reload} compact /> : data ? (
           <>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {!data.iptables ? <Badge variant="danger">{tx("主机没有 iptables，无法拦截", "No iptables on this host")}</Badge> : <Badge variant={data.active ? "success" : "outline"}>{data.active ? tx("拦截规则生效中", "Rules active") : tx("暂无拦截规则", "No rules yet")}</Badge>}

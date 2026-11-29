@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { CheckCircle2, Loader2, Play, ShieldAlert, Wrench } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -39,7 +40,7 @@ export function WindowsSecurityCard({ hostId, tick, running, onCheck, onFix }: {
       </CardHeader>
       <CardContent className="space-y-3">
         {report.error ? <ErrorNotice error={report.error} onRetry={report.reload} compact />
-          : report.loading && !data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />
+          : report.loading && !data ? <LoadingState className="py-6" />
           : !data ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{tx("还没有检查过这台 Windows 主机，点「开始检查」，大约 10～30 秒。", "Not checked yet. Run the check; it takes about 10–30 seconds.")}</p>
           : <>
             <div className="flex flex-wrap items-center gap-2 text-sm">

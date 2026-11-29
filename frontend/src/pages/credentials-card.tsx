@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { useState } from "react";
 import { ArrowRightLeft, KeyRound, Loader2, Pencil, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -114,7 +115,7 @@ export function CredentialsCard() {
           <span>{tx("共 {n} 个", "{n} in all", { n: String(items.length) })}{stale ? tx("，{n} 个超过 {days} 天未更换", ", {n} unchanged for over {days} days", { n: String(stale), days: String(credentialRotationDays) }) : ""}</span>
           <label className="flex items-center gap-1.5"><Checkbox checked={onlyStale} onChange={(event) => setOnlyStale(event.target.checked)} />{tx("只看需要更换的", "Only those due for a change")}</label>
         </div>
-        {list.loading && !items.length ? <div className="flex justify-center py-6"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div> : null}
+        {list.loading && !items.length ? <LoadingState className="py-6" /> : null}
         {!list.loading && !shown.length ? <p className="py-4 text-center text-muted-foreground">{onlyStale ? tx("没有需要更换的凭据", "No credential is due for a change") : tx("还没有凭据，添加主机或数据库连接时会创建", "No credentials yet; they are created when you add a host or database connection")}</p> : null}
         <ul className="divide-y rounded-md border">
           {shown.map((item) => {

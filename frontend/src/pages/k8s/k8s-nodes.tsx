@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 
 import { v8Api } from "@/api/v8";
@@ -95,7 +96,7 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
     <section className="space-y-3">
       <p className="font-medium">{localize("节点 / 集群模式", "Nodes / cluster mode")}</p>
       {info.error ? (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{errorMessage(info.error, t)}</p>
+        <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
         <p className="text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</p>
       ) : (

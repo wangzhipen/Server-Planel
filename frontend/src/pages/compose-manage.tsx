@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
@@ -151,7 +152,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription className="break-all font-mono text-xs">{file}</DialogDescription>
         </DialogHeader>
-        {project.error && !data ? <ErrorNotice error={project.error} onRetry={project.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
+        {project.error && !data ? <ErrorNotice error={project.error} onRetry={project.reload} compact /> : !data ? <LoadingState className="py-8" /> : (
           <div className="space-y-3">
             <TabBar className="flex-wrap">
               {tabs.map(([value, label]) => <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>{label}</TabBarItem>)}

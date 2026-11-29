@@ -188,15 +188,6 @@ export function Detail({ label, value }: { label: string; value?: string }) {
   );
 }
 
-export function EmptyState({ label }: { label: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-12 text-sm text-muted-foreground">
-      <Activity className="mb-3 h-6 w-6" />
-      {label}
-
-    </div>
-  );
-}
 
 export function LinuxInstallCommand({ command, token, reveal, windows }: { command: string; token: string; reveal: boolean; windows?: boolean }) {
   const { tx } = useI18n();

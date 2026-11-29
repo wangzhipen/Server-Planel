@@ -1,14 +1,14 @@
 // One host's details: its system, services, software, assets, timeline and
 // what depends on it.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostProfileCard } from "@/pages/host-profile";
 import { HostAssetChanges } from "@/pages/host-assets";
 import { AgentDiagnosePanel } from "@/pages/agent-diagnose";
-import { Loader2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { localize } from "@/i18n";
 import { HostImpact, HostTimeline } from "@/pages/host-story";
-import { EmptyState, ServiceTable, SoftwareTable, SystemOverview } from "@/pages/hosts/shared";
+import { ServiceTable, SoftwareTable, SystemOverview } from "@/pages/hosts/shared";
 import type { HostsController } from "@/pages/hosts-page";
 
 export function HostDetail({ fm }: { fm: HostsController }) {
@@ -17,11 +17,9 @@ export function HostDetail({ fm }: { fm: HostsController }) {
     <div className="space-y-4">
       {selectedHost?.id && selectedHost.enabled !== false && selectedHost.connectionMode === "agent" && !capabilities.loading && (capabilities.error || capabilities.data?.agent.status !== "online") && <AgentDiagnosePanel hostId={selectedHost.id} />}
       {selectedHost?.enabled === false ? (<div role="status" className="rounded-md border p-3 text-sm">{localize("主机已停用：管理员可编辑元数据、重新启用；业务访问继续被拒绝。地址：{address} · 连接方式：{mode} · 未检测连接状态", "The host is disabled: admins can edit its details or re-enable it; access stays refused. Address: {address} · connection: {mode} · connection not checked", { address: selectedHost.address, mode: String(selectedHost.connectionMode) })}</div>) : !selectedHostId ? (
-        <EmptyState label={t("common.chooseHost")} />
+        <EmptyState title={t("common.chooseHost")} />
       ) : capabilities.loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        </div>
+        <LoadingState />
       ) : capabilities.error ? (
         <ErrorNotice error={capabilities.error} onRetry={capabilities.reload} compact className="my-6" />
       ) : (

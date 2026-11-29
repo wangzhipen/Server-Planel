@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
@@ -145,7 +146,7 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
         <Card>
           <CardHeader><CardTitle className="text-base">{kind === "ssh" ? tx("SSH 安全策略", "SSH policy") : kind === "hardening" ? tx("系统加固", "System hardening") : tx("防火墙策略", "Firewall policy")}</CardTitle><CardDescription>{kind === "ssh" ? tx("每次保存生成一个新版本；下发时选择版本与主机。空密码登录始终关闭。", "Each save creates a new version; choose a version and hosts to apply. Empty passwords are always refused.") : kind === "hardening" ? tx("勾选要应用的加固项，每次保存生成一个新版本；下发时只修改未满足的项。", "Choose the items; each save creates a new version and only unmet items are changed.") : tx("每次保存生成一个新版本；下发前逐台对比主机现有规则，只执行有差异的项。", "Each save creates a new version; each host is compared with its current rules and only the differences are applied.")}</CardDescription></CardHeader>
           <CardContent className={kind === "ssh" ? "divide-y" : ""}>
-            {!form ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : <>
+            {!form ? <LoadingState className="py-6" /> : <>
               {kind === "firewall" ? <FirewallRulesEditor value={form as FirewallPolicy} onChange={setForm} /> : kind === "hardening" ? <HardeningEditor value={form as HardeningPolicy} onChange={setForm} catalog={(data.data?.catalog || []) as HardeningCatalogItem[]} /> : <SSHEditor form={form as SSHPolicy} setForm={setForm} />}
               <div className="flex flex-wrap gap-2 pt-3">
                 <Input className={input + " min-w-0 flex-1"} value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} placeholder={tx("版本说明（可选）", "Version note (optional)")} aria-label={tx("版本说明", "Version note")} />

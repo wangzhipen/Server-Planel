@@ -1,9 +1,9 @@
+import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { errorMessage } from "@/errors";
-import { Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -67,7 +67,7 @@ export function HardeningCard({ hostId, tick, onCheck, onRollback }: { hostId: s
     <Card>
       <CardHeader className="pb-3"><CardTitle className="text-base">{tx("系统加固", "System hardening")}</CardTitle><CardDescription>{tx("内核网络参数与敏感文件权限；在「策略管理 → 系统加固」中预览并下发", "Kernel parameters and sensitive file permissions; preview and apply under Policies → Hardening")}</CardDescription></CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? <>
+        {report.loading && !data ? <LoadingState className="py-4" /> : data ? <>
           <p className="text-xs text-muted-foreground">{tx("检查时间", "Checked")} {formatTimestamp(report.data?.createdAt)} · {data.note}</p>
           <div className="flex flex-wrap gap-1.5 text-xs"><Badge variant="success">{tx("通过 {n}", "{n} passed", { n: data.passed })}</Badge><Badge variant={data.failed ? "warning" : "outline"}>{tx("未满足 {n}", "{n} to fix", { n: data.failed })}</Badge>{data.lastApply ? <Badge variant="outline">{tx("已加固，可回滚", "Hardened; can roll back")}</Badge> : null}</div>
           {data.failed ? <ul className="max-h-60 space-y-1 overflow-y-auto text-xs">{data.items.filter((item) => !item.ok).map((item) => <li key={item.id} className="flex flex-wrap items-baseline gap-2 rounded-lg border p-2"><Badge variant={item.severity === "medium" ? "warning" : "outline"}>{severityLabel(item.severity)}</Badge><span>{item.title}</span><span className="font-mono text-muted-foreground">{item.target}: {item.current || "—"} → {item.want}</span></li>)}</ul> : <p className="text-xs text-success">{tx("所有加固项均已满足。", "All items are satisfied.")}</p>}
@@ -96,7 +96,7 @@ export function ScanCard({ hostId, tick, onScan }: { hostId: string; tick: numbe
         <Button size="sm" onClick={onScan}>{tx("开始扫描", "Scan now")}</Button>
       </CardHeader>
       <CardContent className="text-sm">
-        {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? (
+        {report.loading && !data ? <LoadingState className="py-4" /> : data ? (
           <div className="space-y-2">
             <div className="flex flex-wrap items-baseline gap-3"><span className="text-3xl font-semibold">{data.score}</span><span className="text-xs text-muted-foreground">/ 100 · {tx("待处理 {n}", "{n} open", { n: data.open })}{data.severity.critical ? ` · ${tx("严重", "critical")} ${data.severity.critical}` : ""}{data.severity.high ? ` · ${tx("高危", "high")} ${data.severity.high}` : ""} · {formatTimestamp(data.finishedAt)}</span></div>
             <div className="divide-y rounded-lg border">{data.steps.map((step) => <div key={step.name} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs">{status(step.status)}<span className="w-36 font-medium">{step.name}</span><span className="min-w-0 flex-1 text-muted-foreground">{step.error || step.summary}</span><span className="text-muted-foreground">{step.seconds}s</span></div>)}</div>
@@ -122,7 +122,7 @@ export function WebLogCard({ hostId, tick, onCheck }: { hostId: string; tick: nu
       {confirmDialog}
       <CardHeader className="pb-3"><CardTitle className="text-base">{tx("网站入侵检测", "Web intrusion detection")}</CardTitle><CardDescription>{tx("从网站访问日志中识别注入、穿越、Webshell、扫描器等攻击尝试；可在安全事件中封禁来源", "Finds injection, traversal, webshell and scanner attempts in access logs; ban sources from Events")}</CardDescription></CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? <>
+        {report.loading && !data ? <LoadingState className="py-4" /> : data ? <>
           <p className="text-xs text-muted-foreground">{tx("检查时间", "Checked")} {formatTimestamp(report.data?.createdAt)} · {data.note}</p>
           <div className="flex flex-wrap gap-1.5 text-xs"><Badge variant="outline">{tx("日志 {n} 个", "{n} logs", { n: data.logs.length })}</Badge><Badge variant={data.requests ? "warning" : "outline"}>{tx("可疑请求 {n}", "{n} suspicious requests", { n: data.requests })}</Badge><Badge variant="outline">{tx("来源 {n} 个", "{n} sources", { n: data.attackers.length })}</Badge></div>
           {!data.logs.length ? <p className="text-xs text-muted-foreground">{tx("主机上没有找到 nginx / Apache 访问日志。", "No nginx or Apache access logs on this host.")}</p> : data.attackers.length ? (

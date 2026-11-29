@@ -1,4 +1,5 @@
 // The panel's HTTPS certificate, including ACME.
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useState } from "react";
 import { Loader2, Lock, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -62,7 +63,7 @@ export function PanelHTTPSCard() {
       </CardHeader>
       <CardContent className="space-y-4">
         {unavailable && <p className="text-sm text-muted-foreground">{unavailable}</p>}
-        {!state && !unavailable && <Loader2 className="mx-auto h-5 w-5 animate-spin" />}
+        {!state && !unavailable && <LoadingState className="py-4" />}
         {state && <>
           {!state.secure && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <ShieldAlert className="h-4 w-4 text-amber-600" />

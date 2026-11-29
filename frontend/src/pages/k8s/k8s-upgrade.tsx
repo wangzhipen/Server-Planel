@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 
 import { v8Api } from "@/api/v8";
@@ -95,7 +96,7 @@ export function ClusterUpgrade({ cluster }: { cluster: K8sCluster }) {
           <Button size="sm" variant="outline" onClick={() => setChecking(true)}>{localize("检查可用版本", "Check for updates")}</Button>
         </div>
       ) : info.error ? (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{errorMessage(info.error, t)}</p>
+        <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
         <p className="text-xs text-muted-foreground">{localize("正在服务器上读取版本并查询国内镜像…", "Reading versions on the server and asking the mirror…")}</p>
       ) : (

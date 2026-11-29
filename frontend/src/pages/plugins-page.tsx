@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useState, type ReactNode } from "react";
@@ -198,9 +199,7 @@ export function PluginsPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {plugins.loading ? (
-              <div className="flex justify-center py-12">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
+              <LoadingState />
             ) : plugins.data?.plugins.length ? (
               plugins.data.plugins.map((item) => (
                 <PlainButton
@@ -223,9 +222,7 @@ export function PluginsPage() {
                 </PlainButton>
               ))
             ) : (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                {t("plugins.noPlugins")}
-              </p>
+              <EmptyState title={t("plugins.noPlugins")} />
             )}
           </CardContent>
         </Card>
@@ -246,9 +243,7 @@ export function PluginsPage() {
           </CardHeader>
           <CardContent>
             {!selected ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                {t("plugins.selectHint")}
-              </p>
+              <EmptyState title={t("plugins.selectHint")} />
             ) : (
               <PluginDetail
                 item={selected}

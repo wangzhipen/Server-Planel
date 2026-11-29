@@ -1,5 +1,7 @@
 // Trust ladder (design T): each fix category's record, the step up it
 // supports and its history, shown inside the automatic-fix settings.
+import { ErrorNotice } from "@/components/error-notice";
+import { EmptyState } from "@/components/ui/states";
 import "@/i18n/pages/trust-ladder";
 import { useState, type ReactNode } from "react";
 import { ArrowUpCircle, ShieldAlert } from "lucide-react";
@@ -126,7 +128,7 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
       tabs={[
         {
           key: "runs", label: t("ladder.tabRuns"), badge: runs.length ? <span className="num text-xs text-muted-foreground">{runs.length}</span> : undefined,
-          content: result.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p> : runs.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("ladder.noRuns")}</p> : (
+          content: result.error ? <ErrorNotice error={result.error} onRetry={result.reload} compact /> : runs.length === 0 ? <EmptyState title={t("ladder.noRuns")} className="py-6" /> : (
             <ul className="divide-y rounded-xl border">
               <li className={`${row} text-xs text-muted-foreground max-sm:hidden`}><span>{t("ladder.colTime")}</span><span>{t("ladder.colHost")}</span><span>{t("ladder.colMode")}</span><span>{t("ladder.colOutcome")}</span></li>
               {runs.map((item) => (
@@ -145,7 +147,7 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
         },
         {
           key: "ladder", label: t("ladder.tabLadder"),
-          content: ladder.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("ladder.noLadder")}</p> : (
+          content: ladder.length === 0 ? <EmptyState title={t("ladder.noLadder")} className="py-6" /> : (
             <ul className="divide-y rounded-xl border">
               {ladder.map((entry) => (
                 <li key={entry.id} className="space-y-0.5 px-3 py-2 text-sm">
@@ -158,7 +160,7 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
         },
         {
           key: "hosts", label: t("ladder.tabHosts"),
-          content: !track || track.byHost.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("ladder.noRuns")}</p> : (
+          content: !track || track.byHost.length === 0 ? <EmptyState title={t("ladder.noRuns")} className="py-6" /> : (
             <ul className="divide-y rounded-xl border">
               <li className={`${countRow} text-xs text-muted-foreground`}><span>{t("ladder.colHost")}</span><span>{t("ladder.colRuns")}</span><span>{t("ladder.colVerified")}</span><span>{t("ladder.colProblems")}</span></li>
               {track.byHost.map((item) => <li key={item.id} className={countRow}><span className="truncate">{hostName(item.id)}</span><span className="num">{item.runs}</span><span className="num">{item.verified}</span><span className="num">{item.problems}</span></li>)}

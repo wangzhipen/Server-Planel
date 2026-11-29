@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { PageActions } from "@/components/page-shell";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
@@ -335,7 +336,7 @@ function CronBody({ state }: { state: OperationState }) {
         <CardContent>
           {state.error && !draft ? <ErrorNotice error={state.error} compact className="mb-3" /> : null}
           {tasks === null ? (
-            <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+            <LoadingState />
           ) : tasks.length ? (
             <ul className="divide-y rounded-xl border">
               {tasks.map((task) => {
@@ -423,7 +424,7 @@ function CronBody({ state }: { state: OperationState }) {
             )}
             <DialogDescription>{viewer?.logged ? tx("最近 300 行；每次执行以 ==sp start / ==sp exit 标记开始和退出码。", "Last 300 lines; each run is marked by ==sp start and ==sp exit with its exit code.") : tx("这个任务没有开启执行日志。编辑任务并勾选「记录执行日志」后，每次执行的输出和结果都会保存。", "This task does not keep a run log. Edit it and turn on \"Keep a run log\" to save every run's output and result.")}</DialogDescription>
           </DialogHeader>
-          {viewerTab === "history" && viewer?.logged && !windows && hostId ? <CronHistory hostId={hostId} scope={scope} name={viewer.task.name} /> : viewer?.loading ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div> : (viewer?.logged || viewer?.text) ? <pre className="max-h-[28rem] min-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 font-mono text-xs leading-5">{viewer?.text || tx("（还没有执行记录）", "(no runs yet)")}</pre> : null}
+          {viewerTab === "history" && viewer?.logged && !windows && hostId ? <CronHistory hostId={hostId} scope={scope} name={viewer.task.name} /> : viewer?.loading ? <LoadingState className="py-8" /> : (viewer?.logged || viewer?.text) ? <pre className="max-h-[28rem] min-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 font-mono text-xs leading-5">{viewer?.text || tx("（还没有执行记录）", "(no runs yet)")}</pre> : null}
           {viewer?.logged && !viewer.loading && viewerTab === "log" && (
             <div className="flex justify-between">
               <Button variant="ghost" size="sm" onClick={async () => { if (!viewer) return; if (!await confirm(tx("清空「{n}」的执行日志？", "Clear the run log of \"{n}\"?", { n: viewer.task.name }), { title: tx("清空日志", "Clear log"), confirmLabel: tx("清空", "Clear"), destructive: true })) return; try { await v8Api.call("POST", "/api/v8/cron/log/clear", { hostId, scope, name: viewer.task.name }); setViewer({ ...viewer, text: "" }); void loadRuns(); } catch (error) { toast(tx("清空失败", "Clear failed"), errorMessage(error, t)); } }}>{tx("清空日志", "Clear log")}</Button>

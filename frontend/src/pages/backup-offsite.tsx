@@ -1,3 +1,5 @@
+import { ErrorNotice } from "@/components/error-notice";
+import { EmptyState } from "@/components/ui/states";
 import "@/i18n/pages/backup-offsite";
 import { useCallback, useEffect, useState } from "react";
 import { CloudUpload, Download, Pencil, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
@@ -249,7 +251,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
         <Button size="sm" onClick={() => setDraft({ ...emptyDraft })}><Plus className="h-4 w-4" />{tx("添加", "Add")}</Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {targets.error && <p role="alert" className="text-sm text-destructive">{errorMessage(targets.error, t)}</p>}
+        {targets.error && <ErrorNotice error={targets.error} onRetry={targets.reload} compact />}
         {items.map((target) => <div key={target.id} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{target.name}</span><Badge variant="secondary">{kindLabel(target.kind, t)}</Badge>{target.encrypt && <Badge variant="secondary">{tx("加密", "Encrypted")}</Badge>}{target.panelBackups && <Badge variant="secondary">{tx("含面板灾备包", "Panel bundles")}</Badge>}{!target.enabled && <Badge variant="warning">{tx("已停用", "Disabled")}</Badge>}{target.lastError ? <Badge variant="danger">{tx("连接失败", "Unreachable")}</Badge> : <Badge variant="success">{tx("正常", "OK")}</Badge>}</div>
@@ -263,7 +265,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
             <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("移除", "Remove")} onClick={() => void remove(target)} disabled={acting === target.id}><Trash2 className="h-3.5 w-3.5" /></Button>
           </div>
         </div>)}
-        {!items.length && !targets.loading && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有异地存储。", "No offsite storage yet.")}</p>}
+        {!items.length && !targets.loading && <EmptyState title={tx("还没有异地存储。", "No offsite storage yet.")} className="py-6" />}
       </CardContent>
     </Card>
 
@@ -280,7 +282,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
             {(item.state !== "uploaded" || item.error) && <Button size="sm" variant="ghost" onClick={() => void retry(item)} disabled={acting === item.id || item.state === "uploading" || item.state === "deleting"}><RefreshCw className="h-3.5 w-3.5" />{tx("重试", "Retry")}</Button>}
             {item.state === "uploaded" && item.kind === "artifact" && <Button size="sm" variant="ghost" onClick={() => void fetchBack(item)} disabled={acting === item.id}><Download className="h-3.5 w-3.5" />{tx("取回", "Fetch")}</Button>}
           </div>
-        </li>)}</ul> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("暂无复制记录", "No copies yet")}</p>}
+        </li>)}</ul> : <EmptyState title={tx("暂无复制记录", "No copies yet")} className="py-6" />}
       </CardContent>
     </Card>
 

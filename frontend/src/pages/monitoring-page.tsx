@@ -1,4 +1,5 @@
 // Monitoring: one host's live view and board, or every host at once.
+import { ErrorNotice } from "@/components/error-notice";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { hostDisplayName } from "@/lib/host-name";
 import { DataTable } from "@/components/data-table";
@@ -19,7 +20,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/i18n";
 import { formatPercent, formatRate, formatTimestamp } from "@/lib/formatters";
 import { PageHeader } from "@/components/page-header";
-import { arrayValue, ErrorCard, HostPicker, type HostReadyProps, type JsonRecord, monitorStateText, record, requireSuccess, stringValue, useV8Hosts } from "@/pages/host-workspace/shared";
+import { arrayValue, HostPicker, type HostReadyProps, type JsonRecord, monitorStateText, record, requireSuccess, stringValue, useV8Hosts } from "@/pages/host-workspace/shared";
 import { ReadinessNotice } from "@/pages/host-workspace/adapters";
 import { connectionLabel, readinessLabel } from "@/pages/monitoring-status";
 import { useFiringAlerts } from "@/components/preference-effects";
@@ -145,7 +146,7 @@ function GlobalMonitoringPage() {
   };
   return <div className="space-y-6">
     <PageHeader title={tx("全局监控", "Fleet monitoring")} description={tx("所有主机的当前状态，选中一台查看它的看板。", "The state of every host now. Select one to see its dashboard.")} actions={<Button variant="outline" onClick={overview.reload} loading={overview.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button>} />
-    {overview.error ? <ErrorCard error={overview.error} /> : null}
+    {overview.error ? <ErrorNotice error={overview.error} onRetry={overview.reload} /> : null}
     <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))" }}>
       {tiles.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border bg-card px-3 py-2.5 shadow-elev1"><p className="truncate text-xs text-muted-foreground" title={label}>{label}</p><p className="mt-0.5 truncate text-lg font-semibold tabular-nums" title={value}>{value}</p></div>)}
     </div>

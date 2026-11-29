@@ -1,10 +1,11 @@
 // The unified audit timeline (log audit LA2): panel operations and host
 // events on one list, each host event saying who it was by; any entry opens
 // its detail and the whole chain of the request behind it.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/audit-timeline";
 import "@/i18n/pages/host-audit";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Copy, HardDrive, Link2, Loader2, MonitorPlay, Terminal, X } from "lucide-react";
+import { Copy, HardDrive, Link2, MonitorPlay, Terminal, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -157,8 +158,8 @@ export function AuditTimeline({ hostNames, userNames, isAdmin, onOpenPanel }: Na
         )}
       </FilterBar>
       {first.error ? <ErrorNotice error={first.error} onRetry={first.reload} compact />
-        : first.loading && !items.length ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
-        : !items.length ? <p className="py-12 text-center text-sm text-muted-foreground">{t("auditTimeline.empty")}</p>
+        : first.loading && !items.length ? <LoadingState />
+        : !items.length ? <EmptyState title={t("auditTimeline.empty")} />
         : (
           <div className="space-y-5">
             {groups.map((group) => (
@@ -293,7 +294,7 @@ function HostEventDrawer({ eventId, hostNames, userNames, isAdmin, onClose }: Na
           <PlainButton type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={t("auditTimeline.close")}><X className="h-4 w-4" /></PlainButton>
         </div>
         {detail.error ? <div className="mt-4"><ErrorNotice error={detail.error} onRetry={detail.reload} compact /></div>
-          : !data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
+          : !data ? <LoadingState />
           : (
             <div className="mt-5 space-y-4">
               <dl className="divide-y divide-border/60 rounded-xl border border-border/70 text-sm">
@@ -343,7 +344,7 @@ function HostEventDrawer({ eventId, hostNames, userNames, isAdmin, onClose }: Na
                 <DialogTitle>{t("auditTimeline.recording")}</DialogTitle>
                 <DialogDescription>{data.recording.username} · {formatTimestamp(data.recording.startedAt)}</DialogDescription>
               </DialogHeader>
-              <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
+              <Suspense fallback={<LoadingState />}>
                 <RecordingPlayer recordingId={data.recording.id} startAt={Math.max(0, (attribution?.offsetMs || 0) / 1000)} />
               </Suspense>
             </DialogContent>
@@ -380,7 +381,7 @@ function TraceDialog({ traceId, hostNames, userNames, onClose }: Names & { trace
           <PlainButton type="button" className="rounded p-1 hover:bg-muted" aria-label={t("auditTimeline.copyRequest")} onClick={() => void copyText(traceId).then(() => toast(t("auditTimeline.copied")))}><Copy className="h-3.5 w-3.5" /></PlainButton>
         </div>
         {trace.error ? <ErrorNotice error={trace.error} onRetry={trace.reload} compact />
-          : !data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
+          : !data ? <LoadingState />
           : (
             <ol className="space-y-4">
               {step(t("auditTimeline.traceStepPanel"), data.panelEvents.length, (

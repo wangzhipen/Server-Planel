@@ -2,9 +2,10 @@
 // directory, a K8s object, container or volume deleted, or a delete made in
 // the panel — who did it, ranked by how strong the evidence is, what
 // evidence is missing, and every way back sorted by how much data it loses.
+import { LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/deletion-card";
 import { useState } from "react";
-import { FileX2, Loader2, RotateCcw } from "lucide-react";
+import { FileX2, RotateCcw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { ErrorNotice } from "@/components/error-notice";
 import { RestoreDialog, type RecoveryPoint } from "@/components/recycle-bin-dialog";
@@ -140,7 +141,7 @@ export function DeletionCardDialog({ request, onClose }: { request: DeletionRequ
           </DialogHeader>
           <DialogBody className="space-y-5">
             {card.error ? <ErrorNotice error={card.error} onRetry={card.reload} compact />
-              : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin text-muted-foreground" />
+              : !data ? <LoadingState className="py-8" />
               : (
                 <>
                   {subject?.sample && subject.sample.length > 0 && (

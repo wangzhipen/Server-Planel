@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/states";
 import { useState } from "react";
 import { BookMarked, Loader2, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -155,7 +156,7 @@ export function PromptLibraryDialog({ open, onOpenChange, isAdmin, initialBody, 
               {initialBody?.trim() && <Button size="sm" variant="outline" onClick={() => setDraft({ title: initialBody.trim().slice(0, 30), body: initialBody.trim(), shared: false })}>{tx("把输入框内容存为提示词", "Save the composer text as a prompt")}</Button>}
             </div>
             {prompts.error && <p role="alert" className="text-sm text-destructive">{errorMessage(prompts.error, t)}</p>}
-            {prompts.data && !list.length && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有提示词", "No prompts yet")}</p>}
+            {prompts.data && !list.length && <EmptyState title={tx("还没有提示词", "No prompts yet")} className="py-6" />}
             <div className="max-h-[50vh] divide-y overflow-y-auto rounded-lg border">
               {list.map((prompt) => {
                 const editable = !prompt.shared || isAdmin;

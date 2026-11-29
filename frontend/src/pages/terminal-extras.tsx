@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Pause, Play, Search, Trash2 } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
@@ -110,7 +111,7 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
             </ul>
           )}
           <ul className="max-h-72 divide-y overflow-y-auto rounded-md border text-sm">
-            {items === null ? <li className="p-4"><Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /></li> : !items.length ? <li className="p-4 text-center text-muted-foreground">{tx("还没有录像", "No recordings yet")}</li> : items.map((item) => (
+            {items === null ? <li className="p-4"><LoadingState className="py-4" /></li> : !items.length ? <li className="p-4 text-center text-muted-foreground">{tx("还没有录像", "No recordings yet")}</li> : items.map((item) => (
               <li key={item.id} className={`flex flex-wrap items-center gap-2 px-3 py-1.5 ${playing?.recording.id === item.id ? "bg-accent" : ""}`}>
                 <span className="min-w-0 flex-1 truncate">{item.hostName} · {item.username}</span>
                 <span className="text-xs text-muted-foreground">{formatTimestamp(item.startedAt)}{item.endedAt ? ` · ${Math.max(1, Math.round((Date.parse(item.endedAt) - Date.parse(item.startedAt)) / 60000))} min` : ` · ${tx("进行中", "live")}`}{item.truncated ? ` · ${tx("超过 20 MB 已截断", "cut at 20 MB")}` : ""}</span>

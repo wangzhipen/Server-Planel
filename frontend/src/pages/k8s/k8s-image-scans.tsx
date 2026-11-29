@@ -1,4 +1,4 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { useState } from "react";
 import { RefreshCw, ScanSearch, ShieldAlert, ShieldCheck } from "lucide-react";
 
@@ -162,30 +162,16 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
           </p>
         )}
 
-        {overview && overview.images.length === 0 && (
-          <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">
-            {translate("k8s-image-scans.noRunningContainerImages")}
-          </p>
-        )}
-
-        {overview && overview.images.length > 0 && (
-          <div className="overflow-x-auto">
-            <Table dense>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{translate("k8s-image-scans.image")}</TableHead>
-                  <TableHead>{translate("k8s-image-scans.status")}</TableHead>
-                  <TableHead>{translate("k8s-image-scans.cves")}</TableHead>
-                  <TableHead>{translate("k8s-image-scans.workloads")}</TableHead>
-                  <TableHead className="text-right">{translate("k8s-image-scans.action")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {overview.images.map((item) => (
-                  <TableRow key={item.image}>
-                    <TableCell className="max-w-xs break-all font-mono">{item.image}</TableCell>
-                    <TableCell>
-                      {item.status === "done" ? (
+        {overview && (
+          <DataTable
+            id="k8s-image-scans"
+            rows={overview.images}
+            rowKey={(item) => item.image}
+            emptyTitle={translate("k8s-image-scans.noRunningContainerImages")}
+            exportName="image-scans"
+            columns={[
+              { key: "image", header: translate("k8s-image-scans.image"), required: true, width: 320, value: (item) => item.image, cell: (item) => <span className="break-all font-mono">{item.image}</span> },
+              { key: "status", header: translate("k8s-image-scans.status"), width: 110, value: (item) => item.status, cell: (item) => item.status === "done" ? (
                         <Badge variant="success">{translate("k8s-image-scans.done")}</Badge>
                       ) : item.status === "running" ? (
                         <Badge variant="warning">{translate("k8s-image-scans.scanning")}</Badge>
@@ -193,10 +179,8 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                         <Badge variant="danger">{translate("k8s-image-scans.failed")}</Badge>
                       ) : (
                         <Badge variant="secondary">{translate("k8s-image-scans.unscanned")}</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="num">
-                      {item.status === "done" ? (
+                      ) },
+              { key: "cves", header: translate("k8s-image-scans.cves"), width: 220, value: (item) => item.status === "done" ? item.critical * 1e6 + item.high * 1e3 + item.medium : -1, csv: (item) => item.status === "done" ? `C${item.critical} H${item.high} M${item.medium} L${item.low}` : item.error, cell: (item) => item.status === "done" ? (
                         <div className="flex flex-wrap gap-1">
                           <Badge variant={item.critical > 0 ? "danger" : "outline"}>C:{item.critical}</Badge>
                           <Badge variant={item.high > 0 ? "warning" : "outline"}>H:{item.high}</Badge>
@@ -205,13 +189,9 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                         </div>
                       ) : (
                         <span className="text-muted-foreground">{item.error || "—"}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {(item.workloads || []).slice(0, 3).join(", ") || "—"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {!readOnly && (
+                      ) },
+              { key: "workloads", header: translate("k8s-image-scans.workloads"), width: 220, value: (item) => (item.workloads || []).join(", "), cell: (item) => <span className="text-muted-foreground" title={(item.workloads || []).join(", ")}>{(item.workloads || []).slice(0, 3).join(", ") || "—"}</span> },
+              { key: "action", header: translate("k8s-image-scans.action"), required: true, align: "right", width: 120, cell: (item) => !readOnly && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -221,13 +201,9 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                           <ScanSearch className="h-3.5 w-3.5" />
                           {translate("k8s-image-scans.scan")}
                         </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                      ) },
+            ]}
+          />
         )}
       </CardContent>
     </Card>

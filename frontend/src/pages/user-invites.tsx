@@ -1,6 +1,6 @@
 // Invitations (account plan A3): an administrator names the email, role and
 // hosts; the panel mails the link or shows it once to copy.
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import "@/i18n/pages/user-invites";
 import "@/i18n/pages/users-extra";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -104,32 +104,25 @@ export function UserInvites({ open, onOpenChange }: { open: boolean; onOpenChang
                 </Button>
               )}
             </div>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>{t("userInvites.colEmail")}</TableHead><TableHead>{t("userInvites.colRole")}</TableHead><TableHead>{t("userInvites.colStatus")}</TableHead><TableHead>{t("userInvites.colExpires")}</TableHead><TableHead>{t("userInvites.colBy")}</TableHead><TableHead /></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visibleItems.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="break-all">{item.email}</TableCell>
-                      <TableCell>{roleLabel(item.role)}</TableCell>
-                      <TableCell><Badge variant={inviteStatusTone[item.status] || "secondary"}>{t(`userInvites.${item.status}`)}</Badge></TableCell>
-                      <TableCell className="text-muted-foreground">{formatTimestamp(item.expiresAt)}</TableCell>
-                      <TableCell className="text-muted-foreground">{item.createdByName || "—"}</TableCell>
-                      <TableCell className="text-right">
-                        {item.status === "pending" && (
+            <DataTable
+              id="user-invites"
+              rows={visibleItems}
+              rowKey={(item) => item.id}
+              searchable={visibleItems.length > 8}
+              columns={[
+                { key: "email", header: t("userInvites.colEmail"), required: true, width: 240, value: (item) => item.email, cell: (item) => <span className="break-all">{item.email}</span> },
+                { key: "role", header: t("userInvites.colRole"), width: 110, value: (item) => roleLabel(item.role), cell: (item) => roleLabel(item.role) },
+                { key: "status", header: t("userInvites.colStatus"), width: 110, value: (item) => t(`userInvites.${item.status}`), cell: (item) => <Badge variant={inviteStatusTone[item.status] || "secondary"}>{t(`userInvites.${item.status}`)}</Badge> },
+                { key: "expires", header: t("userInvites.colExpires"), width: 160, value: (item) => item.expiresAt, cell: (item) => <span className="text-muted-foreground">{formatTimestamp(item.expiresAt)}</span> },
+                { key: "by", header: t("userInvites.colBy"), width: 120, value: (item) => item.createdByName || "", cell: (item) => <span className="text-muted-foreground">{item.createdByName || "—"}</span> },
+                { key: "actions", header: "", required: true, align: "right", width: 200, cell: (item) => item.status === "pending" && (
                           <div className="inline-flex items-center gap-1.5">
                             <Button size="sm" variant="outline" disabled={busyId === item.id} onClick={() => void resend(item)}>{t("usersExtra.inviteResend")}</Button>
                             <Button size="sm" variant="outline" disabled={busyId === item.id} onClick={() => void revoke(item)}><X className="h-3.5 w-3.5" />{t("userInvites.revoke")}</Button>
                           </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                        ) },
+              ]}
+            />
           </CardContent>
         </Card>
       )}

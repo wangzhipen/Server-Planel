@@ -4,7 +4,7 @@ import { parseNetworkStatus, primaryAddress } from "@/lib/host-network";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { FirewallPanel, NetworkToolsPanel } from "@/pages/network-tools";
 import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -35,31 +35,19 @@ function NetworkOverview({ output }: { output: string }) {
         <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("DNS 服务器", "DNS servers")}</p><p className="mt-1 font-mono text-sm font-semibold">{status.dns.join(listSep()) || "—"}</p></div>
         <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("网卡", "Interfaces")}</p><p className="mt-1 text-sm font-semibold">{tx("{up} 个已连接 / 共 {total} 个", "{up} up of {total}", { up: status.interfaces.filter((item) => item.state === "up").length, total: status.interfaces.length })}</p></div>
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{tx("网卡名称", "Interface")}</TableHead>
-            <TableHead>{tx("类型", "Type")}</TableHead>
-            <TableHead>{tx("状态", "State")}</TableHead>
-            <TableHead>{tx("IPv4 地址", "IPv4")}</TableHead>
-            <TableHead>{tx("IPv6 地址", "IPv6")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {status.interfaces.map((item) => {
-            const kind = interfaceKindLabels[item.kind];
-            return (
-              <TableRow key={item.name}>
-                <TableCell className="font-mono text-body-sm font-semibold">{item.name}{item.name === status.gateway?.dev && <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 font-sans text-micro font-normal text-primary">{tx("默认出口", "Default route")}</span>}</TableCell>
-                <TableCell className="text-body-sm">{tx(kind[0], kind[1])}</TableCell>
-                <TableCell><span className="inline-flex items-center gap-1.5 text-body-sm"><span className={`h-2 w-2 rounded-full ${item.state === "up" ? "bg-success" : item.state === "down" ? "bg-muted-foreground/40" : "bg-warning"}`} />{item.state === "up" ? tx("已连接", "Up") : item.state === "down" ? tx("未连接", "Down") : tx("未知", "Unknown")}</span></TableCell>
-                <TableCell className="font-mono text-body-sm">{item.ipv4.length ? item.ipv4.map((value) => <div key={value}>{value}</div>) : <span className="text-muted-foreground">—</span>}</TableCell>
-                <TableCell className="max-w-[260px] font-mono text-xs text-muted-foreground">{item.ipv6.length ? item.ipv6.map((value) => <div key={value} className="truncate" title={value}>{value}</div>) : "—"}</TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <DataTable
+        id="network-interfaces"
+        rows={status.interfaces}
+        rowKey={(item) => item.name}
+        searchable={status.interfaces.length > 8}
+        columns={[
+          { key: "name", header: tx("网卡名称", "Interface"), required: true, width: 190, value: (item) => item.name, cell: (item) => <span className="font-mono text-body-sm font-semibold">{item.name}{item.name === status.gateway?.dev && <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 font-sans text-micro font-normal text-primary">{tx("默认出口", "Default route")}</span>}</span> },
+          { key: "type", header: tx("类型", "Type"), width: 130, value: (item) => item.kind, cell: (item) => tx(...interfaceKindLabels[item.kind]) },
+          { key: "state", header: tx("状态", "State"), width: 110, value: (item) => item.state, cell: (item) => <span className="inline-flex items-center gap-1.5 text-body-sm"><span className={`h-2 w-2 rounded-full ${item.state === "up" ? "bg-success" : item.state === "down" ? "bg-muted-foreground/40" : "bg-warning"}`} />{item.state === "up" ? tx("已连接", "Up") : item.state === "down" ? tx("未连接", "Down") : tx("未知", "Unknown")}</span> },
+          { key: "ipv4", header: tx("IPv4 地址", "IPv4"), width: 190, value: (item) => item.ipv4.join(" "), cell: (item) => <div className="font-mono text-body-sm">{item.ipv4.length ? item.ipv4.map((value) => <div key={value}>{value}</div>) : <span className="text-muted-foreground">—</span>}</div> },
+          { key: "ipv6", header: tx("IPv6 地址", "IPv6"), width: 260, value: (item) => item.ipv6.join(" "), cell: (item) => <div className="font-mono text-xs text-muted-foreground">{item.ipv6.length ? item.ipv6.map((value) => <div key={value} className="truncate" title={value}>{value}</div>) : "—"}</div> },
+        ]}
+      />
       <details className="rounded-lg border border-border/70 p-3 text-sm">
         <summary className="cursor-pointer text-muted-foreground">{tx("查看原始输出", "Raw output")}</summary>
         <Output value={output} busy={false} placeholder="" />

@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoadingState } from "@/components/ui/states";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -63,7 +63,7 @@ export function VulnCard({ hostId, tick, onCheck, onPatch }: { hostId: string; t
     <Card>
       <CardHeader className="pb-3"><CardTitle className="text-base">{tx("漏洞与安全更新", "Vulnerabilities and security updates")}</CardTitle><CardDescription>{tx("发行版安全公告与已安装软件包版本比对；不做漏洞利用验证", "Distribution security advisories matched against installed package versions; no exploit verification")}</CardDescription></CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? <>
+        {report.loading && !data ? <LoadingState className="py-4" /> : data ? <>
           <p className="text-xs text-muted-foreground">{tx("检查时间", "Checked")} {formatTimestamp(report.data?.createdAt)} · {data.note}</p>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">{data.os || "?"}</Badge>

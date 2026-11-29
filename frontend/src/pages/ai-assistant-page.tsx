@@ -1,5 +1,6 @@
 // The AI assistant, as a page or docked beside the workbench. Its state and
 // actions are a chain of hooks under pages/ai/use-*.ts; the page lays them out.
+import { EmptyState } from "@/components/ui/states";
 import { useEffect } from "react";
 import { ArrowDown, Brain, FileDown, FileText, PanelLeftOpen, PanelRightOpen, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -126,7 +127,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
             <Button onClick={() => void addMemory()} disabled={!memoryDraft.trim()}><Plus className="h-4 w-4" />{tx("添加", "Add")}</Button>
           </div>
           <div className="max-h-80 space-y-1 overflow-y-auto">
-            {memoryRows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有记忆", "No memories yet")}</p> : memoryRows.map((row) => (
+            {memoryRows.length === 0 ? <EmptyState title={tx("还没有记忆", "No memories yet")} className="py-6" /> : memoryRows.map((row) => (
               <div key={String(row.id)} className="group flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-muted">
                 <span className="min-w-0 flex-1 break-words">{String(row.key || "").startsWith("explicit_") ? String(row.value || "") : <><span className="font-medium">{String(row.key || "")}</span>{row.value && row.value !== row.key ? <span className="text-muted-foreground"> — {String(row.value)}</span> : null}</>}</span>
                 <PlainButton type="button" className="rounded p-1 text-destructive opacity-60 hover:bg-destructive/10 group-hover:opacity-100" aria-label={tx("删除记忆", "Delete memory")} onClick={() => void removeMemory(String(row.id))}><Trash2 className="h-3.5 w-3.5" /></PlainButton>

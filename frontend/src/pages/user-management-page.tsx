@@ -1,8 +1,9 @@
+import { DataTable, type DataColumn } from "@/components/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageActions } from "@/components/page-shell";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRemembered } from "@/lib/remembered";
-import { ChevronLeft, ChevronRight, Copy, Download, KeyRound, Loader2, MailPlus, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus, HelpCircle } from "lucide-react";
+import { Copy, Download, KeyRound, Loader2, MailPlus, Lock, RefreshCw, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus, HelpCircle } from "lucide-react";
 import { hostGroupApi, passwordProblem, roleCap, userAdminApi, type GrantLevel, type GroupGrant, type HostGroup, type HostGrant, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -29,10 +30,8 @@ import { Select } from "@/components/ui/select";
 import { failed, outcomeLabel } from "@/pages/audit-describe";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
-const PAGE_SIZE = 20;
 
 type Filter = "all" | "active" | "disabled" | "locked" | "mustChange" | "noMfa" | "expiring";
-type SortBy = "" | "username" | "lastLogin" | "sessions";
 
 function generateStrongPassword(length = 16) {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
@@ -69,12 +68,8 @@ export function UserManagementPage() {
   const [groups, setGroups] = useState<HostGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [query, setQuery] = useRemembered("users.query", "");
   const [role, setRole] = useRemembered<"all" | Role>("users.role", "all");
   const [filter, setFilter] = useRemembered<Filter>("users.filter", "all");
-  const [sortBy, setSortBy] = useRemembered<SortBy>("users.sort", "");
-  const [page, setPage] = useState(0);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [rolesOpen, setRolesOpen] = useState(false);
@@ -105,8 +100,7 @@ export function UserManagementPage() {
   }, []);
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const list = users.filter((user) => {
+    return users.filter((user) => {
       if (role !== "all" && user.role !== role) return false;
       if (filter === "active" && user.status !== "active") return false;
       if (filter === "disabled" && user.status === "active") return false;
@@ -114,62 +108,24 @@ export function UserManagementPage() {
       if (filter === "mustChange" && !user.mustChangePassword) return false;
       if (filter === "noMfa" && user.mfaEnabled) return false;
       if (filter === "expiring" && !user.expiresAt) return false;
-      if (!needle) return true;
-      return [user.username, user.displayName, user.email, user.note].some((value) => (value || "").toLowerCase().includes(needle));
+      return true;
     });
-    if (sortBy === "username") return list.slice().sort((a, b) => a.username.localeCompare(b.username));
-    if (sortBy === "lastLogin") return list.slice().sort((a, b) => String(b.lastLoginAt || "").localeCompare(String(a.lastLoginAt || "")));
-    if (sortBy === "sessions") return list.slice().sort((a, b) => (b.sessionCount || 0) - (a.sessionCount || 0));
-    return list;
-  }, [users, query, role, filter, sortBy]);
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const current = Math.min(page, pages - 1);
-  const visible = filtered.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
-  useEffect(() => {
-    setPage(0);
-    setSelected(new Set());
-  }, [query, role, filter]);
+  }, [users, role, filter]);
   const counts = useMemo(() => ({
     total: users.length,
     admins: users.filter((u) => u.role === "admin" && u.status === "active").length,
     disabled: users.filter((u) => u.status !== "active").length,
     locked: users.filter(isLocked).length,
   }), [users]);
-  const selectableVisible = visible.filter((u) => u.id !== selfId);
-  const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every((u) => selected.has(u.id));
 
-  function exportUsers(format: "csv" | "json") {
+  function exportUsers() {
     if (!filtered.length) return;
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    if (format === "json") {
-      downloadUserFile(JSON.stringify(filtered, null, 2), `users-${stamp}.json`, "application/json;charset=utf-8");
-    } else {
-      const headers = ["id", "username", "displayName", "email", "role", "status", "mfaEnabled", "mustChangePassword", "hostCount", "groupCount", "sessionCount", "lastLoginAt", "expiresAt", "createdAt"];
-      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-      const lines = [
-        headers.join(","),
-        ...filtered.map((u) =>
-          [u.id, u.username, u.displayName, u.email, u.role, u.status, u.mfaEnabled, u.mustChangePassword, u.hostCount, u.groupIds.length, u.sessionCount, u.lastLoginAt || "", u.expiresAt || "", u.createdAt || ""]
-            .map(esc)
-            .join(","),
-        ),
-      ];
-      downloadUserFile("\uFEFF" + lines.join("\n"), `users-${stamp}.csv`, "text/csv;charset=utf-8");
-    }
+    downloadUserFile(JSON.stringify(filtered, null, 2), `users-${stamp}.json`, "application/json;charset=utf-8");
     toast(t("usersExtra.exported", { n: filtered.length }));
   }
 
-  function toggle(id: string) {
-    setSelected((items) => {
-      const next = new Set(items);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  async function batch(action: "enable" | "disable" | "delete" | "unlock" | "signout") {
-    const ids = [...selected];
+  async function batch(action: "enable" | "disable" | "delete" | "unlock" | "signout", ids: string[], clear: () => void) {
     if (!ids.length) return;
     const verb =
       action === "delete" ? tx("删除", "delete")
@@ -184,7 +140,7 @@ export function UserManagementPage() {
       const result = await userAdminApi.batch(action, ids);
       const failed = result.results.filter((r) => !r.success);
       toast(failed.length ? tx("部分完成：{ok} 成功，{bad} 失败", "Partly done: {ok} ok, {bad} failed", { ok: ids.length - failed.length, bad: failed.length }) : tx("已完成", "Done"), failed.map((r) => `${users.find((u) => u.id === r.id)?.username || r.id}: ${r.message}`).join("; "));
-      setSelected(new Set());
+      clear();
       await reload();
     } catch (error) {
       toast(tx("操作失败", "Operation failed"), message(error));
@@ -208,6 +164,34 @@ export function UserManagementPage() {
     }
   }
 
+  const columns: DataColumn<ManagedUser>[] = [
+    { key: "user", header: tx("用户", "User"), required: true, width: 260, value: (user) => user.username, cell: (user) => <PlainButton type="button" className="text-left" onClick={() => setDetailId(user.id)}>
+                          <span className="font-medium hover:underline">{user.username}</span>
+                          {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
+                          {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}{user.email && !user.emailVerified && <span className="ml-1 text-warning">{t("accountEmail.unverified")}</span>}</span>}
+                        </PlainButton> },
+    { key: "role", header: tx("角色", "Role"), width: 130, value: (user) => roleLabel(user.role), cell: (user) => <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId || roleBusyId === user.id} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
+                          <option value="admin">{roleLabel("admin")}</option>
+                          <option value="member">{roleLabel("member")}</option>
+                          <option value="user">{roleLabel("user")}</option>
+                          <option value="readonly">{roleLabel("readonly")}</option>
+                          <option value="auditor">{roleLabel("auditor")}</option>
+                        </Select> },
+    { key: "status", header: tx("状态", "Status"), width: 190, value: (user) => user.status, cell: (user) => <div className="flex flex-wrap gap-1">
+                          <Badge variant={user.status === "active" ? "success" : "secondary"}>{user.status === "active" ? tx("正常", "Active") : tx("已禁用", "Disabled")}</Badge>
+                          {isLocked(user) && <Badge variant="danger"><Lock className="mr-1 h-3 w-3" />{tx("锁定中", "Locked")}</Badge>}
+                          <ExpiryBadge user={user} />
+                          {user.mustChangePassword && <Badge variant="warning">{tx("需改密码", "Must change")}</Badge>}
+                          {user.mfaEnabled ? <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />2FA</Badge> : null}
+                        </div> },
+    { key: "access", header: tx("授权", "Access"), width: 160, value: (user) => user.hostCount, cell: (user) => <div className="text-xs text-muted-foreground">{user.role === "admin" || user.role === "auditor" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
+                        {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}</div> },
+    { key: "sessions", header: t("usersExtra.sortSessions"), width: 110, defaultHidden: true, value: (user) => user.sessionCount || 0, cell: (user) => user.sessionCount || 0 },
+    { key: "lastLogin", header: tx("最近登录", "Last sign-in"), width: 160, value: (user) => user.lastLoginAt || "", cell: (user) => <span className="whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</span> },
+    { key: "created", header: t("usersExtra.colCreated"), width: 160, defaultHidden: true, value: (user) => user.createdAt || "", cell: (user) => <span className="whitespace-nowrap text-xs">{formatTimestamp(user.createdAt)}</span> },
+    { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 110, cell: (user) => <Button size="sm" variant="outline" onClick={() => setDetailId(user.id)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button> },
+  ];
+
   return (
     <div className="space-y-5">
       {confirmDialog}
@@ -219,9 +203,8 @@ export function UserManagementPage() {
         <PageActions primary={<Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>}>
           <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
           <Button variant="outline" onClick={() => setInviting(true)}><MailPlus className="h-4 w-4" />{t("userInvites.button")}</Button>
-          <Button variant="outline" size="sm" onClick={() => exportUsers("csv")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportCsv")}</Button>
           <Button variant="outline" onClick={() => setRolesOpen(true)}><HelpCircle className="h-4 w-4" />{t("userRoles.button")}</Button>
-          <Button variant="outline" size="sm" onClick={() => exportUsers("json")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportJson")}</Button>
+          <Button variant="outline" size="sm" onClick={() => exportUsers()} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportJson")}</Button>
         </PageActions>
         <RoleTableDialog open={rolesOpen} onOpenChange={setRolesOpen} />
       </div>
@@ -242,12 +225,19 @@ export function UserManagementPage() {
 
       <Card>
         <CardContent className="space-y-4 pt-5">
-          <div className="flex flex-col gap-2 md:flex-row">
-            <label className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className={`w-auto ${field} pl-9`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx("搜索用户名、显示名、邮箱、备注", "Search username, name, email, note")} aria-label={tx("搜索用户", "Search users")} />
-            </label>
-            <Select className={`${field} md:w-40`} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} aria-label={tx("角色", "Role")}>
+          <DataTable
+            id="users"
+            columns={columns}
+            rows={filtered}
+            rowKey={(user) => user.id}
+            loading={loading && !users.length}
+            error={users.length ? undefined : loadError || undefined}
+            onRetry={() => void reload()}
+            emptyTitle={tx("没有符合条件的用户", "No users match")}
+            searchPlaceholder={tx("搜索用户名、显示名、邮箱、备注", "Search username, name, email, note")}
+            searchText={(user) => [user.username, user.displayName, user.email, user.note].filter(Boolean).join(" ")}
+            toolbar={<>
+            <Select className={"h-9 w-auto"} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} aria-label={tx("角色", "Role")}>
               <option value="all">{tx("全部角色", "All roles")}</option>
               <option value="admin">{roleLabel("admin")}</option>
               <option value="member">{roleLabel("member")}</option>
@@ -255,7 +245,7 @@ export function UserManagementPage() {
               <option value="readonly">{roleLabel("readonly")}</option>
               <option value="auditor">{roleLabel("auditor")}</option>
             </Select>
-            <Select className={`${field} md:w-44`} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
+            <Select className={"h-9 w-auto"} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
               <option value="all">{tx("全部状态", "All states")}</option>
               <option value="active">{tx("正常", "Active")}</option>
               <option value="disabled">{tx("已禁用", "Disabled")}</option>
@@ -264,97 +254,21 @@ export function UserManagementPage() {
               <option value="noMfa">{tx("未开两步验证", "No two-factor")}</option>
               <option value="expiring">{t("usersExtra.filterExpiring")}</option>
             </Select>
-            <Select className={`${field} md:w-36`} value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} aria-label={t("usersExtra.sortLabel")}>
-              <option value="">{t("usersExtra.sortDefault")}</option>
-              <option value="username">{t("usersExtra.sortUsername")}</option>
-              <option value="lastLogin">{t("usersExtra.sortLastLogin")}</option>
-              <option value="sessions">{t("usersExtra.sortSessions")}</option>
-            </Select>
-          </div>
-
-          {selected.size > 0 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-              <span>{tx("已选 {n} 个", "{n} selected", { n: selected.size })}</span>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("enable")}>{tx("启用", "Enable")}</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("disable")}>{tx("禁用", "Disable")}</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("unlock")}>{t("usersExtra.batchUnlock")}</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("signout")}>{t("usersExtra.batchSignout")}</Button>
-              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void batch("delete")}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>{tx("取消选择", "Clear")}</Button>
-            </div>
-          )}
-
-          {loading && !users.length ? (
-            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
-          ) : loadError ? (
-            <p className="text-sm text-destructive">{loadError}</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table className="min-w-[620px]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-8"><Checkbox aria-label={tx("全选本页", "Select page")} disabled={!selectableVisible.length} checked={allVisibleSelected} onChange={() => setSelected((items) => {
-                      const next = new Set(items);
-                      selectableVisible.forEach((u) => (allVisibleSelected ? next.delete(u.id) : next.add(u.id)));
-                      return next;
-                    })} /></TableHead>
-                    <TableHead>{tx("用户", "User")}</TableHead>
-                    <TableHead>{tx("角色", "Role")}</TableHead>
-                    <TableHead>{tx("状态", "Status")}</TableHead>
-                    <TableHead>{tx("授权", "Access")}</TableHead>
-                    <TableHead>{tx("最近登录", "Last sign-in")}</TableHead>
-                    <TableHead className="text-right">{tx("操作", "Actions")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visible.map((user) => (
-                    <TableRow key={user.id} className="align-top">
-                      <TableCell><Checkbox disabled={user.id === selfId} aria-label={user.username} checked={selected.has(user.id)} onChange={() => toggle(user.id)} /></TableCell>
-                      <TableCell>
-                        <PlainButton type="button" className="text-left" onClick={() => setDetailId(user.id)}>
-                          <span className="font-medium hover:underline">{user.username}</span>
-                          {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
-                          {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}{user.email && !user.emailVerified && <span className="ml-1 text-warning">{t("accountEmail.unverified")}</span>}</span>}
-                        </PlainButton>
-                      </TableCell>
-                      <TableCell>
-                        <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId || roleBusyId === user.id} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
-                          <option value="admin">{roleLabel("admin")}</option>
-                          <option value="member">{roleLabel("member")}</option>
-                          <option value="user">{roleLabel("user")}</option>
-                          <option value="readonly">{roleLabel("readonly")}</option>
-                          <option value="auditor">{roleLabel("auditor")}</option>
-                        </Select>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          <Badge variant={user.status === "active" ? "success" : "secondary"}>{user.status === "active" ? tx("正常", "Active") : tx("已禁用", "Disabled")}</Badge>
-                          {isLocked(user) && <Badge variant="danger"><Lock className="mr-1 h-3 w-3" />{tx("锁定中", "Locked")}</Badge>}
-                          <ExpiryBadge user={user} />
-                          {user.mustChangePassword && <Badge variant="warning">{tx("需改密码", "Must change")}</Badge>}
-                          {user.mfaEnabled ? <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />2FA</Badge> : null}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {user.role === "admin" || user.role === "auditor" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
-                        {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</TableCell>
-                      <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => setDetailId(user.id)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button></TableCell>
-                    </TableRow>
-                  ))}
-                  {!visible.length && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground">{tx("没有符合条件的用户", "No users match")}</TableCell></TableRow>}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{tx("共 {n} 个，当前第 {p}/{t} 页", "{n} users · page {p} of {t}", { n: filtered.length, p: current + 1, t: pages })}</span>
-            <div className="flex gap-1">
-              <Button size="sm" variant="outline" disabled={current === 0} onClick={() => setPage(current - 1)} aria-label={tx("上一页", "Previous page")}><ChevronLeft className="h-4 w-4" /></Button>
-              <Button size="sm" variant="outline" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} aria-label={tx("下一页", "Next page")}><ChevronRight className="h-4 w-4" /></Button>
-            </div>
-          </div>
+            </>}
+            onRowClick={(user) => setDetailId(user.id)}
+            activeKey={detailId}
+            exportName="users"
+            bulkActions={(rows, clear) => {
+              const chosen = rows.filter((user) => user.id !== selfId).map((user) => user.id);
+              return <>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("enable", chosen, clear)}>{tx("启用", "Enable")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("disable", chosen, clear)}>{tx("禁用", "Disable")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("unlock", chosen, clear)}>{t("usersExtra.batchUnlock")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("signout", chosen, clear)}>{t("usersExtra.batchSignout")}</Button>
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void batch("delete", chosen, clear)}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
+              </>;
+            }}
+          />
         </CardContent>
       </Card>
 

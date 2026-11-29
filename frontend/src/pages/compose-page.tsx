@@ -1,15 +1,7 @@
+import { LoadingState } from "@/components/ui/states";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useRef, useState } from "react";
-import {
-  CheckCircle2,
-  FileCode2,
-  Loader2,
-  Play,
-  RefreshCw,
-  Server,
-  Square,
-  Trash2,
-} from "lucide-react";
+import { CheckCircle2, FileCode2, Play, RefreshCw, Server, Square, Trash2 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
 import { observeDurableTask } from "@/lib/observe-durable-task";
 import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
@@ -485,7 +477,7 @@ export function ComposePage({
             </Button>}
           </div>
           {snapshot.loading ? (
-            <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+            <LoadingState className="py-4" />
           ) : snapshot.error ? (
             <p className="text-sm text-destructive">
               {errorMessage(snapshot.error, t)}

@@ -1,6 +1,7 @@
 // The unified recycle bin (log-audit design LA7): every recovery point a
 // host's deletes kept, with a preview, restore and purge. Administrators
 // also see the panel's and clusters' points.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -154,9 +155,9 @@ export function RecycleBinDialog({ hostId, open, onOpenChange, onRestored }: { h
             </div>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             {points === null ? (
-              <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>
+              <LoadingState className="py-8" />
             ) : points.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">{t("recycleBin.empty")}</p>
+              <EmptyState title={t("recycleBin.empty")} className="py-6" />
             ) : (
               <ul className="space-y-2">
                 {points.map((point) => {

@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowUpCircle, CheckCircle2, ChevronDown, Loader2, RotateCcw } from "lucide-react";
-import { useRemembered } from "@/lib/remembered";
+import { ArrowUpCircle, CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n, listSep } from "@/i18n";
@@ -11,11 +10,10 @@ import { bilingualText } from "@/pages/task-format";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DetailDrawer } from "@/components/detail-drawer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TaskProgress } from "@/pages/security-fleet";
 import { Checkbox } from "@/components/ui/checkbox";
-import { PlainButton } from "@/components/ui/plain-button";
 
 export type AgentRow = { hostId: string; name: string; mode: string; version: string; status: string; upgradable: boolean; reason?: string; job?: { id: string; status: string }; lastFailure?: UpgradeFailure; clockSkewSeconds?: number };
 
@@ -82,29 +80,6 @@ export function agentChanges(changelog: Parameters<typeof notesBetween>[0], from
     .flatMap((note) => note.items.map((item) => ({ release: note.release, zh: item.zh, en: item.en })));
 }
 
-/**
- * Shown even while the card is folded: there is a newer Agent, what it
- * changes, and one click to review and upgrade.
- */
-function UpgradeCallout({ from, to, count, onReview }: { from: string[]; to: string; count: number; onReview: () => void }) {
-  const { tx } = useI18n();
-  const changelog = useChangelog(Boolean(to));
-  const changes = agentChanges(changelog.data || [], from, to);
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-      <div className="min-w-0 flex-1">
-        <p className="font-medium">{tx("有新版本 Agent {v}，{n} 台主机可以升级", "Agent {v} is available for {n} hosts", { v: friendlyVersion(to), n: count })}</p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          {changes.length
-            ? tx("{n} 项改动：{first}", "{n} changes: {first}", { n: changes.length, first: localize(changes[0].zh, changes[0].en) })
-            : changelog.data ? tx("Agent 本身没有功能变化，升级让它与面板版本一致。", "The Agent itself has no changes; upgrading brings it level with the panel.") : ""}
-        </p>
-      </div>
-      <Button size="sm" onClick={onReview}><ArrowUpCircle className="h-4 w-4" />{tx("查看更新内容并升级", "Review and upgrade")}</Button>
-    </div>
-  );
-}
-
 function ConfirmUpgrade({ open, names, version, from, busy, onCancel, onConfirm }: { open: boolean; names: string[]; version: string; from: string[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   const { tx } = useI18n();
   return (
@@ -168,24 +143,25 @@ export function AgentUpgradePanel() {
   const { busy, start } = useStartUpgrade(setTaskId);
   const chosen = useMemo(() => upgradable.filter((row) => selected.includes(row.hostId)), [upgradable, selected]);
   const failed = upgradable.filter((row) => row.lastFailure && !row.job);
-  // Folded by default: the hosts are what this page is for.
-  const [unfolded, setUnfolded] = useRemembered("agents.open", false);
+  const [open, setOpen] = useState(false);
   if (!release || !agentRows.length) return null;
-  const open = unfolded || Boolean(taskId) || upgradable.some((row) => row.job);
+  const running = Boolean(taskId) || agentRows.some((row) => row.job);
+  const latest = release.version;
   if (!upgradable.length && !taskId) {
     return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{tx("所有在线 Agent 都是面板版本 {v}", "Every online Agent runs the panel version {v}", { v: friendlyVersion(release.version) })}</p>;
   }
   return (
-    <Card>
-      <CardHeader className={open ? undefined : "py-3"}>
-        <PlainButton type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" aria-expanded={open} onClick={() => setUnfolded(!open)}>
-          <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-primary" />{tx("Agent 版本", "Agent versions")}</CardTitle>
-          <CardDescription className="min-w-0 flex-1">{t(upgradable.length === 1 ? "inspectionFixes.upgradableOne" : "inspectionFixes.upgradable", { v: friendlyVersion(release.version), n: upgradable.length })}{failed.length > 0 && <span className="text-destructive"> {t(failed.length === 1 ? "inspectionFixes.upgradeFailedOne" : "inspectionFixes.upgradeFailed", { n: failed.length })}</span>}</CardDescription>
-          <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
-        </PlainButton>
-        {!open && !taskId && <div className="pt-2"><UpgradeCallout from={upgradable.map((row) => row.version)} to={release.version} count={upgradable.length} onReview={() => { setUnfolded(true); setSelected(upgradable.filter((row) => !row.job).map((row) => row.hostId)); }} /></div>}
-      </CardHeader>
-      {open && <CardContent className="space-y-3">
+    <>
+      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+        {running ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" /> : <ArrowUpCircle className="h-4 w-4 shrink-0 text-primary" />}
+        <p className="min-w-0 flex-1">
+          {t(upgradable.length === 1 ? "inspectionFixes.upgradableOne" : "inspectionFixes.upgradable", { v: friendlyVersion(latest), n: upgradable.length })}
+          {failed.length > 0 && <span className="text-destructive"> {t(failed.length === 1 ? "inspectionFixes.upgradeFailedOne" : "inspectionFixes.upgradeFailed", { n: failed.length })}</span>}
+        </p>
+        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{tx("查看更新内容并升级", "Review and upgrade")}</Button>
+      </div>
+      <DetailDrawer open={open} onClose={() => setOpen(false)} title={tx("Agent 版本", "Agent versions")}>
+        <div className="space-y-3">
         {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /> : null}
         <AgentReleaseNotes from={upgradable.map((row) => row.version)} to={release.version} />
         <div className="divide-y rounded-lg border text-sm">
@@ -205,9 +181,10 @@ export function AgentUpgradePanel() {
           {failed.length > 0 && <Button size="sm" variant="outline" onClick={() => { setSelected(failed.map((row) => row.hostId)); setConfirming(true); }}><RotateCcw className="h-4 w-4" />{tx("重试失败的 {n} 台", "Retry {n} failed", { n: failed.length })}</Button>}
           <Button size="sm" disabled={!chosen.length || busy} onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级选中的 {n} 台", "Upgrade {n} selected", { n: chosen.length })}</Button>
         </div>
-      </CardContent>}
+        </div>
+      </DetailDrawer>
       <ConfirmUpgrade open={confirming} names={chosen.map((row) => row.name || row.hostId)} version={release.version} from={chosen.map((row) => row.version)} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void start(chosen.map((row) => row.hostId)).then((ok) => { if (ok) { setConfirming(false); setSelected([]); } })} />
-    </Card>
+    </>
   );
 }
 

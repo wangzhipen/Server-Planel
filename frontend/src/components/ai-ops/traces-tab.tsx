@@ -1,6 +1,7 @@
 // Traces: what the assistant did, stage by stage.
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useState } from "react";
-import { Loader2, RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -83,8 +84,8 @@ export function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
         </div>
         <p className="text-micro text-muted-foreground"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-500/70" />{tx("思考", "Thinking")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-amber-500/70" />{tx("工具", "Tools")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-sky-500/70" />{tx("等待模型", "Waiting for the model")}</p>
         <div className="max-h-[480px] space-y-1 overflow-y-auto">
-          {traces.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {traces.error && !rows.length ? <LoadFailed onRetry={traces.reload} /> : null}
+          {traces.loading && !rows.length ? <LoadingState className="py-4" /> : null}
+          {traces.error && !rows.length ? <LoadFailed error={traces.error} onRetry={traces.reload} /> : null}
           {!traces.loading && !traces.error && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{search ? tx("没有找到这个请求（只保留最近 300 个）", "Not found (the last 300 are kept)") : tx("还没有请求记录", "No requests yet")}</p> : null}
           {rows.map((item) => (
             <PlainButton key={item.requestId} type="button" onClick={() => setSelected(item.requestId)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected === item.requestId ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
@@ -97,7 +98,7 @@ export function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
         </div>
       </div>
       <div className="min-w-0 rounded-xl border p-4">
-        {!trace && detail.error ? <LoadFailed onRetry={detail.reload} /> : !trace ? <p className="text-sm text-muted-foreground">{detail.loading ? tx("读取中…", "Loading…") : tx("选择一个请求查看", "Pick a request")}</p> : (
+        {!trace && detail.error ? <LoadFailed error={detail.error} onRetry={detail.reload} /> : !trace ? <p className="text-sm text-muted-foreground">{detail.loading ? tx("读取中…", "Loading…") : tx("选择一个请求查看", "Pick a request")}</p> : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               {outcomeBadge(trace.outcome)}

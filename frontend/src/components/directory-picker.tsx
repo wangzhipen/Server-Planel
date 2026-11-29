@@ -1,5 +1,6 @@
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, CornerLeftUp, Folder, HardDrive, Loader2 } from "lucide-react";
+import { ChevronRight, CornerLeftUp, Folder, HardDrive } from "lucide-react";
 import { v8FileURL } from "@/api/v8";
 import { v8WebSocketURL } from "@/lib/network";
 import { useI18n } from "@/i18n";
@@ -133,7 +134,7 @@ export function DirectoryPicker({
         </div>
         <div className="h-72 overflow-y-auto rounded-xl border border-border/70">
           {path && !(atRoot && roots.length === 1) && <PlainButton type="button" onClick={up} className="flex w-full items-center gap-2 border-b border-border/50 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/60"><CornerLeftUp className="h-4 w-4" />{tx("上一级", "Up")}</PlainButton>}
-          {loading ? <div className="grid h-40 place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+          {loading ? <LoadingState />
             : error ? <p className="p-4 text-sm text-destructive">{error}</p>
             : !path ? roots.map((value) => (
               <PlainButton key={value} type="button" onClick={() => list(value)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"><HardDrive className="h-4 w-4 text-primary" /><span className="truncate font-mono">{value}</span></PlainButton>

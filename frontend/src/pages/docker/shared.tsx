@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Box, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { useI18n, localize } from "@/i18n";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -144,33 +144,18 @@ export function NetworkCard({
             {t("docker.createNetwork")}
           </Button>
         </div>
-        {networks.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("docker.networkName")}</TableHead>
-                <TableHead>{t("docker.driver")}</TableHead>
-                <TableHead>{localize("范围", "Scope")}</TableHead>
-                <TableHead>{t("docker.containers")}</TableHead>
-                <TableHead className="text-right">{t("core.actions")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {networks.map((network, index) => {
-                const id = String(network.networkId || network.id || "");
-                const containers = Array.isArray(network.containers)
-                  ? network.containers.length
-                  : 0;
-                return (
-                  <TableRow key={`${id}-${index}`}>
-                    <TableCell className="font-medium">
-                      {String(network.name || "—")}
-                    </TableCell>
-                    <TableCell>{String(network.driver || "—")}</TableCell>
-                    <TableCell>{String(network.scope || "—")}</TableCell>
-                    <TableCell>{containers}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
+        <DataTable
+          id="docker-networks"
+          rows={networks}
+          rowKey={(network) => String(network.networkId || network.id || network.name || "")}
+          emptyTitle={t("docker.noNetworks")}
+          exportName="docker-networks"
+          columns={[
+            { key: "name", header: t("docker.networkName"), required: true, width: 220, value: (network) => String(network.name || ""), cell: (network) => <span className="font-medium">{String(network.name || "—")}</span> },
+            { key: "driver", header: t("docker.driver"), width: 110, value: (network) => String(network.driver || ""), cell: (network) => String(network.driver || "—") },
+            { key: "scope", header: localize("范围", "Scope"), width: 110, value: (network) => String(network.scope || ""), cell: (network) => String(network.scope || "—") },
+            { key: "containers", header: t("docker.containers"), width: 100, align: "right", value: networkContainers, cell: networkContainers },
+            { key: "actions", header: t("core.actions"), required: true, align: "right", width: 180, cell: (network) => { const id = String(network.networkId || network.id || ""); return <div className="flex justify-end gap-2">
                         <Button
                           size="sm"
                           variant="outline"
@@ -187,18 +172,9 @@ export function NetworkCard({
                         >
                           {t("docker.delete")}
                         </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {t("docker.noNetworks")}
-          </p>
-        )}
+                      </div>; } },
+          ]}
+        />
       </CardContent>
     </Card>
   );
@@ -275,4 +251,8 @@ export function containerAge(container: { status: string; startedAt?: string; fi
   if (!Number.isFinite(at)) return "";
   const span = containerSpan(now - at, t);
   return up ? t("dockerState.upFor", { d: span }) : t("dockerState.stoppedAgo", { d: span });
+}
+
+function networkContainers(network: Record<string, unknown>) {
+  return Array.isArray(network.containers) ? network.containers.length : 0;
 }

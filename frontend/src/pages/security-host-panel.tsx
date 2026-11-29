@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ClamSignatures } from "@/pages/security-clam-signatures";
 import { ErrorNotice } from "@/components/error-notice";
@@ -72,7 +73,7 @@ export function SecurityHostPanel({ hostIds, hostLabel, onChanged, initialHost =
 function HostView({ hostId, onChanged }: { hostId: string; onChanged: () => void }) {
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  if (!hosts.data) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  if (!hosts.data) return <LoadingState />;
   return /windows/i.test(String(host?.os || "")) ? <WindowsProtection hostId={hostId} onChanged={onChanged} /> : <HostProtection hostId={hostId} hostName={String(host?.name || "")} onChanged={onChanged} />;
 }
 
@@ -195,7 +196,7 @@ function HostProtection({ hostId, hostName, onChanged }: { hostId: string; hostN
       </TabBar>
       {section === "scan" ? <>
       <ScanCard hostId={hostId} tick={tick} onScan={() => void fullScan()} />
-      {jobs.error && !jobs.data ? <LoadFailed onRetry={jobs.reload} /> : <RecentScans jobs={jobs.data} />}
+      {jobs.error && !jobs.data ? <LoadFailed error={jobs.error} onRetry={jobs.reload} /> : <RecentScans jobs={jobs.data} />}
       </> : null}
       {section === "protect" ? <>
       <IsolationCard hostId={hostId} hostName={hostName} onChanged={onChanged} />
@@ -432,8 +433,8 @@ export function SecuritySettingsPanel() {
   const [form, setForm] = useState<SecuritySettingsValue | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (settings.data && !form) setForm(settings.data); }, [settings.data, form]);
-  if (settings.error) return <p role="alert" className="text-sm text-destructive">{errorMessage(settings.error, t)}</p>;
-  if (!form) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  if (settings.error) return <ErrorNotice error={settings.error} onRetry={settings.reload} compact />;
+  if (!form) return <LoadingState />;
   const save = async () => {
     setSaving(true);
     try {

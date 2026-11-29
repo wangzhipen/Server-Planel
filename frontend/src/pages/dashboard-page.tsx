@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageActions } from "@/components/page-shell";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DashboardAttention, type AttentionSummary } from "./dashboard-attention";
@@ -171,7 +172,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <PlainButton type="button" onClick={showDetails} className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline">{localize("详情", "Details")}<ChevronDown className="h-3.5 w-3.5" /></PlainButton>
       </div>
 
-      {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
+      {operations.error && <ErrorNotice error={operations.error} onRetry={operations.reload} compact />}
 
       <div className="grid min-h-0 flex-1 gap-4 min-[1800px]:grid-cols-[minmax(0,1.65fr)_minmax(360px,1fr)] min-[1800px]:items-start min-[1800px]:gap-5">
         <div className="min-w-0 space-y-4">

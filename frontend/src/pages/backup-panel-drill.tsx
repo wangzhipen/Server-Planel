@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useState } from "react";
 import { Loader2, PlayCircle, ShieldCheck } from "lucide-react";
 
@@ -148,7 +149,7 @@ export function PanelDrillCard({ refresh }: { refresh: number }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        {report.error && !report.data && <p className="text-sm text-destructive">{errorMessage(report.error, t)}</p>}
+        {report.error && !report.data && <ErrorNotice error={report.error} onRetry={report.reload} compact />}
         {report.data && !targets.length && (
           <p className="text-sm text-muted-foreground">{tr("panelDrill.noTarget")}</p>
         )}

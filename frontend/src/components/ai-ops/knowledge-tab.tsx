@@ -1,4 +1,5 @@
 // The assistant's knowledge base.
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useRef, useState, type ChangeEvent } from "react";
 import { FileUp, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
 import "@/i18n/pages/knowledge-import";
@@ -123,9 +124,9 @@ export function KnowledgeTab() {
         </div>
       )}
       <div className="max-h-[calc(100dvh-260px)] min-h-[260px] space-y-2 overflow-y-auto">
-        {knowledge.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        {knowledge.error && !rows.length ? <LoadFailed onRetry={knowledge.reload} /> : null}
-        {!knowledge.loading && !knowledge.error && !rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">{search ? tx("没有相似案例", "No similar cases") : tx("知识库还是空的", "The knowledge base is empty")}</p> : null}
+        {knowledge.loading && !rows.length ? <LoadingState className="py-4" /> : null}
+        {knowledge.error && !rows.length ? <LoadFailed error={knowledge.error} onRetry={knowledge.reload} /> : null}
+        {!knowledge.loading && !knowledge.error && !rows.length ? <EmptyState title={search ? tx("没有相似案例", "No similar cases") : tx("知识库还是空的", "The knowledge base is empty")} className="py-6" /> : null}
         {rows.map((item) => (
           <div key={item.id} className="group rounded-xl border p-3 text-sm">
             <div className="flex items-start gap-2">

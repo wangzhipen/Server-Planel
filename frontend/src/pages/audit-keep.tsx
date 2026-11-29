@@ -1,7 +1,8 @@
 // Audit protection (log audit LA5): audit health, daily signed seals with
 // their offsite copies, legal holds, export to a SIEM and the log archive,
 // with the boundary of what the panel can promise.
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LoadingState } from "@/components/ui/states";
+import { DataTable } from "@/components/data-table";
 import "@/i18n/pages/audit-keep";
 import { useRef, useState, type ReactNode } from "react";
 import { Archive, Download, FileCheck2, Info, Loader2, Lock, LockOpen, Plus, Send, ShieldAlert, ShieldCheck, Stamp } from "lucide-react";
@@ -216,7 +217,7 @@ function HealthSection({ hostName }: { hostName: (id: string) => string }) {
       hint={value ? t("auditKeep.checkedAt", { time: formatTimestamp(value.checkedAt) }) : undefined}
       actions={<Button variant="outline" size="sm" loading={running} onClick={() => void run()}>{running ? t("auditKeep.healthRunning") : t("auditKeep.healthRun")}</Button>}
     >
-      {health.error && !value ? <ErrorNotice error={health.error} /> : !value ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /> : (
+      {health.error && !value ? <ErrorNotice error={health.error} /> : !value ? <LoadingState className="py-4" /> : (
         <>
           {problems.length > 0 ? (
             <div role="alert" className="space-y-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
@@ -301,30 +302,25 @@ function SealsSection({ isAdmin }: { isAdmin: boolean }) {
         <Input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label={t("auditKeep.sealPick")} onChange={(event) => void verify(event.target.files?.[0])} />
       </>}
     >
-      {seals.error ? <ErrorNotice error={seals.error} /> : seals.loading && !seals.data ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /> : list.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditKeep.sealEmpty")}</p> : (
-        <div className="overflow-x-auto">
-          <Table className="min-w-[560px]">
-            <TableHeader>
-              <TableRow><TableHead>{t("auditKeep.sealDay")}</TableHead><TableHead>{t("auditKeep.sealHosts")}</TableHead><TableHead>{t("auditKeep.sealSegments")}</TableHead><TableHead>{t("auditKeep.sealCopies")}</TableHead><TableHead /></TableRow>
-            </TableHeader>
-            <TableBody>
-              {list.map((seal) => (
-                <TableRow key={seal.day}>
-                  <TableCell><span className="font-medium tabular-nums">{seal.day}</span><span className="block font-mono text-micro text-muted-foreground" title={seal.digest}>{seal.digest.slice(0, 16)}…</span></TableCell>
-                  <TableCell className="tabular-nums">{seal.hosts}</TableCell>
-                  <TableCell className="tabular-nums">{seal.segments}</TableCell>
-                  <TableCell>
-                    {(seal.copies || []).length === 0 ? <Badge variant="warning">{t("auditKeep.sealNotCopied")}</Badge> : (seal.copies || []).map((copy) => (
+      <DataTable
+        id="audit-seals"
+        rows={list}
+        rowKey={(seal) => seal.day}
+        loading={seals.loading && !seals.data}
+        error={seals.error}
+        onRetry={seals.reload}
+        searchable={list.length > 8}
+        emptyTitle={t("auditKeep.sealEmpty")}
+        columns={[
+          { key: "day", header: t("auditKeep.sealDay"), required: true, value: (seal) => seal.day, cell: (seal) => <><span className="font-medium tabular-nums">{seal.day}</span><span className="block font-mono text-micro text-muted-foreground" title={seal.digest}>{seal.digest.slice(0, 16)}…</span></> },
+          { key: "hosts", header: t("auditKeep.sealHosts"), width: 100, value: (seal) => seal.hosts, cell: (seal) => seal.hosts },
+          { key: "segments", header: t("auditKeep.sealSegments"), width: 100, value: (seal) => seal.segments, cell: (seal) => seal.segments },
+          { key: "copies", header: t("auditKeep.sealCopies"), cell: (seal) => <>{(seal.copies || []).length === 0 ? <Badge variant="warning">{t("auditKeep.sealNotCopied")}</Badge> : (seal.copies || []).map((copy) => (
                       <Badge key={copy.targetId} variant={copy.error && !realTime(copy.at) ? "danger" : "success"} className="mr-1" title={copy.error ? t("auditKeep.sealCopyFailed", { error: copy.error }) : realTime(copy.at) ? formatTimestamp(copy.at) : ""}>{copy.targetName || copy.targetId}</Badge>
-                    ))}
-                  </TableCell>
-                  <TableCell className="text-right"><Button variant="ghost" size="sm" onClick={() => { window.location.href = `/api/v8/audit/seals/${encodeURIComponent(seal.day)}`; }}><Download className="h-4 w-4" />{t("auditKeep.sealDownload")}</Button></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+                    ))}</> },
+          { key: "actions", header: "", required: true, align: "right", width: 130, cell: (seal) => <Button variant="ghost" size="sm" onClick={() => { window.location.href = `/api/v8/audit/seals/${encodeURIComponent(seal.day)}`; }}><Download className="h-4 w-4" />{t("auditKeep.sealDownload")}</Button> },
+        ]}
+      />
       {check && (
         <Dialog open onOpenChange={(open) => !open && setCheck(null)}>
           <DialogContent className="max-w-lg">
@@ -445,7 +441,7 @@ function HoldsSection({ isAdmin, hostNames }: { isAdmin: boolean; hostNames: Map
         {isAdmin && <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{t("auditKeep.holdNew")}</Button>}
       </>}
     >
-      {holds.error ? <ErrorNotice error={holds.error} /> : holds.loading && !holds.data ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /> : list.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditKeep.holdEmpty")}</p> : (
+      {holds.error ? <ErrorNotice error={holds.error} onRetry={holds.reload} /> : holds.loading && !holds.data ? <LoadingState className="py-4" /> : list.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditKeep.holdEmpty")}</p> : (
         <ul className="divide-y">
           {list.map((hold) => (
             <li key={hold.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start" data-testid="audit-hold">
@@ -474,7 +470,7 @@ function ExportSection({ isAdmin }: { isAdmin: boolean }) {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState("");
   const settings = draft || loaded.data?.settings;
-  if (loaded.error) return <Section icon={<Send className="h-4 w-4 text-primary" />} title={t("auditKeep.export")}><ErrorNotice error={loaded.error} /></Section>;
+  if (loaded.error) return <Section icon={<Send className="h-4 w-4 text-primary" />} title={t("auditKeep.export")}><ErrorNotice error={loaded.error} onRetry={loaded.reload} /></Section>;
   if (!settings) return null;
   const change = (next: Partial<ExportSettings>) => setDraft({ ...settings, ...next });
   const save = async () => {
@@ -586,27 +582,23 @@ function ArchivesSection({ isAdmin }: { isAdmin: boolean }) {
   if (!archives.error && !list.length && !archives.data?.failures) return null;
   return (
     <Section icon={<Archive className="h-4 w-4 text-primary" />} title={t("auditKeep.archives")}>
-      {archives.error ? <ErrorNotice error={archives.error} /> : (
+      {archives.error ? <ErrorNotice error={archives.error} onRetry={archives.reload} /> : (
         <>
           {archives.data?.failures ? <p className="text-xs text-warning">{t("auditKeep.archiveFailing", { n: archives.data.failures, error: archives.data.lastError || "" })}</p> : null}
-          {list.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditKeep.archivesEmpty")}</p> : (
-            <div className="overflow-x-auto">
-              <Table className="min-w-[620px]">
-                <TableHeader><TableRow><TableHead>{t("auditKeep.archiveHost")}</TableHead><TableHead>{t("auditKeep.archiveSource")}</TableHead><TableHead>{t("auditKeep.archiveSpan")}</TableHead><TableHead>{t("auditKeep.archiveSize")}</TableHead><TableHead /></TableRow></TableHeader>
-                <TableBody>
-                  {list.map((item) => (
-                    <TableRow key={item.segmentId}>
-                      <TableCell>{item.host || item.hostId}</TableCell>
-                      <TableCell className="font-mono text-xs">{item.source}</TableCell>
-                      <TableCell className="text-xs">{formatTimestamp(item.from)} – {formatTimestamp(item.to)}</TableCell>
-                      <TableCell className="text-xs tabular-nums" title={item.sha256}>{formatBytes(item.bytes)}</TableCell>
-                      <TableCell className="text-right">{realTime(item.importUntil) ? <span className="text-xs text-muted-foreground">{t("auditKeep.archiveImported", { time: formatTimestamp(item.importUntil) })}</span> : isAdmin && <Button variant="outline" size="sm" loading={importing === item.segmentId} onClick={() => void importBack(item)}>{t("auditKeep.archiveImport")}</Button>}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+          <DataTable
+            id="audit-archives"
+            rows={list}
+            rowKey={(item) => item.segmentId}
+            emptyTitle={t("auditKeep.archivesEmpty")}
+            searchable={list.length > 8}
+            columns={[
+              { key: "host", header: t("auditKeep.archiveHost"), required: true, value: (item) => item.host || item.hostId, cell: (item) => item.host || item.hostId },
+              { key: "source", header: t("auditKeep.archiveSource"), value: (item) => item.source, cell: (item) => <span className="font-mono text-xs">{item.source}</span> },
+              { key: "span", header: t("auditKeep.archiveSpan"), width: 300, value: (item) => item.from, cell: (item) => <span className="text-xs">{formatTimestamp(item.from)} – {formatTimestamp(item.to)}</span> },
+              { key: "size", header: t("auditKeep.archiveSize"), width: 100, align: "right", value: (item) => item.bytes, cell: (item) => <span className="text-xs tabular-nums" title={item.sha256}>{formatBytes(item.bytes)}</span> },
+              { key: "actions", header: "", required: true, align: "right", width: 160, cell: (item) => realTime(item.importUntil) ? <span className="text-xs text-muted-foreground">{t("auditKeep.archiveImported", { time: formatTimestamp(item.importUntil) })}</span> : isAdmin && <Button variant="outline" size="sm" loading={importing === item.segmentId} onClick={() => void importBack(item)}>{t("auditKeep.archiveImport")}</Button> },
+            ]}
+          />
         </>
       )}
     </Section>
