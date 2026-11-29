@@ -1,5 +1,12 @@
 [
   {
+    "release": 464,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"修复：Agent 的命令台账先于面板的下发记录到达时，误报“命令台账对不上”","en":"Fixed: a false command ledger alert when the Agent's entry arrived before the panel had stored its own record"}
+    ]
+  },
+  {
     "release": 463,
     "date": "2026-11-29",
     "items": [

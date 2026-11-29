@@ -29,7 +29,9 @@ func newLedgerHarness(t *testing.T) *ledgerHarness {
 		t.Fatal(err)
 	}
 	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
+	grace := dispatchGrace
+	dispatchGrace = 20 * time.Millisecond
+	t.Cleanup(func() { dispatchGrace = grace; db.Close() })
 	h := &ledgerHarness{t: t, now: testNow}
 	key := cmdledger.Key("agent-credential")
 	h.service = &Service{Store: NewSQLStore(db, []byte("chain-key")), Now: func() time.Time { return h.now }, LedgerKey: func(context.Context, string) []byte { return key }}
@@ -234,5 +236,27 @@ func TestIngestStoresAttributionAndFindsByTraceAndUser(t *testing.T) {
 	attributions, err := h.service.Store.Attributions(ctx, []string{byTrace[0].ID})
 	if err != nil || attributions[byTrace[0].ID].Kind != AttrPanel {
 		t.Fatalf("attribution not stored: %+v %v", attributions, err)
+	}
+}
+
+func TestLedgerEntryAheadOfThePanelsRecordIsNotReported(t *testing.T) {
+	h := newLedgerHarness(t)
+	h.ship(protocol.LogEvent{Kind: KindAgentStart, Message: "started", Fields: map[string]string{"ledger": "1"}})
+	dispatchGrace = 5 * time.Second
+	h.agentRuns("c1", "services restart nginx")
+	recorded := make(chan error, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		recorded <- h.service.RecordDispatch(context.Background(), Dispatch{CommandID: "c1", HostID: "h1", Purpose: cmdledger.PurposeOperations, Summary: "services restart nginx", SentAt: h.now})
+	}()
+	findings := h.ship()
+	if err := <-recorded; err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("a command being recorded was reported: %v", reasons(findings))
+	}
+	if dispatch, ok, err := h.service.Store.DispatchByID(context.Background(), "c1"); err != nil || !ok || dispatch.State != DispatchMatched {
+		t.Fatalf("%+v %v", dispatch, err)
 	}
 }

@@ -353,14 +353,14 @@ var redactedTwice = regexp.MustCompile(`\[REDACTED\]+`)
 // follows reports whether an entry continues the chain. Where only the text
 // differs, and only by such a second redaction, the entry is checked with the
 // text the panel sent: the signature still has to match it.
-func (s *Service) follows(ctx context.Context, key []byte, hostID, prev string, prevSeq int64, entry cmdledger.Entry) bool {
+func (s *Service) follows(ctx context.Context, lookup dispatchLookup, key []byte, hostID, prev string, prevSeq int64, entry cmdledger.Entry) bool {
 	if cmdledger.Verify(key, prev, prevSeq, []cmdledger.Entry{entry}) == -1 {
 		return true
 	}
 	if !strings.Contains(entry.Summary, audit.Placeholder) {
 		return false
 	}
-	dispatch, ok, err := s.Store.DispatchByID(ctx, entry.CommandID)
+	dispatch, ok, err := lookup(ctx, entry.CommandID)
 	if err != nil || !ok || dispatch.HostID != hostID {
 		return false
 	}
@@ -372,6 +372,32 @@ func (s *Service) follows(ctx context.Context, key []byte, hostID, prev string, 
 	}
 	entry.Summary = dispatch.Summary
 	return cmdledger.Verify(key, prev, prevSeq, []cmdledger.Entry{entry}) == -1
+}
+
+// dispatchGrace is how long a batch of ledger entries waits for the panel's
+// own records: a command is recorded once it was written to the Agent, whose
+// entry about it can arrive before that record is stored.
+var dispatchGrace = 4 * time.Second
+
+type dispatchLookup func(ctx context.Context, commandID string) (Dispatch, bool, error)
+
+// patientLookup finds a command, waiting for its record. The grace is shared
+// by the whole batch, so unknown commands cannot hold it up one by one.
+func (s *Service) patientLookup() dispatchLookup {
+	deadline := time.Now().Add(dispatchGrace)
+	return func(ctx context.Context, commandID string) (Dispatch, bool, error) {
+		for {
+			dispatch, ok, err := s.Store.DispatchByID(ctx, commandID)
+			if ok || err != nil || !time.Now().Before(deadline) {
+				return dispatch, ok, err
+			}
+			select {
+			case <-ctx.Done():
+				return Dispatch{}, false, ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
 }
 
 // reconcile checks newly stored ledger entries against the Agent's chain and
@@ -392,6 +418,7 @@ func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, 
 		fields["reason"] = reason
 		findings = append(findings, Event{ID: uuid.NewString(), Source: "panel", Kind: KindLedgerCheck, Severity: severity, Message: message, Fields: fields, At: now, ReceivedAt: now})
 	}
+	lookup := s.patientLookup()
 	changed := false
 	for _, event := range stored {
 		if event.Kind == KindAgentStart && event.Fields["ledger"] == "1" && state.Since.IsZero() {
@@ -404,7 +431,7 @@ func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, 
 		switch {
 		case entry.Seq == 1 && entry.Prev == "" && state.LastSeq > 0:
 			note(LedgerRestarted, SeverityNotice, "Agent 的命令台账重新开始（重装或数据目录丢失），之前的台账记录仍在面板上。 The Agent's command ledger started over (reinstalled or its data folder lost); earlier entries remain on the panel.", map[string]string{"previousSeq": itoa(state.LastSeq)})
-		case key != nil && !s.follows(ctx, key, hostID, state.LastHash, state.LastSeq, entry):
+		case key != nil && !s.follows(ctx, lookup, key, hostID, state.LastHash, state.LastSeq, entry):
 			note(LedgerChain, SeverityCritical, "Agent 的命令台账接不上：第 "+itoa(entry.Seq)+" 条与前一条不连贯或签名不对，台账可能在主机上被改过。 The Agent's command ledger does not follow on at entry "+itoa(entry.Seq)+": it was not chained or not signed as expected, so the ledger may have been altered on the host.", map[string]string{"ledgerSeq": itoa(entry.Seq), "expectedSeq": itoa(state.LastSeq + 1)})
 		}
 		state.LastSeq, state.LastHash, changed = entry.Seq, entry.Hash, true
@@ -414,7 +441,7 @@ func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, 
 		if entry.CommandID == "" {
 			continue
 		}
-		dispatch, ok, err := s.Store.DispatchByID(ctx, entry.CommandID)
+		dispatch, ok, err := lookup(ctx, entry.CommandID)
 		if err != nil {
 			log.Printf("log audit ledger lookup %s: %v", entry.CommandID, err)
 			continue
