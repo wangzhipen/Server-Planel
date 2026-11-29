@@ -1,5 +1,15 @@
 [
   {
+    "release": 465,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"面板失联提醒：面板每分钟向外部监控（healthchecks.io、Uptime Kuma 等）发心跳，面板宕机时由它通知你（设置 → 系统）","en":"Panel-down alerts: the panel sends a heartbeat to an outside monitor (healthchecks.io, Uptime Kuma…) every minute, which tells you when the panel is down (Settings → System)"},
+      {"area":"panel","zh":"定时系统更新：按主机设置时间、范围和排除的软件包；更新后检查服务，失败、错过或需要重启时告警（软件 → 更新）","en":"Scheduled system updates: time, scope and excluded packages per host; services are checked afterwards, and failures, missed runs and needed restarts raise alerts (Software → Updates)"},
+      {"area":"panel","zh":"流量快用完时告警：用到 80%、用完，或按目前速度撑不到本期结束","en":"Traffic alerts: at 80%, when used up, or when it will not last the period at the rate so far"},
+      {"area":"agent","zh":"软件 RAID 和 ZFS 存储池健康：存储页显示状态，掉盘时磁盘健康告警触发","en":"Software RAID and ZFS pool health: shown on the Storage page; a lost disk raises the disk health alert"}
+    ]
+  },
+  {
     "release": 464,
     "date": "2026-11-29",
     "items": [

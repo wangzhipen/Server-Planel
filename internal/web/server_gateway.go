@@ -565,6 +565,20 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.Database != nil && s.services.AlertHub != nil {
 		go expiry.run(s.runtimeShutdown)
 	}
+	if s.services.Database != nil && s.services.AlertHub != nil && s.services.HostPlans != nil && s.services.Hosts != nil {
+		traffic := &hostTrafficWatcher{hub: s.services.AlertHub, plans: s.services.HostPlans, hosts: s.services.Hosts}
+		go traffic.run(s.runtimeShutdown)
+	}
+	v8api.RegisterAutoUpdateRoutes(gateway.API(), s.startAutoUpdates())
+	beat := newPanelBeat()
+	beat.db, beat.hub, beat.audit = s.services.Database, s.services.AlertHub, s.services.Audit
+	if s.services.Settings != nil {
+		beat.settings = s.services.Settings
+	}
+	registerPanelBeatRoutes(gateway.API(), beat)
+	if beat.settings != nil && beat.db != nil {
+		go beat.run(s.runtimeShutdown)
+	}
 	redis := &v8api.RedisHandler{Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit}
 	if s.services.HostExec != nil {
 		redis.Redis = &redisadmin.Service{Run: s.services.HostExec.Run, RunWithEnv: s.services.HostExec.RunWithSecretEnv}

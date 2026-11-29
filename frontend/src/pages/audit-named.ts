@@ -5,6 +5,11 @@ type Pair = [string, string];
 
 export const namedActions: Record<string, Pair> = {
   "account.api_token.create": ["创建 API 令牌", "Create API token"],
+  "settings.heartbeat.update": ["修改面板失联提醒", "Change panel-down alerts"],
+  "software.host.auto_update.save": ["修改定时更新", "Change scheduled updates"],
+  "software.host.auto_update.run": ["手动启动系统更新", "Start system updates"],
+  "software.host.auto_update.start": ["定时更新开始", "Scheduled updates started"],
+  "software.host.auto_update.finish": ["系统更新结束", "System updates finished"],
   "account.password.change": ["修改自己的密码", "Change own password"],
   "account.client-settings.save": ["同步客户端设置到面板", "Sync client settings to the panel"],
   "account.client-settings.delete": ["从面板删除客户端设置", "Remove client settings from the panel"],

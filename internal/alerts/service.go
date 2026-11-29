@@ -631,6 +631,13 @@ func metricValues(metric string, sample monitoring.Sample) map[string]float64 {
 			}
 			values[disk.Device] = value
 		}
+		for _, array := range sample.RAIDs {
+			value := 0.0
+			if array.Failing() {
+				value = 1
+			}
+			values["RAID "+array.Name] = value
+		}
 		return values
 	case "disk_percent":
 		values := map[string]float64{}

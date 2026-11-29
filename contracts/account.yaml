@@ -108,6 +108,17 @@ routes:
     request: V8SystemMailTest
     response: V8Result
     permission: admin
+  - name: settings.heartbeat
+    method: GET
+    path: /api/v8/settings/heartbeat
+    response: V8PanelHeartbeat
+    permission: admin
+  - name: settings.heartbeat.update
+    method: PUT
+    path: /api/v8/settings/heartbeat
+    request: V8PanelHeartbeatInput
+    response: V8PanelHeartbeat
+    permission: admin
   - name: account.guide
     method: GET
     path: /api/v8/account/guide
@@ -367,6 +378,18 @@ schema:
   V8SystemMailTest:
     fields:
       to: string?
+  V8PanelHeartbeat:
+    fields:
+      success: boolean
+      enabled: boolean
+      url: string
+      lastAt: string
+      lastOkAt: string
+      error: string
+  V8PanelHeartbeatInput:
+    fields:
+      enabled: boolean
+      url: string
   V8AccountGuide:
     fields:
       success: boolean

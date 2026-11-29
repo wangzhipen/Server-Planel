@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AutoUpdateCard } from "@/pages/software-auto-update";
 import { TrialOption, trialDefault, trialPayload, useTrialLine, type TrialRecord } from "@/components/trial/trial-option";
 
 type Update = { name: string; current: string; candidate: string; security: boolean };
@@ -115,6 +116,7 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
   return (
     <div className="space-y-4">
       {confirmDialog}
+      <AutoUpdateCard hostId={hostId} onFinished={() => void history.reload()} />
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">

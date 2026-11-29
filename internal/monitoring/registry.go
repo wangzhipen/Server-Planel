@@ -240,7 +240,7 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 		"server_panel_host_memory_total_bytes":       float64(sample.Memory.TotalBytes),
 		"server_panel_host_load1":                    sample.Load.One,
 		"server_panel_host_failed_services":          float64(len(sample.FailedServices)),
-		"server_panel_host_disk_health_problems":     float64(DiskHealthProblems(sample.DiskHealth)),
+		"server_panel_host_disk_health_problems":     float64(DiskHealthProblems(sample.DiskHealth) + RAIDProblems(sample.RAIDs)),
 		"server_panel_host_load5":                    sample.Load.Five,
 		"server_panel_host_load15":                   sample.Load.Fifteen,
 	} {
@@ -293,7 +293,7 @@ func validateSample(sample Sample) error {
 	if sample.CPU.Usage > 100 || sample.CPU.User > 100 || sample.CPU.System > 100 || sample.CPU.Idle > 100 || sample.CPU.IOWait > 100 || sample.Memory.Usage > 100 {
 		return ErrMetricValue
 	}
-	if len(sample.FailedServices) > 64 || len(sample.DiskHealth) > 64 || len(sample.GPUs) > 64 {
+	if len(sample.FailedServices) > 64 || len(sample.DiskHealth) > 64 || len(sample.GPUs) > 64 || len(sample.RAIDs) > 64 {
 		return ErrMetricValue
 	}
 	for _, disk := range sample.Disk {

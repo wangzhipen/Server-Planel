@@ -47,6 +47,8 @@ type Sample struct {
 	DiskHealth []DiskHealth `json:"diskHealth,omitempty"`
 	// GPUs are the NVIDIA cards (Agents on hosts with nvidia-smi).
 	GPUs []GPUSample `json:"gpus,omitempty"`
+	// RAIDs are the software RAID arrays and ZFS pools (Linux Agents).
+	RAIDs []RAIDArray `json:"raids,omitempty"`
 	// AgentVersion is filled in by the panel from the Agent's registration.
 	AgentVersion string `json:"agentVersion,omitempty"`
 	// Node is the raw counters behind the detailed dashboards. Only Linux Agents

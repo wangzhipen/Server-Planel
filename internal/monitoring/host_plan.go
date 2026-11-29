@@ -176,6 +176,23 @@ func trafficPeriodStart(at time.Time, resetDay int) string {
 	return start.Format("2006-01-02")
 }
 
+// TrafficRunsOut is when the traffic of this period is used up at the rate so
+// far, and whether that is before the period ends. The first days and little
+// use say nothing yet.
+func TrafficRunsOut(plan HostPlan, traffic *HostTraffic, now time.Time) (time.Time, bool) {
+	if plan.TrafficLimitBytes <= 0 || traffic == nil {
+		return time.Time{}, false
+	}
+	start, err := time.ParseInLocation("2006-01-02", traffic.PeriodStart, now.Location())
+	elapsed := now.Sub(start)
+	if err != nil || elapsed < 3*24*time.Hour || float64(traffic.UsedBytes) < float64(plan.TrafficLimitBytes)/2 {
+		return time.Time{}, false
+	}
+	runsOut := start.Add(time.Duration(float64(elapsed) / float64(traffic.UsedBytes) * float64(plan.TrafficLimitBytes)))
+	// The period is over once its start has moved on.
+	return runsOut, trafficPeriodStart(runsOut, plan.TrafficResetDay) == traffic.PeriodStart
+}
+
 func usedTraffic(rx, tx int64, mode string) int64 {
 	switch mode {
 	case "out":

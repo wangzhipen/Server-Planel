@@ -80,6 +80,22 @@ routes:
     request: V8HostSoftRollback
     response: V8HostSoftOutput
     permission: admin
+  - name: software.host.autoUpdate
+    method: GET
+    path: /api/v8/hosts/{hostId}/software/auto-update
+    response: V8HostAutoUpdate
+    permission: admin
+  - name: software.host.autoUpdate.save
+    method: PUT
+    path: /api/v8/hosts/{hostId}/software/auto-update
+    request: V8HostAutoUpdateInput
+    response: V8HostAutoUpdate
+    permission: admin
+  - name: software.host.autoUpdate.run
+    method: POST
+    path: /api/v8/hosts/{hostId}/software/auto-update/run
+    response: V8HostAutoUpdate
+    permission: admin
   - name: software.host.runtimes
     method: GET
     path: /api/v8/hosts/{hostId}/software/runtimes
@@ -269,6 +285,19 @@ schema:
     fields:
       success: boolean
       items: object[]
+  V8HostAutoUpdate:
+    fields:
+      success: boolean
+      policy: object
+      runs: object[]
+      zone: string
+  V8HostAutoUpdateInput:
+    fields:
+      enabled: boolean
+      days: integer[]
+      at: string
+      securityOnly: boolean
+      exclude: string[]
   V8HostSoftRollback:
     fields:
       name: string

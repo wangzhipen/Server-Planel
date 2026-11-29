@@ -4,6 +4,9 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["心跳地址必须是 http 或 https 地址", "The heartbeat address must be an http or https address"],
+  ["定时更新的设置不正确，请检查时间和排除的软件包", "The update schedule is not valid; check the time and the excluded packages"],
+  ["这台主机上已有更新在进行", "An update is already running on this host"],
   ["这台主机的 Agent 不支持这项操作（版本较旧，或操作系统不适用）", "This host's Agent does not support this operation (older version, or not applicable to its system)"],
   ["基础备份之后新建过表空间，这个时间点需要更晚的基础备份", "A tablespace was created after the base backup; this point in time needs a later base backup"],
   ["找不到 pg_waldump（PostgreSQL 服务端程序）", "pg_waldump (a PostgreSQL server program) was not found"],

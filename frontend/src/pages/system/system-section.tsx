@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
+import { HeartbeatCard } from "@/pages/system/heartbeat-card";
 import { formatTimestamp } from "@/lib/formatters";
 import { takePanelLogQuery } from "@/lib/panel-log-link";
 import { PanelMigrationCard } from "@/pages/panel-migration";
@@ -88,6 +89,7 @@ export function SystemSection() {
       <PanelUpdateCard />
       <PanelReleaseCard />
       <PanelLogCard />
+      <HeartbeatCard />
       <PanelSelfCheckCard />
       <UpgradeCheckCard />
       <Card>

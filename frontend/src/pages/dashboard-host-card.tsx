@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, CalendarClock, Cpu, FolderOpen, HardDr
 import { OSIcon } from "@/components/os-icon";
 import { Button } from "@/components/ui/button";
 import { localize, useI18n } from "@/i18n";
+import "@/i18n/pages/batch465";
 import { statusLabel } from "@/i18n/status";
 import "@/i18n/pages/inspection-fixes";
 import { formatBytes, formatRate, formatTimestamp, uiLocale } from "@/lib/formatters";
@@ -253,6 +254,20 @@ function HostLines({ lines, busy, onSetup, onConfigure, onOpenProbes }: { lines:
   );
 }
 
+/** When this period's traffic is used up at the rate so far, if that is before
+ * the period ends (monitoring.TrafficRunsOut alerts on the same). */
+export function trafficRunsOut(plan: HostPlan | undefined, traffic: HostTraffic | undefined, now = new Date()) {
+  const percent = trafficPercent(plan, traffic);
+  if (!traffic || percent === undefined || percent < 50 || percent >= 100) return undefined;
+  const start = new Date(`${traffic.periodStart}T00:00:00`);
+  const elapsed = now.getTime() - start.getTime();
+  if (!(elapsed >= 3 * 86_400_000)) return undefined;
+  const last = new Date(start.getFullYear(), start.getMonth() + 2, 0).getDate();
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, Math.min(plan?.trafficResetDay || 1, last));
+  const runsOut = new Date(start.getTime() + (elapsed * 100) / percent);
+  return runsOut < end ? runsOut : undefined;
+}
+
 /** One server at a glance: resources, traffic, and how its network lines are doing. */
 export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false, onSetupLines, onEditPlan, onNavigate }: { host: HostItem; lines: LinesState; linesBusy?: boolean; canEdit?: boolean; onSetupLines?: () => void; onEditPlan?: () => void; onNavigate: (path: string) => void }) {
   const { t } = useI18n();
@@ -290,6 +305,8 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
   const trafficTitle = traffic
     ? [localize("本期自 {date} 起", "This period since {date}", { date: new Date(`${traffic.periodStart}T00:00:00`).toLocaleDateString(uiLocale()) }), localize("每月 {n} 日重置", "Resets on day {n}", { n: plan?.trafficResetDay || 1 }), trafficModeText].join(" · ")
     : localize("开机以来累计", "Total since boot");
+  const runsOut = trafficRunsOut(plan, traffic);
+  const runsOutText = runsOut ? t("trafficForecast.runsOut", { date: runsOut.toLocaleDateString(uiLocale()) }) : "";
   const trafficDetail = counted === undefined ? "—" : traffic ? (limit ? `${formatBytes(traffic.usedBytes)} / ${formatBytes(limit)}` : t("inspectionFixes.trafficNoLimit")) : localize("开机以来累计", "Total since boot");
   const expiry = expiryState(plan);
   const price = priceText(plan);
@@ -320,7 +337,7 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
             <Resource icon={<Cpu className={iconClass} />} label="CPU" value={percentText(cpu)} bar percent={cpu} detail={load || "—"} title={load ? localize("负载 1 / 5 / 15 分钟", "Load, 1 / 5 / 15 minutes") : undefined} />
             <Resource icon={<MemoryStick className={iconClass} />} label={localize("内存", "Memory")} value={percentText(memory)} bar percent={memory} detail={usedOfTotal(detail?.memoryUsedBytes, detail?.memoryTotalBytes)} />
             <Resource icon={<HardDrive className={iconClass} />} label={localize("硬盘", "Disk")} value={percentText(disk)} bar percent={disk} detail={usedOfTotal(detail?.diskUsedBytes, detail?.diskTotalBytes)} title={detail?.diskMount} />
-            <Resource icon={<ArrowUpDown className={iconClass} />} label={localize("流量", "Traffic")} value={usedPercent !== undefined ? percentText(usedPercent) : counted === undefined ? "—" : formatBytes(counted)} bar={limit > 0} percent={usedPercent} detail={trafficDetail} title={canEdit ? `${trafficTitle} · ${localize("点击设置限额", "Click to set the limit")}` : trafficTitle} onDetail={canEdit ? onEditPlan : undefined} />
+            <Resource icon={<ArrowUpDown className={iconClass} />} label={localize("流量", "Traffic")} value={usedPercent !== undefined ? percentText(usedPercent) : counted === undefined ? "—" : formatBytes(counted)} bar={limit > 0} percent={usedPercent} detail={trafficDetail} title={canEdit ? `${runsOutText ? `${runsOutText} · ` : ""}${trafficTitle} · ${localize("点击设置限额", "Click to set the limit")}` : [runsOutText, trafficTitle].filter(Boolean).join(" · ")} onDetail={canEdit ? onEditPlan : undefined} />
           </div>
           <div className="mt-2 flex min-w-0 items-center gap-2.5 text-xs">
             <span title={rates} className="num flex min-w-0 items-center gap-1"><ArrowUp className="h-3 w-3 shrink-0 text-success" /><span className="truncate">{formatRate(transmit)}</span></span>

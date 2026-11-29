@@ -22,6 +22,7 @@ import { useToast } from "@/components/ui/toast";
 import { useAppStore } from "@/stores/app-store";
 import { FormatDialog, MountDialog, SwapDialog, SwappinessForm, UnmountDialog, type SwapDialogState } from "@/pages/storage/storage-dialogs";
 import { DiskHealthCard } from "@/pages/storage/disk-health";
+import { RaidCard } from "@/pages/storage/raid-card";
 import { DiskCleanupCard } from "@/pages/storage/disk-cleanup-card";
 import { normalizeOverview, storageBase, type StorageDevice, type StorageFilesystem, type StorageOverview, type StorageResult, type SwapEntry } from "@/pages/storage/types";
 
@@ -237,6 +238,7 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
         </CardContent>
       </Card>
 
+      <RaidCard hostId={hostId} />
       <DiskHealthCard hostId={hostId} />
 
       <Card>
