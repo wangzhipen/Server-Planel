@@ -45,6 +45,8 @@ type Sample struct {
 	// DiskHealth is the SMART report of each physical disk (Linux Agents with
 	// smartmontools; empty for virtual disks).
 	DiskHealth []DiskHealth `json:"diskHealth,omitempty"`
+	// GPUs are the NVIDIA cards (Agents on hosts with nvidia-smi).
+	GPUs []GPUSample `json:"gpus,omitempty"`
 	// AgentVersion is filled in by the panel from the Agent's registration.
 	AgentVersion string `json:"agentVersion,omitempty"`
 	// Node is the raw counters behind the detailed dashboards. Only Linux Agents

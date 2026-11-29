@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
 // One-click Agent upgrade. The panel's own release carries the matching
@@ -472,6 +474,32 @@ const (
 	agentHeartbeatTimeout = 10 * time.Minute
 )
 
+// windowsUpgradeProblem reads what the upgrade worker left on the host: why it
+// gave up, or that it put the previous Agent back. Empty while it is running
+// or the Agent does not answer.
+func (s *Service) windowsUpgradeProblem(ctx context.Context, hostID string) string {
+	if s.WindowsRunner == nil || s.AgentRelease == nil || s.agentOffline(ctx, hostID) {
+		return ""
+	}
+	output, err := s.WindowsRunner(ctx, hostID, operations.WindowsAgentUpgradeStatus, 20*time.Second)
+	if err != nil {
+		return ""
+	}
+	_, line, found := strings.Cut(output, "__UPGRADE__")
+	fields := strings.SplitN(strings.TrimSpace(line), "|", 3)
+	if !found || len(fields) != 3 || !strings.EqualFold(fields[1], s.AgentRelease().WindowsSHA) {
+		return ""
+	}
+	why := clip(strings.Join(strings.Fields(fields[2]), " "), 200)
+	switch fields[0] {
+	case "failed":
+		return "升级没有完成：" + why + " / The upgrade did not finish: " + why
+	case "restored":
+		return "新版本没能运行，已自动恢复原来的版本：" + why + " / The new version did not run; the previous one was restored: " + why
+	}
+	return ""
+}
+
 // pollAgentUpgrade follows the worker on the host. While the Agent
 // restarts the host cannot be reached; that is expected and only the
 // overall deadline ends the job.
@@ -489,6 +517,11 @@ func (s *Service) pollAgentUpgrade(ctx context.Context, job Job, now time.Time) 
 				_ = s.Store.FinishJob(ctx, job.ID, "done", nil, "已升级到 "+job.Scope+" / Upgraded to "+job.Scope, now)
 				return
 			}
+		}
+		// An Agent that still answers with the old version can say why.
+		if reason := s.windowsUpgradeProblem(ctx, job.HostID); reason != "" {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, reason, now)
+			return
 		}
 		if now.Sub(job.StartedAt) > agentHeartbeatTimeout {
 			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "10 分钟内没有收到新版本 Agent 的心跳；主机上的记录见 %ProgramData%\\ServerPanel\\Agent\\agent-upgrade.log / No heartbeat from the new Agent within 10 minutes; the host's log is %ProgramData%\\ServerPanel\\Agent\\agent-upgrade.log", now)

@@ -115,7 +115,6 @@ type status struct {
 	ArchiveTimeout int
 	Prefix         string
 	Super          bool
-	Tablespaces    int
 	Bin            string
 	HavePostgres   bool
 }
@@ -163,7 +162,6 @@ func parseStatus(engine, output string) status {
 		st.ArchiveTimeout = int(atoi64(value("ARCHTIMEOUT")))
 		st.Prefix = value("PREFIX")
 		st.Super = on(value("SUPER"))
-		st.Tablespaces = int(atoi64(value("TABLESPACES")))
 		st.Bin = value("BIN")
 		return st
 	}
@@ -235,9 +233,6 @@ func buildPlan(st status, audit bool) plan {
 		}
 		if !st.HavePostgres {
 			p.Blockers = append(p.Blockers, "主机上没有 postgres 系统账号")
-		}
-		if st.Tablespaces > 0 {
-			p.Blockers = append(p.Blockers, "数据库使用了自定义表空间，暂不支持时间点恢复")
 		}
 		if st.ArchiveCommand != "" && st.ArchiveCommand != "(disabled)" && !OurArchiveCommand(st.ArchiveCommand) && st.ArchiveMode != "off" {
 			p.Blockers = append(p.Blockers, fmt.Sprintf("已经有 WAL 归档设置（archive_command = %s），面板不覆盖它", st.ArchiveCommand))

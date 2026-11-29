@@ -276,6 +276,7 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 		}
 	}
 	r.recordNode(labels, sample)
+	r.recordGPUs(labels, sample)
 	return nil
 }
 
@@ -292,7 +293,7 @@ func validateSample(sample Sample) error {
 	if sample.CPU.Usage > 100 || sample.CPU.User > 100 || sample.CPU.System > 100 || sample.CPU.Idle > 100 || sample.CPU.IOWait > 100 || sample.Memory.Usage > 100 {
 		return ErrMetricValue
 	}
-	if len(sample.FailedServices) > 64 || len(sample.DiskHealth) > 64 {
+	if len(sample.FailedServices) > 64 || len(sample.DiskHealth) > 64 || len(sample.GPUs) > 64 {
 		return ErrMetricValue
 	}
 	for _, disk := range sample.Disk {

@@ -16,6 +16,7 @@ import { bilingualText } from "@/pages/task-format";
 import { useI18n } from "@/i18n";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { cn } from "@/lib/utils";
+import { HostLink } from "@/components/host-link";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -364,7 +365,7 @@ export function NoiseCard({ refresh, hostName, onRules, onChanged }: { refresh: 
         {items.map((item) => (
           <li key={`${item.source}-${item.key}`} className="flex flex-wrap items-center gap-2 px-3 py-2">
             <div className="min-w-0 flex-1 basis-64">
-              <p className="truncate text-sm">{item.title}{item.hostId ? <span className="text-muted-foreground"> · {hostName(item.hostId)}</span> : null}</p>
+              <p className="truncate text-sm">{item.title}{item.hostId ? <span className="text-muted-foreground"> · <HostLink hostId={item.hostId} name={hostName(item.hostId)} /></span> : null}</p>
               <p className="text-xs text-muted-foreground">{item.kind === "flapping"
                 ? tx("30 天触发 {n} 次，其中 {b} 次 5 分钟内自己恢复。建议把持续时间调长（如 5 → 15 分钟）或调高阈值。", "{n} times in 30 days, {b} cleared within 5 minutes. Lengthen the duration (say 5 → 15 minutes) or raise the threshold.", { n: item.count, b: item.brief })
                 : tx("30 天触发 {n} 次。如果它反映的是正常负载，调高阈值；如果是真问题，给它写个预案。", "{n} times in 30 days. If it is normal load, raise the threshold; if it is a real problem, give it a runbook.", { n: item.count })}</p>

@@ -1,5 +1,6 @@
 // The result of task_fanout (plan A4): one row per host, so a check of
 // twenty hosts reads as a table rather than twenty tool cards.
+import { HostLink } from "@/components/host-link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/ai-fanout";
 import { Badge } from "@/components/ui/badge";
@@ -45,7 +46,7 @@ export function FanoutTable({ result, hostName }: { result: unknown; hostName: (
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.hostId} className="align-top">
-                <TableCell className="whitespace-nowrap">{hostName(row.hostId) || row.hostId}</TableCell>
+                <TableCell className="whitespace-nowrap"><HostLink hostId={row.hostId} name={hostName(row.hostId) || row.hostId} /></TableCell>
                 <TableCell className="whitespace-nowrap"><Badge variant={statusVariant[row.status] || "secondary"}>{t(`aiFanout.statuses.${row.status}`)}</Badge></TableCell>
                 <TableCell className="break-words">{row.summary || (row.error ? bilingualText(row.error) : "—")}{row.summary && row.error ? <span className="block text-muted-foreground">{bilingualText(row.error)}</span> : null}</TableCell>
               </TableRow>

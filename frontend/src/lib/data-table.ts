@@ -180,3 +180,60 @@ export function virtualWindow(scrollTop: number, viewport: number, rowHeight: nu
   const end = Math.min(count, first + visible + overscan);
   return { start, end, before: start * rowHeight, after: (count - end) * rowHeight };
 }
+
+/** A named set of search, filters, columns and sort the user saved for a table. */
+export type TableView = { name: string; query: string; filters: FilterState; hidden: string[]; widths: Record<string, number>; sort: SortState; pageSize: number };
+
+const VIEWS_PREFIX = "sp.table-views.";
+export const MAX_TABLE_VIEWS = 20;
+export const MAX_VIEW_NAME = 40;
+
+export function sanitizeViews(raw: unknown, columnKeys: readonly string[], fallback: TablePrefs): TableView[] {
+  if (!Array.isArray(raw)) return [];
+  const views: TableView[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const value = item as Partial<Record<keyof TableView, unknown>>;
+    const name = typeof value.name === "string" ? value.name.trim().slice(0, MAX_VIEW_NAME) : "";
+    if (!name || views.some((view) => view.name === name)) continue;
+    const filters: FilterState = {};
+    if (value.filters && typeof value.filters === "object") {
+      for (const [key, chosen] of Object.entries(value.filters as Record<string, unknown>)) {
+        if (Array.isArray(chosen)) filters[key] = chosen.filter((entry): entry is string => typeof entry === "string");
+      }
+    }
+    views.push({ name, query: typeof value.query === "string" ? value.query : "", filters, ...sanitizePrefs(item, columnKeys, fallback) });
+    if (views.length === MAX_TABLE_VIEWS) break;
+  }
+  return views;
+}
+
+export function loadViews(id: string, columnKeys: readonly string[], fallback: TablePrefs): TableView[] {
+  try {
+    return sanitizeViews(JSON.parse(window.localStorage.getItem(VIEWS_PREFIX + id) || "[]"), columnKeys, fallback);
+  } catch {
+    return [];
+  }
+}
+
+/** Says whether the browser kept them. */
+export function saveViews(id: string, views: readonly TableView[]): boolean {
+  try {
+    if (views.length) window.localStorage.setItem(VIEWS_PREFIX + id, JSON.stringify(views));
+    else window.localStorage.removeItem(VIEWS_PREFIX + id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Adds a view, or replaces the one of that name in place. */
+export function putView(views: readonly TableView[], view: TableView): TableView[] {
+  return views.some((item) => item.name === view.name) ? views.map((item) => (item.name === view.name ? view : item)) : [...views, view].slice(0, MAX_TABLE_VIEWS);
+}
+
+/** Whether the table shows what the view would show. */
+export function sameView(left: TableView, right: TableView): boolean {
+  const key = (view: TableView) => JSON.stringify([view.query.trim(), Object.entries(view.filters).filter(([, chosen]) => chosen.length).sort(([a], [b]) => a.localeCompare(b)), [...view.hidden].sort(), view.sort, view.pageSize]);
+  return key(left) === key(right);
+}

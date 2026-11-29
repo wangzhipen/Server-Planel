@@ -132,3 +132,19 @@ func TestWindowsVerifiedFixSucceedsAndResolvesEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsUpgradeProblemIsReported(t *testing.T) {
+	s := &Service{AgentRelease: func() AgentRelease { return AgentRelease{WindowsSHA: "ab12"} }}
+	for left, want := range map[string]string{
+		"":                                     "",
+		"__UPGRADE__running|AB12|":             "",
+		"__UPGRADE__failed|FFFF|old job":       "",
+		"__UPGRADE__failed|AB12|disk full":     "升级没有完成：disk full",
+		"__UPGRADE__restored|AB12|it crashed ": "已自动恢复原来的版本：it crashed",
+	} {
+		s.WindowsRunner = func(context.Context, string, string, time.Duration) (string, error) { return left, nil }
+		if got := s.windowsUpgradeProblem(context.Background(), "h1"); (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%q: %q", left, got)
+		}
+	}
+}

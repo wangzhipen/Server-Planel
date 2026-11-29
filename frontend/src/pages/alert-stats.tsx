@@ -1,3 +1,4 @@
+import { HostLink } from "@/components/host-link";
 import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import "@/i18n/pages/alert-silence";
@@ -86,7 +87,7 @@ export function AlertStats({ refresh, hostName }: { refresh: number; hostName: (
             <p className="mb-1.5 text-xs font-medium text-muted-foreground">{tx("告警最多的主机", "Hosts with the most alerts")}</p>
             {stats.hosts.length ? <ul className="space-y-1.5 text-sm">
               {stats.hosts.map((item) => <li key={item.hostId} className="space-y-0.5">
-                <div className="flex justify-between gap-2"><span className="truncate">{hostName(item.hostId)}</span><span className="tabular-nums text-muted-foreground">{item.events}</span></div>
+                <div className="flex justify-between gap-2"><HostLink hostId={item.hostId} name={hostName(item.hostId)} /><span className="tabular-nums text-muted-foreground">{item.events}</span></div>
                 <div className="h-1.5 rounded-full bg-muted"><div className="h-1.5 rounded-full bg-primary/70" style={{ width: `${item.events / stats.hosts[0].events * 100}%` }} /></div>
               </li>)}
             </ul> : <p className="text-sm text-muted-foreground">—</p>}

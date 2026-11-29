@@ -5,6 +5,7 @@
 import "@/i18n/pages/ai-entity";
 import type { ReactNode } from "react";
 import { BellRing, Box, ExternalLink, Globe, Sparkles } from "lucide-react";
+import { ContainerHover } from "@/components/container-card";
 import { HostLink } from "@/components/host-link";
 import { PlainButton } from "@/components/ui/plain-button";
 import { useI18n } from "@/i18n";
@@ -31,10 +32,11 @@ export function EntityTag({ target, children }: { target: EntityTarget; children
       copyItem(t("aiEntity.copyId"), target.id),
     ], name);
   };
-  return (
-    <PlainButton type="button" title={`${t(`aiEntity.kind.${target.kind}`)} · ${target.id}`} onClick={() => openAppPath(target.path)} onContextMenu={menu} className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 align-baseline text-[.92em] font-medium hover:bg-accent hover:text-primary">
+  const tag = (
+    <PlainButton type="button" title={target.kind === "container" ? undefined : `${t(`aiEntity.kind.${target.kind}`)} · ${target.id}`} onClick={() => openAppPath(target.path)} onContextMenu={menu} className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 align-baseline text-[.92em] font-medium hover:bg-accent hover:text-primary">
       <Icon className="h-3 w-3 shrink-0 text-muted-foreground" />
       <span className="truncate">{children}</span>
     </PlainButton>
   );
+  return target.kind === "container" && target.hostId ? <ContainerHover hostId={target.hostId} container={target.id}>{tag}</ContainerHover> : tag;
 }

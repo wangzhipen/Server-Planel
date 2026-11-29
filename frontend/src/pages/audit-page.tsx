@@ -1,7 +1,7 @@
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { ErrorNotice } from "@/components/error-notice";
-import { HostLink } from "@/components/host-link";
+import { HostLink, HostName } from "@/components/host-link";
 import { FilterBar, PageActions } from "@/components/page-shell";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
@@ -340,7 +340,7 @@ export function ProductAuditPage() {
                                 </span>
                                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                                   <span>{actor(event)}</span>
-                                  {host ? <><span aria-hidden>·</span><span className="inline-flex items-center gap-1"><HardDrive className="h-3 w-3" />{host}</span></> : null}
+                                  {host ? <><span aria-hidden>·</span><span className="inline-flex items-center gap-1"><HardDrive className="h-3 w-3" /><HostName hostId={event.hostId || ""} name={host} /></span></> : null}
                                   {isCommand(event) && event.target ? <><span aria-hidden>·</span><code className="max-w-[28rem] truncate rounded bg-muted px-1.5 font-mono text-micro text-foreground/80">{event.target}</code></> : null}
                                   {message ? <><span aria-hidden>·</span><span className="max-w-[28rem] truncate">{message}</span></> : null}
                                 </span>

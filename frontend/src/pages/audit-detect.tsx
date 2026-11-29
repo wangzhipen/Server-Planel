@@ -11,7 +11,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useConfirm } from "@/components/confirm-dialog";
 import { ErrorNotice } from "@/components/error-notice";
-import { HostLink } from "@/components/host-link";
+import { HostLink, HostName } from "@/components/host-link";
 import { FilterBar } from "@/components/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -162,7 +162,7 @@ export function AuditDetect({ hostNames, isAdmin, canRead = isAdmin }: { hostNam
                       <span className="min-w-0 basis-[calc(100%-1.5rem)] truncate font-medium sm:flex-1 sm:basis-0">{findingSummary(t, finding)}</span>
                       <Badge variant="secondary">{t(`auditDetect.route_${finding.route}`)}</Badge>
                       {finding.state === "resolved" && <Badge variant="success">{t("auditDetect.resolved")}</Badge>}
-                      {finding.hostId && <span className="text-xs text-muted-foreground">{hostNames.get(finding.hostId) || finding.hostId.slice(0, 13)}</span>}
+                      {finding.hostId && <HostName hostId={finding.hostId} className="text-xs text-muted-foreground" name={hostNames.get(finding.hostId) || finding.hostId.slice(0, 13)} />}
                       <span className="text-xs tabular-nums text-muted-foreground">{finding.count > 1 ? t("auditDetect.times", { n: finding.count }) + " · " : ""}{formatTimestamp(finding.lastAt)}</span>
                     </PlainButton>
                   </li>

@@ -34,6 +34,7 @@ import {
   type TablePrefs,
 } from "@/lib/data-table";
 import { PlainButton } from "@/components/ui/plain-button";
+import { TableViews } from "@/components/table-views";
 import { LazyBatchAIButton } from "@/components/ai-entry/lazy";
 
 export type DataColumn<T> = {
@@ -353,6 +354,19 @@ export function DataTable<T>({
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {actions}
+          {(hideable.length > 0 || searchable) && id && (
+            <TableViews
+              id={id}
+              columnKeys={columnKeys}
+              fallback={fallback}
+              current={{ query, filters: filterState, ...prefs }}
+              onApply={(view) => {
+                setQuery(searchable ? view.query : "");
+                setFilterState(Object.fromEntries(Object.entries(view.filters).filter(([key]) => filterByKey.has(key))));
+                update(() => ({ hidden: view.hidden, widths: view.widths, sort: view.sort, pageSize: view.pageSize }));
+              }}
+            />
+          )}
           {hideable.length > 0 && (
             <Popover
               open={columnsOpen}

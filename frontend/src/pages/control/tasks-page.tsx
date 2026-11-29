@@ -1,4 +1,5 @@
 // The task center: every background task, its stages, KPIs, bulk actions and logs.
+import { HostName } from "@/components/host-link";
 import "@/i18n/pages/tasks";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale, formatTimestamp } from "@/lib/formatters";
@@ -977,7 +978,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                   </span>;
                 } },
                 { key: "status", header: t("common.status"), width: 110, value: (item) => value(item, "status"), cell: (item) => <Badge variant={variant(value(item, "status"))}>{statusLabel(value(item, "status"), t)}</Badge> },
-                { key: "host", header: t("tasks.host"), width: 160, value: (item) => hostNames.get(String(item.hostId)) || "", cell: (item) => hostNames.get(String(item.hostId)) || <span className="text-muted-foreground">{item.hostId ? "—" : t("tasks.panel")}</span> },
+                { key: "host", header: t("tasks.host"), width: 160, value: (item) => hostNames.get(String(item.hostId)) || "", cell: (item) => hostNames.get(String(item.hostId)) ? <HostName hostId={String(item.hostId)} name={hostNames.get(String(item.hostId))} /> : <span className="text-muted-foreground">{item.hostId ? "—" : t("tasks.panel")}</span> },
                 { key: "source", header: t("tasks.category"), width: 130, value: (item) => taskSourceLabel(value(item, "source")), cell: (item) => <span className="text-muted-foreground">{taskSourceLabel(value(item, "source"))}</span> },
                 { key: "duration", header: t("tasks.duration"), width: 100, cell: (item) => <span className="tabular-nums text-muted-foreground">{taskDuration(item.startedAt, item.finishedAt) || "—"}</span> },
                 { key: "created", header: t("tasks.created"), width: 170, value: (item) => String(item.createdAt || ""), cell: (item) => <span className="whitespace-nowrap text-muted-foreground">{formatTimestamp(item.createdAt)}</span> },

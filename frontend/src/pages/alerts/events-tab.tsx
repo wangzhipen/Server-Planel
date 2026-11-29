@@ -25,7 +25,7 @@ import { AlertLoop } from "@/pages/alerts/alert-loop";
 import { HostImpact } from "@/pages/host-story";
 import { inboxChanged } from "@/lib/inbox";
 import { bilingualText } from "@/pages/task-format";
-import { HostLink } from "@/components/host-link";
+import { HostLink, HostName } from "@/components/host-link";
 import { ErrorNotice } from "@/components/error-notice";
 import { PostmortemDialog } from "@/pages/alert-postmortem";
 import { releaseBefore, type DeployRun } from "@/pages/git-deploy";
@@ -238,7 +238,7 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
             <Checkbox checked={selected.includes(event.id)} onChange={(e) => toggleSelect(event.id, e.target.checked)} aria-label={t("alertVmLab.k288")} />
             <PlainButton type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(event.id)} aria-haspopup="dialog">
               <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx, t)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{t("alertVmLab.k289")}</Badge>}{(() => { const release = releaseBefore(event, deploys.data || []); return release ? <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400" title={`${release.appName || ""} ${release.commit || ""} ${release.message || ""} · ${formatTimestamp(new Date((release.finished || 0) * 1000).toISOString())}`}>{t("alertVmLab.k290")}</Badge> : null; })()}</div>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? t("alertVmLab.k291", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {t("alertVmLab.k292")} {formatTimestamp(event.firstAt)} · {t("alertVmLab.k293")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${t("alertVmLab.k294")}: ${event.silenced}` : ""}</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? t("alertVmLab.k291", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? <> · <HostName hostId={event.hostId} name={hostName(event.hostId)} /></> : ""} · {t("alertVmLab.k292")} {formatTimestamp(event.firstAt)} · {t("alertVmLab.k293")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${t("alertVmLab.k294")}: ${event.silenced}` : ""}</p>
             </PlainButton>
             <div className="flex flex-wrap gap-1">
               {event.state === "firing" && !event.ackAt && <Button size="sm" variant="ghost" onClick={() => void act(event, "ack")} disabled={busy === event.id}><Check className="h-3.5 w-3.5" />{t("alertVmLab.k247")}</Button>}

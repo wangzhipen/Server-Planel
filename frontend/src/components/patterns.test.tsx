@@ -5,7 +5,7 @@ import { DataTable } from "./data-table";
 import { Wizard, wizardTarget } from "./wizard";
 
 const fill = (text: string, values?: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key] ?? ""));
-vi.mock("@/i18n", () => ({ localize: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values), useI18n: () => ({ tx: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values), t: (key: string) => key }) }));
+vi.mock("@/i18n", () => ({ definePageMessages: () => undefined, localize: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values), useI18n: () => ({ tx: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values), t: (key: string) => key }) }));
 
 describe("confirmation", () => {
   it("is allowed at once unless a name must be typed", () => {

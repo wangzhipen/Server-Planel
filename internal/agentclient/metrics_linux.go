@@ -169,6 +169,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	s.ProcessTop = topProcesses()
 	s.FailedServices = c.failedSystemdServices(now)
 	s.DiskHealth = c.diskHealth.get(now)
+	s.GPUs = hostGPUs.get(now)
 	s.Node = nodeCounters(mem, s.Disk)
 	c.at = now
 	return s, nil

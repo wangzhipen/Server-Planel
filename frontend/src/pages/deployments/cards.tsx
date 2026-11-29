@@ -1,4 +1,5 @@
 // The deployment page's cards: plan, catalog, task and log.
+import { HostName } from "@/components/host-link";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { englishServerMessage } from "@/errors/server-messages";
 import { CheckCircle2, PackageCheck, RefreshCw, RotateCcw, Server } from "lucide-react";
@@ -208,7 +209,7 @@ export function TaskCard({
                     {task.deploymentName}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {hostNames.get(task.hostId) || task.hostId} · {t("deployments.phase")}:{" "}
+                    <HostName hostId={task.hostId} name={hostNames.get(task.hostId) || task.hostId} /> · {t("deployments.phase")}:{" "}
                     {statusLabel(task.phase, t)}
                   </p>
                 </div>

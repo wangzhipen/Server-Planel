@@ -174,6 +174,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	}
 	sample := monitoring.Sample{Source: "agent", ConnectionStatus: "online", CapturedAt: now.UTC(), Hostname: identity.Hostname, OS: identity.OS, OSVersion: identity.OSVersion, Kernel: identity.Kernel, Architecture: identity.Architecture}
 	collectNative(now, &sample)
+	sample.GPUs = hostGPUs.get(now)
 	return sample, nil
 }
 

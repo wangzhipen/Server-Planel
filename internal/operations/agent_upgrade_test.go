@@ -21,7 +21,7 @@ func TestWindowsAgentUpgradeDownloadsDirectlyWithACompiledCallback(t *testing.T)
 			t.Fatalf("worker still contains %q", banned)
 		}
 	}
-	for _, needed := range []string{"request.Proxy = null;", "request.ServerCertificateValidationCallback = delegate { return true; };", "[ServerPanelAgentDownload]::Fetch(", strings.Repeat("AB", 32)} {
+	for _, needed := range []string{"request.Proxy = null;", "request.ServerCertificateValidationCallback = delegate { return true; };", "[ServerPanelAgentDownload]::Fetch(", "Restore-Agent", "agent-upgrade.status", strings.Repeat("AB", 32)} {
 		if !strings.Contains(worker, needed) {
 			t.Fatalf("worker lacks %q", needed)
 		}

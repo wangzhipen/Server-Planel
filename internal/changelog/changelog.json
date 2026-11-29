@@ -1,5 +1,16 @@
 [
   {
+    "release": 463,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"表格可以把当前的搜索、筛选、列和排序存成视图，随时切换","en":"Tables can keep the current search, filters, columns and sort as a view to return to"},
+      {"area":"panel","zh":"任务、审计、告警、备份、部署等处的主机名悬停可看状态；AI 对话里的容器名悬停可看状态、镜像和端口","en":"Host names in tasks, audit, alerts, backups and deployments show the host on hover; container names in AI chats show state, image and ports"},
+      {"area":"agent","zh":"监控新增 GPU：NVIDIA 与 AMD 显卡的使用率、显存、温度、功耗；没有 GPU 的主机不显示","en":"GPU monitoring: usage, memory, temperature and power of NVIDIA and AMD cards; hosts without a GPU show nothing"},
+      {"area":"panel","zh":"PostgreSQL 时间点恢复支持自定义表空间","en":"PostgreSQL point-in-time recovery supports custom tablespaces"},
+      {"area":"agent","zh":"Windows Agent 升级更稳：下载重试、文件占用重试、重启中断后自动收尾，失败自动恢复原版本并把原因报给面板","en":"Sturdier Windows Agent upgrades: retried downloads and locked files, finished after an interrupting restart, and on failure the previous version returns with the reason in the panel"}
+    ]
+  },
+  {
     "release": 462,
     "date": "2026-11-29",
     "items": [

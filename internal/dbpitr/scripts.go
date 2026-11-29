@@ -104,7 +104,6 @@ printf '@@ARCHTIMEOUT %s\n' "$(q "SELECT setting FROM pg_settings WHERE name = '
 printf '@@PREFIX %s\n' "$(q "SELECT current_setting('log_line_prefix')")"
 printf '@@SUPER %s\n' "$(q "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")"
 printf '@@SIZE %s\n' "$(q 'SELECT sum(pg_database_size(datname)) FROM pg_database')"
-printf '@@TABLESPACES %s\n' "$(q "SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default','pg_global')")"
 ` + pgUnit + `printf '@@UNIT %s\n' "$unit"
 ver=$(q "SELECT current_setting('server_version_num')")
 major=$((ver / 10000))
@@ -516,7 +515,7 @@ rm -rf "$r"; mkdir -p "$r" && chown postgres "$r" && chmod 700 "$r" || fail '无
 as_pg tar -xzf "$b/base.tar.gz" -C "$r" || fail '解开基础备份失败'
 [ -f "$b/pg_wal.tar.gz" ] && { as_pg tar -xzf "$b/pg_wal.tar.gz" -C "$r/pg_wal" || fail '解开 WAL 失败'; }
 rm -f "$r/postmaster.pid" "$r/postmaster.opts"
-cleanup() { as_pg "$bin/pg_ctl" -D "$r" -m immediate stop >/dev/null 2>&1; rm -rf "$r"; }
+` + tablespaceRestore(target) + `cleanup() { as_pg "$bin/pg_ctl" -D "$r" -m immediate stop >/dev/null 2>&1; rm -rf "$r"; }
 cfg=$(q 'SHOW config_file')
 grep -v -E '^[[:space:]]*(data_directory|hba_file|ident_file|external_pid_file|include|include_dir|include_if_exists|port|listen_addresses|unix_socket_directories|archive_mode|archive_command|logging_collector|ssl|ssl_[a-z_]*|shared_preload_libraries)[[:space:]]*=?' "$cfg" > "$r/postgresql.conf" 2>/dev/null || : > "$r/postgresql.conf"
 grep -v -E '^[[:space:]]*(archive_mode|archive_command|archive_timeout|restore_command|recovery_target[a-z_]*|port|listen_addresses)[[:space:]]*=' "$r/postgresql.auto.conf" > "$r/auto.tmp" 2>/dev/null
@@ -544,7 +543,7 @@ while :; do
 done
 as_pg "$bin/psql" -h "$r" -p "$P" -d postgres -At -c ` + quote("SELECT 1 FROM pg_database WHERE datname = '"+strings.ReplaceAll(plan.Database, "'", "''")+"'") + ` 2>/dev/null | grep -q 1 || { cleanup; fail '那个时间点还没有这个数据库'; }
 q "CREATE DATABASE ` + plan.Name + `" >/dev/null || { cleanup; fail "建新库失败：$(why)"; }
-as_pg "$bin/pg_dump" -h "$r" -p "$P" ` + quote(plan.Database) + ` > "$d/dump.sql" 2>"$d/err" || { cleanup; fail "导出失败：$(why)"; }
+as_pg "$bin/pg_dump" -h "$r" -p "$P" --no-tablespaces ` + quote(plan.Database) + ` > "$d/dump.sql" 2>"$d/err" || { cleanup; fail "导出失败：$(why)"; }
 "$PSQL" --no-password --no-psqlrc -h 127.0.0.1 -p ` + port + ` -U ` + quote(c.User) + ` -d ` + plan.Name + ` -q -v ON_ERROR_STOP=1 -f "$d/dump.sql" >/dev/null 2>"$d/err" || { rm -f "$d/dump.sql"; cleanup; fail "导入失败：$(why)"; }
 rm -f "$d/dump.sql"
 cleanup
@@ -581,6 +580,46 @@ TZ=UTC "$BL" $skip --start-position=` + quote(plan.StartPos) + ` --stop-datetime
 "$DBC" $LOGIN --database=` + plan.Name + ` < "$d/replay.sql" 2>"$d/err" || fail "重放 binlog 失败：$(why)"
 tables=$(q "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '` + plan.Name + `'")
 done_ "tables=$tables"
+`
+}
+
+// tablespaceRestore gives the temporary instance its own copy of every
+// tablespace. The base names the directories the running server uses: with
+// those, the temporary instance would replay into live data. A tablespace
+// created after the base is made by the replay itself, at its live directory,
+// so a base older than one cannot be used past that point.
+func tablespaceRestore(target string) string {
+	return `bad() { rm -rf "$r" "$d/w"; fail "$*"; }
+cp "$r/tablespace_map" "$d/map" 2>/dev/null || : > "$d/map"
+rm -f "$r/tablespace_map"
+for x in "$r"/pg_tblspc/*; do [ -e "$x" ] || [ -L "$x" ] && rm -rf "$x"; done
+for x in "$b"/*.tar.gz; do
+  o=$(basename "$x" .tar.gz)
+  case "$o" in ''|*[!0-9]*) continue;; esac
+  as_pg mkdir -p "$r/tblspc/$o" && as_pg tar -xzf "$x" -C "$r/tblspc/$o" && as_pg ln -s "$r/tblspc/$o" "$r/pg_tblspc/$o" || bad "解开表空间 $o 失败"
+done
+while read -r o x; do
+  [ -z "$o" ] || [ -L "$r/pg_tblspc/$o" ] || bad "基础备份里没有表空间 $o"
+done < "$d/map"
+[ -x "$bin/pg_waldump" ] || bad '找不到 pg_waldump（PostgreSQL 服务端程序）'
+first=$(sed -n 's/.*(file \([0-9A-F]*\)).*/\1/p' "$r/backup_label" | head -n 1)
+[ -n "$first" ] || bad '基础备份缺少 backup_label'
+rm -rf "$d/w"; mkdir -p "$d/w"
+prev=
+for g in $(ls ` + Root + `/postgresql/wal | sed -n 's/^\([0-9A-F]\{24\}\)\.gz$/\1/p' | sort); do
+  expr "x$g" \< "x$first" >/dev/null && continue
+  gunzip -c "` + Root + `/postgresql/wal/$g.gz" > "$d/w/$g" 2>/dev/null || continue
+  [ "$(echo "$prev" | cut -c1-8)" = "$(echo "$g" | cut -c1-8)" ] || prev=
+  if "$bin/pg_waldump" -r Tablespace "$d/w/${prev:-$g}" "$d/w/$g" 2>/dev/null | grep -q 'desc: CREATE'; then
+    TZ=UTC "$bin/pg_waldump" "$d/w/${prev:-$g}" "$d/w/$g" 2>/dev/null | awk -v target='` + strings.TrimSuffix(target, "+00") + `' '
+      match($0, /COMMIT [0-9][0-9][0-9][0-9]-[0-9-]* [0-9:]*/) { if (substr($0, RSTART + 7, 19) > target) exit }
+      /rmgr: Tablespace/ && /desc: CREATE/ { print "hit"; exit }' > "$d/hit"
+    [ -s "$d/hit" ] && bad '基础备份之后新建过表空间，这个时间点需要更晚的基础备份'
+  fi
+  [ -n "$prev" ] && rm -f "$d/w/$prev"
+  prev=$g
+done
+rm -rf "$d/w" "$d/hit" "$d/map"
 `
 }
 

@@ -1,3 +1,4 @@
+import { HostLink } from "@/components/host-link";
 import { ErrorNotice } from "@/components/error-notice";
 import { EmptyState } from "@/components/ui/states";
 import { hostDisplayName } from "@/lib/host-name";
@@ -95,7 +96,7 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
             <div className="min-w-0 space-y-1">
               <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{item.name}<Badge variant={stateTone[item.state] || "secondary"}>{stateLabel[item.state] || item.state}</Badge>{item.lastFailed && item.state !== "never" && <Badge variant="warning">{tx("最近一次失败", "Last run failed")}</Badge>}<RealRestoreBadge drill={item.lastRealRestore} /></p>
               <p className="text-xs text-muted-foreground">
-                {hostName(item.source?.hostId)}
+                <HostLink hostId={item.source?.hostId || ""} name={hostName(item.source?.hostId)} />
                 {" · "}{item.lastSuccessAt ? tx("恢复点 {age} 前（{at}）", "Recovery point {age} ago ({at})", { age: formatDuration(item.ageSeconds), at: formatTimestamp(item.lastSuccessAt) }) : tx("还没有成功的备份", "No successful backup yet")}
                 {item.intervalSeconds > 0 && <>{" · "}{tx("计划间隔 {n}", "Every {n}", { n: formatDuration(item.intervalSeconds) })}</>}
               </p>

@@ -102,6 +102,13 @@ var panelSections = []PanelSection{
 		{ID: "tcp", Title: "TCP connections", TitleZh: "TCP 连接", Kind: "graph", Unit: "count", Detail: true, Queries: []PanelQuery{q(`node_netstat_Tcp_CurrEstab{{H}}`, "Established", "已建立"), q(`node_sockstat_TCP_tw{{H}}`, "TIME_WAIT", "TIME_WAIT"), q(`node_sockstat_TCP_inuse{{H}}`, "In use", "使用中")}},
 		{ID: "tcp_retrans", Title: "TCP retransmits", TitleZh: "TCP 重传率", Kind: "graph", Unit: "percent", Detail: true, Help: "Share of sent segments sent again. Above a few percent the network is losing packets.", HelpZh: "重发的报文占比，超过几个百分点说明网络在丢包。", Queries: []PanelQuery{q(`100 * rate(node_netstat_Tcp_RetransSegs{{H}}[$r]) / (rate(node_netstat_Tcp_OutSegs{{H}}[$r]) > 0)`, "Retransmitted", "重传")}},
 	}},
+	// The board shows this section only for hosts that report a GPU.
+	{ID: "gpu", Title: "GPU", TitleZh: "GPU", Panels: []Panel{
+		{ID: "gpu_usage", Title: "GPU usage", TitleZh: "GPU 使用率", Kind: "graph", Unit: "percent", Max: 100, Queries: []PanelQuery{q(`server_panel_gpu_usage_percent{{H}}`, "{device}", "{device}")}},
+		{ID: "gpu_memory", Title: "GPU memory used", TitleZh: "显存使用率", Kind: "graph", Unit: "percent", Max: 100, Queries: []PanelQuery{q(`100 * server_panel_gpu_memory_used_bytes{{H}} / (server_panel_gpu_memory_total_bytes{{H}} > 0)`, "{device}", "{device}")}},
+		{ID: "gpu_temperature", Title: "GPU temperature (°C)", TitleZh: "GPU 温度（°C）", Kind: "graph", Unit: "count", Queries: []PanelQuery{q(`server_panel_gpu_temperature_celsius{{H}}`, "{device}", "{device}")}},
+		{ID: "gpu_power", Title: "GPU power (W)", TitleZh: "GPU 功耗（W）", Kind: "graph", Unit: "count", Queries: []PanelQuery{q(`server_panel_gpu_power_watts{{H}}`, "{device}", "{device}")}},
+	}},
 	{ID: "system", Title: "System limits", TitleZh: "系统上限", Panels: []Panel{
 		{ID: "file_descriptors", Title: "Open files", TitleZh: "已打开文件", Kind: "graph", Unit: "percent", Max: 100, Detail: true, Queries: []PanelQuery{q(`100 * node_filefd_allocated{{H}} / (node_filefd_maximum{{H}} > 0)`, "Of the limit", "占上限")}},
 		{ID: "conntrack", Title: "Connection tracking", TitleZh: "连接跟踪表", Kind: "graph", Unit: "percent", Max: 100, Detail: true, Help: "When this table fills up the kernel drops new connections.", HelpZh: "这张表满了之后，内核会丢弃新连接。", Queries: []PanelQuery{q(`100 * node_nf_conntrack_entries{{H}} / (node_nf_conntrack_entries_limit{{H}} > 0)`, "Of the limit", "占上限")}},

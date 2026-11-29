@@ -3,6 +3,7 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { EmptyState } from "@/components/ui/states";
 import "@/i18n/pages/trust-ladder";
+import { HostLink } from "@/components/host-link";
 import { useState, type ReactNode } from "react";
 import { ArrowUpCircle, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -137,7 +138,7 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
                     <a className="whitespace-nowrap hover:underline" href={`/alerts?event=${encodeURIComponent(item.eventId)}`} title={t("ladder.openAlert")}>{formatTimestamp(item.startedAt)}</a>
                     {item.followedBy && <span className="block text-xs text-muted-foreground">{t("ladder.followed", { outcome: t(`ladder.outcome_${item.followedBy}`) })}</span>}
                   </span>
-                  <span className="truncate">{hostName(item.hostId)}</span>
+                  <HostLink hostId={item.hostId} name={hostName(item.hostId)} />
                   <Badge variant="secondary">{t(`ladder.mode_${item.mode}`)}</Badge>
                   <Badge variant={item.outcome === "verified" ? "success" : ["failed", "unresolved", "undone"].includes(item.outcome) ? "danger" : "secondary"}>{t(`ladder.outcome_${item.outcome}`)}</Badge>
                 </li>
@@ -163,7 +164,7 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
           content: !track || track.byHost.length === 0 ? <EmptyState title={t("ladder.noRuns")} className="py-6" /> : (
             <ul className="divide-y rounded-xl border">
               <li className={`${countRow} text-xs text-muted-foreground`}><span>{t("ladder.colHost")}</span><span>{t("ladder.colRuns")}</span><span>{t("ladder.colVerified")}</span><span>{t("ladder.colProblems")}</span></li>
-              {track.byHost.map((item) => <li key={item.id} className={countRow}><span className="truncate">{hostName(item.id)}</span><span className="num">{item.runs}</span><span className="num">{item.verified}</span><span className="num">{item.problems}</span></li>)}
+              {track.byHost.map((item) => <li key={item.id} className={countRow}><HostLink hostId={item.id} name={hostName(item.id)} /><span className="num">{item.runs}</span><span className="num">{item.verified}</span><span className="num">{item.problems}</span></li>)}
             </ul>
           ),
         },

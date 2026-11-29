@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import type { ReactNode } from "react";
 import { FolderOpen, Gauge, Server, SquareTerminal } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -9,6 +8,7 @@ import { openContextMenu } from "@/lib/context-menu";
 import { hostMenuItems, startHostDrag } from "@/lib/entity-menus";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { HoverCard, useHoverCard } from "@/components/hover-card";
 import { PlainButton } from "@/components/ui/plain-button";
 
 /* A host named anywhere in the panel: a link to its page, and on hover a
@@ -29,44 +29,37 @@ export function percent(metric?: Metric) {
   return Math.max(0, Math.min(100, metric.value));
 }
 
-const OPEN_DELAY = 350;
-const CLOSE_DELAY = 150;
-
 export function HostLink({ hostId, name, className, children }: { hostId: string; name?: string; className?: string; children?: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const card = useHoverCard<HTMLButtonElement>();
   if (!hostId) return <span className={className}>{children ?? name}</span>;
-  const show = () => {
-    window.clearTimeout(timer.current);
-    // A modal dialog blocks the page around it, so there the name is just a link.
-    if (trigger.current?.closest("[role=dialog]")) return;
-    timer.current = window.setTimeout(() => { setAnchor(trigger.current?.getBoundingClientRect() ?? null); setOpen(true); }, OPEN_DELAY);
-  };
-  const hide = () => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setOpen(false), CLOSE_DELAY);
-  };
   return (
     <>
       <PlainButton
-        ref={trigger}
+        ref={card.trigger}
         type="button"
         className={cn("inline max-w-full truncate rounded-sm text-left underline-offset-2 hover:text-primary hover:underline focus-visible:underline", className)}
-        onClick={(event) => { event.stopPropagation(); setOpen(false); openAppPath(`/hosts/${encodeURIComponent(hostId)}/overview`); }}
-        onMouseEnter={show}
-        onMouseLeave={hide}
+        {...card.events}
+        onClick={(event) => { event.stopPropagation(); card.close(); openAppPath(`/hosts/${encodeURIComponent(hostId)}/overview`); }}
         draggable
-        onDragStart={(event) => { window.clearTimeout(timer.current); setOpen(false); startHostDrag(event, hostId, name); }}
-        onContextMenu={(event) => { window.clearTimeout(timer.current); setOpen(false); openContextMenu(event, hostMenuItems(hostId, name), name || hostId); }}
-        onFocus={show}
-        onBlur={hide}
+        onDragStart={(event) => { card.close(); startHostDrag(event, hostId, name); }}
+        onContextMenu={(event) => { card.close(); openContextMenu(event, hostMenuItems(hostId, name), name || hostId); }}
       >
         {children ?? name ?? hostId}
       </PlainButton>
-      {open && anchor && createPortal(<HostCard hostId={hostId} fallbackName={name} anchor={anchor} onEnter={() => window.clearTimeout(timer.current)} onLeave={hide} onPicked={() => setOpen(false)} />, document.body)}
+      {card.anchor && <HostCard hostId={hostId} fallbackName={name} anchor={card.anchor} onEnter={card.keep} onLeave={card.hide} onPicked={card.close} />}
+    </>
+  );
+}
+
+/** A host's name inside a row that is itself a button: the card on hover, and
+ * a click belongs to the row. */
+export function HostName({ hostId, name, className, children }: { hostId: string; name?: string; className?: string; children?: ReactNode }) {
+  const card = useHoverCard<HTMLSpanElement>();
+  if (!hostId) return <span className={className}>{children ?? name}</span>;
+  return (
+    <>
+      <span ref={card.trigger} className={className} onMouseEnter={card.events.onMouseEnter} onMouseLeave={card.events.onMouseLeave} onClick={card.close}>{children ?? name ?? hostId}</span>
+      {card.anchor && <HostCard hostId={hostId} fallbackName={name} anchor={card.anchor} onEnter={card.keep} onLeave={card.hide} onPicked={card.close} />}
     </>
   );
 }
@@ -77,14 +70,10 @@ function HostCard({ hostId, fallbackName, anchor, onEnter, onLeave, onPicked }: 
   const overview = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", staleWhileRevalidate: true });
   const glance = findGlance(overview.data, hostId);
   const online = glance?.status === "online";
-  const width = 260;
-  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
-  const below = anchor.bottom + 6 + 180 < window.innerHeight;
-  const style = below ? { left, top: anchor.bottom + 6, width } : { left, bottom: window.innerHeight - anchor.top + 6, width };
   const go = (page: string) => { onPicked(); openAppPath(`/hosts/${encodeURIComponent(hostId)}/${page}`); };
   const bars: Array<[string, number | undefined]> = [[tx("CPU", "CPU"), percent(glance?.metrics?.cpu)], [tx("内存", "Memory"), percent(glance?.metrics?.memory)], [tx("磁盘", "Disk"), percent(glance?.metrics?.disk)]];
   return (
-    <div role="dialog" aria-label={glance?.name || fallbackName || hostId} className="fixed z-[80] rounded-xl border bg-card p-3 text-sm shadow-elev3" style={style} onMouseEnter={onEnter} onMouseLeave={onLeave}>
+    <HoverCard anchor={anchor} label={glance?.name || fallbackName || hostId} onEnter={onEnter} onLeave={onLeave}>
       <div className="flex items-center gap-2">
         <span className="status-dot" data-status={online ? "online" : glance && (glance.status === "offline" || glance.status === "stale") ? "offline" : "unknown"} />
         <span className="truncate font-medium">{glance?.name || fallbackName || hostId}</span>
@@ -108,6 +97,6 @@ function HostCard({ hostId, fallbackName, anchor, onEnter, onLeave, onPicked }: 
           <PlainButton key={page} type="button" onClick={() => go(page)} className="flex flex-col items-center gap-0.5 rounded-md py-1 text-micro text-muted-foreground hover:bg-accent hover:text-foreground"><Icon className="h-3.5 w-3.5" />{label}</PlainButton>
         ))}
       </div>
-    </div>
+    </HoverCard>
   );
 }

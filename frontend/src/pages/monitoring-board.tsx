@@ -1,3 +1,4 @@
+import { GpuCards, useGpus } from "@/pages/monitoring-gpu";
 import { EmptyState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { hostDisplayName } from "@/lib/host-name";
@@ -443,7 +444,9 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
     baseline: prefs.baseline,
     onFavorite: (panel) => update({ favorites: prefs.favorites.includes(panel) ? prefs.favorites.filter((id) => id !== panel) : [...prefs.favorites, panel] }),
   };
-  const catalogSections = catalog.data?.sections || [];
+  // Hosts without a GPU have no GPU section.
+  const gpus = useGpus(hostId, tick.nonce);
+  const catalogSections = (catalog.data?.sections || []).filter((section) => section.id !== "gpu" || gpus.length > 0);
   const allPanels = catalogSections.flatMap((section) => section.panels);
   // "My board" first: the panels starred on any host, in the order they were starred.
   const mine: V8MonitoringPanelSection | null = prefs.favorites.length ? {
@@ -453,6 +456,7 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   const sections = mine && mine.panels.length ? [mine, ...catalogSections] : catalogSections;
   const hiddenDetail = showDetail ? 0 : sections.flatMap((section) => section.panels).filter((panel) => panel.detail).length;
   return <div className="space-y-4">
+    <GpuCards gpus={gpus} />
     <div ref={bar} className={cn("sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 px-1 py-1.5", stuck && "rounded-b-lg border-b bg-card/95 shadow-elev1 backdrop-blur")}>
       <div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
         {RANGES.map(({ id, zh, en }) => <PlainButton key={id} type="button" aria-pressed={!zoom && prefs.range === id}

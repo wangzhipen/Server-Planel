@@ -5,6 +5,9 @@
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
   ["这台主机的 Agent 不支持这项操作（版本较旧，或操作系统不适用）", "This host's Agent does not support this operation (older version, or not applicable to its system)"],
+  ["基础备份之后新建过表空间，这个时间点需要更晚的基础备份", "A tablespace was created after the base backup; this point in time needs a later base backup"],
+  ["找不到 pg_waldump（PostgreSQL 服务端程序）", "pg_waldump (a PostgreSQL server program) was not found"],
+  ["基础备份缺少 backup_label", "The base backup has no backup_label"],
   ["该主机已经通过 Agent 连接", "This host is already connected through the Agent"],
   ["Windows 主机请在主机上用管理员 PowerShell 运行安装命令", "For a Windows host, run the install command in an administrator PowerShell on the host"],
   ["主机已停用", "The host is disabled"],
@@ -974,7 +977,6 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["找不到 pg_basebackup 和 pg_ctl（PostgreSQL 服务端程序）", "pg_basebackup and pg_ctl (the PostgreSQL server programs) were not found"],
   ["PostgreSQL 不是以系统服务运行（可能在容器里），无法自动修改配置", "PostgreSQL does not run as a system service (it may be in a container), so its configuration cannot be changed automatically"],
   ["主机上没有 postgres 系统账号", "The host has no postgres system account"],
-  ["数据库使用了自定义表空间，暂不支持时间点恢复", "The database uses custom tablespaces, which point-in-time recovery does not support yet"],
   ["已经有 WAL 归档设置（archive_command = %s），面板不覆盖它", "WAL archiving is already set up (archive_command = $1); the panel does not overwrite it"],
   ["日志每行的前缀会加上账号、数据库和客户端地址，读日志的脚本可能要跟着调整", "Each log line's prefix gains the account, database and client address; scripts that read the log may need adjusting"],
   ["需要重启 PostgreSQL，正在进行的连接会断开，通常几秒内恢复", "PostgreSQL needs a restart; open connections drop and usually come back within seconds"],

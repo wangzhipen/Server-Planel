@@ -122,8 +122,8 @@ func TestPostgresPlan(t *testing.T) {
 		t.Fatal("the archive command must not hold a quote")
 	}
 	old := st
-	old.VersionNum, old.Version, old.ArchiveCommand, old.ArchiveMode, old.Tablespaces, old.Super = 110000, "11.0", "rsync %p backup:/wal/%f", "on", 1, false
-	if p := buildPlan(old, false); len(p.Blockers) != 4 {
+	old.VersionNum, old.Version, old.ArchiveCommand, old.ArchiveMode, old.Super = 110000, "11.0", "rsync %p backup:/wal/%f", "on", false
+	if p := buildPlan(old, false); len(p.Blockers) != 3 {
 		t.Fatalf("blockers %v", p.Blockers)
 	}
 	ours := st
@@ -139,7 +139,7 @@ func TestParseStatus(t *testing.T) {
 	if st.Flavor != "mysql" || !st.LogBin || st.Format != "ROW" || st.ExpireVar != "binlog_expire_logs_seconds" || st.Expire != 2592000 || st.RowsVar != "binlog_rows_query_log_events" || st.RowsOn || !st.HaveDump || !st.HaveBinlog || st.Unit != "mysql" {
 		t.Fatalf("%+v", st)
 	}
-	pg := "\n@@VER 160004|replica|off|none|/var/lib/postgresql/16/main\n@@ARCHCMD (disabled)\n@@ARCHTIMEOUT 0\n@@PREFIX %m [%p] %q%u@%d \n@@SUPER t\n@@SIZE 7654321\n@@TABLESPACES 0\n@@UNIT postgresql@16-main.service\n@@BIN /usr/lib/postgresql/16/bin\n@@HAVE postgres\n@@OK\n"
+	pg := "\n@@VER 160004|replica|off|none|/var/lib/postgresql/16/main\n@@ARCHCMD (disabled)\n@@ARCHTIMEOUT 0\n@@PREFIX %m [%p] %q%u@%d \n@@SUPER t\n@@SIZE 7654321\n@@UNIT postgresql@16-main.service\n@@BIN /usr/lib/postgresql/16/bin\n@@HAVE postgres\n@@OK\n"
 	st = parseStatus(EnginePostgres, pg)
 	if st.VersionNum != 160004 || st.Version != "16.4" || st.ArchiveMode != "off" || !st.Super || st.Bin == "" || !st.HavePostgres || st.DataDir != "/var/lib/postgresql/16/main" {
 		t.Fatalf("%+v", st)

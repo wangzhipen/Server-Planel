@@ -250,7 +250,7 @@ function ChangeList({ changes, hostNames }: { changes: Change[]; hostNames: Map<
         <li key={change.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
           <Badge variant="outline">{t(`auditTimeline.change_${change.kind}`)}</Badge>
           <code className="min-w-0 flex-1 break-all font-mono text-xs">{change.category} · {change.key}</code>
-          <span className="text-xs text-muted-foreground">{hostNames.get(change.hostId) || ""} {formatTimestamp(change.changedAt)}</span>
+          <span className="text-xs text-muted-foreground"><HostLink hostId={change.hostId} name={hostNames.get(change.hostId) || ""} /> {formatTimestamp(change.changedAt)}</span>
         </li>
       ))}
     </ul>
@@ -403,7 +403,7 @@ function TraceDialog({ traceId, hostNames, userNames, onClose }: Names & { trace
                     <li key={event.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
                       <Badge variant={event.severity === "critical" ? "danger" : event.severity === "warning" ? "warning" : "secondary"}>{auditLabel(t, "kind", event.kind)}</Badge>
                       <span className="min-w-[6rem] flex-1 truncate font-mono text-xs">{auditLine(event)}</span>
-                      <span className="text-xs text-muted-foreground">{hostNames.get(event.hostId) || ""} {formatTimestamp(event.at)}</span>
+                      <span className="text-xs text-muted-foreground"><HostLink hostId={event.hostId} name={hostNames.get(event.hostId) || ""} /> {formatTimestamp(event.at)}</span>
                     </li>
                   ))}
                 </ul>
