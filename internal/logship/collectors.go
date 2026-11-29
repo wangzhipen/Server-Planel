@@ -84,7 +84,8 @@ func (c *WinEventCollector) Collect(ctx context.Context, cursor string, now time
 		if mark, ok := marks[channel.Name]; ok {
 			query = WinQuery(channel.IDs, mark)
 		}
-		output, err := c.Run(ctx, "wevtutil", "qe", channel.Name, "/q:"+query, "/f:xml", "/c:200", "/rd:false")
+		output, err := c.Run(ctx, "wevtutil", "qe", channel.Name, "/q:"+query, "/f:xml", "/c:200", "/rd:false", "/uni:true")
+		output = decodeWinOutput(output)
 		if err != nil && !strings.Contains(output, "<Event") {
 			problems = append(problems, channel.Name+": "+firstLine(output, err))
 			continue

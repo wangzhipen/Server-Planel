@@ -29,7 +29,7 @@ func TestAgentUpgradeScriptsAreValidShell(t *testing.T) {
 	if strings.Contains(agentUpgradeWorker, "SPAU_WORKER") || strings.Contains(agentUpgradeWorker, "v1.1.0-abc-r73") {
 		t.Fatal("worker embeds the heredoc delimiter or a value")
 	}
-	for _, want := range []string{"sha256sum", "check-config", "version", "restore", "agent tunnel status: connected", "mv -f"} {
+	for _, want := range []string{"sha256sum", "check-config", "version", "restore", "agent tunnel status: connected", "mv -f", "62-state.conf"} {
 		if !strings.Contains(agentUpgradeWorker, want) {
 			t.Fatalf("worker lacks %q", want)
 		}

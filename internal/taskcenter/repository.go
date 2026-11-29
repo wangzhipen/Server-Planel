@@ -437,8 +437,10 @@ func (s *SQLiteStore) Summary(ctx context.Context, filter Filter, now time.Time)
 	_ = s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause+" AND status IN ('failed','interrupted') AND updated_at >= ?", args24h...).Scan(&summary.Failed24h)
 	_ = s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause+" AND status IN ('success','failed','cancelled','interrupted') AND updated_at >= ?", args24h...).Scan(&summary.Completed24h)
 
-	// Duration stats over up to 2000 recent finished tasks in scope.
-	durRows, err := s.DB.QueryContext(ctx, "SELECT started_at, finished_at FROM tasks WHERE "+clause+" AND started_at IS NOT NULL AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 2000", args...)
+	// Duration stats over the last week's finished tasks in scope. Older rows
+	// hold finish times that earlier releases moved on every restart.
+	argsWeek := append(append([]any{}, args...), now.UTC().AddDate(0, 0, -7).Format(time.RFC3339Nano))
+	durRows, err := s.DB.QueryContext(ctx, "SELECT started_at, finished_at FROM tasks WHERE "+clause+" AND started_at IS NOT NULL AND finished_at IS NOT NULL AND finished_at >= ? ORDER BY finished_at DESC LIMIT 2000", argsWeek...)
 	if err == nil {
 		durations := []int64{}
 		var sum int64

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 )
@@ -121,33 +123,56 @@ func systemAccount(name string) bool {
 
 var logonTypes = map[string]string{"2": "interactive", "3": "network", "7": "unlock", "8": "network_cleartext", "10": "rdp", "11": "cached"}
 
+// decodeWinOutput turns wevtutil's output into UTF-8. It is asked for UTF-16;
+// without that it writes the system code page (GBK on a Chinese Windows).
+func decodeWinOutput(output string) string {
+	if !strings.HasPrefix(output, "\xff\xfe") {
+		return strings.ToValidUTF8(output, "\uFFFD")
+	}
+	raw := output[2:]
+	units := make([]uint16, 0, len(raw)/2)
+	for index := 0; index+1 < len(raw); index += 2 {
+		units = append(units, uint16(raw[index])|uint16(raw[index+1])<<8)
+	}
+	return string(utf16.Decode(units))
+}
+
+var winRecordID = regexp.MustCompile(`<EventRecordID>(\d+)</EventRecordID>`)
+
 // ParseWinEvents reads wevtutil's /f:xml output (a run of <Event> elements).
 // Every record is returned so the caller can move its bookmark past it;
-// Wanted is false for records that are not audit events (machine logons).
+// Wanted is false for records that are not audit events (machine logons) and
+// for a record that cannot be read: one bad record must not hold up the rest.
 func ParseWinEvents(output string) ([]WinRecord, error) {
-	decoder := xml.NewDecoder(strings.NewReader("<Events>" + output + "</Events>"))
 	out := []WinRecord{}
-	for {
-		token, err := decoder.Token()
-		if err == io.EOF {
-			break
+	var problem error
+	for _, part := range strings.SplitAfter(output, "</Event>") {
+		start := strings.Index(part, "<Event ")
+		if start < 0 {
+			start = strings.Index(part, "<Event>")
 		}
-		if err != nil {
-			return out, err
-		}
-		start, ok := token.(xml.StartElement)
-		if !ok || start.Name.Local != "Event" {
+		if start < 0 {
 			continue
 		}
+		part = part[start:]
+		if !strings.HasSuffix(part, "</Event>") {
+			// Cut off: it is read again next time.
+			return out, io.ErrUnexpectedEOF
+		}
 		var event winEvent
-		if err = decoder.DecodeElement(&event, &start); err != nil {
-			return out, err
+		if err := xml.Unmarshal([]byte(part), &event); err != nil {
+			problem = err
+			if match := winRecordID.FindStringSubmatch(part); match != nil {
+				id, _ := strconv.ParseInt(match[1], 10, 64)
+				out = append(out, WinRecord{RecordID: id})
+			}
+			continue
 		}
 		record := WinRecord{RecordID: event.System.EventRecordID, Time: event.System.TimeCreated.SystemTime}
 		record.Event, record.Wanted = mapWinEvent(event)
 		out = append(out, record)
 	}
-	return out, nil
+	return out, problem
 }
 
 func mapWinEvent(event winEvent) (protocol.LogEvent, bool) {

@@ -848,7 +848,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
           <Card>
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">{t("tasks.kpiDuration")}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">
+              <p className="mt-1 text-xl font-semibold tabular-nums">
                 {formatDurationMs(summary.avgDurationMs)} / {formatDurationMs(summary.p95DurationMs)}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">

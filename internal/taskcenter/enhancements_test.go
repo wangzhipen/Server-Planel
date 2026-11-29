@@ -160,6 +160,11 @@ func TestListSearchTimeRangeActiveOnlyAndSummary(t *testing.T) {
 	if summary.AvgDurationMs != 20000 {
 		t.Fatalf("expected 20000ms avg duration, got %d", summary.AvgDurationMs)
 	}
+	// Durations cover the last week only.
+	now = base.AddDate(0, 0, 8)
+	if later, laterErr := svc.Summary(ctx, "admin", "admin", Filter{}); laterErr != nil || later.AvgDurationMs != 0 || later.Total != 3 {
+		t.Fatalf("durations of old tasks counted: %+v %v", later, laterErr)
+	}
 	if len(summary.TopFailingSources) != 1 || summary.TopFailingSources[0].Key != string(SourceDocker) {
 		t.Fatalf("unexpected top failing sources: %+v", summary.TopFailingSources)
 	}

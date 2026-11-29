@@ -371,11 +371,15 @@ for u in $UNITS; do
   [ -f "/etc/systemd/system/$u.d/61-oom.conf" ] && continue
   mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nOOMScoreAdjust=-500\n' > "/etc/systemd/system/$u.d/61-oom.conf" && systemctl daemon-reload
 done
-# The Agent is the way in when a host is short of memory.
+# Agents installed before the state directory get one: without it the command
+# ledger, audit and operational logs and the black box have nowhere to write.
 for u in $UNITS; do
   case "$u" in *broker*) continue ;; esac
-  [ -f "/etc/systemd/system/$u.d/61-oom.conf" ] && continue
-  mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nOOMScoreAdjust=-500\n' > "/etc/systemd/system/$u.d/61-oom.conf" && systemctl daemon-reload
+  case "$(systemctl show -p Environment "$u" 2>/dev/null)" in *SERVER_PANEL_AGENT_STATE_DIR=*) continue ;; esac
+  s="/var/lib/${u%.service}"
+  owner=$(systemctl show -p User "$u" 2>/dev/null | sed -n 's/^User=//p')
+  [ ! -L "$s" ] && install -d -o "${owner:-root}" -g "$(id -gn "${owner:-root}")" -m 0700 "$s" || { log "$u 的状态目录 $s 无法创建，审计日志不会上报"; continue; }
+  mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nEnvironment=SERVER_PANEL_AGENT_STATE_DIR=%s\nReadWriteDirectories=%s\n' "$s" "$s" > "/etc/systemd/system/$u.d/62-state.conf" && systemctl daemon-reload && log "$u 使用状态目录 $s"
 done
 # Brokers installed before root command execution get the same unit settings.
 for u in $UNITS; do

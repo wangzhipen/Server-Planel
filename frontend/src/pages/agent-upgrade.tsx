@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowUpCircle, CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import { v8Api } from "@/api/v8";
+import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n, listSep } from "@/i18n";
 import "@/i18n/pages/inspection-fixes";
@@ -144,10 +145,22 @@ export function AgentUpgradePanel() {
   const chosen = useMemo(() => upgradable.filter((row) => selected.includes(row.hostId)), [upgradable, selected]);
   const failed = upgradable.filter((row) => row.lastFailure && !row.job);
   const [open, setOpen] = useState(false);
+  // The task started here is followed whether or not the drawer is open.
+  const [ended, setEnded] = useState("");
+  const following = Boolean(taskId) && ended !== taskId;
+  const finish = () => { setEnded(taskId); versions.reload(); };
+  useTaskPolling({
+    enabled: following,
+    taskId,
+    onPoll: async () => {
+      const response = (await v8Api.getTask(taskId).catch(() => undefined)) as { task?: { status?: string } } | undefined;
+      if (["success", "failed", "cancelled", "interrupted"].includes(String(response?.task?.status))) finish();
+    },
+  });
   if (!release || !agentRows.length) return null;
-  const running = Boolean(taskId) || agentRows.some((row) => row.job);
+  const running = following || agentRows.some((row) => row.job);
   const latest = release.version;
-  if (!upgradable.length && !taskId) {
+  if (!upgradable.length && !running && !open) {
     return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{tx("所有在线 Agent 都是面板版本 {v}", "Every online Agent runs the panel version {v}", { v: friendlyVersion(release.version) })}</p>;
   }
   return (
@@ -155,14 +168,14 @@ export function AgentUpgradePanel() {
       <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
         {running ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" /> : <ArrowUpCircle className="h-4 w-4 shrink-0 text-primary" />}
         <p className="min-w-0 flex-1">
-          {t(upgradable.length === 1 ? "inspectionFixes.upgradableOne" : "inspectionFixes.upgradable", { v: friendlyVersion(latest), n: upgradable.length })}
+          {running ? t("inspectionFixes.upgrading") : !upgradable.length ? t("inspectionFixes.upgradeEnded") : t(upgradable.length === 1 ? "inspectionFixes.upgradableOne" : "inspectionFixes.upgradable", { v: friendlyVersion(latest), n: upgradable.length })}
           {failed.length > 0 && <span className="text-destructive"> {t(failed.length === 1 ? "inspectionFixes.upgradeFailedOne" : "inspectionFixes.upgradeFailed", { n: failed.length })}</span>}
         </p>
         <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{tx("查看更新内容并升级", "Review and upgrade")}</Button>
       </div>
       <DetailDrawer open={open} onClose={() => setOpen(false)} title={tx("Agent 版本", "Agent versions")}>
         <div className="space-y-3">
-        {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /> : null}
+        {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={finish} /> : null}
         <AgentReleaseNotes from={upgradable.map((row) => row.version)} to={release.version} />
         <div className="divide-y rounded-lg border text-sm">
           {agentRows.map((row) => (

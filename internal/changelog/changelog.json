@@ -1,5 +1,14 @@
 [
   {
+    "release": 460,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"agent","zh":"修复：早期安装的 Linux Agent 没有状态目录，审计日志、命令台账、运行日志和黑匣子都不工作；升级时自动补上","en":"Fixed: Linux Agents installed early had no state directory, so audit logs, the command ledger, operational logs and the black box did not work; upgrading adds it"},
+      {"area":"agent","zh":"修复：中文 Windows 的事件日志解析失败后一直停在同一条","en":"Fixed: event logs of a Chinese Windows failed to parse and stayed at the same record"},
+      {"area":"panel","zh":"修复：Agent 升级完成后主机页仍显示转圈；任务平均耗时只统计近 7 天","en":"Fixed: the Hosts page kept spinning after an Agent upgrade ended; task durations cover the last 7 days"}
+    ]
+  },
+  {
     "release": 459,
     "date": "2026-11-29",
     "items": [

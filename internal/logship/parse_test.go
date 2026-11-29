@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 func TestParseSyslogRecognisesAuthEvents(t *testing.T) {
@@ -91,6 +92,26 @@ func TestParsePackageLines(t *testing.T) {
 	}
 	if _, _, ok = ParsePackageLine("2026-11-17 10:00:01 status installed nginx:amd64 1.24"); ok {
 		t.Fatal("status lines are not changes")
+	}
+}
+
+func TestWinEventsOfAChineseSystem(t *testing.T) {
+	event := func(id, name string) string {
+		return `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID Qualifiers='16384'>7045</EventID><TimeCreated SystemTime='2026-11-17T04:00:00Z'/><EventRecordID>` + id + `</EventRecordID><Channel>System</Channel></System><EventData><Data Name='ServiceName'>` + name + `</Data></EventData></Event>` + "\r\n"
+	}
+	encoded := []byte{0xff, 0xfe}
+	for _, unit := range utf16.Encode([]rune(event("1", "后台服务"))) {
+		encoded = append(encoded, byte(unit), byte(unit>>8))
+	}
+	records, err := ParseWinEvents(decodeWinOutput(string(encoded)))
+	if err != nil || len(records) != 1 || records[0].Event.Target != "后台服务" {
+		t.Fatalf("UTF-16: %+v %v", records, err)
+	}
+	// The system code page is still read, and one unreadable record is passed.
+	output := decodeWinOutput(event("2", "\xba\xf3\xcc\xa8") + event("3", "a&#x1;b") + event("4", "ok") + "<Event xmlns='x'><System>")
+	records, err = ParseWinEvents(output)
+	if len(records) != 3 || records[1].RecordID != 3 || records[1].Wanted || records[2].Event.Target != "ok" || err == nil {
+		t.Fatalf("bad records: %+v %v", records, err)
 	}
 }
 

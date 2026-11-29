@@ -163,7 +163,7 @@ export function AIRunsCard({ hostName }: { hostName: (id?: string) => string | u
             </div>
           );
         })}
-        {list.length >= LIMIT && <p className="pt-2 text-xs text-muted-foreground">{t("aiRuns.more", { n: LIMIT })}</p>}
+        {all && list.length >= LIMIT && <p className="pt-2 text-xs text-muted-foreground">{t("aiRuns.more", { n: LIMIT })}</p>}
         {(all || shown.length < list.length) && (
           <div className="pt-2"><Button size="sm" variant="ghost" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("aiRuns.showLatest") : t("aiRuns.showAll", { n: list.length })}</Button></div>
         )}
