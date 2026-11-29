@@ -768,6 +768,33 @@ func (h *Hub) Start(ctx context.Context) {
 	}()
 }
 
+// CloseQuiet resolves the warnings of one-off sources (an attack seen, a
+// report sent: nothing ever tells they are over) that have not repeated since
+// before. Critical alerts stay until someone deals with them.
+func (h *Hub) CloseQuiet(ctx context.Context, before time.Time, sources ...string) (int, error) {
+	if h == nil || h.Store == nil {
+		return 0, nil
+	}
+	now, resolved := h.now(), 0
+	for _, source := range sources {
+		items, _, err := h.Store.ListEvents(ctx, Filter{Source: source, State: Firing, Limit: 500})
+		if err != nil {
+			return resolved, err
+		}
+		for _, event := range items {
+			if event.Level == "critical" || !event.LastAt.Before(before) {
+				continue
+			}
+			event.State, event.ResolvedAt, event.LastAt = Resolved, &now, now
+			if err := h.Store.SaveEvent(ctx, event); err != nil {
+				return resolved, err
+			}
+			resolved++
+		}
+	}
+	return resolved, nil
+}
+
 // Reconcile resolves open alerts that can no longer close by themselves:
 // older copies of an alert that is open more than once (left when the store
 // could not find the open one), and alerts of a source whose own state says

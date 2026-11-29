@@ -200,11 +200,14 @@ func TestPanelPingGoesThroughItsOwnAgent(t *testing.T) {
 	ctx := context.Background()
 	service := lineService(t, func(string) string { return pingOutput(0, 42) })
 	service.Hosts = func(context.Context) []Node {
-		return []Node{{ID: "h1", Name: "web01", Kind: "host", Online: true}, {ID: "self", Name: "面板主机", Kind: "host", Online: true}}
+		return []Node{{ID: "h1", Name: "web01", Kind: "host", Online: true}, {ID: "pc", Name: "PC", Kind: "host", Online: true}, {ID: "self", Name: "面板主机", Kind: "host", Online: true}}
 	}
 	service.NodeAddress = func(_ context.Context, id string) string {
 		if id == "self" {
 			return "127.0.0.1"
+		}
+		if id == "pc" {
+			return "127.0.0.2"
 		}
 		return "10.0.0.5"
 	}

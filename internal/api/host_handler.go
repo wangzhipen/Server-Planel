@@ -400,6 +400,12 @@ func writeServiceError(c *gin.Context, err error) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": agentOfflineMessage})
 		return
 	}
+	// An Agent answers an operation it does not know this way: an older
+	// version, or a system it does not exist on. Nothing failed.
+	if err != nil && err.Error() == "operation is not allowed" {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这台主机的 Agent 不支持这项操作（版本较旧，或操作系统不适用）"})
+		return
+	}
 	if requestGone(c) {
 		return
 	}

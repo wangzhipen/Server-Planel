@@ -220,6 +220,30 @@ func TestReconcileClosesDuplicatesAndAlertsTheSourceEnded(t *testing.T) {
 	}
 }
 
+func TestCloseQuietLeavesCriticalRecentAndOtherSources(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	base := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	for _, item := range []Event{
+		{ID: "quiet", Source: "audit", Level: "warning", LastAt: base.AddDate(0, 0, -4)},
+		{ID: "recent", Source: "audit", Level: "warning", LastAt: base.AddDate(0, 0, -1)},
+		{ID: "critical", Source: "audit", Level: "critical", LastAt: base.AddDate(0, 0, -9)},
+		{ID: "other", Source: "monitor", Level: "warning", LastAt: base.AddDate(0, 0, -9)},
+	} {
+		item.Key, item.State, item.FirstAt = item.ID, Firing, item.LastAt
+		if err := store.SaveEvent(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hub := &Hub{Store: store, Now: func() time.Time { return base }}
+	if closed, err := hub.CloseQuiet(ctx, base.AddDate(0, 0, -3), "audit", "site"); err != nil || closed != 1 {
+		t.Fatalf("closed=%d err=%v", closed, err)
+	}
+	if _, found, _ := store.Active(ctx, "audit", "quiet"); found {
+		t.Fatal("the quiet warning is still open")
+	}
+}
+
 func TestResolvedWithNoOpenAlertSendsNothing(t *testing.T) {
 	now := time.Date(2026, 10, 26, 10, 0, 0, 0, time.UTC)
 	hub, rec := newHub(&now)

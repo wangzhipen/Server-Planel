@@ -132,3 +132,29 @@ func TestGuardLoginAlertsLearnThenReportNewAddresses(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 }
+
+// A file missing from a snapshot that still exists was not removed, and
+// concurrent runs leave one whole snapshot.
+func TestGuardWatchReportsOnlyFilesThatAreGone(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	dir := filepath.ToSlash(t.TempDir())
+	kept, gone := dir+"/kept", dir+"/gone"
+	_ = os.WriteFile(kept, nil, 0o600)
+	state := "x\t" + kept + "\ny\t" + gone + "\n"
+	_ = os.WriteFile(dir+"/guard.watch", []byte(state), 0o600)
+	body := strings.Replace(guardHelper, "\nchanged() {", "\nsnapshot() { :; }\nchanged() {", 1)
+	_ = os.WriteFile(dir+"/guard.sh", []byte(body), 0o600)
+	cmd := exec.Command(sh, dir+"/guard.sh", "changed")
+	cmd.Env = append(os.Environ(), "GUARD_DIR="+dir, "PATH="+filepath.Dir(sh)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, _ := cmd.CombinedOutput()
+	text, _ := os.ReadFile(dir + "/guard.log")
+	if strings.Contains(string(text), kept) || !strings.Contains(string(text), "removed\t"+gone) {
+		t.Fatalf("%s\n%s", out, text)
+	}
+	if left, _ := filepath.Glob(dir + "/guard.watch.new*"); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+}

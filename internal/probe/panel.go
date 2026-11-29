@@ -36,7 +36,9 @@ func (s *Service) runPanel(ctx context.Context, spec Spec) Result {
 		// panel server's own Agent can, so its ping stands for the panel's.
 		if host, ok := s.panelHostNode(ctx); ok {
 			via := s.runHost(ctx, host, spec)
-			if !via.Skipped {
+			if via.Skipped {
+				local.Error += "；改由 " + host.Name + " 的 Agent 执行也没有成功：" + via.Error
+			} else {
 				if via.Detail == nil {
 					via.Detail = map[string]any{}
 				}
@@ -53,14 +55,15 @@ func (s *Service) runPanel(ctx context.Context, spec Spec) Result {
 var panelRunLocal = RunLocal
 
 // panelHostNode is the managed host that is the panel server itself: its
-// Agent answers on the loopback address.
+// Agent answers on the panel's own address. Other loopback addresses
+// (127.0.0.2) stand for hosts behind a tunnel, not for the panel server.
 func (s *Service) panelHostNode(ctx context.Context) (Node, bool) {
 	if s.Hosts == nil || s.NodeAddress == nil || s.Runner == nil {
 		return Node{}, false
 	}
 	for _, node := range s.Hosts(ctx) {
 		address := strings.TrimSpace(s.NodeAddress(ctx, node.ID))
-		if ip := net.ParseIP(address); (ip != nil && ip.IsLoopback()) || strings.EqualFold(address, "localhost") {
+		if ip := net.ParseIP(address); (ip != nil && (ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv6loopback))) || strings.EqualFold(address, "localhost") {
 			return node, true
 		}
 	}

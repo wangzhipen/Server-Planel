@@ -19,6 +19,7 @@ type Rule struct {
 	Column string
 	Days   int
 	Only   string
+	Batch  int // rows per statement; batchSize when zero
 }
 
 // Days are the retention settings the rules depend on.
@@ -36,6 +37,8 @@ const (
 // the system log by logcenter.
 func Rules(days Days) []Rule {
 	return []Rule{
+		// Written for every beat until r462; nothing reads them.
+		{Table: "system_logs", Column: "created_at", Days: 1, Batch: 20000, Only: "source='agent' AND message IN ('agent heartbeat received','agent metrics received')"},
 		{Table: "task_logs", Column: "created_at", Days: days.TaskLogs},
 		{Table: "software_task_logs", Column: "created_at", Days: days.TaskLogs},
 		{Table: "deployment_task_logs", Column: "created_at", Days: days.TaskLogs},
@@ -48,12 +51,19 @@ func Rules(days Days) []Rule {
 	}
 }
 
+func (rule Rule) batch() int {
+	if rule.Batch > 0 {
+		return rule.Batch
+	}
+	return batchSize
+}
+
 func deleteStatement(rule Rule) string {
 	where := rule.Column + " < $1"
 	if rule.Only != "" {
 		where += " AND " + rule.Only
 	}
-	return fmt.Sprintf("DELETE FROM %s WHERE ctid IN (SELECT ctid FROM %s WHERE %s LIMIT %d)", rule.Table, rule.Table, where, batchSize)
+	return fmt.Sprintf("DELETE FROM %s WHERE ctid IN (SELECT ctid FROM %s WHERE %s LIMIT %d)", rule.Table, rule.Table, where, rule.batch())
 }
 
 // Apply deletes expired rows in small batches, with a pause between them so a
@@ -75,7 +85,7 @@ func Apply(ctx context.Context, db *sql.DB, rules []Rule, now time.Time) int {
 			}
 			removed, _ := result.RowsAffected()
 			total += int(removed)
-			if removed < batchSize {
+			if removed < int64(rule.batch()) {
 				break
 			}
 			select {

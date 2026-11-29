@@ -500,7 +500,7 @@ func (s *Service) autoBlockWeb(ctx context.Context, hostID string, settings Sett
 
 var guardPolling sync.Mutex
 
-// pollAllGuard runs in the background loop: the guard log every 30 seconds,
+// pollAllGuard runs in the background loop: the guard log every minute,
 // SSH logins every 2 minutes and, when automatic web blocking is on, the
 // access log scan every 10 minutes.
 func (s *Service) pollAllGuard(ctx context.Context, settings Settings) {
@@ -510,6 +510,12 @@ func (s *Service) pollAllGuard(ctx context.Context, settings Settings) {
 	state := s.state()
 	now := s.now()
 	state.mu.Lock()
+	if now.Sub(state.lastGuard) < 50*time.Second {
+		state.mu.Unlock()
+		guardPolling.Unlock()
+		return
+	}
+	state.lastGuard = now
 	logins := now.Sub(state.lastLogins) >= 2*time.Minute
 	if logins {
 		state.lastLogins = now

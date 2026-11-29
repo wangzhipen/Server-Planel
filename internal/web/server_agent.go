@@ -618,9 +618,6 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		// signal for Agent-offline rules; no browser timer is involved.
 		_ = s.services.Alerts.EvaluateAvailability(request.Context(), hosts.User{ID: "agent", Role: "admin"}, payload.HostID, "agent_offline", true)
 	}
-	if s.services.LogCenter != nil {
-		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent heartbeat received"})
-	}
 	s.PublishRuntimeEvent("agent.changed")
 	if previousStatus != "online" {
 		s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
@@ -762,9 +759,6 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	}
 	if s.services.HostConnections != nil {
 		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
-	}
-	if s.services.LogCenter != nil {
-		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})
 	}
 	s.PublishRuntimeEvent("agent.changed")
 	s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostMetricsChanged)

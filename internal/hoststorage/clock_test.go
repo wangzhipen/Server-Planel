@@ -148,3 +148,36 @@ func TestClockScriptsParse(t *testing.T) {
 		}
 	}
 }
+
+// The servers are written so chrony can read them (no comment after a
+// directive), lines of older versions go, and a service that does not come
+// back gets its configuration back.
+func TestSetNTPWritesPlainServerLinesAndRollsBack(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	host := &fakeHost{answer: func(string) (string, int, error) { return "__DONE__ chrony\n", 0, nil }}
+	_, _ = host.service().SetNTP(context.Background(), admin, "h1", NTPChange{Enabled: true, Servers: []string{"ntp.aliyun.com", "192.168.1.1"}})
+	dir := filepath.ToSlash(t.TempDir())
+	conf := dir + "/chrony.conf"
+	const before = "pool 2.debian.pool.ntp.org iburst\nserver old.example iburst # server-panel\nmakestep 1 3"
+	run := func(active string) (string, string) {
+		script := "systemctl() { case \"$1\" in cat|enable) return 0;; restart|is-active) return " + active + ";; esac; echo failed; }\nsleep() { :; }\n" +
+			strings.ReplaceAll(strings.ReplaceAll(host.scripts[0], "/etc/chrony/chrony.conf", conf), "/etc/chrony.conf", conf)
+		out, _ := exec.Command(sh, "-c", script).CombinedOutput()
+		text, _ := os.ReadFile(conf)
+		return string(out), string(text)
+	}
+	_ = os.WriteFile(conf, []byte(before), 0o600)
+	want := "# pool 2.debian.pool.ntp.org iburst\nmakestep 1 3\n# server-panel: next line\nserver ntp.aliyun.com iburst\n# server-panel: next line\nserver 192.168.1.1 iburst\n"
+	for round := 0; round < 2; round++ {
+		if out, text := run("0"); !strings.Contains(out, "__DONE__") || text != want {
+			t.Fatalf("round %d: %s\n%s", round, out, text)
+		}
+	}
+	_ = os.WriteFile(conf, []byte(before), 0o600)
+	if out, text := run("1"); !strings.Contains(out, "__FAILED__") || text != before {
+		t.Fatalf("not rolled back: %s\n%s", out, text)
+	}
+}

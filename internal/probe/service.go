@@ -447,7 +447,7 @@ func (s *Service) Save(ctx context.Context, check Check) (Check, error) {
 		if previous.Spec.Kind != check.Spec.Kind || previous.Spec.Target != check.Spec.Target {
 			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince, check.SkipRuns, check.AvailNotice = "unknown", 0, 0, "", nil, 0, ""
 			// The outages were of the old target: they end with it.
-			for _, kind := range []string{"down", "slow", "cert", "availability"} {
+			for _, kind := range []string{"down", "slow", "cert", "availability", "schedule"} {
 				s.endOutage(ctx, previous, kind, now)
 			}
 		}
@@ -470,10 +470,18 @@ func (s *Service) pause(ctx context.Context, check *Check, now time.Time) error 
 }
 
 func (s *Service) Delete(ctx context.Context, id string) error {
-	if _, err := s.Store.Check(ctx, id); err != nil {
+	check, err := s.Store.Check(ctx, id)
+	if err != nil {
 		return err
 	}
-	return s.Store.DeleteCheck(ctx, id)
+	if err := s.Store.DeleteCheck(ctx, id); err != nil {
+		return err
+	}
+	// Nothing else would ever close its alerts.
+	for _, condition := range []string{"down", "slow", "cert", "availability", "schedule"} {
+		s.endOutage(ctx, check, condition, s.now())
+	}
+	return nil
 }
 
 // Detail is one check with its series and incidents.

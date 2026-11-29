@@ -45,7 +45,12 @@ func TestGuardPollSkipsRemovedHostsAndBacksOffWhenSudoIsRefused(t *testing.T) {
 	if _, err := service.guard(ctx, "web02", "status", time.Second); !errors.Is(err, ErrNoRoot) {
 		t.Fatalf("sudo refusal reported as %v", err)
 	}
-	before := calls["web02"]
+	before, web01 := calls["web02"], calls["web01"]
+	poll()
+	if calls["web01"] != web01 {
+		t.Fatalf("polled twice within a minute: %v", calls)
+	}
+	service.state().lastGuard = time.Time{}
 	poll()
 	if calls["web02"] != before {
 		t.Fatalf("host with refused sudo polled again within the back-off: %v", calls)

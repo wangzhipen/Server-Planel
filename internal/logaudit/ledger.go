@@ -587,6 +587,11 @@ func (s *Service) RecordPanel(ctx context.Context, hostID string, events []Event
 // changes nobody asked for), or someone outside the panel.
 func Attribute(event Event, dispatches []Dispatch, sessions []TerminalSession) Attribution {
 	item := Attribution{EventID: event.ID, Kind: AttrOutside}
+	if event.Kind == KindContainerExec && event.Fields["repeated"] != "" {
+		// A command a container runs over and over (a health check).
+		item.Kind = AttrSystem
+		return item
+	}
 	if event.Origin == "" {
 		var best *Dispatch
 		for index := range dispatches {

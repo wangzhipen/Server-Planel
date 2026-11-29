@@ -279,9 +279,12 @@ func (s *Service) SetNTP(ctx context.Context, user hosts.User, hostID string, ch
 	if change.Enabled {
 		enabled = "yes"
 	}
+	// chrony refuses a comment after a directive and then does not start, so
+	// the mark of the panel's servers is a line of its own.
 	script := fmt.Sprintf(`servers="%s"
 enabled=%s
 svc=""
+conf=""
 for s in chronyd chrony systemd-timesyncd ntpd ntp ntpsec; do
   if systemctl cat "$s.service" >/dev/null 2>&1; then svc=$s; break; fi
 done
@@ -295,8 +298,9 @@ if [ -n "$servers" ]; then
       conf=/etc/chrony.conf
       [ -f "$conf" ] || conf=/etc/chrony/chrony.conf
       cp -p "$conf" "$conf.sp-bak"
-      sed -i -e '/# server-panel$/d' -e 's/^\(server\|pool\)\([[:space:]]\)/# \1\2/' "$conf"
-      for s in $servers; do printf 'server %%s iburst # server-panel\n' "$s" >> "$conf"; done
+      sed -i -e '/^# server-panel: /{N;d;}' -e '/# server-panel$/d' -e 's/^\(server\|pool\)\([[:space:]]\)/# \1\2/' "$conf"
+      [ -z "$(tail -c 1 "$conf")" ] || echo >> "$conf"
+      for s in $servers; do printf '# server-panel: next line\nserver %%s iburst\n' "$s" >> "$conf"; done
       echo "__BACKUP__ $conf.sp-bak"
       ;;
     systemd-timesyncd)
@@ -307,8 +311,9 @@ if [ -n "$servers" ]; then
       conf=/etc/ntp.conf
       [ -f "$conf" ] || conf=/etc/ntpsec/ntp.conf
       cp -p "$conf" "$conf.sp-bak"
-      sed -i -e '/# server-panel$/d' -e 's/^\(server\|pool\)\([[:space:]]\)/# \1\2/' "$conf"
-      for s in $servers; do printf 'server %%s iburst # server-panel\n' "$s" >> "$conf"; done
+      sed -i -e '/^# server-panel: /{N;d;}' -e '/# server-panel$/d' -e 's/^\(server\|pool\)\([[:space:]]\)/# \1\2/' "$conf"
+      [ -z "$(tail -c 1 "$conf")" ] || echo >> "$conf"
+      for s in $servers; do printf '# server-panel: next line\nserver %%s iburst\n' "$s" >> "$conf"; done
       echo "__BACKUP__ $conf.sp-bak"
       ;;
   esac
@@ -316,7 +321,17 @@ fi
 if [ "$enabled" = yes ]; then
   [ "$svc" = systemd-timesyncd ] && command -v timedatectl >/dev/null 2>&1 && timedatectl set-ntp true 2>/dev/null
   systemctl enable "$svc" >/dev/null 2>&1
-  systemctl restart "$svc" || { echo "__FAILED__ $svc 没能启动：$(systemctl is-failed "$svc" 2>&1)"; exit 0; }
+  ok=no
+  if systemctl restart "$svc"; then sleep 1; systemctl is-active --quiet "$svc" && ok=yes; fi
+  if [ "$ok" = no ]; then
+    why=$(systemctl is-failed "$svc" 2>&1)
+    if [ -n "$conf" ]; then
+      cp -p "$conf.sp-bak" "$conf"
+      systemctl restart "$svc" 2>/dev/null
+      why="$why，已恢复原来的配置"
+    fi
+    echo "__FAILED__ $svc 没能启动：$why"; exit 0
+  fi
 else
   command -v timedatectl >/dev/null 2>&1 && timedatectl set-ntp false 2>/dev/null
   systemctl disable --now "$svc" >/dev/null 2>&1

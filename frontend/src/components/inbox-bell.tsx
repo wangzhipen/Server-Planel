@@ -77,7 +77,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
   const approvals = useV8Query<number>(
     (signal) => v8Api.call<{ approvals?: Array<{ status?: string }> }>("GET", "/api/v8/mcp/approvals", undefined, { signal }).then((response) => (response.approvals || []).filter((item) => item.status === "pending").length).catch(() => 0),
     [],
-    { passSignal: true, refresh: tick, dedupKey: "inbox-mcp-approvals", retry: 0, enabled: settled || open },
+    { passSignal: true, refresh: tick, dedupKey: "inbox-mcp-approvals", retry: 0, enabled: (settled || open) && session.data?.user?.role === "admin" },
   );
   const waitingApprovals = approvals.data || 0;
   const waiting = useV8Query<WaitingAction[]>((signal) => loadWaiting(signal).catch(() => []), [], { passSignal: true, refresh: tick, dedupKey: "inbox-ai-waiting", retry: 0, enabled: settled || open });

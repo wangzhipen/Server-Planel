@@ -79,6 +79,7 @@ type engineState struct {
 	tools    map[string]ToolStatus
 	lastBans time.Time
 	// host guard
+	lastGuard    time.Time
 	lastLogins   time.Time
 	lastWebBlock time.Time
 	lastDaily    map[string]string // host -> date of last automatic run

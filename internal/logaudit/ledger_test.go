@@ -205,6 +205,19 @@ func TestAttributeSaysWhoAHostEventWasBy(t *testing.T) {
 	}
 }
 
+func TestRepeatedContainerCommandIsTheSystems(t *testing.T) {
+	now := time.Now()
+	event := Event{ID: "e", Kind: KindContainerExec, At: now, Fields: map[string]string{"repeated": "359"}}
+	dispatch := []Dispatch{{CommandID: "c", UserID: "admin", SentAt: now.Add(-time.Second)}}
+	if got := Attribute(event, dispatch, nil); got.Kind != AttrSystem {
+		t.Fatalf("%+v", got)
+	}
+	event.Fields = nil
+	if got := Attribute(event, dispatch, nil); got.Kind != AttrPanel {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestIngestStoresAttributionAndFindsByTraceAndUser(t *testing.T) {
 	h := newLedgerHarness(t)
 	h.panelSends("c5", "exec root: useradd backup")

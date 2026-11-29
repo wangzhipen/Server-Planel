@@ -1,5 +1,17 @@
 [
   {
+    "release": 462,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"修复：在面板设置时间服务器后 chrony 无法启动；现在服务没能起来会自动恢复原配置","en":"Fixed: chrony did not start after setting time servers in the panel; a service that does not come back now gets its configuration back"},
+      {"area":"panel","zh":"修复：关键文件监控偶尔误报「被删除」；监控日志改为每分钟读取一次","en":"Fixed: key file watch sometimes reported files as removed when they were not; its log is now read once a minute"},
+      {"area":"panel","zh":"告警中心：一次性的警告 3 天没有再发生会自动关闭（严重的保留），已删除或暂停的拨测不再留下未恢复的告警","en":"Alert center: one-off warnings close after three days without a repeat (critical ones stay), and deleted or paused probes leave no open alerts"},
+      {"area":"panel","zh":"修复：面板服务器的 ping 拨测被错误地交给了地址为 127.0.0.2 的主机执行","en":"Fixed: the panel server's ping probes were run by a host whose address is 127.0.0.2"},
+      {"area":"panel","zh":"系统日志不再记录每次 Agent 心跳，旧的心跳记录会自动清理；容器健康检查不再归到面板用户名下","en":"The system log no longer records every Agent beat and old ones are removed; container health checks are no longer attributed to panel users"},
+      {"area":"panel","zh":"主机的 Agent 不支持某项操作时给出明确原因；非管理员不再请求外部 AI 审批列表","en":"A clear reason when a host's Agent does not support an operation; non-admins no longer request the external AI approvals"}
+    ]
+  },
+  {
     "release": 461,
     "date": "2026-11-29",
     "items": [

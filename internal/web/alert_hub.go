@@ -23,6 +23,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 )
@@ -76,7 +77,7 @@ func newAlertHub(services Services) *alerthub.Hub {
 	}
 	if services.Database != nil {
 		hub.Start(context.Background())
-		go reconcileAlertHub(hub, services.Alerts, services.K8s, services.Security, knownHosts(services.Hosts))
+		go reconcileAlertHub(hub, services.Alerts, services.K8s, services.Security, services.Probe, knownHosts(services.Hosts))
 		go reportRolledBackUpgrade(context.Background(), hub, os.Getenv("PANEL_DATA_DIR"))
 		go watchPanelBackups(hub, panelBackupStore())
 	}
@@ -88,17 +89,17 @@ func newAlertHub(services Services) *alerthub.Hub {
 // engine no longer has firing, cluster alerts the K8s module has resolved
 // and clock alerts of hosts back in sync. It first runs once the engine has
 // evaluated after start-up, then every hour.
-func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service, hostIDs func() (map[string]bool, error)) {
+func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service, probes *probe.Service, hostIDs func() (map[string]bool, error)) {
 	time.Sleep(3 * time.Minute)
 	for {
-		reconcileAlertHubOnce(hub, service, clusters, securityCenter)
+		reconcileAlertHubOnce(hub, service, clusters, securityCenter, probes)
 		refreshMonitorAlerts(hub, service)
 		closeDeletedHostAlerts(hub, hostIDs)
 		time.Sleep(time.Hour)
 	}
 }
 
-func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service) {
+func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service, probes *probe.Service) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	snapshot := time.Now()
@@ -133,10 +134,40 @@ func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters 
 			checks["security"] = firing
 		}
 	}
+	if probes != nil && probes.Store != nil {
+		// A probe that was deleted or paused will never report a recovery.
+		if list, err := probes.Store.Checks(ctx); err != nil {
+			log.Printf("alert hub reconcile: %v", err)
+		} else {
+			checks["probe"] = probeAlertFiring(list)
+		}
+	}
+	if closed, err := hub.CloseQuiet(ctx, snapshot.Add(-oneOffQuiet), "audit", "site"); err != nil {
+		log.Printf("alert hub reconcile: %v", err)
+	} else if closed > 0 {
+		log.Printf("alert hub reconcile: closed %d one-off alerts that did not repeat", closed)
+	}
 	if resolved, err := hub.Reconcile(ctx, snapshot, checks); err != nil {
 		log.Printf("alert hub reconcile: %v", err)
 	} else if resolved > 0 {
 		log.Printf("alert hub reconcile: closed %d stale alerts", resolved)
+	}
+}
+
+// oneOffQuiet is how long a one-off event (a web attack, a site notice) stays
+// open in the alert center without happening again.
+const oneOffQuiet = 3 * 24 * time.Hour
+
+// probeAlertFiring tells which probe alerts ("<check id>:<condition>") belong
+// to a probe that still runs.
+func probeAlertFiring(list []probe.Check) func(string) bool {
+	running := map[string]bool{}
+	for _, check := range list {
+		running[check.ID] = check.Enabled
+	}
+	return func(key string) bool {
+		id, _, found := strings.Cut(key, ":")
+		return !found || running[id]
 	}
 }
 

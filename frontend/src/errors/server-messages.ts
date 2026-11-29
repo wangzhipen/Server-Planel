@@ -4,6 +4,7 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["这台主机的 Agent 不支持这项操作（版本较旧，或操作系统不适用）", "This host's Agent does not support this operation (older version, or not applicable to its system)"],
   ["该主机已经通过 Agent 连接", "This host is already connected through the Agent"],
   ["Windows 主机请在主机上用管理员 PowerShell 运行安装命令", "For a Windows host, run the install command in an administrator PowerShell on the host"],
   ["主机已停用", "The host is disabled"],

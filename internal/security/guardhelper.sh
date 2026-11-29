@@ -125,13 +125,18 @@ snapshot() {
   done
 }
 changed() {
+  # The path unit and the timer both get here, also at the same moment.
+  if command -v flock >/dev/null 2>&1; then exec 9>"$D/guard.watch.lock"; flock -w 60 9 || return 0; fi
   [ -f "$STATE" ] || { snapshot > "$STATE"; exit 0; }
-  snapshot > "$STATE.new"
+  fresh=$STATE.new.$$
+  snapshot > "$fresh"
   awk -F'\t' 'NR==FNR {old[$2]=$1; next} {seen[$2]=1; if (!($2 in old)) print "added\t"$2; else if (old[$2]!=$1) print "changed\t"$2}
-    END {for (f in old) if (!(f in seen)) print "removed\t"f}' "$STATE" "$STATE.new" | while IFS="$(printf '\t')" read -r kind f; do
+    END {for (f in old) if (!(f in seen)) print "removed\t"f}' "$STATE" "$fresh" | while IFS="$(printf '\t')" read -r kind f; do
+    # Only a file that is gone was removed: an incomplete snapshot is not proof.
+    [ "$kind" = removed ] && [ -e "$f" ] && continue
     log "file	$kind	$f"
   done
-  mv -f "$STATE.new" "$STATE"
+  mv -f "$fresh" "$STATE"
 }
 watch_on() {
   command -v systemctl >/dev/null 2>&1 && [ -d $U ] || fail "systemd is required for real-time watching"
