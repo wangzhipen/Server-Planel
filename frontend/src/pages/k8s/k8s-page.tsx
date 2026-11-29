@@ -21,10 +21,11 @@ import { errorMessage, responseError } from "@/errors";
 import { invalidateAsyncCache } from "@/hooks/use-v8-query";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
+import { formatTimestamp } from "@/lib/formatters";
 import { clusterProblem } from "@/pages/k8s/cluster-problem";
 import { cn } from "@/lib/utils";
 import { useK8sClusters, useSession } from "./k8s-data";
-import { CATEGORIES, age, clusterStatus, type K8sCluster } from "./k8s-format";
+import { CATEGORIES, clusterStatus, type K8sCluster } from "./k8s-format";
 import { K8sBackups } from "./k8s-backups";
 import { HelmApps } from "./k8s-helm";
 import { K8sMonitoring } from "./k8s-monitoring";
@@ -133,7 +134,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
                 {cluster.message && cluster.status !== "online" && <ClusterProblemText message={cluster.message} className="line-clamp-2 text-xs text-destructive" />}
                 {cluster.status === "online" && <ClusterGlance cluster={cluster} />}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">{cluster.checkedAt ? localize("{age} 前检查", "checked {age} ago", { age: age(cluster.checkedAt) }) : ""}</span>
+                  <span className="text-xs text-muted-foreground">{cluster.checkedAt ? t("k8sGlance.checked", { time: formatTimestamp(cluster.checkedAt) }) : ""}</span>
                   <div className="flex gap-1.5">
                     {admin && <Button size="sm" variant="ghost" aria-label={localize("集群设置", "Cluster settings")} onClick={() => setEditing(cluster)}><Settings2 className="h-4 w-4" /></Button>}
                     <Button size="sm" variant="outline" onClick={() => onNavigate(target(cluster.id))}>{localize("进入", "Open")}</Button>

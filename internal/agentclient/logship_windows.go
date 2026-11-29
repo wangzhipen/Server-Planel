@@ -17,7 +17,7 @@ func hideLogCommandWindow(command *exec.Cmd) {
 func logCollectors() []logship.Collector {
 	collectors := []logship.Collector{&logship.WinEventCollector{Run: runLogCommand}}
 	if locateDocker() != "" {
-		collectors = append(collectors, &logship.DockerCollector{Fetch: dockerEvents})
+		collectors = append(collectors, &logship.DockerCollector{Fetch: dockerEvents, Repeats: execRepeats})
 	}
 	return collectors
 }

@@ -231,6 +231,35 @@ func TestDockerCollectorSkipsWhatItHasSeen(t *testing.T) {
 	}
 }
 
+func TestRepeatedContainerCommandsAreFolded(t *testing.T) {
+	repeats := &ExecRepeats{}
+	start := time.Unix(1763380800, 0)
+	run := func(at time.Duration, command string) (DockerRecord, bool) {
+		record := DockerRecord{TimeNano: start.Add(at).UnixNano(), Wanted: true}
+		record.Event = ev(KindContainerExec, "", "", "db", success, "docker exec into db: "+command, map[string]string{"id": "abc", "command": command})
+		return record, repeats.keep(&record)
+	}
+	kept := 0
+	var last DockerRecord
+	for at := time.Duration(0); at < 3*time.Hour; at += 10 * time.Second {
+		if record, ok := run(at, "/bin/sh -c pg_isready"); ok {
+			kept++
+			last = record
+		}
+	}
+	if kept != 5 || last.Event.Fields["repeated"] != "359" {
+		t.Fatalf("kept %d, last %+v", kept, last.Event)
+	}
+	for index := 0; index < 10; index++ {
+		if _, ok := run(time.Duration(index)*time.Second, "bash"); !ok {
+			t.Fatal("a shell must always be reported")
+		}
+	}
+	if _, ok := run(0, "rm -rf /data"); !ok {
+		t.Fatal("another command must be reported")
+	}
+}
+
 func TestShipperReportsWhatStaysBufferedAfterTheBatch(t *testing.T) {
 	panel := &fakePanel{}
 	collector := &fakeCollector{name: "journald", events: []protocol.LogEvent{sshLogin("a")}}

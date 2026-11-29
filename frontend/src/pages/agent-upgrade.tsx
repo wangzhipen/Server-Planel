@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpCircle, CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useTaskPolling } from "@/hooks/use-task-polling";
+import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n, listSep } from "@/i18n";
 import "@/i18n/pages/inspection-fixes";
@@ -131,6 +132,8 @@ export function friendlyVersion(version?: string) {
   return match ? match[1] : text || "—";
 }
 
+const FINISHED_TASKS = ["task.completed", "task.failed", "task.cancelled"];
+
 /** Fleet view on the hosts page: Agent versions against the panel version. */
 export function AgentUpgradePanel() {
   const { t, tx } = useI18n();
@@ -157,6 +160,15 @@ export function AgentUpgradePanel() {
       if (["success", "failed", "cancelled", "interrupted"].includes(String(response?.task?.status))) finish();
     },
   });
+  // Upgrades started elsewhere, or before this page was loaded, end without a
+  // task followed here; so does one that ends while the page is in the background.
+  useTaskPolling({ enabled: !following, intervalMs: 30_000, eventTypes: FINISHED_TASKS, onPoll: () => versions.reload() });
+  const visible = useWorkbenchVisible();
+  const wasVisible = useRef(visible);
+  useEffect(() => {
+    if (visible && !wasVisible.current) versions.reload();
+    wasVisible.current = visible;
+  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!release || !agentRows.length) return null;
   const running = following || agentRows.some((row) => row.job);
   const latest = release.version;

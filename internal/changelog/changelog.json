@@ -1,5 +1,14 @@
 [
   {
+    "release": 461,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"agent","zh":"容器健康检查这类反复执行的命令合并上报，不再占满审计时间线；进入 shell 仍逐条记录","en":"Commands that keep running in a container, such as health checks, are folded instead of filling the audit timeline; shells are still recorded one by one"},
+      {"area":"panel","zh":"操作审计不再把拨测引擎的后台命令算作人的操作和失败；总览的网站可用率不再计入线路 ping","en":"The audit no longer counts probe commands as people's operations and failures; the overview's site availability leaves out line pings"},
+      {"area":"panel","zh":"修复：更新客户端后主机页的 Agent 升级提示可能过时；监控页的最后采样时间显示不全","en":"Fixed: the Agent notice on the Hosts page could be out of date after a client update; last sample times were cut off in monitoring"}
+    ]
+  },
+  {
     "release": 460,
     "date": "2026-11-29",
     "items": [

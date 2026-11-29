@@ -125,6 +125,9 @@ type DockerFetch func(ctx context.Context, since, until int64) (string, error)
 // DockerCollector reads container, volume and image events.
 type DockerCollector struct {
 	Fetch DockerFetch
+	// Repeats, when set, keeps commands that run in a container again and
+	// again (health checks) from filling the log.
+	Repeats *ExecRepeats
 }
 
 func (c *DockerCollector) Source() string { return "docker" }
@@ -152,7 +155,7 @@ func (c *DockerCollector) Collect(ctx context.Context, cursor string, now time.T
 		if record.TimeNano > newest {
 			newest = record.TimeNano
 		}
-		if record.Wanted {
+		if record.Wanted && c.Repeats.keep(&record) {
 			events = append(events, record.Event)
 		}
 	}

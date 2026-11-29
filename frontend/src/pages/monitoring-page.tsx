@@ -160,7 +160,7 @@ function GlobalMonitoringPage() {
         { key: "cpu", header: "CPU", width: 140, value: (host: JsonRecord) => metricValue(host, "cpu"), cell: (host: JsonRecord) => meter(record(record(host.metrics).cpu).value) },
         { key: "memory", header: tx("内存", "Memory"), width: 140, value: (host: JsonRecord) => metricValue(host, "memory"), cell: (host: JsonRecord) => meter(record(record(host.metrics).memory).value) },
         { key: "disk", header: tx("磁盘", "Disk"), width: 140, value: (host: JsonRecord) => metricValue(host, "disk"), cell: (host: JsonRecord) => meter(record(record(host.metrics).disk).value) },
-        { key: "lastSampleAt", header: tx("最后采样", "Last sample"), width: 170, value: (host: JsonRecord) => String(host.lastSampleAt || ""), cell: (host: JsonRecord) => formatTimestamp(host.lastSampleAt) },
+        { key: "lastSampleAt", header: tx("最后采样", "Last sample"), width: 230, value: (host: JsonRecord) => String(host.lastSampleAt || ""), cell: (host: JsonRecord) => formatTimestamp(host.lastSampleAt) },
       ]}
       rows={hosts}
       rowKey={(host) => String(host.hostId || host.name)}

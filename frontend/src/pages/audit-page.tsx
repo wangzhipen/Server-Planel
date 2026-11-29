@@ -172,7 +172,7 @@ export function ProductAuditPage() {
     }
     return out;
   }, [events]);
-  const actor = (event: AuditEvent) => event.username || userNames.get(event.userId) || (event.userId && !event.userId.includes(":") && !/^(agent|alert-engine|security-engine|system)/.test(event.userId) ? event.userId : event.userId ? tx("系统", "System") : tx("系统", "System"));
+  const actor = (event: AuditEvent) => event.username || userNames.get(event.userId) || (event.userId && !event.userId.includes(":") && !/^(agent|alert-engine|security-engine|probe-engine|system)/.test(event.userId) ? event.userId : event.userId ? tx("系统", "System") : tx("系统", "System"));
   const field = "h-9 w-auto max-w-[12rem]";
   const exportCsv = async () => {
     setExporting(true);

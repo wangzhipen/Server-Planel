@@ -24,6 +24,7 @@ func TestAuditFiltersHideNoiseAndMatchCategoryTimeAndText(t *testing.T) {
 		{ID: "2", UserID: "alice", Username: "alice", Action: "service.restart", Target: "nginx", Outcome: "success", CreatedAt: now},
 		{ID: "3", UserID: "bob", Username: "bob", Action: "auth.login", Outcome: "success", CreatedAt: now},
 		{ID: "4", UserID: "bob", Username: "bob", Action: "website.settings.save", Target: "example.com", Outcome: "failed", CreatedAt: now.Add(-48 * time.Hour)},
+		{ID: "5", UserID: "probe-engine", Action: "host_operation.exec.powershell", Outcome: "failed", CreatedAt: now.Add(-72 * time.Hour)},
 	} {
 		if err := service.Record(context.Background(), event); err != nil {
 			t.Fatal(err)
@@ -43,7 +44,7 @@ func TestAuditFiltersHideNoiseAndMatchCategoryTimeAndText(t *testing.T) {
 	if got := ids(Filter{}); len(got) != 3 {
 		t.Fatalf("noise should be hidden: %v", got)
 	}
-	if got := ids(Filter{IncludeSystem: true}); len(got) != 4 {
+	if got := ids(Filter{IncludeSystem: true}); len(got) != 5 {
 		t.Fatalf("system view: %v", got)
 	}
 	if got := ids(Filter{Category: "account"}); len(got) != 1 || got[0] != "3" {

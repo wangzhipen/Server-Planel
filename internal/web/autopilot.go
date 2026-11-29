@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"log"
 	"time"
 
@@ -181,7 +182,8 @@ func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
 			var day, week float64
 			for _, check := range checks {
 				// A check with no answers yet reports a negative availability.
-				if !check.Enabled || check.Availability7d < 0 || check.Availability24h < 0 {
+				// Pings test the line to a host, not a site.
+				if !check.Enabled || check.Spec.Kind == probe.KindPing || check.Availability7d < 0 || check.Availability24h < 0 {
 					continue
 				}
 				out.Checks++

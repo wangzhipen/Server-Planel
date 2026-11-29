@@ -45,6 +45,9 @@ func runLogCommand(ctx context.Context, name string, args ...string) (string, er
 	return output.String(), err
 }
 
+// execRepeats outlives the collectors, which are rebuilt every cycle.
+var execRepeats = &logship.ExecRepeats{}
+
 // dockerEvents reads Docker events through the same path as the panel's
 // Docker requests (the restricted broker on Linux).
 func dockerEvents(ctx context.Context, since, until int64) (string, error) {

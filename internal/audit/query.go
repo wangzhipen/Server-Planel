@@ -160,6 +160,9 @@ func (filter Filter) conditions(timeArg func(time.Time) any) (string, []any) {
 		for _, action := range systemNoise {
 			args = append(args, action)
 		}
+		// Engines run probes and upgrades on Windows hosts as PowerShell
+		// commands every few minutes; on Linux hosts those are not recorded.
+		clause.WriteString(" AND NOT (action='host_operation.exec.powershell' AND COALESCE(user_id,'') IN ('probe-engine','agent-upgrade'))")
 	}
 	if query := strings.ToLower(strings.TrimSpace(filter.Query)); query != "" {
 		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(query) + "%"
