@@ -458,7 +458,9 @@ export function DatabaseManagementPage({
                 </>
               ) : (
                 <>
-                  <Button onClick={() => setPending({ kind: "createUser" })} disabled={acting}><Plus className="h-4 w-4" />{tx("创建用户", "Create user")}</Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button onClick={() => setPending({ kind: "createUser" })} disabled={acting}><Plus className="h-4 w-4" />{tx("创建用户", "Create user")}</Button>
+                  </div>
                   <DataTable
                     id={`database-users-${engine}`}
                     rows={userRows}

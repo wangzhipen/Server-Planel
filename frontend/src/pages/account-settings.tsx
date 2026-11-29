@@ -18,6 +18,7 @@ import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Field } from "@/components/ui/field";
+import { auditActionName, outcomeLabel } from "@/pages/audit-describe";
 import { EmailCard } from "@/pages/account-email-card";
 import { RecoveryCodesSection, RecoveryCodesShow } from "@/pages/recovery-codes";
 import { PasskeysCard } from "@/pages/passkeys";
@@ -256,9 +257,9 @@ export function SessionsTable({ sessions, onRevoke, busy }: { sessions: SessionI
       columns={[
         { key: "device", header: tx("设备", "Device"), required: true, width: 220, value: (session) => describeAgent(session.userAgent), cell: (session) => <span title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{tx("当前", "This device")}</Badge>}</span> },
         { key: "address", header: tx("地址", "Address"), width: 130, value: (session) => session.clientIp || "", cell: (session) => <span className="font-mono text-xs">{session.clientIp || "—"}</span> },
-        { key: "createdAt", header: tx("登录时间", "Signed in"), width: 160, value: (session) => session.createdAt, cell: (session) => formatDateTime(session.createdAt) },
-        { key: "lastSeenAt", header: tx("最近活动", "Last active"), width: 160, value: (session) => session.lastSeenAt || "", cell: (session) => session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—" },
-        { key: "expiresAt", header: tx("到期", "Expires"), width: 160, value: (session) => session.expiresAt, cell: (session) => formatDateTime(session.expiresAt) },
+        { key: "createdAt", header: tx("登录时间", "Signed in"), width: 200, value: (session) => session.createdAt, cell: (session) => formatDateTime(session.createdAt) },
+        { key: "lastSeenAt", header: tx("最近活动", "Last active"), width: 200, value: (session) => session.lastSeenAt || "", cell: (session) => session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—" },
+        { key: "expiresAt", header: tx("到期", "Expires"), width: 200, value: (session) => session.expiresAt, cell: (session) => formatDateTime(session.expiresAt) },
         { key: "actions", header: "", required: true, align: "right", width: 110, cell: (session) => !session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{tx("退出", "Sign out")}</Button> },
       ]}
     />
@@ -343,9 +344,9 @@ function OwnLoginsCard() {
           searchable={events.length > 8}
           emptyTitle={t("usersExtra.ownLoginsEmpty")}
           columns={[
-            { key: "at", header: t("usersExtra.colTime"), width: 160, value: (event) => event.at, cell: (event) => <span className="text-xs">{formatDateTime(event.at)}</span> },
-            { key: "action", header: t("usersExtra.colEvent"), required: true, value: (event) => event.action, cell: (event) => <span className="text-xs">{event.action}</span> },
-            { key: "outcome", header: t("usersExtra.colResult"), width: 110, value: (event) => event.outcome, cell: (event) => <Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome}</Badge> },
+            { key: "at", header: t("usersExtra.colTime"), width: 220, value: (event) => event.at, cell: (event) => <span className="text-xs">{formatDateTime(event.at)}</span> },
+            { key: "action", header: t("usersExtra.colEvent"), required: true, value: (event) => event.action, cell: (event) => <span className="text-xs" title={event.action}>{auditActionName(event.action)}</span> },
+            { key: "outcome", header: t("usersExtra.colResult"), width: 110, value: (event) => event.outcome, cell: (event) => <Badge variant={event.outcome === "success" ? "success" : "danger"}>{outcomeLabel(event.outcome)}</Badge> },
             { key: "from", header: t("usersExtra.colFrom"), width: 140, value: (event) => event.clientIp || "", cell: (event) => <span className="font-mono text-xs">{event.clientIp || "—"}</span> },
           ]}
         />

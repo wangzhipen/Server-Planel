@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -345,6 +346,34 @@ type rawLedger struct {
 	entry cmdledger.Entry
 }
 
+// Agents up to r458 redact an entry's text again after signing it, which added
+// a "]" to a placeholder each time.
+var redactedTwice = regexp.MustCompile(`\[REDACTED\]+`)
+
+// follows reports whether an entry continues the chain. Where only the text
+// differs, and only by such a second redaction, the entry is checked with the
+// text the panel sent: the signature still has to match it.
+func (s *Service) follows(ctx context.Context, key []byte, hostID, prev string, prevSeq int64, entry cmdledger.Entry) bool {
+	if cmdledger.Verify(key, prev, prevSeq, []cmdledger.Entry{entry}) == -1 {
+		return true
+	}
+	if !strings.Contains(entry.Summary, audit.Placeholder) {
+		return false
+	}
+	dispatch, ok, err := s.Store.DispatchByID(ctx, entry.CommandID)
+	if err != nil || !ok || dispatch.HostID != hostID {
+		return false
+	}
+	plain := func(text string) string {
+		return redactedTwice.ReplaceAllString(audit.Redact(text), audit.Placeholder)
+	}
+	if plain(dispatch.Summary) != plain(entry.Summary) {
+		return false
+	}
+	entry.Summary = dispatch.Summary
+	return cmdledger.Verify(key, prev, prevSeq, []cmdledger.Entry{entry}) == -1
+}
+
 // reconcile checks newly stored ledger entries against the Agent's chain and
 // the panel's dispatches, and writes what it finds into the host's chain.
 func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, raws []rawLedger) []Event {
@@ -375,7 +404,7 @@ func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, 
 		switch {
 		case entry.Seq == 1 && entry.Prev == "" && state.LastSeq > 0:
 			note(LedgerRestarted, SeverityNotice, "Agent 的命令台账重新开始（重装或数据目录丢失），之前的台账记录仍在面板上。 The Agent's command ledger started over (reinstalled or its data folder lost); earlier entries remain on the panel.", map[string]string{"previousSeq": itoa(state.LastSeq)})
-		case key != nil && cmdledger.Verify(key, state.LastHash, state.LastSeq, []cmdledger.Entry{entry}) != -1:
+		case key != nil && !s.follows(ctx, key, hostID, state.LastHash, state.LastSeq, entry):
 			note(LedgerChain, SeverityCritical, "Agent 的命令台账接不上：第 "+itoa(entry.Seq)+" 条与前一条不连贯或签名不对，台账可能在主机上被改过。 The Agent's command ledger does not follow on at entry "+itoa(entry.Seq)+": it was not chained or not signed as expected, so the ledger may have been altered on the host.", map[string]string{"ledgerSeq": itoa(entry.Seq), "expectedSeq": itoa(state.LastSeq + 1)})
 		}
 		state.LastSeq, state.LastHash, changed = entry.Seq, entry.Hash, true

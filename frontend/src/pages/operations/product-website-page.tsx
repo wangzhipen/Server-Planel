@@ -175,9 +175,9 @@ export function ProductWebsitePage({
           {site.rateLimit ? <Badge variant="outline">{tx("限流 {n}/s", "Limit {n}/s", { n: site.rateLimit })}</Badge> : null}
           {site.k8s ? <Badge variant="outline" title={tx("由 K8s 模块发布：{ref}", "Published by the K8s module: {ref}", { ref: site.k8s.split(" ")[1] || "" })}>{tx("来自 K8s", "From K8s")}</Badge> : null}
         </span>;
-        const siteButtons = (site: ManagedSite) => <>
-          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? tx("这个站点由 K8s 模块管理，请在 K8s 的网络页修改", "Managed by the K8s module; change it on the K8s network page") : undefined}>{tx("编辑", "Edit")}</Button>
-          {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
+        const siteButtons = (site: ManagedSite, look: "ghost" | "outline" = "ghost") => <>
+          <Button size="sm" variant={look} onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? tx("这个站点由 K8s 模块管理，请在 K8s 的网络页修改", "Managed by the K8s module; change it on the K8s network page") : undefined}>{tx("编辑", "Edit")}</Button>
+          {state.hostId && !windowsHost ? <Button size="sm" variant={look} onClick={() => setSslSite(site)}>HTTPS</Button> : null}
         </>;
         // Everything else a site can do: the row's menu and the drawer's buttons.
         const siteActions = (site: ManagedSite) => ([
@@ -259,7 +259,7 @@ export function ProductWebsitePage({
                   status={<SiteCertBadge cert={certFor(site)} />}
                   subtitle={siteState(site)}
                   actions={<>
-                    {siteButtons(site)}
+                    {siteButtons(site, "outline")}
                     {siteActions(site).map((action) => <Button key={action.label} size="sm" variant="outline" className={action.destructive ? "text-destructive" : undefined} disabled={action.disabled} title={action.title} onClick={action.onSelect}>{action.label}</Button>)}
                   </>}
                 >

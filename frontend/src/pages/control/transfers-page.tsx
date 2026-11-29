@@ -7,6 +7,7 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useI18n } from "@/i18n";
+import { formatTimestamp } from "@/lib/formatters";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -328,10 +329,10 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
           />
         </CardContent>
       </Card>
-      <DetailDrawer open={Boolean(selectedId)} onClose={() => setSelectedId("")} title={t("core.transferDetails")} subtitle={<span className="font-mono text-xs">{selectedId}</span>} size="md">
+      <DetailDrawer open={Boolean(selectedId)} onClose={() => setSelectedId("")} title={t("core.transferDetails")} subtitle={<span className="font-mono text-xs">{selectedId}</span>}>
         {selectedId && (
           <QueryState loading={detail.loading} error={detail.error} onRetry={detail.reload} empty={!selectedTask} emptyTitle={t("core.taskNotFound")}>
-            {selectedTask && <TransferDetails task={selectedTask} />}
+            {selectedTask && <TransferDetails task={selectedTask} hostLabel={hostLabel} />}
           </QueryState>
         )}
       </DetailDrawer>
@@ -370,7 +371,7 @@ function transferPercent(item: Row) {
   return total > 0 ? Math.min(100, Math.round((done * 100) / total)) : undefined;
 }
 
-function TransferDetails({ task }: { task: Row }) {
+function TransferDetails({ task, hostLabel }: { task: Row; hostLabel: (id: string) => string }) {
   const { t } = useI18n();
   const total = Number(task.totalBytes || task.size || 0);
   const done = Number(task.transferredBytes || task.transferred || 0);
@@ -379,7 +380,7 @@ function TransferDetails({ task }: { task: Row }) {
   return (
     <div className="space-y-4 text-sm">
       <div className="grid gap-3 sm:grid-cols-2">
-        <Detail label={t("common.status")} value={value(task, "status")} />
+        <Detail label={t("common.status")} value={statusLabel(value(task, "status"), t)} />
         <Detail label={t("core.transferred")} value={formatBytes(done)} />
         <Detail
           label={t("core.totalSize")}
@@ -390,7 +391,7 @@ function TransferDetails({ task }: { task: Row }) {
           value={value(task, "speed", "speedBytesPerSecond")}
         />
         <Detail label={t("core.checksum")} value={value(task, "checksum")} />
-        <Detail label={t("core.updatedAt")} value={value(task, "updatedAt")} />
+        <Detail label={t("core.updatedAt")} value={formatTimestamp(value(task, "updatedAt"))} />
       </div>
       {progress !== undefined && (
         <div>
@@ -408,10 +409,10 @@ function TransferDetails({ task }: { task: Row }) {
       )}
       <div className="rounded-lg bg-muted/40 p-3 text-xs">
         <p>
-          {value(task, "sourceHostId")}：{value(task, "sourcePath")}
+          {hostLabel(value(task, "sourceHostId"))}：{value(task, "sourcePath")}
         </p>
         <p className="mt-1">
-          {value(task, "destinationHostId")}：{value(task, "destinationPath")}
+          {hostLabel(value(task, "destinationHostId"))}：{value(task, "destinationPath")}
         </p>
       </div>
     </div>

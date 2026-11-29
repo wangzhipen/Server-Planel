@@ -21,7 +21,7 @@ var (
 	authScheme = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`)
 	// key=value, key: value, "key":"value" where the key names a secret.
 	// The key may carry a prefix or suffix (db_password, X-Api-Key, tokenSecret).
-	keyValue = regexp.MustCompile(`(?i)("?[A-Za-z0-9_.-]*(?:password|passwd|pwd|token|secret|credential|api[_-]?key|access[_-]?key|private[_-]?key|authorization)[A-Za-z0-9_.-]*"?\s*[:=]\s*)("[^"]*"|'[^']*'|(?:(?:bearer|basic)\s+)?[^\s,;&}\]'"]+)`)
+	keyValue = regexp.MustCompile(`(?i)("?[A-Za-z0-9_.-]*(?:password|passwd|pwd|token|secret|credential|api[_-]?key|access[_-]?key|private[_-]?key|authorization)[A-Za-z0-9_.-]*"?\s*[:=]\s*)("[^"]*"|'[^']*'|(?:(?:bearer|basic)\s+)?\[REDACTED\]|(?:(?:bearer|basic)\s+)?[^\s,;&}\]'"]+)`)
 	// Provider keys such as "sk-…" and GitHub/GitLab tokens.
 	providerToken = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,})`)
 	// Userinfo in URLs: scheme://user:pass@host.
@@ -30,7 +30,8 @@ var (
 
 // Redact hides secret values in free text while keeping the rest readable,
 // so an event that mentions a secret ("Secret db-pass updated") is still
-// recorded instead of being dropped.
+// recorded instead of being dropped. Redacting its own output changes nothing:
+// the command ledger signs redacted text that is redacted again on its way.
 func Redact(value string) string {
 	if value == "" {
 		return value

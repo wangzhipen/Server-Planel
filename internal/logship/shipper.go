@@ -215,7 +215,11 @@ func (s *Shipper) add(name string, events []protocol.LogEvent, now time.Time) []
 		if event.Time == "" {
 			event.Time = now.UTC().Format(time.RFC3339Nano)
 		}
-		event.Message = audit.Redact(event.Message)
+		if event.Kind != KindAgentCommand {
+			// A ledger entry was redacted before it was signed: its text must
+			// arrive as signed.
+			event.Message = audit.Redact(event.Message)
+		}
 		event.Target = audit.Redact(event.Target)
 		for key, value := range event.Fields {
 			event.Fields[key] = audit.Redact(value)

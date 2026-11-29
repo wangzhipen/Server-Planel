@@ -3,6 +3,8 @@ import { definePageMessages } from "@/i18n";
 
 const zh = {
   title: "AI 运行",
+  showAll: "显示全部（{n}）",
+  showLatest: "只看最近的",
   description: "助手在后台做的工作：清单进度、正在做的一步、等你确认的操作和用量。暂停后可以从停下的地方继续；关掉浏览器也不会中断。",
   open: "打开会话",
   pause: "暂停",
@@ -34,6 +36,8 @@ const zh = {
 
 const en = {
   title: "AI runs",
+  showAll: "Show all ({n})",
+  showLatest: "Latest only",
   description: "Work the assistant does in the background: checklist progress, the step it is on, operations waiting for your confirmation and usage. A paused run continues where it stopped; closing the browser does not stop it.",
   open: "Open conversation",
   pause: "Pause",

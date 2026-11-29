@@ -26,6 +26,8 @@ import { isFailedStatus } from "@/lib/task-tray";
 import { taskDuration } from "@/pages/task-format";
 
 const LIMIT = 30;
+// The card sits above the task list: the latest few, the rest on request.
+const SHORT = 5;
 
 export type RunAction = "pause" | "resume" | "cancel";
 
@@ -112,7 +114,9 @@ export function AIRunsCard({ hostName }: { hostName: (id?: string) => string | u
   const [open, setOpen] = useState("");
   const runs = useV8Query("ai-run-history", () => v8Api.call<unknown>("GET", `/api/v8/ai/run-history?limit=${LIMIT}`).then(parseRuns), []);
   const { act, busy, confirmDialog } = useAIRunAction(runs.reload);
+  const [all, setAll] = useState(false);
   const list = runs.data || [];
+  const shown = all ? list : list.filter((run, index) => index < SHORT || ["running", "waiting", "paused", "attention"].includes(String(run.status).toLowerCase()));
   if (!list.length) return null;
   const now = Date.now();
   return (
@@ -123,7 +127,7 @@ export function AIRunsCard({ hostName }: { hostName: (id?: string) => string | u
         <CardDescription>{t("aiRuns.description")}</CardDescription>
       </CardHeader>
       <CardContent className="divide-y">
-        {list.map((run) => {
+        {shown.map((run) => {
           const state = runState(run, now);
           const actions = runActions(run);
           const checklist = runChecklist(run);
@@ -160,6 +164,9 @@ export function AIRunsCard({ hostName }: { hostName: (id?: string) => string | u
           );
         })}
         {list.length >= LIMIT && <p className="pt-2 text-xs text-muted-foreground">{t("aiRuns.more", { n: LIMIT })}</p>}
+        {(all || shown.length < list.length) && (
+          <div className="pt-2"><Button size="sm" variant="ghost" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("aiRuns.showLatest") : t("aiRuns.showAll", { n: list.length })}</Button></div>
+        )}
       </CardContent>
     </Card>
   );

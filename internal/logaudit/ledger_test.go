@@ -3,6 +3,7 @@ package logaudit
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,6 +147,25 @@ func TestLedgerReportsMissingLateAndBrokenChains(t *testing.T) {
 	findings = h.ship()
 	if findings[0].Fields["reason"] != LedgerChain || findings[0].Severity != SeverityCritical {
 		t.Fatalf("altered ledger not found: %v", reasons(findings))
+	}
+}
+
+func TestLedgerAcceptsTextAnOldAgentRedactedTwice(t *testing.T) {
+	h := newLedgerHarness(t)
+	h.ship(protocol.LogEvent{Kind: KindAgentStart, Message: "started", Fields: map[string]string{"ledger": "1"}})
+	sent := "exec root: grep -e 'useradd|passwd:[REDACTED] for root' /var/log/auth.log"
+	h.panelSends("c5", sent)
+	h.agentRuns("c5", sent)
+	h.pending[0].Message = strings.Replace(sent, "[REDACTED]", "[REDACTED]]]", 1)
+	if findings := h.ship(); len(findings) != 0 {
+		t.Fatalf("a second redaction was reported as tampering: %v", reasons(findings))
+	}
+	// Any other edit around a placeholder is still found.
+	h.panelSends("c6", sent)
+	h.agentRuns("c6", sent)
+	h.pending[0].Message = strings.Replace(sent, "useradd", "userdel", 1)
+	if findings := h.ship(); len(findings) != 1 || findings[0].Fields["reason"] != LedgerChain {
+		t.Fatalf("altered text not found: %v", reasons(findings))
 	}
 }
 

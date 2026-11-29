@@ -14,12 +14,17 @@ func TestRedact(t *testing.T) {
 		{"db_password: s3cr3t", "db_password: " + Placeholder},
 		{"Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.x.y", "Authorization: " + Placeholder},
 		{"curl -H 'X-Api-Key: k123' https://a", "curl -H 'X-Api-Key: " + Placeholder + "' https://a"},
+		{"grep -e 'passwd:x|failed password for root'", "grep -e 'passwd:" + Placeholder + " password for root'"},
+		{"authorization: bearer " + Placeholder + " x", "authorization: bearer " + Placeholder + " x"},
 		{"pull https://bob:pa55@reg.example.com/x", "pull https://bob:" + Placeholder + "@reg.example.com/x"},
 		{"key sk-abcdefghijklmnopqrstuv used", "key " + Placeholder + " used"},
 	}
 	for _, c := range cases {
 		if got := Redact(c.in); got != c.want {
 			t.Errorf("Redact(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if again := Redact(c.want); again != c.want {
+			t.Errorf("redacted twice: %q became %q", c.want, again)
 		}
 	}
 	pem := "cert -----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY----- done"

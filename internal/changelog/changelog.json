@@ -1,5 +1,14 @@
 [
   {
+    "release": 459,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"修复：命令里带脱敏内容时，审计误报「命令台账对不上」","en":"Fixed: a command with redacted text was reported as a command ledger mismatch"},
+      {"area":"agent","zh":"命令台账的文字按签名时的原样上报，不再二次脱敏","en":"Command ledger entries are sent exactly as signed, not redacted a second time"},
+      {"area":"panel","zh":"任务页的 AI 运行只显示最近几条；平均耗时按小时显示；传输详情和登录记录改为中文","en":"The task page shows the latest AI runs; long durations use hours; transfer details and sign-ins use words"}
+    ]
+  },
+  {
     "release": 458,
     "date": "2026-11-29",
     "items": [
