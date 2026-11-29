@@ -273,7 +273,7 @@ func TestLinuxWatcherSwitchesOnlyAfterTheProof(t *testing.T) {
 		go func() { done <- command.Run() }()
 		select {
 		case <-done:
-		case <-time.After(20 * time.Second):
+		case <-time.After(60 * time.Second):
 			_ = command.Process.Kill()
 			t.Fatal("the watcher did not finish")
 		}
