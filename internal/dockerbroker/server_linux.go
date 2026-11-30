@@ -35,8 +35,9 @@ type handler struct {
 	uid          uint32
 	runner       Runner
 	agentProcess func(context.Context, int32) bool
-	// createContainer and settle are replaced in tests (see update_linux.go).
+	// createContainer, registryDigest and settle are replaced in tests (see update_linux.go).
 	createContainer func(context.Context, string, []byte) (string, error)
+	registryDigest  func(context.Context, string) (string, error)
 	settle          time.Duration
 }
 
@@ -64,9 +65,9 @@ func ListenAndServe(ctx context.Context, socket string, agentUID uint32, runner 
 		ReadTimeout:       5 * time.Second,
 		// The answer comes when the action ends, up to dockerpolicy's longest
 		// timeout; this also bounds the time to write it.
-		WriteTimeout:      dockerpolicy.ComposeActionTimeout + 5*time.Minute,
-		IdleTimeout:       5 * time.Second,
-		MaxHeaderBytes:    8 << 10,
+		WriteTimeout:   dockerpolicy.ComposeActionTimeout + 5*time.Minute,
+		IdleTimeout:    5 * time.Second,
+		MaxHeaderBytes: 8 << 10,
 		ConnContext: func(parent context.Context, conn net.Conn) context.Context {
 			unixConn, ok := conn.(*net.UnixConn)
 			if !ok {

@@ -3,8 +3,7 @@ package dockerbroker
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -33,24 +32,24 @@ func TestParseImageRef(t *testing.T) {
 	}
 }
 
-func TestRemoteDigestFollowsTheTokenChallenge(t *testing.T) {
-	var server *httptest.Server
-	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/token":
-			_ = json.NewEncoder(w).Encode(map[string]string{"token": "t1"})
-		case r.Header.Get("Authorization") != "Bearer t1":
-			w.Header().Set("WWW-Authenticate", `Bearer realm="`+server.URL+`/token",service="registry",scope="repository:org/app:pull"`)
-			w.WriteHeader(http.StatusUnauthorized)
-		default:
-			w.Header().Set("Docker-Content-Digest", "sha256:new")
+// The service has no network: whoever asks the registry must be the daemon.
+func TestRemoteDigestAsksTheMirrorsFirst(t *testing.T) {
+	asked := []string{}
+	ask := func(_ context.Context, name string) (string, error) {
+		asked = append(asked, name)
+		if strings.HasPrefix(name, "second.example.com/") {
+			return "sha256:new", nil
 		}
-	}))
-	defer server.Close()
-	ref := imageRef{Registry: strings.TrimPrefix(server.URL, "https://"), Repository: "org/app", Tag: "v1"}
-	digest, err := remoteDigest(context.Background(), server.Client(), ref, nil)
-	if err != nil || digest != "sha256:new" {
-		t.Fatalf("digest=%q err=%v", digest, err)
+		return "", errors.New("refused")
+	}
+	hub := imageRef{Registry: "docker.io", Repository: "library/nginx", Tag: "1"}
+	digest, err := remoteDigest(context.Background(), ask, hub, []string{"https://first.example.com/", "https://second.example.com"})
+	if err != nil || digest != "sha256:new" || strings.Join(asked, " ") != "first.example.com/library/nginx:1 second.example.com/library/nginx:1" {
+		t.Fatalf("digest=%q err=%v asked=%v", digest, err, asked)
+	}
+	asked = nil
+	if _, err := remoteDigest(context.Background(), ask, imageRef{Registry: "ghcr.io", Repository: "a/b", Tag: "1"}, []string{"https://second.example.com"}); err == nil || strings.Join(asked, " ") != "ghcr.io/a/b:1" {
+		t.Fatalf("err=%v asked=%v", err, asked)
 	}
 }
 

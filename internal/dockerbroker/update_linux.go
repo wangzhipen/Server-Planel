@@ -28,6 +28,10 @@ func (h *handler) imageUpdates(ctx context.Context) protocol.DockerResponse {
 	}
 	content, _ := os.ReadFile(daemonConfigPath)
 	mirrors := dockerpolicy.ConfiguredMirrors(content)
+	ask := h.registryDigest
+	if ask == nil {
+		ask = dockerAPIDigest
+	}
 	results := []ImageUpdate{}
 	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
 		name, id, _ := strings.Cut(strings.TrimSpace(line), "|")
@@ -57,7 +61,7 @@ func (h *handler) imageUpdates(ctx context.Context) protocol.DockerResponse {
 			}
 			checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			remote, err := remoteDigest(checkCtx, registryClient, ref, append(pulledFrom(ref, local), mirrors...))
+			remote, err := remoteDigest(checkCtx, ask, ref, append(pulledFrom(ref, local), mirrors...))
 			if err != nil {
 				item.Error = err.Error()
 				return
@@ -184,18 +188,51 @@ func (h *handler) updateContainer(ctx context.Context, id string) protocol.Docke
 	return protocol.DockerResponse{Success: true, Output: "updated; the previous container is kept stopped as " + backup}
 }
 
+var dockerAPI = &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	return (&net.Dialer{}).DialContext(ctx, "unix", "/var/run/docker.sock")
+}}}
+
+// dockerAPIDigest has the Docker daemon ask the image's registry for the
+// digest of its tag. The broker's service has no network of its own.
+func dockerAPIDigest(ctx context.Context, image string) (string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/distribution/"+image+"/json", nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := dockerAPI.Do(request)
+	if err != nil {
+		return "", errors.New("the registry did not answer in time")
+	}
+	defer response.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	var answer struct {
+		Descriptor struct {
+			Digest string `json:"digest"`
+		}
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(data, &answer)
+	if response.StatusCode == http.StatusOK {
+		return answer.Descriptor.Digest, nil
+	}
+	if answer.Message == "" || answer.Message == "page not found" {
+		return "", errors.New("the registry could not be asked (Docker 17.06 or newer is needed)")
+	}
+	if message := []rune(answer.Message); len(message) > 300 {
+		answer.Message = string(message[:300])
+	}
+	return "", errors.New(answer.Message)
+}
+
 // dockerAPICreate creates a container through the Docker Engine API: the
 // CLI cannot take a full configuration.
 func dockerAPICreate(ctx context.Context, name string, body []byte) (string, error) {
-	client := &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", "/var/run/docker.sock")
-	}}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker/containers/create?name="+url.QueryEscape(name), bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	response, err := client.Do(request)
+	response, err := dockerAPI.Do(request)
 	if err != nil {
 		return "", err
 	}

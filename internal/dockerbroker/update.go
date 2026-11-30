@@ -4,14 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // Image updates: the digest the registry has for a tag, compared with the
@@ -50,26 +45,22 @@ func parseImageRef(value string) (imageRef, bool) {
 	return ref, true
 }
 
-const manifestAccept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json"
-
-var bearerParam = regexp.MustCompile(`(\w+)="([^"]*)"`)
-
-// remoteDigest asks the registry (or a mirror) for the tag's digest.
-func remoteDigest(ctx context.Context, client *http.Client, ref imageRef, mirrors []string) (string, error) {
-	bases := []string{}
+// remoteDigest asks the registry (or a mirror) for the tag's digest. ask is
+// the Docker daemon: the broker itself runs without a network.
+func remoteDigest(ctx context.Context, ask func(context.Context, string) (string, error), ref imageRef, mirrors []string) (string, error) {
+	names := []string{}
 	if ref.Registry == "docker.io" {
 		for _, mirror := range mirrors {
-			bases = append(bases, strings.TrimRight(mirror, "/"))
+			_, host, _ := strings.Cut(strings.TrimRight(mirror, "/"), "://")
+			names = append(names, host+"/"+ref.Repository)
 		}
-		bases = append(bases, "https://registry-1.docker.io")
-	} else {
-		bases = append(bases, "https://"+ref.Registry)
 	}
+	names = append(names, ref.Registry+"/"+ref.Repository)
 	var last error
-	for _, base := range bases {
+	for _, name := range names {
 		// One that hangs must leave time for the next.
-		baseCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-		digest, err := manifestDigest(baseCtx, client, base+"/v2/"+ref.Repository+"/manifests/"+ref.Tag)
+		askCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		digest, err := ask(askCtx, name+":"+ref.Tag)
 		cancel()
 		if err == nil && digest != "" {
 			return digest, nil
@@ -80,94 +71,6 @@ func remoteDigest(ctx context.Context, client *http.Client, ref imageRef, mirror
 		last = err
 	}
 	return "", last
-}
-
-func manifestDigest(ctx context.Context, client *http.Client, target string) (string, error) {
-	token := ""
-	for attempt := 0; attempt < 2; attempt++ {
-		for _, method := range []string{http.MethodHead, http.MethodGet} {
-			request, err := http.NewRequestWithContext(ctx, method, target, nil)
-			if err != nil {
-				return "", err
-			}
-			request.Header.Set("Accept", manifestAccept)
-			if token != "" {
-				request.Header.Set("Authorization", "Bearer "+token)
-			}
-			response, err := client.Do(request)
-			if err != nil {
-				return "", err
-			}
-			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
-			response.Body.Close()
-			if response.StatusCode == http.StatusUnauthorized && token == "" {
-				token, err = registryToken(ctx, client, response.Header.Get("WWW-Authenticate"))
-				if err != nil {
-					return "", err
-				}
-				break
-			}
-			if response.StatusCode == http.StatusOK {
-				if digest := response.Header.Get("Docker-Content-Digest"); digest != "" || method == http.MethodGet {
-					return digest, nil
-				}
-				continue // some mirrors only send the digest on GET
-			}
-			if response.StatusCode == http.StatusNotFound {
-				return "", errors.New("the tag is not in the registry")
-			}
-			if method == http.MethodGet {
-				return "", errors.New("the registry answered " + response.Status)
-			}
-		}
-		if token == "" {
-			break
-		}
-	}
-	return "", errors.New("the registry refused anonymous access")
-}
-
-// registryToken gets an anonymous pull token from a Bearer challenge.
-func registryToken(ctx context.Context, client *http.Client, challenge string) (string, error) {
-	if !strings.HasPrefix(strings.ToLower(challenge), "bearer ") {
-		return "", errors.New("the registry needs a login")
-	}
-	params := map[string]string{}
-	for _, match := range bearerParam.FindAllStringSubmatch(challenge, -1) {
-		params[strings.ToLower(match[1])] = match[2]
-	}
-	realm, err := url.Parse(params["realm"])
-	if err != nil || realm.Scheme != "https" {
-		return "", errors.New("the registry's login address is invalid")
-	}
-	query := realm.Query()
-	if params["service"] != "" {
-		query.Set("service", params["service"])
-	}
-	if params["scope"] != "" {
-		query.Set("scope", params["scope"])
-	}
-	realm.RawQuery = query.Encode()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, realm.String(), nil)
-	if err != nil {
-		return "", err
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	var body struct {
-		Token       string `json:"token"`
-		AccessToken string `json:"access_token"`
-	}
-	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body) != nil {
-		return "", errors.New("the registry refused anonymous access")
-	}
-	if body.Token != "" {
-		return body.Token, nil
-	}
-	return body.AccessToken, nil
 }
 
 // ImageUpdate is one local image and whether its registry has a newer one.
@@ -206,33 +109,16 @@ func hasDigest(repoDigests []string, digest string) bool {
 	return false
 }
 
-var registryClient = &http.Client{
-	Timeout: 10 * time.Second,
-	Transport: &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           netguard.Dialer(10*time.Second, true).DialContext,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
-		IdleConnTimeout:       60 * time.Second,
-	},
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || req.URL.Scheme != "https" {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	},
-}
-
 // Recreating a container: the create request for the same container on a
 // new image. Settings that came from the old image (its environment,
 // command, labels…) are left out so the new image's own apply.
 
 type containerInspect struct {
-	ID              string                     `json:"Id"`
-	Name            string                     `json:"Name"`
-	Image           string                     `json:"Image"`
-	Config          map[string]any             `json:"Config"`
-	HostConfig      map[string]any             `json:"HostConfig"`
+	ID              string         `json:"Id"`
+	Name            string         `json:"Name"`
+	Image           string         `json:"Image"`
+	Config          map[string]any `json:"Config"`
+	HostConfig      map[string]any `json:"HostConfig"`
 	NetworkSettings struct {
 		Networks map[string]map[string]any `json:"Networks"`
 	} `json:"NetworkSettings"`

@@ -1,5 +1,12 @@
 [
   {
+    "release": 469,
+    "date": "2026-11-30",
+    "items": [
+      {"area":"agent","zh":"修复：镜像更新检查在所有主机上都查不到（Docker 服务进程按安全设计不能联网），改为由 Docker 引擎查询，不放宽权限；需要升级 Agent","en":"Fixed: image update checks got no answer on any host (the Docker broker has no network by design); the Docker engine is asked instead, with no wider permissions. Needs an Agent upgrade"}
+    ]
+  },
+  {
     "release": 468,
     "date": "2026-11-30",
     "items": [
