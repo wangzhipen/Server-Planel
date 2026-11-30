@@ -4,7 +4,8 @@
 #
 # Host networking keeps the existing addresses (127.0.0.1:5432/4822/9090):
 # guacd must reach RDP targets and the Panel's local tunnel ports, and
-# Prometheus scrapes the Panel at 127.0.0.1:3000. Every service binds to
+# Prometheus scrapes the Panel at its local port. PANEL_PG_DATA and
+# PANEL_PROM_DATA put the data into a directory instead of a volume. Every service binds to
 # 127.0.0.1 only.
 name: server-panel-deps
 
@@ -21,7 +22,7 @@ services:
       POSTGRES_DB: ${PANEL_PG_DATABASE:-server_panel}
       PGPORT: ${PANEL_PG_PORT:-5432}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ${PANEL_PG_DATA:-pgdata}:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p ${PANEL_PG_PORT:-5432} -U ${PANEL_PG_USER:-server_panel}"]
       interval: 10s
@@ -53,7 +54,7 @@ services:
       - --web.listen-address=127.0.0.1:${PANEL_PROMETHEUS_PORT:-9090}
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - promdata:/prometheus
+      - ${PANEL_PROM_DATA:-promdata}:/prometheus
 
 volumes:
   pgdata:

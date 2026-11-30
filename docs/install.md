@@ -1,67 +1,98 @@
 # 安装
 
-本文从一台空的 Linux 服务器开始，到在浏览器里登录面板、接入第一台主机、收到第一条通知为止。按顺序做大约 20～30 分钟。
+本文从一台空的 Linux 服务器开始，到在浏览器里登录面板、接入第一台主机、收到第一条通知为止。一条命令安装，其余按顺序做，大约 20～30 分钟。
 
 ## 1. 准备
 
 | 项目 | 要求 |
 |---|---|
-| 系统 | 64 位 Linux（x86_64），使用 systemd：Ubuntu 20.04+、Debian 11+、Rocky/Alma 8+、CentOS 7、OpenCloudOS 等 |
-| 配置 | 最低 **2 核、4 GB 内存、40 GB 磁盘**。面板、PostgreSQL 和 Prometheus 共用这台机器；低于最低配置能装，但安装程序和面板自检都会警告 |
+| 系统 | 64 位 Linux（x86_64），使用 systemd，内核 3.10 以上：Ubuntu 20.04+、Debian 11+、Rocky/Alma 8+、OpenCloudOS 等 |
+| 配置 | 建议 **2 核、4 GB 内存、40 GB 磁盘**。1–2 GB 内存可以用轻量安装；从源码编译时内存不够会临时建交换文件，装完自动删除 |
+| 磁盘 | 从源码编译需要约 5 GB 空闲空间，装完自动清理；用发布包安装需要约 3 GB |
 | 权限 | root，或能 `sudo` |
-| 网络 | 能访问 Docker 镜像源（安装依赖时拉取 PostgreSQL、guacd、Prometheus 镜像） |
-| 端口 | 对外开放 **8443/TCP**（面板 HTTPS）。被管理的服务器只需要能访问这个端口，不需要为面板开放任何入站端口 |
+| 网络 | 能访问 Go 模块和 Docker 镜像的官方源，或国内镜像（自动选择） |
+| 端口 | 对外开放面板端口（默认 **8443/TCP**）。被管理的服务器只需要能访问这个端口，不需要为面板开放任何入站端口 |
 
-云服务器还要在安全组里放行 8443。
+云服务器还要在安全组里放行面板端口。
 
-## 2. 取得发布包
+## 2. 下载并解压
 
-发布包是一个 `v<版本>.tar.gz` 文件（例如 `v1.0.0-2cd67a20-r369.tar.gz`），由发布方提供。上传到服务器后解压：
-
-```bash
-mkdir -p /root/server-panel && tar -xzf v1.0.0-2cd67a20-r369.tar.gz -C /root/server-panel
-cd /root/server-panel
-```
-
-包里的 `SHA256SUMS` 记录了每个文件的校验和，安装程序会逐个核对。
-
-## 3. 安装依赖（PostgreSQL、guacd、Prometheus）
+源码包（`server-panel-<版本>-source.tar.gz`）和发布包（`v<版本>.tar.gz`）都可以，安装方法一样。源码包在你的服务器上编译，发布包直接安装、更快。
 
 ```bash
-bash deploy/deps/setup.sh --write-env
+tar -xzf server-panel-1.2.0-r470-source.tar.gz
+cd server-panel-1.2.0-r470
 ```
 
-这一步会：
+也可以直接下载 Git 仓库的源码压缩包；它不含编译好的界面，安装程序会多下载 Node.js 来编译，约多用 2 GB 磁盘和 10 分钟。
 
-- 没有 Docker 时用系统的包管理器装上 Docker 和 compose 插件（这是唯一装到系统里的软件包）；
-- 用固定版本的官方镜像启动 PostgreSQL 16、guacd 1.5.5（远程桌面）和 Prometheus 2.53（监控历史），全部只监听 127.0.0.1；
-- 装好 `pg_dump` / `pg_restore` / `psql` 的包装命令，升级时用它们备份数据库；
-- 把数据库、guacd、Prometheus 的地址写进 `/etc/server-panel.env`。
-
-可以重复执行：已有的数据和密码会保留。
-
-## 4. 安装面板
+## 3. 一键安装
 
 ```bash
-RELEASE=v1.0.0-2cd67a20-r369 bash deploy/install.sh
+sudo bash install.sh
 ```
 
-`RELEASE` 填发布包的版本名。安装程序会生成凭据加密密钥（只写在 `/etc/server-panel.env`，权限 600）、建好数据库表、启动 `server-panel` 服务，最后打印三样东西：
+安装程序会先检测服务器（系统和版本、架构、内核、虚拟化、systemd、cgroup、SELinux、内存磁盘、内核参数、Docker、防火墙），不满足条件时直接说明原因，不改动系统。然后依次询问，直接回车就用方括号里的默认值：
+
+| 选项 | 说明 |
+|---|---|
+| 安装目录 | 默认 `/opt/server-panel`。换成例如 `/data/server-panel` 时，程序、数据、日志、数据库和监控历史都放在这个目录下 |
+| 面板端口 | 默认 8443，可以用 443。被占用会要求换一个 |
+| 管理员账号 | 默认 `admin` |
+| 管理员密码 | 至少 10 位，同时有字母和数字，输入时不显示。直接回车则生成只显示一次的随机密码，首次登录必须修改 |
+| 轻量安装 | 不装 guacd（浏览器远程桌面）和 Prometheus（监控历史），省约 300 MB 内存 |
+| 内核参数 | inotify、文件句柄等偏低时，询问是否调高（写在 `/etc/sysctl.d/60-server-panel.conf`） |
+
+之后全部自动完成：安装缺少的软件包和 Docker、编译面板（只用源码包时）、启动数据库、建表、启动面板、创建管理员、放行防火墙端口，最后打印地址、账号和证书指纹：
 
 ```
-open:   https://<this server's address>:8443
-        certificate SHA-256 fingerprint (check it on the browser's warning page):
-        6C:F2:...
-sign in: user admin, one-time password Xy3...
+面板安装完成
+  地址：     https://203.0.113.10:8443
+  账号：     admin
+  密码：     你刚才设置的密码
+  证书指纹（浏览器首次打开会提示不安全，请核对后继续）：
+    6C:F2:...
 ```
 
-- **地址**：把 `<this server's address>` 换成服务器的公网 IP 或域名。
 - **证书指纹**：面板默认用安装时生成的自签证书。浏览器第一次打开会提示"不安全"，在提示页查看证书，确认 SHA-256 指纹和这里打印的一致再继续。以后可以换成受信任的证书（见《用户手册 · 设置 · 系统》）。
-- **一次性密码**：只显示这一次，24 小时内有效，第一次登录后必须修改。错过了或过期了，在服务器上执行 `server-panel-admin reset-password admin` 重新生成。
+- **中断或失败**：按提示解决后重新运行 `sudo bash install.sh`，会接着安装。完整日志在 `/var/log/server-panel-install.log`（不会记录密码）。
+- **错过一次性密码或忘记密码**：`server-panel-admin reset-password admin`。
+
+### 不提问的安装
+
+```bash
+sudo bash install.sh -y --dir /data/server-panel --port 9443 --admin-user boss --admin-password-file /root/pw
+```
+
+密码写在文件的第一行（`-` 表示从标准输入读取），不写则随机生成。其他选项：`--lite` 轻量安装，`--mirror cn|global` 指定下载源，`--no-tune` 不改内核参数，`--no-firewall` 不改防火墙，`--check` 只检测环境，`--lang en` 英文界面。`bash install.sh --help` 有完整说明。
+
+### 升级
+
+下载新版本，解压后同样运行 `sudo bash install.sh`。它识别出已安装的面板，编译（或直接使用发布包）后按《升级与回滚》里的流程升级：先备份数据库，升级后检查，失败自动恢复。
+
+### 卸载
+
+```bash
+sudo bash install.sh --uninstall            # 停止并移除服务，数据保留，以后再装会接着用
+sudo bash install.sh --uninstall --purge    # 连同数据库和全部数据彻底删除（要输入 DELETE 确认）
+```
+
+Docker 不会被卸载，其他程序可能在用。
+
+## 4. 分步安装（可选）
+
+要用已有的 PostgreSQL，或想自己控制每一步时，可以在发布包目录里分开执行：
+
+```bash
+bash deploy/deps/setup.sh --write-env       # Docker、PostgreSQL、guacd、Prometheus
+RELEASE=$(cat VERSION) bash deploy/install.sh
+```
+
+`setup.sh` 会启动固定版本的官方镜像（按摘要核对），只监听 127.0.0.1，并把地址写进 `/etc/server-panel.env`；可以重复执行，已有的数据和密码会保留。`install.sh` 最后打印 `admin` 的一次性密码。
 
 ## 5. 首次登录
 
-打开 `https://服务器地址:8443`，用 `admin` 和一次性密码登录。面板会先要求设置新密码，然后进入**首次设置向导**，五步：
+打开安装程序打印的地址，用管理员账号登录（一次性密码会先要求修改），然后进入**首次设置向导**，五步：
 
 1. **账号安全**：修改密码，用手机验证器（Google Authenticator、Microsoft Authenticator、1Password 等）扫码开启两步验证。
 2. **面板地址与证书**：确认以 HTTPS 打开，勾选「浏览器跳转到 HTTPS」。
@@ -114,6 +145,8 @@ curl -k -s -o /dev/null -w '%{http_code}\n' https://面板地址:8443/health
 | `/var/lib/server-panel/` | 面板数据：备份包、证书、升级状态等 |
 | `/var/log/server-panel/` | 安装和升级日志 |
 
+安装目录换成其他位置时，上面的路径不变，实际内容在该目录下的 `app`、`data`、`log`、`postgres`、`prometheus` 里（由 systemd 挂载）。
+
 常用命令：
 
 ```bash
@@ -139,7 +172,8 @@ server-panel-admin rotate-key             # 预演：更换主密钥会改动哪
 
 ## 常见问题
 
-- **安装时提示 `PANEL_DATABASE_URL must be a PostgreSQL URI`**：没有先执行第 3 步，或执行时没有加 `--write-env`。
-- **提示 `an installation already exists`**：这台机器已经装过，用《升级与回滚》里的方法升级。
-- **浏览器打不开**：检查云安全组和服务器防火墙是否放行 8443；在服务器上执行 `curl -k https://127.0.0.1:8443/health` 确认面板本身正常。
+- **提示内存或磁盘不足**：加内存、清理磁盘，或改用发布包（不需要编译）和 `--lite`。
+- **下载很慢或失败**：加 `--mirror cn` 或 `--mirror global` 指定下载源后重新运行，已下载的部分不会重复下载。
+- **Docker 装不上**：先按发行版的方法装好 Docker 和 compose 插件，再运行 `install.sh`，它会直接使用。
+- **浏览器打不开**：检查云安全组和服务器防火墙是否放行面板端口；在服务器上执行 `curl -k https://127.0.0.1:面板端口/health` 确认面板本身正常。
 - **想用自己的域名和证书**：先用 IP 装好，再到「设置 → 系统 → 面板访问与 HTTPS」上传证书，或用 DNS 验证自动申请 Let's Encrypt 证书。

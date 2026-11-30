@@ -8,8 +8,12 @@ set -euo pipefail
 BASE=/opt/server-panel
 BACKUP_ROOT="$BASE/backup"
 ENV_FILE=/etc/server-panel.env
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
-READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
+# The panel's local port (PANEL_V4_BIND in the environment file, 3000 unless
+# the installer found it taken).
+PANEL_LOCAL_PORT=$(sed -n 's/^PANEL_V4_BIND=.*:\([0-9][0-9]*\)$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+PANEL_LOCAL_PORT=${PANEL_LOCAL_PORT:-3000}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:$PANEL_LOCAL_PORT/health}
+READY_URL=${READY_URL:-http://127.0.0.1:$PANEL_LOCAL_PORT/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 
@@ -35,7 +39,7 @@ if [ "${RESTORE_DB:-0}" = "1" ]; then
   DATABASE_URL=$(sed -n 's/^PANEL_DATABASE_URL=//p' "$ENV_FILE" | tail -n 1)
   case "$DATABASE_URL" in postgres://*|postgresql://*) ;; *) echo "PANEL_DATABASE_URL missing in $ENV_FILE" >&2; exit 1;; esac
   # Same client discovery order as upgrade.sh: newest versioned bundle, then PATH.
-  PG_BIN_DIR=$(for d in /usr/pgsql-*/bin /usr/lib/postgresql/*/bin /opt/rh/rh-postgresql*/root/usr/bin; do
+  PG_BIN_DIR=$(for d in /usr/pgsql-*/bin /usr/lib/postgresql/*/bin /opt/rh/rh-postgresql*/root/usr/bin /opt/server-panel/deps/postgresql/*/bin; do
     [ -x "$d/pg_restore" ] && [ -x "$d/psql" ] && echo "$d"; done | sort -V | tail -n 1)
   if [ -n "$PG_BIN_DIR" ]; then
     PG_RESTORE_BIN=${PG_RESTORE_BIN:-$PG_BIN_DIR/pg_restore}

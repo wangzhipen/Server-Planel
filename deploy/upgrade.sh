@@ -44,8 +44,22 @@ if [ -z "${SERVER_PANEL_UPGRADE_DETACHED:-}" ] && [ "$(id -u)" -eq 0 ] && [ -d /
     case "$name" in _|SHLVL|PWD|OLDPWD|BASH_*|SSH_*|TERM|TERMCAP|LS_COLORS|MAIL|DISPLAY) continue ;; esac
     forward+=("--setenv=$name")
   done < <(compgen -e)
+  # systemd before 250 cannot take a variable by name alone, and a value in
+  # the arguments would be readable by everyone: hand them over in a file only
+  # root can read, which the new process deletes.
+  if [ "$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}' | tr -cd '0-9')" -lt 250 ]; then
+    forward_file=$(umask 077; mktemp /run/server-panel-upgrade-env.XXXXXX)
+    for name in "${forward[@]}"; do declare -p "${name#--setenv=}"; done > "$forward_file"
+    forward=("--setenv=SERVER_PANEL_UPGRADE_ENV=$forward_file")
+  fi
   exec systemd-run --quiet --wait --pipe --collect --unit="server-panel-upgrade-$(date +%s)" -p WorkingDirectory="$PWD" \
     --setenv=SERVER_PANEL_UPGRADE_DETACHED=1 "${forward[@]}" /bin/bash "$(readlink -f "$0")" "$@"
+fi
+if [ -n "${SERVER_PANEL_UPGRADE_ENV:-}" ] && [ -n "${SERVER_PANEL_UPGRADE_DETACHED:-}" ] && [ -f "$SERVER_PANEL_UPGRADE_ENV" ] && [ -O "$SERVER_PANEL_UPGRADE_ENV" ]; then
+  # shellcheck disable=SC1090
+  . "$SERVER_PANEL_UPGRADE_ENV"
+  rm -f -- "$SERVER_PANEL_UPGRADE_ENV"
+  unset SERVER_PANEL_UPGRADE_ENV
 fi
 # Losing the terminal must not kill the upgrade either way.
 trap '' HUP PIPE
@@ -58,7 +72,7 @@ if tee --help 2>/dev/null | grep -q -- '--output-error'; then
 else
   exec > >(tee -a "$UPGRADE_LOG") 2>&1
 fi
-ls -1t /var/log/server-panel/upgrade-*.log 2>/dev/null | tail -n +21 | xargs -r rm -f
+ls -1t /var/log/server-panel/upgrade-*.log 2>/dev/null | tail -n +21 | xargs -r rm -f || true
 exec 9>/run/server-panel-upgrade.lock
 flock -n 9 || { echo "another panel upgrade is running; try again when it has finished" >&2; exit 1; }
 # A previous upgrade that was killed half way is rolled back before anything else.
@@ -97,8 +111,12 @@ POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
 VM_NAT_CONFIG=${VM_NAT_CONFIG:-./deploy/vm/configure-nat-forwarding.sh}
 VM_PRIVATE_ENTRY_INSTALLER=${VM_PRIVATE_ENTRY_INSTALLER:-./deploy/vm/install-private-panel-entry.sh}
 SCHEMA_VERSION=${SCHEMA_VERSION:-}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
-READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
+# The panel's local port (PANEL_V4_BIND in the environment file, 3000 unless
+# the installer found it taken).
+PANEL_LOCAL_PORT=$(sed -n 's/^PANEL_V4_BIND=.*:\([0-9][0-9]*\)$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+PANEL_LOCAL_PORT=${PANEL_LOCAL_PORT:-3000}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:$PANEL_LOCAL_PORT/health}
+READY_URL=${READY_URL:-http://127.0.0.1:$PANEL_LOCAL_PORT/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-agent.service}
 AGENT_HELPER=${AGENT_HELPER:-/usr/local/bin/server-panel-agent}
 BROKER_SERVICE=${BROKER_SERVICE:-server-panel-docker-broker.service}
@@ -742,7 +760,7 @@ if [ "${PANEL_UPGRADE_SMOKE:-on}" != off ]; then
     echo "warning: the new panel did not provide the post-upgrade check; skipping it" >&2
   else
     echo "== post-upgrade check: waiting for Agents to reconnect and answer =="
-    smoke_report=$(curl -sS -m 360 -X POST -H "X-Smoke-Token: $smoke_token" http://127.0.0.1:3000/internal/smoke 2>&1 || true)
+    smoke_report=$(curl -sS -m 360 -X POST -H "X-Smoke-Token: $smoke_token" "http://127.0.0.1:$PANEL_LOCAL_PORT/internal/smoke" 2>&1 || true)
     printf '%s\n' "$smoke_report" | sed -n 's/.*"summary":"\([^"]*\)".*/post-upgrade check: \1/p'
     printf '%s\n' "$smoke_report" | grep -o '"name":"[^"]*","os":"[^"]*","ok":[a-z]*' | sed 's/"name":"\([^"]*\)","os":"\([^"]*\)","ok":\(.*\)/  host \1 (\2): \3/' || true
     case "$smoke_report" in

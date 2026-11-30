@@ -32,8 +32,12 @@ VM_EXECUTOR_INSTALLER=${VM_EXECUTOR_INSTALLER:-./deploy/agent/install-vm-executo
 VM_EXECUTOR_UNIT=${VM_EXECUTOR_UNIT:-./deploy/systemd/server-panel-vm-executor.service}
 INSTALL_VM_EXECUTOR=${INSTALL_VM_EXECUTOR:-0}
 WEB_DIR=${WEB_DIR:-./web}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
-READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
+# The panel's local port (PANEL_V4_BIND in the environment file, 3000 unless
+# the installer found it taken).
+PANEL_LOCAL_PORT=$(sed -n 's/^PANEL_V4_BIND=.*:\([0-9][0-9]*\)$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+PANEL_LOCAL_PORT=${PANEL_LOCAL_PORT:-3000}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:$PANEL_LOCAL_PORT/health}
+READY_URL=${READY_URL:-http://127.0.0.1:$PANEL_LOCAL_PORT/ready}
 PG_DUMP_BIN=${PG_DUMP_BIN:-}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
@@ -123,17 +127,16 @@ fi
 # database before applying the candidate's idempotent schema; never migrate
 # when a verifiable backup cannot be written.
 if [ -z "$PG_DUMP_BIN" ]; then
-  if [ -x /usr/pgsql-15/bin/pg_dump ]; then
-    PG_DUMP_BIN=/usr/pgsql-15/bin/pg_dump
-  else
-    PG_DUMP_BIN=$(command -v pg_dump || true)
-  fi
+  # The containerised client of deploy/deps/setup.sh first: it matches the server.
+  for candidate in /opt/server-panel/deps/postgresql/*/bin/pg_dump /usr/pgsql-15/bin/pg_dump; do
+    if [ -x "$candidate" ]; then PG_DUMP_BIN=$candidate; break; fi
+  done
+  PG_DUMP_BIN=${PG_DUMP_BIN:-$(command -v pg_dump || true)}
 fi
 [ -n "$PG_DUMP_BIN" ] && [ -x "$PG_DUMP_BIN" ] || { echo "pg_dump is required before PostgreSQL schema migration" >&2; exit 1; }
-# pg_dump accepts PostgreSQL URIs through --dbname. PGDATABASE is only a
-# database-name setting and would try a database literally named "postgresql://…"
-# with the current OS role, producing a misleading root-role connection error.
-"$PG_DUMP_BIN" --dbname="$CONFIGURED_DATABASE_URL" --format=custom --no-owner --no-privileges --file="$INSTALL_BACKUP/server-panel.postgres.dump"
+# The migrator hands libpq the connection through the environment, so the
+# password never appears in pg_dump's arguments.
+PANEL_DATABASE_URL="$CONFIGURED_DATABASE_URL" "$PANEL_MIGRATE_BIN" --timeout=10m --backup-output "$INSTALL_BACKUP/server-panel.postgres.dump" --pg-dump "$PG_DUMP_BIN"
 [ -s "$INSTALL_BACKUP/server-panel.postgres.dump" ] || { echo "PostgreSQL backup is empty; refusing to install" >&2; exit 1; }
 
 REL_DIR="$BASE/releases/$RELEASE"
@@ -148,12 +151,19 @@ install -m 644 "$RELEASE_CHECKSUMS" "$REL_DIR/SHA256SUMS"
 install -m 755 "$PANELCTL_BIN" "$REL_DIR/server-panelctl"
 install -m 755 "$PANEL_MIGRATE_BIN" "$REL_DIR/server-panel-migrate"
 if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$REL_DIR/server-panel-admin"; fi
-if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
-  install -m 755 "$VM_EXECUTOR_BIN" "$REL_DIR/server-panel-vm-executor"
-  install -d -m 755 "$REL_DIR/deploy/agent" "$REL_DIR/deploy/systemd"
-  install -m 755 "$VM_EXECUTOR_INSTALLER" "$REL_DIR/deploy/agent/install-vm-executor.sh"
-  install -m 644 "$VM_EXECUTOR_UNIT" "$REL_DIR/deploy/systemd/server-panel-vm-executor.service"
-fi
+if [ -f ./server-panel-agent.exe ]; then install -m 644 ./server-panel-agent.exe "$REL_DIR/server-panel-agent.exe"; fi
+if [ -f ./release-manifest.json ]; then install -m 644 ./release-manifest.json "$REL_DIR/release-manifest.json"; fi
+if [ -x "$VM_EXECUTOR_BIN" ]; then install -m 755 "$VM_EXECUTOR_BIN" "$REL_DIR/server-panel-vm-executor"; fi
+# The scripts and units the running panel and its root helpers use: Agent
+# installers, backup and restore, the Docker broker and the VM executor.
+for dir in agent systemd vm; do
+  install -d -m 755 "$REL_DIR/deploy/$dir"
+  cp -r "deploy/$dir/." "$REL_DIR/deploy/$dir/"
+done
+for script in panel-backup panel-restore rollback panel-rollback panel-upgrade; do
+  install -m 755 "deploy/$script.sh" "$REL_DIR/deploy/$script.sh"
+done
+find "$REL_DIR/deploy" -name '*.sh' -exec chmod 755 {} +
 # The Windows client, served at /desktop/. A release built without it has none.
 if [ -f ./desktop/ServerPanel.exe ] && [ -f ./desktop/update.json ]; then
   install -d -m 755 "$REL_DIR/desktop"
@@ -211,22 +221,48 @@ fi
 install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-agent
 
 # --- atomic current symlink -------------------------------------------------
-ln -s "$REL_DIR" "$BASE/current"
+ln -sfn "$REL_DIR" "$BASE/current"
 # The console recovery command (reset-password, reset-mfa, allow-all-addresses).
 if [ -x "$REL_DIR/server-panel-admin" ]; then ln -sfn "$BASE/current/server-panel-admin" /usr/local/sbin/server-panel-admin; fi
 
 # --- systemd ----------------------------------------------------------------
 install -m 644 deploy/systemd/server-panel.service /etc/systemd/system/server-panel.service
 install -m 644 deploy/systemd/linux-agent.service   /etc/systemd/system/linux-agent.service
+# systemd < 232 (CentOS 7) ignores ProtectSystem=strict and ReadWritePaths=;
+# the same equivalent as in upgrade.sh.
+systemd_version=$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}')
+case "$systemd_version" in (''|*[!0-9]*) systemd_version=999 ;; esac
+if [ "$systemd_version" -lt 232 ]; then
+  install -d -m 755 /etc/systemd/system/server-panel.service.d
+  printf '# Managed by deploy/upgrade.sh for systemd %s.\n[Service]\nProtectSystem=full\nReadWriteDirectories=/var/lib/server-panel /var/log/server-panel /etc/server-panel\n' "$systemd_version" \
+    > /etc/systemd/system/server-panel.service.d/10-legacy-systemd-hardening.conf
+fi
 systemctl daemon-reload
 systemctl enable --now server-panel.service
 
 ok=""
-for _ in $(seq 1 15); do
+for _ in $(seq 1 60); do
   if curl -fsS "$HEALTH_URL" >/dev/null 2>&1 && curl -fsS "$READY_URL" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
 [ -n "$ok" ] || { echo "install health/readiness check failed" >&2; exit 1; }
+
+# What upgrade.sh also keeps in place: the panel host's own Agent, the daily
+# backup, one-click rollback and upgrade, and recovery of an interrupted
+# upgrade. Best effort: the panel itself is up.
+install -d -o server-panel -g server-panel -m 750 "$DATA/panel-backups" "$DATA/upgrade"
+install -d -o root -g root -m 755 "$BASE/libexec"
+for helper in rollback panel-rollback panel-upgrade; do
+  install -o root -g root -m 755 "deploy/$helper.sh" "$BASE/libexec/$helper.sh"
+done
+install -o root -g root -m 755 deploy/upgrade-recover.sh /usr/local/sbin/server-panel-upgrade-recover
+for unit in deploy/systemd/server-panel-local-agent.* deploy/systemd/server-panel-backup.* deploy/systemd/server-panel-rollback.* deploy/systemd/server-panel-upgrade.* deploy/systemd/server-panel-upgrade-recover.service; do
+  install -m 644 "$unit" "/etc/systemd/system/${unit##*/}"
+done
+systemctl daemon-reload
+systemctl enable server-panel-upgrade-recover.service >/dev/null 2>&1 || echo "warning: could not enable upgrade recovery at boot" >&2
+systemctl enable --now server-panel-local-agent.path server-panel-backup.timer server-panel-backup.path server-panel-rollback.path server-panel-upgrade.path >/dev/null 2>&1 \
+  || echo "warning: could not enable the panel's timers and triggers" >&2
 
 echo "== install complete =="
 # HTTPS is on by default. Show the address and the certificate fingerprint,
@@ -244,7 +280,8 @@ if ! grep -q '^PANEL_HTTPS=off' "$ENV_FILE" 2>/dev/null && command -v openssl >/
 fi
 # The first administrator: a one-time password, shown only here, changed at
 # the first sign-in. A reused database that already has one is left alone.
-if [ -x "$REL_DIR/server-panel-admin" ]; then
+# PANEL_SKIP_ADMIN=1: the caller (the one-click installer) creates it.
+if [ "${PANEL_SKIP_ADMIN:-0}" != 1 ] && [ -x "$REL_DIR/server-panel-admin" ]; then
   FIRST_PASSWORD=$("$REL_DIR/server-panel-admin" create-first-admin admin 2>/dev/null || true)
   if [ -n "$FIRST_PASSWORD" ]; then
     echo "sign in: user admin, one-time password $FIRST_PASSWORD"

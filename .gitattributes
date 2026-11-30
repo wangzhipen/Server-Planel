@@ -14,3 +14,5 @@ deploy/agent/install-docker-broker.sh text eol=lf
 # Everything shipped to Linux hosts must keep LF regardless of core.autocrlf.
 deploy/** text eol=lf
 *.sh text eol=lf
+# The commit an archive was made from (git archive, GitHub downloads).
+deploy/SOURCE export-subst

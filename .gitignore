@@ -3,6 +3,8 @@ frontend/node_modules/
 frontend/dist/
 /frontend/dist-vmlab-20260926/
 /frontend/dist-vmlab-console-20260926/
+# What install.sh builds on a server.
+/.build/
 # Local release verification output; never commit packaged binaries or assets.
 build/
 frontend/vite.config.js

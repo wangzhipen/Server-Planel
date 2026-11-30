@@ -1,5 +1,13 @@
 [
   {
+    "release": 470,
+    "date": "2026-11-30",
+    "items": [
+      {"area":"panel","zh":"一键安装：解压源码包或发布包后运行 install.sh，自动检测系统和内核参数，可自定义安装目录、端口、管理员账号和密码，自动安装依赖并部署；再次运行即升级，也可卸载","en":"One-click installation: extract the source or release package and run install.sh. It examines the system and kernel parameters, asks for the directory, port, administrator and password, installs what is needed and deploys; running it again upgrades, and it can uninstall"},
+      {"area":"panel","zh":"修复：首次升级可能无声退出；Ubuntu 22.04 等 systemd 较旧的系统无法升级；全新安装缺少本机 Agent、每日备份、一键升级和回滚组件","en":"Fixed: a first upgrade could end silently; upgrades failed on systems with an older systemd such as Ubuntu 22.04; a fresh installation lacked the local Agent, daily backup, one-click upgrade and rollback"}
+    ]
+  },
+  {
     "release": 469,
     "date": "2026-11-30",
     "items": [

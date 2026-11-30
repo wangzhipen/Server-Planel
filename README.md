@@ -132,13 +132,23 @@ go run ./cmd/panel
 
 ## 生产部署与回滚
 
+### 一键安装
+
+下载源码包（或发布包）并解压，在解压出的目录里执行：
+
+```bash
+sudo bash install.sh
+```
+
+安装程序检测系统、内核参数和软硬件环境，询问安装目录、面板端口、管理员账号和密码，然后自动安装依赖、编译、部署并启动面板；再次运行即为升级，`--uninstall` 卸载。详见 [docs/install.md](docs/install.md)。
+
 ### 最低服务器配置
 
 面板主节点建议不低于 **2 核 CPU、4 GB 内存、40 GB 磁盘**（面板、PostgreSQL 与 Prometheus 共用该节点）。低于此配置时，`deploy/install.sh` 与面板运行期自检均会发出告警。Prometheus 默认保留 15 天历史数据，并限制占用不超过磁盘的 1/10（1–20 GB，由 `deploy/deps/setup.sh` 写入 `PANEL_PROMETHEUS_RETENTION_SIZE`）。
 
 ### 构建、升级与回滚
 
-1. **构建发布包**：运行 `deploy/build-release.sh` 生成经过校验的发布归档。
+1. **构建发布包**：运行 `deploy/build-release.sh` 生成经过校验的发布归档；`scripts/package-source.sh` 生成供用户一键安装的源码包。
 2. **线上升级**：在目标服务器解压发布包后执行：
    ```bash
    RELEASE=<version> RUNTIME_VERSION=<version> bash deploy/upgrade.sh

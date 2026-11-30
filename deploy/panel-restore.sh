@@ -8,8 +8,8 @@
 # PANEL_BACKUP_PASSPHRASE). --verify-only checks the files and restores the
 # database into a throwaway database; nothing on this panel changes.
 #
-# A full restore keeps this server's PANEL_DATABASE_URL (the local PostgreSQL)
-# and takes everything else from the bundle: the database contents, the
+# A full restore keeps this server's own addresses and ports (the local
+# PostgreSQL, guacd, Prometheus and the panel's ports) and takes everything else from the bundle: the database contents, the
 # credential encryption key and other settings, the Relay settings and the
 # TLS certificates Agents trust. The current state is backed up first.
 set -euo pipefail
@@ -98,7 +98,9 @@ fi
 say "restoring settings, keys and certificates"
 cp -p "$ENV_FILE" "$WORK/current.env"
 {
-  grep -v '^PANEL_DATABASE_URL=' "$B/etc/server-panel.env"
+  # Addresses and ports belong to this machine, not to the one backed up.
+  grep -Ev "^(PANEL_DATABASE_URL|PANEL_V4_BIND|PANEL_HTTPS_PORT|PANEL_GUACD_ADDR|PANEL_PROMETHEUS_URL)=" "$B/etc/server-panel.env"
+  grep -E "^(PANEL_V4_BIND|PANEL_HTTPS_PORT|PANEL_GUACD_ADDR|PANEL_PROMETHEUS_URL)=" "$WORK/current.env" || true
   printf 'PANEL_DATABASE_URL=%s\n' "$DATABASE_URL"
 } > "$WORK/new.env"
 install -o root -g root -m 600 "$WORK/new.env" "$ENV_FILE"
@@ -116,11 +118,15 @@ for dir in tls local-agent; do
 done
 
 say "starting the panel"
+# The panel's local port (PANEL_V4_BIND in the environment file, 3000 unless
+# the installer found it taken).
+PANEL_LOCAL_PORT=$(sed -n 's/^PANEL_V4_BIND=.*:\([0-9][0-9]*\)$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+PANEL_LOCAL_PORT=${PANEL_LOCAL_PORT:-3000}
 [ -n "$RELAY_ACTIVE" ] && systemctl start server-panel-relay.service
 systemctl start server-panel.service
 ok=""
 for _ in $(seq 1 30); do
-  if curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 && curl -fsS http://127.0.0.1:3000/ready >/dev/null 2>&1; then ok=1; break; fi
+  if curl -fsS "http://127.0.0.1:$PANEL_LOCAL_PORT/health" >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:$PANEL_LOCAL_PORT/ready" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
 [ -n "$ok" ] || die "面板恢复后未通过健康检查；查看 journalctl -u server-panel。恢复前的备份在 /var/lib/server-panel/panel-backups"
