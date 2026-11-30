@@ -56,11 +56,22 @@ func Install() *Ring {
 var (
 	errorWords = regexp.MustCompile(`(?i)\b(error|failed|failure|fatal|panic|cannot|could not|unable)\b|失败|错误`)
 	warnWords  = regexp.MustCompile(`(?i)\b(warn|warning|retry|retrying|degraded|unavailable|timeout|timed out|slow)\b|超时|重试`)
+	ownLevel   = regexp.MustCompile(`^(?:\d{4}[-/]\S+ (?:\d\S+ )?)?\[?(DEBUG|INFO|WARN|WARNING|ERROR|FATAL|PANIC)\b`)
 	requestID  = regexp.MustCompile(`(?i)\brequest[_ -]?id[=: ]+"?([A-Za-z0-9._:-]{8,80})`)
 )
 
 // Level classifies a line by its words.
 func Level(message string) string {
+	// A line that says its level itself is taken at its word.
+	if match := ownLevel.FindStringSubmatch(message); match != nil {
+		switch match[1] {
+		case "ERROR", "FATAL", "PANIC":
+			return "error"
+		case "WARN", "WARNING":
+			return "warn"
+		}
+		return "info"
+	}
 	switch {
 	case errorWords.MatchString(message):
 		return "error"

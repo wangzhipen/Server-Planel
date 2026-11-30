@@ -2,7 +2,7 @@
 import { PageActions } from "@/components/page-shell";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useState, type ReactNode } from "react";
-import { Archive, BarChart3, FolderOpen, Lock, Gauge, MoreHorizontal, Power, Radar, ScrollText, Settings2, FileText, Loader2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Archive, BarChart3, Copy, FolderOpen, Lock, Gauge, MoreHorizontal, Power, Radar, ScrollText, Settings2, FileText, Loader2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { WebsiteAccessDialog, WebsiteStatsDialog } from "@/pages/website-access";
 import { v8Api, type V8HostOperationRequest } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import { DetailDrawer, DetailFields } from "@/components/detail-drawer";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
 import { CertOverviewDialog } from "@/pages/website-ssl-extras";
 import { SiteSettingsDialog } from "@/pages/website-settings";
+import { SiteStagingDialog } from "@/pages/website-staging";
 import { SiteBackupDialog, ensureSiteBackup, removeSiteBackups } from "@/pages/website-backup";
 import "@/i18n/pages/site-delete";
 import { MenuItem, Popover } from "@/components/ui/popover";
@@ -47,6 +48,7 @@ export function ProductWebsitePage({
   const [backupSite, setBackupSite] = useState<ManagedSite | null>(null);
   const [accessSite, setAccessSite] = useState<ManagedSite | null>(null);
   const [statsSite, setStatsSite] = useState<ManagedSite | null>(null);
+  const [stagingSite, setStagingSite] = useState<ManagedSite | null>(null);
   const [menuSite, setMenuSite] = useState("");
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
@@ -183,6 +185,7 @@ export function ProductWebsitePage({
         const siteActions = (site: ManagedSite) => ([
           state.hostId && !windowsHost && { icon: <Settings2 />, label: tx("设置", "Settings"), disabled: !site.enabled, title: !site.enabled ? tx("请先启用网站", "Enable the site first") : undefined, onSelect: () => setSettingsSite(site) },
           state.hostId && !site.proxy && site.root && { icon: <Archive />, label: tx("备份", "Backup"), onSelect: () => setBackupSite(site) },
+          state.hostId && !windowsHost && !site.proxy && site.root && site.kind !== "php" && !site.k8s && { icon: <Copy />, label: t("staging.menu"), disabled: !site.enabled, title: !site.enabled ? t("staging.enableFirst") : undefined, onSelect: () => setStagingSite(site) },
           !site.proxy && state.hostId && { icon: <FolderOpen />, label: tx("打开网站目录", "Open site folder"), onSelect: () => { window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } })); } },
           { icon: <FileText />, label: tx("查看配置文件", "View config"), onSelect: () => { void show(site, "config"); } },
           { icon: <ScrollText />, label: tx("访问日志", "Access log"), onSelect: () => { void show(site, "access_logs"); } },
@@ -325,6 +328,7 @@ export function ProductWebsitePage({
             </Dialog>
 
             {accessSite && state.hostId ? <WebsiteAccessDialog hostId={state.hostId} domain={accessSite.domain} access={accessSite} onClose={() => setAccessSite(null)} onSaved={() => { setAccessSite(null); void state.run("list"); }} /> : null}
+            {stagingSite && state.hostId ? <SiteStagingDialog hostId={state.hostId} domain={stagingSite.domain} onClose={() => setStagingSite(null)} /> : null}
             {statsSite && state.hostId ? <WebsiteStatsDialog hostId={state.hostId} domain={statsSite.domain} onClose={() => setStatsSite(null)} /> : null}
             {backupSite && state.hostId ? <SiteBackupDialog hostId={state.hostId} domain={backupSite.domain} root={backupSite.root} open onOpenChange={(open) => { if (!open) setBackupSite(null); }} /> : null}
             {settingsSite && state.hostId ? <SiteSettingsDialog hostId={state.hostId} domain={settingsSite.domain} open onOpenChange={(open) => { if (!open) setSettingsSite(null); }} onSaved={() => setCertTick((value) => value + 1)} /> : null}

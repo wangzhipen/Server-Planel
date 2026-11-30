@@ -4,6 +4,21 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["Nginx 打不开这个端口，没有改动。开启 SELinux 的主机请用 8008、8009 或 9000", "Nginx cannot open this port; nothing was changed. On hosts with SELinux use 8008, 8009 or 9000"],
+  ["这个网站的预发布正在处理，请稍候", "This site's staging copy is being worked on; wait a moment"],
+  ["正式网站在复制之后被改过，发布会覆盖这些改动", "The live site changed after the copy was made; publishing overwrites those changes"],
+  ["主机没有返回结果，请刷新后查看", "The host returned no result; refresh to see where it stands"],
+  ["预发布只支持静态网站，反向代理和 PHP 网站不支持", "Staging supports static sites only, not reverse proxies and PHP sites"],
+  ["预发布不支持这个网站目录（家目录、系统目录或经过符号链接）", "Staging does not support this site folder (a home or system folder, or one behind a symlink)"],
+  ["磁盘空间不足，没有改动", "Not enough disk space; nothing was changed"],
+  ["网站目录超过 5 GB，不适合做预发布副本", "The site folder is over 5 GB, too large for a staging copy"],
+  ["复制文件失败，没有改动", "Copying the files failed; nothing was changed"],
+  ["这个端口已被占用，请换一个", "This port is in use; choose another"],
+  ["网站目录无法替换（可能是挂载点或开启了防篡改锁定），没有改动", "The site folder cannot be replaced (a mount point, or locked by tamper protection); nothing was changed"],
+  ["没有预发布副本，或没有可以恢复的上一版", "There is no staging copy, or no previous version to restore"],
+  ["这个网站已有预发布副本", "This site already has a staging copy"],
+  ["预发布副本是空的，没有发布", "The staging copy is empty; it was not published"],
+  ["预发布的设置不正确，请检查端口（1024 以上）和允许的 IP", "The staging settings are not valid; check the port (1024 or above) and the allowed IPs"],
   ["心跳地址必须是 http 或 https 地址", "The heartbeat address must be an http or https address"],
   ["定时更新的设置不正确，请检查时间和排除的软件包", "The update schedule is not valid; check the time and the excluded packages"],
   ["这台主机上已有更新在进行", "An update is already running on this host"],

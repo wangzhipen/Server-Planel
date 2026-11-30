@@ -76,8 +76,12 @@ var (
 // still start.
 const window = 2 * time.Hour
 
-// runLimit is when a run that never reported back counts as lost.
-const runLimit = 90 * time.Minute
+// runLimit is when a run on a host that does not answer counts as lost,
+// slowLimit when one that is still seen running does.
+const (
+	runLimit  = 90 * time.Minute
+	slowLimit = 6 * time.Hour
+)
 
 // Normalize checks a policy and fills its defaults.
 func (p Policy) Normalize() (Policy, error) {
@@ -441,7 +445,9 @@ func (e *Engine) follow(ctx context.Context, run Run) {
 		parseResult(&run, output)
 	case err == nil && (has(output, "__NONE__") || has(output, "__LOST__")):
 		run.State, run.Error = StateFailed, "更新在主机上中断了（主机重启或进程被结束） / The update was interrupted on the host (a restart, or its process ended)"
-	case now.Sub(run.StartedAt) > runLimit:
+	case err == nil && now.Sub(run.StartedAt) > slowLimit:
+		run.State, run.Error = StateFailed, "6 小时内没有结束，请到主机上检查软件包管理器 / It did not end within 6 hours; check the package manager on the host"
+	case err != nil && now.Sub(run.StartedAt) > runLimit:
 		run.State, run.Error = StateFailed, "90 分钟内没有结束，请到主机上检查软件包管理器 / It did not end within 90 minutes; check the package manager on the host"
 	default:
 		// Extended while it runs, so a long update stays quiet to its end.

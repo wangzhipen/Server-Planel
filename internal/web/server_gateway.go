@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/aiprompts"
+	"github.com/dapenginfo/server-panel-v4/internal/sitestage"
 	"io"
 	"net/http"
 	"os"
@@ -35,7 +36,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
-	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
@@ -52,6 +52,7 @@ import (
 	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"github.com/gin-gonic/gin"
@@ -283,7 +284,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, TopHistory: s.services.TopHistory, Rollup: s.services.Rollup, Alerts: s.services.Alerts, Audit: s.services.Audit})
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
-	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(newDockerV8(s.services)))
+	dockerV8 := newDockerV8(s.services)
+	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerV8))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpService))
 	pluginService := pluginv8service.NewService(s.services.Plugins, mcpService, s.services.Audit)
@@ -570,6 +572,23 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		go traffic.run(s.runtimeShutdown)
 	}
 	v8api.RegisterAutoUpdateRoutes(gateway.API(), s.startAutoUpdates())
+	images := &imageWatch{docker: dockerV8, hub: s.services.AlertHub, audit: s.services.Audit}
+	if s.services.Settings != nil && s.services.Hosts != nil {
+		images.settings, images.hosts = s.services.Settings, s.services.Hosts
+		if s.services.DockerController != nil {
+			go images.run(s.runtimeShutdown)
+		}
+	}
+	registerImageWatchRoutes(gateway.API(), images)
+	staging := &v8api.SiteStageHandler{Audit: s.services.Audit}
+	if exec := s.services.HostExec; exec != nil && s.services.Hosts != nil {
+		staging.Hosts = s.services.Hosts
+		staging.Service = &sitestage.Service{Exec: func(ctx context.Context, hostID, script string, timeout time.Duration) (string, error) {
+			result, err := exec.RunRoot(ctx, hosts.User{ID: "site-staging", Role: "admin"}, hostID, script, timeout)
+			return result.Output, err
+		}}
+	}
+	v8api.RegisterSiteStageRoutes(gateway.API(), staging)
 	beat := newPanelBeat()
 	beat.db, beat.hub, beat.audit = s.services.Database, s.services.AlertHub, s.services.Audit
 	if s.services.Settings != nil {

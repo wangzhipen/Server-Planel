@@ -1,6 +1,18 @@
 version: v8
 name: sitessl
 routes:
+  - name: siteStage.status
+    method: POST
+    path: /api/v8/site-staging/status
+    request: V8SiteStageTarget
+    response: V8SiteStageStatus
+    permission: admin
+  - name: siteStage.action
+    method: POST
+    path: /api/v8/site-staging/action
+    request: V8SiteStageAction
+    response: V8SiteStageStatus
+    permission: admin
   - name: siteSsl.certs
     method: GET
     path: /api/v8/site-ssl/certs
@@ -180,3 +192,19 @@ schema:
     fields:
       success: boolean
       results: object[]
+  V8SiteStageTarget:
+    fields:
+      hostId: string
+      domain: string
+  V8SiteStageAction:
+    fields:
+      hostId: string
+      domain: string
+      action: string
+      port: integer?
+      allow: string[]?
+      force: boolean?
+  V8SiteStageStatus:
+    fields:
+      success: boolean
+      status: object

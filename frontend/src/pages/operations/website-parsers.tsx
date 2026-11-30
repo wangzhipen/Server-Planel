@@ -167,7 +167,7 @@ export function parseExistingSites(output: string): ExistingSite[] {
     if (marker) { file = marker[1]; depth = 0; current = null; continue; }
     const text = line.replace(/#.*$/, "").trim();
     if (!text) continue;
-    if (!current && /^server\s*\{/.test(text) && !/\/server-panel-[^/]*$/.test(file)) {
+    if (!current && /^server\s*\{/.test(text) && !/\/(server-panel|sp-staging)-[^/]*$/.test(file)) {
       current = { names: [], listen: [], root: "", proxy: "", file, depth };
     }
     if (current && depth === current.depth + 1) {

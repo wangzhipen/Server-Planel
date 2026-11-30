@@ -6,13 +6,14 @@ import { ContainerFilesDialog, ContainerLimitsDialog, ContainerNetworkDialog, Do
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { localize } from "@/i18n";
+import { ImageWatchLine } from "@/pages/docker/image-watch";
 import { type DockerImageRow, NetworkCard, Output, sizeBytes } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 
 export function DockerResources({ fm }: { fm: DockerController }) {
-  const { acting, activeHostId, canMutateAny, checkImageUpdates, checkingUpdates, cleanupOpen, composeFile, confirm, dockerTools, effectiveHostReady, filesContainer, host, limitsContainer, networkContainer, networkItems, networks, runDockerAction, selectedImage, setCleanupOpen, setComposeFile, setFilesContainer, setLimitsContainer, setNetworkContainer, setPendingAction, setSelectedImage, snapshot, t, updateFor, volumes } = fm;
+  const { acting, activeHostId, canMutateAny, checkImageUpdates, checkingUpdates, cleanupOpen, composeFile, confirm, dockerTools, effectiveHostReady, filesContainer, host, imageWatch, limitsContainer, networkContainer, networkItems, networks, runDockerAction, selectedImage, setCleanupOpen, setComposeFile, setFilesContainer, setLimitsContainer, setNetworkContainer, setPendingAction, setSelectedImage, snapshot, t, updateFor, volumes } = fm;
   return (
     <>
       <Card>
@@ -28,6 +29,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
           </div>
         </CardHeader>
         <CardContent>
+          <ImageWatchLine hostId={activeHostId} watch={imageWatch} />
           <DataTable
             id="docker-images"
             aiBatch

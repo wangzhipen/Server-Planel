@@ -20,6 +20,14 @@ func TestRingKeepsRecentLinesAndFilters(t *testing.T) {
 	if entries[0].Level != "error" || entries[0].RequestID != "0123abcd-ef" || entries[1].Level != "warn" || entries[2].Level != "info" {
 		t.Fatalf("levels=%+v", entries)
 	}
+	for message, want := range map[string]string{
+		"INFO request failed (request canceled)": "info", "[WARN] cannot reach it": "warn",
+		"2026/11/30 08:00:00 INFO request failed": "info", "ERROR x": "error", "request failed": "error",
+	} {
+		if got := Level(message); got != want {
+			t.Errorf("%q is %s, want %s", message, got, want)
+		}
+	}
 	if got := ring.Entries(Filter{Level: "warn"}); len(got) != 2 {
 		t.Fatalf("warn+=%+v", got)
 	}

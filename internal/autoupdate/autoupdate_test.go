@@ -163,6 +163,24 @@ func TestEngineAsksAgainAfterALostAnswer(t *testing.T) {
 	}
 }
 
+func TestEngineFollowsASlowRun(t *testing.T) {
+	engine, h, now, ended := newEngine(t)
+	ctx := context.Background()
+	*now = now.Add(31 * time.Minute)
+	engine.Tick(ctx)
+	h.poll = "__POLL__\n"
+	*now = now.Add(3 * time.Hour)
+	engine.Tick(ctx)
+	if len(*ended) != 0 {
+		t.Fatalf("a run still going was ended: %+v", *ended)
+	}
+	*now = now.Add(4 * time.Hour)
+	engine.Tick(ctx)
+	if len(*ended) != 1 || !strings.Contains((*ended)[0].Error, "6 小时") {
+		t.Fatalf("%+v", *ended)
+	}
+}
+
 func TestEngineEndsLostAndFailedRuns(t *testing.T) {
 	for reply, want := range map[string]string{
 		"__LOST__\n": "中断", "__NONE__\n": "中断",

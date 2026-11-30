@@ -17,6 +17,17 @@ routes:
     request: V8DockerAction
     response: V8DockerActionResult
     permission: host-access
+  - name: docker.imageWatch
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/image-watch
+    response: V8DockerImageWatch
+    permission: host-access
+  - name: docker.imageWatch.update
+    method: PUT
+    path: /api/v8/hosts/{hostId}/docker/image-watch
+    request: V8DockerImageWatchInput
+    response: V8DockerImageWatch
+    permission: admin
   - name: docker.volumes
     method: GET
     path: /api/v8/hosts/{hostId}/docker/volumes
@@ -227,3 +238,14 @@ schema:
     fields:
       success: boolean
       hostPath: string
+  V8DockerImageWatch:
+    fields:
+      success: boolean
+      enabled: boolean
+      canEdit: boolean
+      checkedAt: string
+      error: string
+      updates: object[]
+  V8DockerImageWatchInput:
+    fields:
+      enabled: boolean

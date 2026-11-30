@@ -192,7 +192,7 @@ export DEBIAN_FRONTEND=noninteractive
 tail -n 60 "$T/log"
 SNAP >"$T/after"
 mkdir -p /var/lib/server-panel
-awk -F '\t' -v at="$(date +%s)" 'NR==FNR {a[$1]=$2; next} ($1 in a) && a[$1] != $2 {print at"\t"$1"\t"a[$1]"\t"$2}' "$T/before" "$T/after" | tee -a ` + historyFile + ` | sed 's/^/CHANGED /'
+awk -F '\t' -v at="$(date +%s)" 'NR==FNR {a[$1]=$2; h[$1,$2]=1; next} ($1 in a) && !(($1,$2) in h) && $1 !~ /^gpg-pubkey/ {h[$1,$2]=1; print at"\t"$1"\t"a[$1]"\t"$2}' "$T/before" "$T/after" | tee -a ` + historyFile + ` | sed 's/^/CHANGED /'
 [ $R = 0 ] || echo "__FAILED__ the package manager exited with $R"
 `
 }
@@ -252,7 +252,8 @@ func parseHistory(output string) []Change {
 			continue
 		}
 		at, err := strconv.ParseInt(fields[0], 10, 64)
-		if err != nil {
+		// Imported signing keys are no packages to roll back.
+		if err != nil || strings.HasPrefix(fields[1], "gpg-pubkey") {
 			continue
 		}
 		out = append(out, Change{At: at, Name: fields[1], From: fields[2], To: fields[3]})

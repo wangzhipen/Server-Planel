@@ -34,7 +34,7 @@ free=$(df -Pk /var 2>/dev/null | awk 'NR==2 {print $4}')
 SNAP > "$d/before"; BAD > "$d/bad0"
 R=0
 if [ $PM = apt ]; then
-  A="-o DPkg::Lock::Timeout=600"
+  A="-o DPkg::Lock::Timeout=600 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=2"
   apt-get $A update -qq || fail "apt-get update 失败 / apt-get update failed"
   apt-get -s --with-new-pkgs upgrade > "$d/sim" 2>/dev/null
   if [ $S = 1 ]; then F='/^Inst / && $3 ~ /^\[/ && /-security/ {print $2}'; else F='/^Inst / && $3 ~ /^\[/ {print $2}'; fi
@@ -53,7 +53,7 @@ else
   $PM -y $O upgrade || R=$?
 fi
 SNAP > "$d/after"
-awk -F '\t' -v at="$(date +%s)" 'NR==FNR {a[$1]=$2; h[$1,$2]=1; next} ($1 in a) && !(($1,$2) in h) {h[$1,$2]=1; print at"\t"$1"\t"a[$1]"\t"$2}' "$d/before" "$d/after" > "$d/changed"
+awk -F '\t' -v at="$(date +%s)" 'NR==FNR {a[$1]=$2; h[$1,$2]=1; next} ($1 in a) && !(($1,$2) in h) && $1 !~ /^gpg-pubkey/ {h[$1,$2]=1; print at"\t"$1"\t"a[$1]"\t"$2}' "$d/before" "$d/after" > "$d/changed"
 cat "$d/changed" >> /var/lib/server-panel/package-history.tsv
 awk -F '\t' '{print "CHANGED " $2 " " $3 " " $4}' "$d/changed"
 [ -s "$d/changed" ] && sleep 20

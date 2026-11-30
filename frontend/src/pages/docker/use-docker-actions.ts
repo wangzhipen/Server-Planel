@@ -6,6 +6,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { dockerFailure } from "@/pages/docker-failures";
 import type { CustomContainerSpec } from "@/pages/docker-custom-create";
 import { localize } from "@/i18n";
+import { useImageWatch } from "@/pages/docker/image-watch";
 import { errorMessage } from "@/errors";
 import { inspectText, requireSuccess } from "@/pages/docker/shared";
 import type { useDockerState } from "@/pages/docker/use-docker-state";
@@ -32,6 +33,7 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
   const createPolicy = containerPolicy.data?.hostId === activeHostId ? containerPolicy.data.policy : undefined;
   // Image updates: the registry's digest for each tag against the local one.
   const [imageUpdates, setImageUpdates] = useState<{ hostId: string; items: Record<string, { update: boolean; error?: string }> } | null>(null);
+  const imageWatch = useImageWatch(activeHostId, effectiveHostReady);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   async function checkImageUpdates() {
     if (!activeHostId) return;
@@ -53,9 +55,13 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
     }
   }
   const updateFor = (image: string) => {
-    if (imageUpdates?.hostId !== activeHostId) return undefined;
     const name = image.trim();
-    return imageUpdates.items[name] || imageUpdates.items[name.includes(":") && name.lastIndexOf(":") > name.lastIndexOf("/") ? name : `${name}:latest`];
+    const tagged = name.lastIndexOf(":") > name.lastIndexOf("/") ? name : `${name}:latest`;
+    if (imageUpdates?.hostId === activeHostId) return imageUpdates.items[name] || imageUpdates.items[tagged];
+    // From the daily check, as long as the tag is still the image it checked.
+    const known = imageWatch.value?.enabled ? imageWatch.value.updates.find((item) => item.image === tagged) : undefined;
+    const short = (id: string) => id.replace(/^sha256:/, "").slice(0, 12);
+    return known && snapshot.data?.images.some((row) => `${row.repository}:${row.tag}` === tagged && short(row.imageId) === short(known.id)) ? { update: true } : undefined;
   };
   useEffect(() => { setPendingAction(null); setCreateError(""); }, [activeHostId]);
   useEffect(() => {
@@ -260,5 +266,5 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
       await new Promise((resolve) => window.setTimeout(resolve, 700));
     }
   }
-  return { createCustom, containerPolicy, createPolicy, imageUpdates, setImageUpdates, checkingUpdates, setCheckingUpdates, checkImageUpdates, updateFor, prepareContainer, networks, networkItems, runDockerAction, resumeTask, waitForDockerTask };
+  return { createCustom, containerPolicy, createPolicy, imageUpdates, imageWatch, setImageUpdates, checkingUpdates, setCheckingUpdates, checkImageUpdates, updateFor, prepareContainer, networks, networkItems, runDockerAction, resumeTask, waitForDockerTask };
 }

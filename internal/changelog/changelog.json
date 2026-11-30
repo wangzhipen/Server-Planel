@@ -1,5 +1,15 @@
 [
   {
+    "release": 466,
+    "date": "2026-11-30",
+    "items": [
+      {"area":"panel","zh":"容器镜像更新提醒：每天检查正在使用的镜像，有新版本时提醒并在列表里标出，不会自动更新（Docker → 镜像可关闭）","en":"Container image update alerts: the images in use are checked daily; newer versions raise an alert and are marked in the lists, nothing is updated automatically (can be switched off under Docker → Images)"},
+      {"area":"panel","zh":"网站预发布：静态网站复制一份到单独端口，改好再发布；发布前对比差异，发布后可恢复上一版（网站 → 更多 → 预发布）","en":"Site staging: a static site is copied to a port of its own and published when ready, with a list of differences before and the previous version kept after (Websites → More → Staging)"},
+      {"area":"panel","zh":"定时更新：网络慢时最长跟踪 6 小时，不再 90 分钟就判失败；apt 下载卡住会超时重试","en":"Scheduled updates: a slow run is followed for up to 6 hours instead of failing at 90 minutes; stuck apt downloads time out and retry"},
+      {"area":"panel","zh":"修复：软件更新记录里多版本内核被记成降级、混入签名公钥；运行日志中 INFO 行被标成错误","en":"Fixed: multi-version kernels recorded as downgrades and signing keys in the package history; INFO lines shown as errors in the panel log"}
+    ]
+  },
+  {
     "release": 465,
     "date": "2026-11-29",
     "items": [
