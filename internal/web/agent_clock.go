@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +25,10 @@ type clockSkews struct {
 	mu     sync.Mutex
 	firing map[string]bool
 	skew   map[string]time.Duration
+	// unsynced is since when a host reports its clock as not synchronised;
+	// the zero time once it is.
+	unsynced map[string]time.Time
+	lateness map[string]bool // the alert is out
 }
 
 var agentClocks = &clockSkews{firing: map[string]bool{}}
@@ -61,8 +66,66 @@ func correctedSampleTime(captured time.Time, skew time.Duration) time.Time {
 func (c *clockSkews) stillOff(hostID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if host, ok := strings.CutPrefix(hostID, clockSyncKey); ok {
+		since, seen := c.unsynced[host]
+		return !seen || !since.IsZero()
+	}
 	off, seen := c.firing[hostID]
 	return off || !seen
+}
+
+// clockSyncKey starts the alert key of a clock that is not synchronised.
+const clockSyncKey = "sync:"
+
+// clockUnsyncedAfter is how long a clock may go without synchronisation: a
+// host that just started, or whose time server is restarting, is not alerted.
+const clockUnsyncedAfter = 2 * time.Hour
+
+// observeSync alerts on a host whose clock nobody keeps right: it may be
+// exact today, but it drifts until something breaks.
+func (c *clockSkews) observeSync(hub *alerthub.Hub, hostID, hostName string, synced *bool, now time.Time) {
+	if hub == nil || hostID == "" || synced == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.unsynced == nil {
+		c.unsynced, c.lateness = map[string]time.Time{}, map[string]bool{}
+	}
+	since, seen := c.unsynced[hostID]
+	if *synced {
+		since = time.Time{}
+	} else if since.IsZero() {
+		since = now
+	}
+	c.unsynced[hostID] = since
+	late := !since.IsZero() && now.Sub(since) >= clockUnsyncedAfter
+	was := c.lateness[hostID]
+	c.lateness[hostID] = late
+	c.mu.Unlock()
+	if late == was && (seen || !*synced) {
+		return
+	}
+	if !late && !was {
+		// First report since start-up: close what an earlier run left open.
+		if hub.Store == nil {
+			return
+		}
+		if _, open, err := hub.Store.Active(context.Background(), "clock", clockSyncKey+hostID); err != nil || !open {
+			return
+		}
+	}
+	if hostName == "" {
+		hostName = hostID
+	}
+	signal := alerthub.Signal{Source: "clock", Key: clockSyncKey + hostID, HostID: hostID, Level: "warning", NoAI: true}
+	if late {
+		signal.Title = hostName + " 的系统时间没有同步 / Clock not synchronised"
+		signal.Text = stamped("这台主机已超过 2 小时没有与时间服务器同步，时间会慢慢走偏，最终影响证书校验、计划任务和监控数据。请在主机的「系统」里开启时间同步，并确认能访问时间服务器（UDP 123）。\nThis host has not synchronised with a time server for over 2 hours; its clock will drift and break certificates, scheduled jobs and monitoring. Turn on time synchronisation on the host's System page and check it can reach a time server (UDP 123).")
+	} else {
+		signal.Resolved = true
+		signal.Title = hostName + " 的系统时间已恢复同步 Clock synchronised again"
+	}
+	hub.Fire(context.Background(), signal)
 }
 
 // observe raises or resolves the host's clock alert on a change.

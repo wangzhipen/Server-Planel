@@ -713,6 +713,7 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 			normalizedSample.CapturedAt, changed = corrected, true
 		}
 	}
+	agentClocks.observeSync(s.services.AlertHub, payload.HostID, hostName, normalizedSample.ClockSynced, time.Now())
 	if len(normalizedSample.FailedServices) > 0 {
 		kept := monitoring.HostFailedServices(normalizedSample.FailedServices, ignoredFailures.of(request.Context(), s.services.Settings, payload.HostID))
 		if len(kept) != len(normalizedSample.FailedServices) {

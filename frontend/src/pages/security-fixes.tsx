@@ -1,6 +1,6 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
-import { Ban, Bug, ChevronDown, FileWarning, Flame, KeyRound, Loader2, PackageCheck, ShieldCheck, Sparkles, Wrench, XOctagon } from "lucide-react";
+import { Ban, Bug, CheckCheck, ChevronDown, FileWarning, Flame, KeyRound, Loader2, PackageCheck, ShieldCheck, Sparkles, Wrench, XOctagon } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -18,11 +18,12 @@ import { guardAction } from "@/pages/security-guard";
 import { FIREWALL_SAFEGUARDS, HARDENING_SAFEGUARDS, SSH_SAFEGUARDS } from "@/pages/security-policy";
 import type { SecurityEvent } from "@/pages/security-center-page";
 import "@/i18n/pages/inspection-fixes";
+import "@/i18n/pages/batch471";
 
 type JsonRecord = Record<string, unknown>;
 
 /** How an open problem is fixed. */
-export type FixKind = "patch" | "ssh" | "hardening" | "firewall" | "quarantine" | "kill" | "block" | "policy" | "manual";
+export type FixKind = "patch" | "ssh" | "hardening" | "firewall" | "quarantine" | "kill" | "block" | "baseline" | "policy" | "manual" | "record";
 
 /** The latest saved SSH and hardening policies, as far as coverage goes. */
 export interface PolicyCoverage { ssh?: { permitRootLogin?: string; passwordAuthentication?: boolean; maxAuthTries?: number; x11Forwarding?: boolean }; hardening?: { items?: string[] } }
@@ -69,9 +70,11 @@ function record(value: unknown): JsonRecord {
 }
 
 /** Maps a security event to the fix that resolves it. */
-export function fixKindOf(event: Pick<SecurityEvent, "rule" | "hostId" | "sourceIp" | "evidence">): FixKind {
+export function fixKindOf(event: Pick<SecurityEvent, "rule" | "hostId" | "sourceIp" | "evidence" | "tier">): FixKind {
   const rule = event.rule || "";
-  if (rule === "vuln.advisory" || rule === "vuln.updates") return "patch";
+  if (event.tier === "record") return "record";
+  if (rule === "vuln.advisory" || rule === "vuln.updates" || rule === "vuln.security-repo") return "patch";
+  if (event.hostId && BASELINE_RULES.has(rule)) return "baseline";
   if (rule.startsWith("ssh.") && rule !== "ssh.failed_logins" && rule !== "ssh.weak_key" && !rule.startsWith("ssh.known.")) return event.hostId ? "ssh" : "manual";
   if (rule.startsWith("hardening.") || rule.startsWith("lynis.")) return event.hostId ? "hardening" : "manual";
   if (rule.startsWith("fw.")) return event.hostId ? "firewall" : "manual";
@@ -82,6 +85,22 @@ export function fixKindOf(event: Pick<SecurityEvent, "rule" | "hostId" | "source
   if (SUCCESSFUL_LOGIN_RULES.has(rule)) return "manual";
   if (event.hostId && event.sourceIp && rule !== "fail2ban.banned" && rule !== "web.autoblock") return "block";
   return "manual";
+}
+
+/** Differences from the accepted integrity baseline: accepting the present state closes them. */
+const BASELINE_RULES = new Set(["int.reinstalled", "int.file", "int.service", "int.cron", "int.rc", "int.key", "watch.file"]);
+
+const TIERS = ["must", "advice", "record"] as const;
+type Tier = typeof TIERS[number];
+
+async function openEvents(signal: AbortSignal): Promise<SecurityEvent[]> {
+  const all: SecurityEvent[] = [];
+  for (;;) {
+    const page = record(await v8Api.listSecurityEvents({ signal, query: `?status=open&limit=500&offset=${all.length}` })).events;
+    if (!Array.isArray(page)) return all;
+    all.push(...page as SecurityEvent[]);
+    if (page.length < 500) return all;
+  }
 }
 
 const SUCCESSFUL_LOGIN_RULES = new Set(["host.ssh.newip", "panel.new_ip", "panel.new_device", "panel.new_device_and_ip", "panel.login_after_failures"]);
@@ -95,7 +114,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
   const [busy, setBusy] = useState<FixKind | "">("");
   const [taskId, setTaskId] = useState("");
   const [open, setOpen] = useState<FixKind | "">("");
-  const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: "?status=open&limit=500" }).then((value) => (Array.isArray(record(value).events) ? record(value).events : []) as SecurityEvent[]), [], { passSignal: true, refresh: refreshKey, dedupKey: "security-fix-center" });
+  const events = useV8Query((signal) => openEvents(signal), [], { passSignal: true, refresh: refreshKey, dedupKey: "security-fix-center" });
   // Events of removed hosts stay on record but nothing can fix them; the
   // overview leaves them out too, so both counts agree.
   const policies = useV8Query(async () => {
@@ -103,9 +122,17 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
     return { ssh: latestContent(ssh), hardening: latestContent(hardening) } as PolicyCoverage;
   }, [], { refresh: refreshKey, dedupKey: "security-fix-policies" });
   const actionable = useMemo(() => (events.data || []).filter((event) => !event.hostId || event.hostId === "panel" || !knownHosts || knownHosts.has(event.hostId)), [events.data, knownHosts]);
+  const counts = useMemo(() => {
+    const sums: Record<Tier, number> = { must: 0, advice: 0, record: 0 };
+    for (const event of actionable) sums[event.tier || "advice"]++;
+    return sums;
+  }, [actionable]);
+  const [chosenTier, setTier] = useState<Tier | "">("");
+  const tier: Tier = chosenTier || TIERS.find((key) => counts[key]) || "must";
+  const listed = useMemo(() => actionable.filter((event) => (event.tier || "advice") === tier), [actionable, tier]);
   const groups = useMemo(() => {
     const byKind = new Map<FixKind, Group>();
-    for (const event of actionable) {
+    for (const event of listed) {
       const direct = fixKindOf(event);
       const kind: FixKind = (direct === "ssh" || direct === "hardening") && !policyCovers(event, direct, policies.data) ? "policy" : direct;
       const group = byKind.get(kind) || { kind, events: [], hosts: [], top: "info" };
@@ -118,8 +145,8 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
     // Fixable groups first, the most severe on top; manual items last.
     const late = (kind: FixKind) => (kind === "manual" ? 2 : kind === "policy" ? 1 : 0);
     return [...byKind.values()].sort((a, b) => late(a.kind) - late(b.kind) || (RANK[b.top] ?? 0) - (RANK[a.top] ?? 0) || b.events.length - a.events.length);
-  }, [actionable, policies.data]);
-  const total = actionable.length;
+  }, [listed, policies.data]);
+  const total = listed.length;
   const fixable = groups.filter((group) => group.kind !== "manual" && group.kind !== "policy").reduce((sum, group) => sum + group.events.length, 0);
 
   const meta: Record<FixKind, { icon: typeof Bug; title: string; how: string; action: string; impact: string }> = {
@@ -130,6 +157,8 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
     quarantine: { icon: FileWarning, title: tx("病毒与后门文件", "Malware and backdoor files"), how: tx("把检测到的文件移入隔离区（仅 root 可访问），误报可以随时恢复。", "Moves the detected files into the root-only quarantine; false positives can be restored."), action: tx("隔离全部文件", "Quarantine all"), impact: tx("文件会从原位置移走；如果某个网站正在使用它，相关页面会失效。", "Files leave their place; a site using one of them will break on that page.") },
     kill: { icon: XOctagon, title: tx("可疑进程", "Suspicious processes"), how: tx("结束挖矿、反弹 Shell、临时目录中的可执行程序；只在 PID 仍是同一程序时执行。", "Ends miners, reverse shells and programs run from temp directories, only while the PID is still the same program."), action: tx("结束全部进程", "End all"), impact: tx("结束后请排查它是怎么启动的（计划任务、自启服务、网站漏洞），否则可能再次出现。", "Afterwards find how it started (cron, services, a web hole) or it may return.") },
     block: { icon: Ban, title: tx("攻击来源 IP", "Attacking addresses"), how: tx("在对应主机上封禁来源 IP 24 小时（网站攻击只封 80/443），并把事件标记为已处理。", "Blocks the source IPs on their hosts for 24 hours (web attacks only on 80/443) and marks the events resolved."), action: tx("封禁全部来源", "Block all sources"), impact: tx("被封禁的地址 24 小时内无法访问这台主机；信任的地址请先加入白名单。", "Blocked addresses cannot reach the host for 24 hours; whitelist trusted ones first.") },
+    baseline: { icon: ShieldCheck, title: t("securityTier.baselineTitle"), how: t("securityTier.baselineHow"), action: t("securityTier.baselineAction"), impact: t("securityTier.baselineImpact") },
+    record: { icon: CheckCheck, title: t("securityTier.recordTitle"), how: t("securityTier.recordHow"), action: t("securityTier.recordAction"), impact: "" },
     policy: { icon: FileWarning, title: t("inspectionFixes.policyGapTitle"), how: t("inspectionFixes.policyGapHow"), action: t("inspectionFixes.policyGapAction"), impact: "" },
     manual: { icon: Wrench, title: tx("需要人工判断", "Needs a decision"), how: tx("没有可以安全自动执行的修复：可以交给 AI 助手分析并给出处理步骤，或逐条查看后标记处理。", "No fix is safe to run automatically: let the AI assistant analyse them and propose steps, or review each one."), action: tx("交给 AI 分析处理", "Ask the AI to handle"), impact: "" },
   };
@@ -168,10 +197,15 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
     }
     const hosts = group.hosts.map(hostLabel).join(listSep());
     const body = `${tx("{n} 项「{t}」，涉及：{h}", "{n} × {t} on: {h}", { n: group.events.length, t: title, h: hosts || tx("面板", "Panel") })}\n\n${impact}`;
-    if (!await confirm(body, { title: action, confirmLabel: tx("开始修复", "Fix now"), destructive: group.kind !== "patch" })) return;
+    if (!await confirm(body, { title: action, confirmLabel: group.kind === "record" || group.kind === "baseline" ? action : tx("开始修复", "Fix now"), destructive: group.kind !== "patch" && group.kind !== "record" })) return;
     setBusy(group.kind);
     try {
-      if (group.kind === "patch") {
+      if (group.kind === "baseline") {
+        const task = record(await v8Api.startSecurityBatch({ action: "integrity-accept", hostIds: group.hosts })).task as JsonRecord;
+        setTaskId(String(task.id));
+      } else if (group.kind === "record") {
+        await runPerEvent(group, (event) => v8Api.setSecurityEventStatus(event.id, { status: "resolved", note: t("securityTier.recordNote") }).then(record));
+      } else if (group.kind === "patch") {
         const task = record(await v8Api.startSecurityBatch({ action: "patch", hostIds: group.hosts })).task as JsonRecord;
         setTaskId(String(task.id));
       } else if (group.kind === "ssh" || group.kind === "hardening" || group.kind === "firewall") {
@@ -224,6 +258,10 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
           {total > 0 ? <Button variant="outline" onClick={() => askAI({ prompt: aiPrompt(groups.flatMap((group) => group.events)) })}><Sparkles className="h-4 w-4" />{tx("让 AI 全面处理", "Let the AI handle all")}</Button> : null}
         </CardContent>
       </Card>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("securityTier.label")}>
+        {TIERS.map((key) => <Button key={key} size="sm" aria-pressed={tier === key} variant={tier === key ? "default" : "outline"} onClick={() => { setTier(key); setOpen(""); }}>{t(`securityTier.${key}`)} <span className="tabular-nums">{counts[key]}</span></Button>)}
+        <span className="text-xs text-muted-foreground">{t(`securityTier.${tier}Hint`)}</span>
+      </div>
       {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); onChanged(); }} onStep={onChanged} onReplace={setTaskId} /> : null}
       {events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : null}
       {!total && !events.loading ? (

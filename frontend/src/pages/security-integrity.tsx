@@ -10,7 +10,7 @@ import { useMethodLabel, useSeverityLabel } from "@/pages/security-vuln";
 
 type JsonRecord = Record<string, unknown>;
 
-interface IntegrityReport {
+interface IntegrityReport { reinstalled?: boolean;
   snapshot: { files: Record<string, string>; modified: string[]; services: string[]; cron: Array<{ source: string; line: string }>; rcLocal: Array<{ source: string; line: string }>; preload: string[]; processes: Array<{ pid: string; user?: string; exe: string; command?: string; reason: string }> };
   baselineAt?: string; baselineCreated: boolean; note: string;
   changes: Array<{ kind: string; change: string; item: string }>;
@@ -55,7 +55,7 @@ export function IntegrityCard({ hostId, tick, onCheck, onAccept }: { hostId: str
         </> : report.error ? <p role="alert" className="text-destructive">{tx("结果读取失败，请刷新重试", "The result could not be read; refresh to retry")}</p> : <p className="text-muted-foreground">{tx("还没有检查结果。第一次检查会把当前状态作为基线。", "No results yet. The first check records the current state as the baseline.")}</p>}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={onCheck}>{tx("检查完整性与进程", "Check integrity")}</Button>
-          {data && data.changes.length ? <Button size="sm" variant="ghost" onClick={onAccept}>{tx("确认当前状态为基线", "Accept current state as baseline")}</Button> : null}
+          {data && (data.changes.length || data.reinstalled) ? <Button size="sm" variant="ghost" onClick={onAccept}>{tx("确认当前状态为基线", "Accept current state as baseline")}</Button> : null}
         </div>
       </CardContent>
     </Card>

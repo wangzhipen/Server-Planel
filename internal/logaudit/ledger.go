@@ -377,7 +377,7 @@ func (s *Service) follows(ctx context.Context, lookup dispatchLookup, key []byte
 // dispatchGrace is how long a batch of ledger entries waits for the panel's
 // own records: a command is recorded once it was written to the Agent, whose
 // entry about it can arrive before that record is stored.
-var dispatchGrace = 4 * time.Second
+var dispatchGrace = 12 * time.Second
 
 type dispatchLookup func(ctx context.Context, commandID string) (Dispatch, bool, error)
 
@@ -400,6 +400,34 @@ func (s *Service) patientLookup() dispatchLookup {
 	}
 }
 
+// catchUp moves the position over entries that are already stored: a panel
+// stopped between storing a batch and saving how far it had come. Only an
+// unbroken row of them counts, up to the entry before until.
+func (s *Service) catchUp(ctx context.Context, hostID string, state *LedgerState, until int64) {
+	if until-state.LastSeq > 500 {
+		return
+	}
+	events, _, err := s.Store.List(ctx, Filter{HostID: hostID, Kinds: []string{KindAgentCommand}, Limit: 500})
+	if err != nil {
+		log.Printf("log audit ledger of %s: %v", hostID, err)
+		return
+	}
+	stored := map[int64]cmdledger.Entry{}
+	for _, event := range events {
+		entry := cmdledger.FromFields(event.Fields, event.Message)
+		stored[entry.Seq] = entry
+	}
+	seq, hash := state.LastSeq, state.LastHash
+	for seq+1 < until {
+		entry, ok := stored[seq+1]
+		if !ok || entry.Prev != hash {
+			return
+		}
+		seq, hash = entry.Seq, entry.Hash
+	}
+	state.LastSeq, state.LastHash = seq, hash
+}
+
 // reconcile checks newly stored ledger entries against the Agent's chain and
 // the panel's dispatches, and writes what it finds into the host's chain.
 func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, raws []rawLedger) []Event {
@@ -418,6 +446,10 @@ func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, 
 		fields["reason"] = reason
 		findings = append(findings, Event{ID: uuid.NewString(), Source: "panel", Kind: KindLedgerCheck, Severity: severity, Message: message, Fields: fields, At: now, ReceivedAt: now})
 	}
+	// The events are stored: an Agent that gave up waiting for the answer
+	// must not leave the ledger's position behind them.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
 	lookup := s.patientLookup()
 	changed := false
 	for _, event := range stored {
@@ -428,6 +460,9 @@ func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, 
 	sort.Slice(raws, func(i, j int) bool { return raws[i].seq < raws[j].seq })
 	for _, raw := range raws {
 		entry := raw.entry
+		if entry.Seq > state.LastSeq+1 && state.LastSeq > 0 {
+			s.catchUp(ctx, hostID, &state, entry.Seq)
+		}
 		switch {
 		case entry.Seq == 1 && entry.Prev == "" && state.LastSeq > 0:
 			note(LedgerRestarted, SeverityNotice, "Agent 的命令台账重新开始（重装或数据目录丢失），之前的台账记录仍在面板上。 The Agent's command ledger started over (reinstalled or its data folder lost); earlier entries remain on the panel.", map[string]string{"previousSeq": itoa(state.LastSeq)})

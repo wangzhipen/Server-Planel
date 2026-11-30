@@ -168,6 +168,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	s.TCPConnections = countTCPConnections()
 	s.ProcessTop = topProcesses()
 	s.FailedServices = c.failedSystemdServices(now)
+	s.ClockSynced = clockSynced()
 	s.DiskHealth = c.diskHealth.get(now)
 	s.GPUs = hostGPUs.get(now)
 	s.RAIDs = hostRAIDs.get(now)

@@ -27,6 +27,7 @@ if command -v rpm >/dev/null 2>&1; then
 elif command -v dpkg >/dev/null 2>&1; then
   for b in $B; do [ -f "$b" ] && [ ! -L "$b" ] && { p=$(dpkg -S "$b" 2>/dev/null | head -n 1 | cut -d: -f1); [ -n "$p" ] && dpkg -V "$p" 2>/dev/null | awk -v b="$b" '$NF==b && substr($1,3,1)=="5" {print "P\t"b}'; }; done
 fi
+printf 'ID\t%s\t%s\n' "$(sha256sum /etc/machine-id 2>/dev/null | cut -c1-64)" "$(. /etc/os-release 2>/dev/null; echo "$ID")"
 systemctl list-unit-files --type=service --state=enabled --no-legend 2>/dev/null | awk '{print "S\t"$1}'
 for f in /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/*; do
   [ -f "$f" ] && grep -vE '^[[:space:]]*(#|$)|^[A-Za-z_]+=' "$f" | cut -c1-300 | sed "s#^#C\t$f\t#"
@@ -98,6 +99,10 @@ type IntegritySnapshot struct {
 	EmptyPasswd  []string `json:"emptyPassword,omitempty"`
 	SudoNoPass   []string `json:"sudoNoPassword,omitempty"`
 	LoginKeys    []string `json:"loginKeys,omitempty"` // "user fingerprint comment"
+	// Which installation this is: after a reinstall or a move to another
+	// machine nothing of the old baseline applies.
+	MachineID string `json:"machineId,omitempty"` // hash of /etc/machine-id
+	OSID      string `json:"osId,omitempty"`
 }
 
 type IntegrityChange struct {
@@ -115,6 +120,41 @@ type IntegrityReport struct {
 	PackageUpdated  []string          `json:"packageUpdated"` // binaries that changed but still match their package
 	Findings        []VulnFinding     `json:"findings"`
 	Note            string            `json:"note"`
+	// Reinstalled: the accepted baseline is of another installation, so this
+	// compares with the first snapshot of the new one (ReplacedAt) until the
+	// administrator accepts it.
+	Reinstalled bool   `json:"reinstalled,omitempty"`
+	ReplacedAt  string `json:"replacedAt,omitempty"`
+}
+
+// reinstalled reports whether the two snapshots are of different
+// installations. Baselines from before r471 do not name theirs: there, most
+// files differing along with dozens of services says so.
+func reinstalled(baseline, current IntegritySnapshot) bool {
+	if baseline.MachineID != "" && current.MachineID != "" {
+		return baseline.MachineID != current.MachineID
+	}
+	if len(baseline.Files) == 0 || baseline.MachineID != "" {
+		return false
+	}
+	same := 0
+	for path, sum := range baseline.Files {
+		if current.Files[path] == sum {
+			same++
+		}
+	}
+	had, services := map[string]bool{}, len(baseline.Services)
+	for _, name := range baseline.Services {
+		had[name] = true
+	}
+	for _, name := range current.Services {
+		if had[name] {
+			services--
+		} else {
+			services++
+		}
+	}
+	return same*4 < len(baseline.Files) && services >= 20
 }
 
 const integrityNote = "按需或每日一次采集的快照，与已确认的基线比对；不是实时监控，两次采集之间发生又被还原的变化无法发现。"
@@ -160,6 +200,8 @@ func parseIntegrity(output string) (IntegritySnapshot, bool) {
 			snapshot.EmptyPasswd = append(snapshot.EmptyPasswd, fields[1])
 		case fields[0] == "SU" && len(fields) >= 3:
 			snapshot.SudoNoPass = append(snapshot.SudoNoPass, fields[1]+": "+strings.TrimSpace(strings.Join(fields[2:], " ")))
+		case fields[0] == "ID" && len(fields) >= 3:
+			snapshot.MachineID, snapshot.OSID = strings.TrimSpace(fields[1]), strings.TrimSpace(fields[2])
 		case fields[0] == "AK" && len(fields) >= 3:
 			key := fields[1] + " " + fields[2]
 			if len(fields) > 3 && strings.TrimSpace(fields[3]) != "" {
@@ -339,6 +381,10 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 	if report.BaselineCreated {
 		return findings
 	}
+	if report.Reinstalled {
+		findings = append(findings, VulnFinding{"int.reinstalled", High, MethodBaseline, "系统已重装或更换，完整性基线需要重新确认",
+			fmt.Sprintf("现有基线（%s）是另一套系统的，逐项比对没有意义，已改为与新系统的第一次快照比对。请核对这台主机确实是你重装或更换的，并检查登录密钥，然后「确认当前状态为基线」。当前登录密钥：%s", report.BaselineAt, firstNonEmpty(clip(strings.Join(snapshot.LoginKeys, "； "), 600), "无"))})
+	}
 	// A changed cron file whose entries are listed below needs no second finding.
 	explained := map[string]bool{}
 	for _, change := range report.Changes {
@@ -456,6 +502,16 @@ func (s *Service) CollectIntegrity(ctx context.Context, hostID string) (Integrit
 		var baseline IntegritySnapshot
 		_ = json.Unmarshal(raw, &baseline)
 		report.BaselineAt = at.Format(time.RFC3339)
+		if reinstalled(baseline, snapshot) {
+			first, firstAt := snapshot, s.now()
+			var saved IntegritySnapshot
+			if raw, replacedAt, err := s.Store.Report(ctx, hostID, "integrity-replaced"); err == nil && replacedAt.After(at) && json.Unmarshal(raw, &saved) == nil && !reinstalled(saved, snapshot) {
+				first, firstAt = saved, replacedAt
+			} else if err := s.Store.SaveReport(ctx, hostID, "integrity-replaced", snapshot, firstAt); err != nil {
+				return IntegrityReport{}, err
+			}
+			baseline, report.Reinstalled, report.ReplacedAt = first, true, firstAt.Format(time.RFC3339)
+		}
 		report.Changes, report.PackageUpdated = compareIntegrity(baseline, snapshot)
 	}
 	report.Findings = integrityFindings(report)
@@ -487,6 +543,9 @@ func (s *Service) AcceptIntegrityBaseline(ctx context.Context, hostID string) (s
 		return "", err
 	}
 	report.Changes, report.PackageUpdated, report.BaselineAt = []IntegrityChange{}, []string{}, s.now().Format(time.RFC3339)
+	report.Reinstalled, report.ReplacedAt = false, ""
+	// The live watch reported the same changes that are accepted now.
+	s.recordAll(ctx, nil, "watch|"+hostID+"|")
 	report.Findings = integrityFindings(report)
 	_ = s.Store.SaveReport(ctx, hostID, "integrity", report, s.now())
 	s.recordAll(ctx, integrityEvents(hostID, report), "int|"+hostID+"|")

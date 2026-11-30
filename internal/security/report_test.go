@@ -21,7 +21,7 @@ func TestBuildReportAndWeeklyPush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.New != 3 || report.NewSeverity["medium"] != 2 || report.Resolved != 1 || report.Open != 3 {
+	if report.New != 3 || report.NewSeverity["medium"] != 2 || report.Resolved != 1 || report.Open != 1 {
 		t.Fatalf("report=%+v", report)
 	}
 	if len(report.TopRules) == 0 || report.TopRules[0].Rule != "ssh.failed_logins" || report.TopRules[0].Count != 2 || report.TopRules[0].Title != "SSH 登录失败次数异常" {

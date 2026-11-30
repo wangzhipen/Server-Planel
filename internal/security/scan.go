@@ -118,15 +118,14 @@ func (s *Service) FullScan(ctx context.Context, hostID, by string) (ScanReport, 
 	})
 	events, err := s.Store.OpenEvents(ctx)
 	if err == nil {
+		counts := newTally()
 		for _, event := range events {
-			if event.HostID != hostID {
+			if event.HostID != hostID || counts.add(event, s.now()) == TierRecord {
 				continue
 			}
-			report.Open++
-			report.Severity[string(event.Severity)]++
 			report.Categories[event.Category]++
 		}
-		report.Score = scoreOf(report.Severity)
+		report.Open, report.Severity, report.Score = counts.Open, counts.Severity, counts.rounded()
 	}
 	report.FinishedAt = s.now().Format(time.RFC3339)
 	_ = s.Store.SaveReport(ctx, hostID, "scan", report, s.now())

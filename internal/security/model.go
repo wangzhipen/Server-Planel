@@ -81,6 +81,8 @@ type Event struct {
 	ResolvedAt  *time.Time        `json:"resolvedAt,omitempty"`
 	ResolvedBy  string            `json:"resolvedBy,omitempty"`
 	Note        string            `json:"note,omitempty"`
+	// Tier is filled when open events are listed (tier.go).
+	Tier string `json:"tier,omitempty"`
 }
 
 type Filter struct {

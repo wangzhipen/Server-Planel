@@ -579,7 +579,8 @@ func (h *Hub) Get(ctx context.Context, id string) (Event, error) {
 }
 
 // Acknowledge stops reminders and repeats for an alert until it resolves
-// or gets worse.
+// or gets worse; one that stays unresolved for days is brought up again
+// (remindAcknowledged).
 func (h *Hub) Acknowledge(ctx context.Context, id, user string) (Event, error) {
 	if h == nil || h.Store == nil {
 		return Event{}, ErrNotFound
@@ -747,6 +748,7 @@ func (h *Hub) Start(ctx context.Context) {
 			case <-ticker.C:
 				h.releaseEnded(ctx, h.now())
 				h.escalate(ctx, h.now())
+				h.remindAcknowledged(ctx, h.now())
 			}
 		}
 	}()

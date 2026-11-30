@@ -37,7 +37,7 @@ func wireAuditDetect(services *Services) {
 	if hub := services.AlertHub; hub != nil {
 		engine.Alert = func(ctx context.Context, finding auditrules.Finding, resolved bool) {
 			title, text := findingMessage(finding, name(finding.HostID))
-			hub.Fire(ctx, alerthub.Signal{Source: "audit", Key: finding.Key(), Kind: notification.EventSecurity, Level: finding.Level, Title: title, Text: stamped(text), HostID: finding.HostID, Resolved: resolved})
+			hub.Fire(ctx, alerthub.Signal{Source: "audit", Key: findingAlertKey(finding), Kind: notification.EventSecurity, Level: finding.Level, Title: title, Text: stamped(text), HostID: finding.HostID, Resolved: resolved})
 		}
 	}
 	engine.Silent = func(ctx context.Context, quiet time.Duration) ([]auditrules.SilentHost, error) {
@@ -168,6 +168,15 @@ func firstNonEmptyString(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// findingAlertKey is the alert a finding belongs to. Attacking addresses are
+// blocked by themselves and come by the dozen: they share one alert per host.
+func findingAlertKey(finding auditrules.Finding) string {
+	if finding.Rule == auditrules.RuleWebAttack {
+		finding.Subject = ""
+	}
+	return finding.Key()
 }
 
 // findingMessage is an alert's title and text.

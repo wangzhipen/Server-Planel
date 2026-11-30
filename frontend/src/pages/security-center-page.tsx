@@ -32,6 +32,7 @@ import { guardAction } from "@/pages/security-guard";
 import { useMethodLabel } from "@/pages/security-vuln";
 import { ReportPanel } from "@/pages/security-report";
 import { FixCenter } from "@/pages/security-fixes";
+import "@/i18n/pages/batch471";
 import { SecurityP0P1Section } from "@/pages/security-p0p1";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -61,11 +62,13 @@ export interface SecurityEvent {
   resolvedAt?: string;
   resolvedBy?: string;
   note?: string;
+  /** What an open event asks for: act now, improve, or nothing (it happened). */
+  tier?: "must" | "advice" | "record";
 }
 
 interface WhitelistEntry { id: string; kind: string; value: string; hostId: string; note: string; createdBy: string; createdAt: string }
-interface HostScore { hostId: string; score: number; open: number; severity: Record<string, number> }
-interface Overview { states: Record<string, number>; postures: HostPosture[]; score: number; open: number; severity: Record<string, number>; categories: Record<string, number>; hosts: HostScore[]; topSources: Array<{ ip: string; count: number }>; last24h: number }
+interface HostScore { hostId: string; score: number; open: number; must?: number; severity: Record<string, number> }
+interface Overview { states: Record<string, number>; postures: HostPosture[]; score: number; open: number; must?: number; advice?: number; records?: number; severity: Record<string, number>; categories: Record<string, number>; hosts: HostScore[]; topSources: Array<{ ip: string; count: number }>; last24h: number }
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 const PAGE_SIZE = 100;
@@ -149,7 +152,7 @@ export function SecurityCenterPage() {
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <Suspense fallback={null}><AuditHealthCard onOpen={() => openAppPath(appPath("/audit?view=protect"))} /></Suspense>
       <ModuleTabs label={t("nav.security.label")} value={tab} onValueChange={(key) => { setTab(key); setOpenHost(""); }}
-        items={([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["advanced", translate("security-center-page.surfaceFleet")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([value, label]) => ({ value, label, badge: value === "fixes" && overview.data?.open ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-micro font-semibold tabular-nums text-destructive">{overview.data.open}</span> : undefined }))} />
+        items={([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["advanced", translate("security-center-page.surfaceFleet")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([value, label]) => ({ value, label, badge: value === "fixes" && overview.data?.must ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-micro font-semibold tabular-nums text-destructive">{overview.data.must}</span> : undefined }))} />
       <EventDrawer key={drawerEvent?.id || "closed"} event={drawerEvent} hostLabel={hostLabel} onClose={() => setDrawerEvent(null)} onChanged={(next) => { setDrawerEvent(next); refresh(); }} onOpenHost={(id) => { setDrawerEvent(null); setTab("fleet"); setOpenHost(id); }} />
       {tab === "fixes" ? <FixCenter hostLabel={hostLabel} knownHosts={hostNames.size ? hostNames : undefined} refreshKey={refreshKey} onChanged={refresh} onOpenEvent={setDrawerEvent} onOpenPolicies={() => setTab("policies")} />
         : tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
@@ -178,15 +181,16 @@ function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { ov
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
-        <CardHeader className="pb-2"><CardDescription title={tx("以风险最高的主机（或面板）为主（占 60%），其余已检测主机的平均分占 40%；同一级别的扣分逐项递减、有上限，单个严重问题比大量低危问题扣分更多，每修复一项评分都会回升。", "Weighted 60% to the most at-risk host (or the panel) and 40% to the average of the other checked hosts; deductions shrink per item and are capped, so one critical problem weighs more than many low ones and every fix raises the score.")}>{tx("安全评分", "Security score")}</CardDescription></CardHeader>
+        <CardHeader className="pb-2"><CardDescription title={t("securityTier.scoreHelp")}>{tx("安全评分", "Security score")}</CardDescription></CardHeader>
         <CardContent>
           <div className="flex items-end gap-3">
             <span className={cn("text-5xl font-semibold tabular-nums", scoreTone(overview.score))} data-testid="security-score">{overview.score}</span>
             <span className="pb-2 text-sm text-muted-foreground">/ 100</span>
-            {overview.open === 0 ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("暂无待处理威胁", "No open threats")}</span> : <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-destructive"><ShieldAlert className="h-4 w-4" />{tx("{n} 个待处理", "{n} open", { n: overview.open })}</span>}
+            {overview.open === 0 ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("暂无待处理威胁", "No open threats")}</span> : overview.must ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-destructive"><ShieldAlert className="h-4 w-4" />{t("securityTier.mustCount", { count: overview.must })}</span> : <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{t("securityTier.noneMust")}</span>}
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {SEVERITIES.filter((key) => severity[key]).map((key) => <Badge key={key} variant={severityVariant(key)}>{labels.severity(key)} {severity[key]}</Badge>)}
+            <span className="w-full text-xs text-muted-foreground">{t("securityTier.summary", { must: overview.must || 0, advice: overview.advice || 0, records: overview.records || 0 })}</span>
             <span className="text-xs text-muted-foreground">{tx("近 24 小时活跃 {n}", "{n} active in 24h", { n: overview.last24h })}</span>
           </div>
           {unchecked > 0 ? <p className="mt-3 text-xs text-warning">{tx("另有 {n} 台主机未检测、检测失败或无法连接，评分未包含它们。", "{n} hosts are unchecked, failed or unreachable and are not in the score.", { n: unchecked })}</p> : null}

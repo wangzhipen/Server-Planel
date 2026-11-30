@@ -211,7 +211,13 @@ func (s *Service) alert(ctx context.Context, event Event) {
 func (s *Service) Get(ctx context.Context, id string) (Event, error) { return s.Store.Get(ctx, id) }
 
 func (s *Service) List(ctx context.Context, filter Filter) ([]Event, int, error) {
-	return s.Store.List(ctx, filter)
+	items, total, err := s.Store.List(ctx, filter)
+	for index := range items {
+		if items[index].Status == Open {
+			items[index].Tier = tierOf(items[index], s.now())
+		}
+	}
+	return items, total, err
 }
 
 // SetStatus changes an event's status. Ignoring with days > 0 also accepts
@@ -557,6 +563,7 @@ type HostScore struct {
 	Score    int            `json:"score"`
 	Open     int            `json:"open"`
 	Severity map[string]int `json:"severity"`
+	Must     int            `json:"must"`
 }
 
 type Overview struct {
@@ -571,6 +578,10 @@ type Overview struct {
 	Hosts      []HostScore    `json:"hosts"`
 	TopSources []SourceCount  `json:"topSources"`
 	Last24h    int            `json:"last24h"`
+	// Open is Must plus Advice; Records happened and need nothing (tier.go).
+	Must    int `json:"must"`
+	Advice  int `json:"advice"`
+	Records int `json:"records"`
 }
 
 type SourceCount struct {
@@ -588,12 +599,20 @@ func scoreOf(severity map[string]int) int {
 }
 
 func scoreValue(severity map[string]int) float64 {
+	weights := map[string]float64{}
+	for key, n := range severity {
+		weights[key] = float64(n)
+	}
+	return scoreWeights(weights)
+}
+
+func scoreWeights(weights map[string]float64) float64 {
 	score := 100.0
 	for _, rule := range []struct {
 		severity  Severity
 		each, cap float64
 	}{{Critical, 30, 60}, {High, 15, 40}, {Medium, 5, 20}, {Low, 1, 5}} {
-		n := float64(severity[string(rule.severity)])
+		n := weights[string(rule.severity)]
 		k := rule.cap/rule.each - 1
 		score -= rule.cap * n / (n + k)
 	}
@@ -621,6 +640,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	}
 	overview := Overview{Severity: map[string]int{}, Categories: map[string]int{}, Hosts: []HostScore{}, TopSources: []SourceCount{}}
 	hosts := map[string]*HostScore{}
+	tallies := map[string]*tally{}
 	sources := map[string]int{}
 	since := s.now().Add(-24 * time.Hour)
 	var known map[string]bool
@@ -635,9 +655,6 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		if known != nil && event.HostID != "" && !known[event.HostID] {
 			continue
 		}
-		overview.Open++
-		overview.Severity[string(event.Severity)]++
-		overview.Categories[event.Category]++
 		if event.LastSeen.After(since) {
 			overview.Last24h++
 		}
@@ -648,19 +665,31 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		host := hosts[key]
 		if host == nil {
 			host = &HostScore{HostID: key, Score: 100, Severity: map[string]int{}}
-			hosts[key] = host
+			hosts[key], tallies[key] = host, newTally()
 		}
-		host.Open++
-		host.Severity[string(event.Severity)]++
+		switch tallies[key].add(event, s.now()) {
+		case TierRecord:
+			overview.Records++
+		case TierMust:
+			overview.Must++
+			overview.Categories[event.Category]++
+			overview.Severity[string(event.Severity)]++
+		default:
+			overview.Advice++
+			overview.Categories[event.Category]++
+			overview.Severity[string(event.Severity)]++
+		}
 		if event.SourceIP != "" {
 			sources[event.SourceIP] += event.Count
 		}
 	}
 	scores := map[string]float64{}
 	for key, host := range hosts {
-		host.Score = scoreOf(host.Severity)
-		scores[key] = scoreValue(host.Severity)
+		counts := tallies[key]
+		host.Open, host.Must, host.Severity = counts.Open, counts.Must, counts.Severity
+		host.Score, scores[key] = counts.rounded(), counts.score()
 	}
+	overview.Open = overview.Must + overview.Advice
 	overview.States = map[string]int{}
 	postures, err := s.Postures(ctx)
 	if err != nil {
@@ -681,6 +710,9 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	}
 	overview.Score = overallScore(values)
 	for _, host := range hosts {
+		if host.Open == 0 {
+			continue
+		}
 		overview.Hosts = append(overview.Hosts, *host)
 	}
 	sort.Slice(overview.Hosts, func(i, j int) bool { return overview.Hosts[i].Score < overview.Hosts[j].Score })
@@ -694,6 +726,23 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	return overview, nil
 }
 
+// closeOldRecords closes the records nobody looked at for recordKeep.
+func (s *Service) closeOldRecords(ctx context.Context) error {
+	events, err := s.Store.OpenEvents(ctx)
+	if err != nil {
+		return err
+	}
+	for _, event := range events {
+		if tierOf(event, s.now()) != TierRecord || s.now().Sub(event.LastSeen) < recordKeep {
+			continue
+		}
+		if err := s.Store.SetStatus(ctx, event.ID, Resolved, "system", "已发生的记录，30 天没有再出现 / a record that did not repeat for 30 days", s.now()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // StartMaintenance prunes closed events older than 90 days once a day.
 func (s *Service) StartMaintenance(ctx context.Context) {
 	go func() {
@@ -702,6 +751,9 @@ func (s *Service) StartMaintenance(ctx context.Context) {
 		for {
 			if err := s.Store.Prune(ctx, s.now().Add(-90*24*time.Hour)); err != nil {
 				log.Printf("security: prune: %v", err)
+			}
+			if err := s.closeOldRecords(ctx); err != nil {
+				log.Printf("security: close records: %v", err)
 			}
 			select {
 			case <-ctx.Done():

@@ -175,8 +175,17 @@ func (s *Store) List(ctx context.Context, filter Filter) ([]Event, int, error) {
 
 // OpenEvents returns every open event (bounded); the overview is built from it.
 func (s *Store) OpenEvents(ctx context.Context) ([]Event, error) {
-	events, _, err := s.List(ctx, Filter{Status: string(Open), Limit: 500})
-	return events, err
+	all := []Event{}
+	for offset := 0; ; offset += 500 {
+		events, _, err := s.List(ctx, Filter{Status: string(Open), Limit: 500, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, events...)
+		if len(events) < 500 {
+			return all, nil
+		}
+	}
 }
 
 // Since returns events seen or closed after the cutoff (bounded), for reports.

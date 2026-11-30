@@ -34,6 +34,7 @@ type HostPosture struct {
 	LastJob     *Job              `json:"lastJob,omitempty"`
 	Tools       *ToolStatus       `json:"tools,omitempty"`
 	StateReason string            `json:"stateReason,omitempty"`
+	Must        int               `json:"must"`
 }
 
 func (s *Store) ReportTimes(ctx context.Context) (map[string]map[string]time.Time, error) {
@@ -102,12 +103,11 @@ func (s *Service) Postures(ctx context.Context) ([]HostPosture, error) {
 			posture.Tools = &copy
 		}
 		state.mu.Unlock()
-		worst := 0
+		counts := newTally()
 		for _, event := range byHost[host.ID] {
-			posture.Open++
-			posture.Severity[string(event.Severity)]++
-			worst = max(worst, event.Severity.rank())
+			counts.add(event, s.now())
 		}
+		posture.Open, posture.Must, posture.Severity = counts.Open, counts.Must, counts.Severity
 		checked := len(reports[host.ID]) > 0
 		if job, ok := lastJob[host.ID]; ok {
 			copy := job
@@ -120,7 +120,7 @@ func (s *Service) Postures(ctx context.Context) ([]HostPosture, error) {
 			posture.State, posture.StateReason = StateUnreachable, posture.Tools.Error
 		case posture.LastJob != nil && posture.LastJob.Status == "failed" && !reportAfter(reports[host.ID], posture.LastJob.StartedAt):
 			posture.State, posture.StateReason = StateFailed, posture.LastJob.Error
-		case worst >= High.rank():
+		case posture.Must > 0:
 			posture.State = StateRisk
 		case posture.Open > 0:
 			posture.State = StateWarning
@@ -130,7 +130,7 @@ func (s *Service) Postures(ctx context.Context) ([]HostPosture, error) {
 			posture.State, posture.StateReason = StateUnchecked, "尚未运行任何检测"
 		}
 		if checked || posture.Open > 0 {
-			value := scoreOf(posture.Severity)
+			value := counts.rounded()
 			posture.Score = &value
 		}
 		result = append(result, posture)

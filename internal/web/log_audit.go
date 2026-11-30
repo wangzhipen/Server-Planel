@@ -51,7 +51,7 @@ func wireLogAudit(services *Services) {
 	// Every changing command sent to an Agent goes into the panel's half of
 	// the command ledger.
 	agenttunnel.SetCommandRecorder(func(d agenttunnel.Dispatch) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := service.RecordDispatch(ctx, logaudit.Dispatch{CommandID: d.CommandID, HostID: d.HostID, AgentID: d.AgentID, UserID: d.UserID, TraceID: d.TraceID, SessionID: d.SessionID, Purpose: d.Purpose, Summary: d.Summary, SentAt: d.SentAt}); err != nil {
 			log.Printf("command ledger: record %s on %s: %v", d.CommandID, d.HostID, err)

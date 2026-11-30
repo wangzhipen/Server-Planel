@@ -1,0 +1,92 @@
+name: Install
+
+# A real installation on a clean machine: the source package is built and
+# installed by install.sh with real Docker images and a real database, the
+# helpers are exercised under the systemd units they ship with, the next
+# version is installed over it, rolled back and uninstalled. The failure
+# paths, which need fakes, run in local VMs (scripts/install-acceptance).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - install.sh
+      - deploy/**
+      - internal/**
+      - cmd/**
+      - scripts/sandbox-test.py
+      - .github/workflows/install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      PANEL_UPGRADE_SMOKE: "off"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the web interface
+        run: bash scripts/build-bundle.sh
+      - name: Two source packages, one commit apart
+        run: |
+          pack() {
+            mkdir -p "$RUNNER_TEMP/$1"
+            git archive HEAD -- . ':(exclude)acceptance' ':(exclude)acceptance-results' | tar -xf - -C "$RUNNER_TEMP/$1"
+            mkdir -p "$RUNNER_TEMP/$1/web/static/react"
+            cp -r web/static/react/. "$RUNNER_TEMP/$1/web/static/react/"
+            find "$RUNNER_TEMP/$1/web/static/react" -name frontend-manifest.json -delete
+          }
+          pack one
+          git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m "next version"
+          pack two
+      - name: Install
+        run: |
+          openssl rand -hex 12 | sed 's/^/ci1/' > "$RUNNER_TEMP/password"
+          cd "$RUNNER_TEMP/one"
+          sudo bash install.sh -y --admin-password-file "$RUNNER_TEMP/password"
+          curl -ksSf https://127.0.0.1:8443/health
+      - name: The helpers under their real permissions
+        run: sudo python3 scripts/sandbox-test.py /opt/server-panel/current
+      - name: Upgrade to the next version
+        run: |
+          before=$(cat /opt/server-panel/current/VERSION)
+          cd "$RUNNER_TEMP/two"
+          sudo --preserve-env=PANEL_UPGRADE_SMOKE bash install.sh -y
+          after=$(cat /opt/server-panel/current/VERSION)
+          echo "$before -> $after"
+          [ "$before" != "$after" ]
+          curl -ksSf https://127.0.0.1:8443/health
+      - name: Roll back
+        run: |
+          before=$(cat /opt/server-panel/current/VERSION)
+          sudo --preserve-env=PANEL_UPGRADE_SMOKE bash /opt/server-panel/libexec/rollback.sh
+          [ "$before" != "$(cat /opt/server-panel/current/VERSION)" ]
+          curl -ksSf https://127.0.0.1:8443/health
+      - name: Uninstall
+        run: |
+          cd "$RUNNER_TEMP/two"
+          sudo bash install.sh --uninstall --purge -y
+          ! systemctl is-active --quiet server-panel
+          ! ls -d /opt/server-panel /etc/server-panel.env 2>/dev/null | grep .
+      - name: What went wrong
+        if: failure()
+        run: |
+          sudo tail -n 150 /var/log/server-panel-install.log || true
+          sudo journalctl -u 'server-panel*' -n 150 --no-pager || true

@@ -219,6 +219,8 @@ var rkhunterNoise = []string{
 	"Checking if SSH root access is allowed", "Checking for a running system logging daemon", "Checking for preloaded libraries",
 	"SSH configuration option 'PermitRootLogin'", "The SSH and rkhunter configuration options should be the same",
 	// First run: rkhunter has no saved copy yet to compare against.
+	// systemd-resolved keeps the file it replaced.
+	"Hidden file found: /etc/.resolv.conf.systemd-resolved.bak",
 	"no copy of the passwd file exists", "no copy of the group file exists",
 }
 
@@ -288,7 +290,23 @@ func parseRkhunter(output string) (RkhunterReport, bool) {
 
 func rkhunterEvents(hostID string, report RkhunterReport) []Event {
 	events := []Event{}
+	// A package update changes dozens of files at once: that is one event.
+	changed := []string{}
 	for _, warning := range report.Warnings {
+		if strings.Contains(warning.Text, "file properties have changed") {
+			changed = append(changed, strings.TrimSpace(strings.TrimPrefix(warning.Text, "The file properties have changed:")))
+		}
+	}
+	if len(changed) > 3 {
+		events = append(events, Event{Category: CategoryMalware, Rule: "rkhunter.warning", Severity: High, HostID: hostID,
+			Fingerprint: "rkhunter|" + hostID + "|file-properties", Title: fmt.Sprintf("Rootkit 检查告警：%d 个系统文件的属性发生变化", len(changed)),
+			Detail:   "一次有很多文件变化通常是软件更新造成的：先核对更新时间，确认后在主机上运行 rkhunter --propupd 更新基准；没有更新过软件则要排查。文件：" + clip(strings.Join(changed, "； "), 1500),
+			Evidence: map[string]string{"method": "rkhunter"}})
+	}
+	for _, warning := range report.Warnings {
+		if len(changed) > 3 && strings.Contains(warning.Text, "file properties have changed") {
+			continue
+		}
 		events = append(events, Event{Category: CategoryMalware, Rule: "rkhunter.warning", Severity: warning.Severity, HostID: hostID,
 			Fingerprint: "rkhunter|" + hostID + "|" + clip(warning.Text, 160), Title: "Rootkit 检查告警：" + clip(warning.Text, 80),
 			Detail:   warning.Text + "。如果确认是软件更新等正常变化，在主机上运行 rkhunter --propupd 更新基准。",

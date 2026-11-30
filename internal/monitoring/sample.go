@@ -42,6 +42,9 @@ type Sample struct {
 	// FailedServices names the systemd services that have failed or keep
 	// restarting (Linux Agents; empty when none or not reported).
 	FailedServices []string `json:"failedServices,omitempty"`
+	// ClockSynced is whether the kernel considers the clock synchronised
+	// (Linux Agents since r471; nil when it cannot be read).
+	ClockSynced *bool `json:"clockSynced,omitempty"`
 	// DiskHealth is the SMART report of each physical disk (Linux Agents with
 	// smartmontools; empty for virtual disks).
 	DiskHealth []DiskHealth `json:"diskHealth,omitempty"`

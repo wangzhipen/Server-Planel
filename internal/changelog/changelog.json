@@ -1,5 +1,17 @@
 [
   {
+    "release": 471,
+    "date": "2026-12-01",
+    "items": [
+      {"area": "panel", "zh": "安全中心分为“必须处理”“建议改进”“已发生的记录”三级，评分按问题类别计算，记录不扣分，30 天没再出现会自动关闭", "en": "The security center sorts findings into must handle, suggested and records; the score counts problems once per kind, records cost nothing and close after 30 days"},
+      {"area": "panel", "zh": "系统重装或迁移后，完整性检查只提示一项，可一键确认为新基线；软件包更新引起的大量文件变化合并为一项；修复列表不再只读取前 500 项", "en": "After a reinstall or migration the integrity check raises one item that can be accepted as the new baseline; file changes from package updates are one item; the fix list no longer stops at 500"},
+      {"area": "panel", "zh": "已确认但一直没解决的告警会再次提醒：严重 3 天，警告 7 天，每天最多一条汇总；同一主机的 Web 攻击合并为一条", "en": "Acknowledged alerts that stay unresolved are reminded: critical after 3 days, warnings after 7, at most one digest a day; web attacks on one host are one alert"},
+      {"area": "panel", "zh": "新增告警：主机时间超过 2 小时未同步（需要升级 Agent）", "en": "New alert: a host clock not synchronised for over 2 hours (needs the new Agent)"},
+      {"area": "panel", "zh": "修复：面板重启或发布时误报“命令台账对不上”", "en": "Fixed: false command-ledger mismatch alerts around panel restarts and releases"},
+      {"area": "panel", "zh": "安装、升级、回滚和卸载，以及后台服务的真实权限，纳入发布前和 GitHub 上的自动测试", "en": "Installation, upgrade, rollback, uninstall and the helpers' real permissions are now tested automatically before a release and on GitHub"}
+    ]
+  },
+  {
     "release": 470,
     "date": "2026-11-30",
     "items": [

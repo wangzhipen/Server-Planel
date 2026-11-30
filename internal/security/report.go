@@ -135,7 +135,7 @@ func (s *Service) BuildReport(ctx context.Context, days int) (SecurityReport, er
 		return SecurityReport{}, err
 	}
 	for _, event := range open {
-		if event.Severity.rank() >= High.rank() {
+		if tierOf(event, now) == TierMust {
 			report.TopOpen = append(report.TopOpen, event)
 		}
 	}
