@@ -53,6 +53,33 @@ if tar -tzf "$PLAIN" | grep -Eq '^/|(^|/)\.\.(/|$)'; then
 fi
 tar -C "$WORK/b" --no-same-owner --no-same-permissions -xzf "$PLAIN" || die "备份文件无法解压"
 B="$WORK/b"
+
+# Recordings and stored backups (panel-files-*): files the panel reads as they
+# are, put back beside what is here. Nothing that exists is overwritten.
+if [ -f "$B/panel-files.json" ]; then
+  [ -f "$B/SHA256SUMS" ] && grep -q ' \./panel-files\.json$' "$B/SHA256SUMS" || die "备份里没有校验和"
+  (cd "$B" && sha256sum --quiet -c SHA256SUMS) || die "备份内文件校验失败"
+  say "bundle: $(cat "$B/panel-files.json")"
+  if [ -n "$VERIFY_ONLY" ]; then
+    say "verify-only: the recordings and stored backups are complete; nothing was changed"
+    exit 0
+  fi
+  for dir in recordings data/backups; do
+    [ -d "$B/$dir" ] || continue
+    [ -z "$(find "$B/$dir" ! -type f ! -type d -print -quit)" ] || die "备份归档包含链接或特殊文件"
+    say "restoring $dir: $(find "$B/$dir" -type f | wc -l) files"
+    [ -d "/var/lib/server-panel/data" ] || install -d -o server-panel -g server-panel -m 750 /var/lib/server-panel/data
+    [ -d "/var/lib/server-panel/$dir" ] || install -d -o server-panel -g server-panel -m 700 "/var/lib/server-panel/$dir"
+    chown -R server-panel:server-panel "$B/$dir"
+    # -n says nothing about a skipped file but some versions fail for it.
+    cp -an "$B/$dir/." "/var/lib/server-panel/$dir/" || true
+    missing=$(cd "$B/$dir" && find . -type f | while read -r file; do [ -e "/var/lib/server-panel/$dir/$file" ] || echo x; done | wc -l)
+    [ "$missing" -eq 0 ] || die "有 $missing 个文件没有恢复（磁盘空间？）"
+  done
+  say "restore complete: recordings and stored backups are back"
+  exit 0
+fi
+
 [ -f "$B/SHA256SUMS" ] && [ -f "$B/database.dump" ] && [ -f "$B/etc/server-panel.env" ] || die "不是面板数据备份（缺少 database.dump / server-panel.env）"
 (cd "$B" && sha256sum --quiet -c SHA256SUMS) || die "备份内文件校验失败"
 say "bundle: $(cat "$B/manifest.json" 2>/dev/null)"

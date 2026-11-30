@@ -43,6 +43,9 @@ const (
 
 var copyFileName = regexp.MustCompile(`^panel-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.enc$`)
 
+// copyDataName is a bundle of the recordings and stored backups.
+var copyDataName = regexp.MustCompile(`^panel-files-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.enc$`)
+
 // copyState is one panel's settings and how it is going, kept as a file.
 type copyState struct {
 	ID      string `json:"id"` // names this computer to the panel
@@ -55,6 +58,10 @@ type copyState struct {
 	Name   string    `json:"name,omitempty"`
 	SHA256 string    `json:"sha256,omitempty"`
 	At     time.Time `json:"at,omitzero"`
+	// The newest stored bundle of recordings and stored backups.
+	FilesName   string    `json:"filesName,omitempty"`
+	FilesSHA256 string    `json:"filesSha256,omitempty"`
+	FilesAt     time.Time `json:"filesAt,omitzero"`
 	// The last attempt, and why it failed.
 	TriedAt   time.Time `json:"triedAt,omitzero"`
 	Problem   string    `json:"problem,omitempty"`
@@ -79,7 +86,10 @@ type panelCopies struct {
 	mu     sync.Mutex
 	states map[string]*copyState
 	doing  map[string]string // panel -> download | check | drill
-	wake   chan struct{}
+	// fetched is how far the download under way is: bytes here, bytes in all.
+	fetched map[string][2]int64
+	pause   time.Duration // before going on with a download that stopped
+	wake    chan struct{}
 	// pick asks for a folder; "" when the person closed the dialog.
 	pick func(panelID string) string
 	// drill restores a stored copy in a throwaway machine (panelcopy_drill.go).
@@ -88,7 +98,7 @@ type panelCopies struct {
 }
 
 func newPanelCopies() *panelCopies {
-	return &panelCopies{states: map[string]*copyState{}, doing: map[string]string{}, wake: make(chan struct{}, 1), now: time.Now}
+	return &panelCopies{states: map[string]*copyState{}, doing: map[string]string{}, fetched: map[string][2]int64{}, pause: 20 * time.Second, wake: make(chan struct{}, 1), now: time.Now}
 }
 
 var thePanelCopies = newPanelCopies()
@@ -150,11 +160,13 @@ func (s copyState) code() (string, error) {
 func (s copyState) folder(panelID string) string { return filepath.Join(s.Dir, "ServerPanel-"+panelID) }
 
 // copyFiles lists the stored copies, newest first (their names carry the time).
-func copyFiles(dir string) []os.FileInfo {
+func copyFiles(dir string) []os.FileInfo { return filesNamed(dir, copyFileName) }
+
+func filesNamed(dir string, names *regexp.Regexp) []os.FileInfo {
 	entries, _ := os.ReadDir(dir)
 	files := []os.FileInfo{}
 	for _, entry := range entries {
-		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && copyFileName.MatchString(entry.Name()) {
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && names.MatchString(entry.Name()) {
 			files = append(files, info)
 		}
 	}
@@ -272,18 +284,14 @@ func (c *panelCopies) download(ctx context.Context, gateway *Gateway) error {
 	}
 	var list struct {
 		Bundles []copyBundle `json:"bundles"`
+		Files   []copyBundle `json:"files"`
 	}
 	err = json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&list)
 	response.Body.Close()
 	if err != nil {
 		return fmt.Errorf("the panel's answer was not understood: %w", err)
 	}
-	newest := copyBundle{}
-	for _, bundle := range list.Bundles {
-		if bundle.Name > newest.Name && copyFileName.MatchString(bundle.Name+".enc") {
-			newest = bundle
-		}
-	}
+	newest := newestBundle(list.Bundles, copyFileName)
 	if newest.Name == "" {
 		return errors.New("no-backups")
 	}
@@ -293,48 +301,16 @@ func (c *panelCopies) download(ctx context.Context, gateway *Gateway) error {
 	}
 	target := filepath.Join(dir, newest.Name+".enc")
 	if _, err := os.Stat(target); err == nil && newest.Name == state.Name {
-		return nil
+		return c.downloadFiles(ctx, gateway, dir, newestBundle(list.Files, copyDataName), code)
 	}
-	if free := diskFreeMB(dir); free < newest.Size>>20+1024 {
-		return errors.New("disk-full")
-	}
-	response, err = panelDirect(ctx, gateway, http.MethodPost, copiesAPI+"/copies/download", map[string]string{"id": state.ID, "name": newest.Name, "code": code})
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	partial := target + ".partial"
-	defer os.Remove(partial)
-	out, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("the folder cannot be used: %w", err)
-	}
-	_, err = io.Copy(out, io.LimitReader(response.Body, copyMaxDownload))
-	if syncErr := out.Sync(); err == nil {
-		err = syncErr
-	}
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return fmt.Errorf("the download stopped: %w", err)
-	}
-	// What is on the disk now, not what came over the network.
-	sum, err := verifyCopy(partial, code)
-	if err != nil {
-		return err
-	}
-	if sum != newest.SHA256 {
-		return errors.New("the copy is not the backup the panel lists")
-	}
-	if err := os.Rename(partial, target); err != nil {
+	if err := c.fetch(ctx, gateway, dir, newest, state.ID, code); err != nil {
 		return err
 	}
 	for _, name := range copiesToDrop(copyFiles(dir), state.Keep, int64(state.MaxGB)<<30) {
 		_ = os.Remove(filepath.Join(dir, name))
 	}
 	logf("copies: stored %s of %s", newest.Name, panelID)
-	return c.change(panelID, func(s *copyState) {
+	if err := c.change(panelID, func(s *copyState) {
 		s.Name, s.SHA256, s.At = newest.Name, newest.SHA256, c.now()
 		// A damaged one was fetched again, or dropped as too old.
 		damaged := []string{}
@@ -344,7 +320,10 @@ func (c *panelCopies) download(ctx context.Context, gateway *Gateway) error {
 			}
 		}
 		s.Damaged = damaged
-	})
+	}); err != nil {
+		return err
+	}
+	return c.downloadFiles(ctx, gateway, dir, newestBundle(list.Files, copyDataName), code)
 }
 
 // report tells the panel what is here.
@@ -436,12 +415,22 @@ func (c *panelCopies) check(panelID string) error {
 			damaged = append(damaged, file.Name())
 		}
 	}
+	for _, file := range filesNamed(dir, copyDataName) {
+		sum, err := verifyCopy(filepath.Join(dir, file.Name()), code)
+		if err != nil || (file.Name() == state.FilesName+".enc" && sum != state.FilesSHA256) {
+			logf("copies: %s of %s is damaged: %v", file.Name(), panelID, err)
+			damaged = append(damaged, file.Name())
+		}
+	}
 	return c.change(panelID, func(s *copyState) {
 		s.CheckedAt, s.Damaged = c.now(), damaged
 		for _, name := range damaged {
 			if name == s.Name+".enc" {
 				// Fetched again on the next run.
 				s.Name, s.SHA256, s.At = "", "", time.Time{}
+			}
+			if name == s.FilesName+".enc" {
+				s.FilesName, s.FilesSHA256, s.FilesAt = "", "", time.Time{}
 			}
 		}
 	})
@@ -524,7 +513,8 @@ func (c *panelCopies) tend(gateway *Gateway) {
 		return
 	}
 	_, err := os.Stat(filepath.Join(state.folder(panelID), state.Name+".enc"))
-	what := state.due(c.now(), state.Name == "" || err != nil)
+	// Recordings found damaged are fetched again soon, as a backup is.
+	what := state.due(c.now(), state.Name == "" || err != nil || (state.FilesName == "" && len(state.Damaged) > 0))
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
 	switch what {
@@ -548,16 +538,22 @@ func (c *panelCopies) tend(gateway *Gateway) {
 // view is what the settings page shows.
 func (c *panelCopies) view(panelID string) map[string]any {
 	c.mu.Lock()
-	state, doing := *c.state(panelID), c.doing[panelID]
+	state, doing, fetched := *c.state(panelID), c.doing[panelID], c.fetched[panelID]
 	c.mu.Unlock()
 	answer := map[string]any{"enabled": state.Enabled, "configured": state.Sealed != "", "id": state.ID, "dir": state.Dir, "keep": state.Keep, "maxGb": state.MaxGB, "name": state.Name, "problem": state.Problem, "damaged": state.Damaged, "doing": doing, "drill": state.Drill, "drillSkip": state.DrillSkip}
-	for key, at := range map[string]time.Time{"at": state.At, "triedAt": state.TriedAt, "checkedAt": state.CheckedAt} {
+	for key, at := range map[string]time.Time{"at": state.At, "triedAt": state.TriedAt, "checkedAt": state.CheckedAt, "filesAt": state.FilesAt} {
 		if !at.IsZero() {
 			answer[key] = at
 		}
 	}
+	if fetched[1] > 0 {
+		answer["fetched"], answer["fetchTotal"] = fetched[0], fetched[1]
+	}
 	files, size := 0, int64(0)
 	if state.Dir != "" {
+		for _, file := range filesNamed(state.folder(panelID), copyDataName) {
+			size += file.Size()
+		}
 		for _, file := range copyFiles(state.folder(panelID)) {
 			files++
 			size += file.Size()
@@ -648,6 +644,7 @@ func (g *Gateway) serveCopies(writer http.ResponseWriter, request *http.Request)
 		if failed(c.change(panelID, func(s *copyState) {
 			if !strings.EqualFold(s.Dir, dir) {
 				s.Name, s.SHA256, s.At = "", "", time.Time{}
+				s.FilesName, s.FilesSHA256, s.FilesAt = "", "", time.Time{}
 			}
 			s.ID, s.Dir, s.Keep, s.MaxGB, s.Sealed = id, dir, keep, maxGB, base64.StdEncoding.EncodeToString(sealed)
 		})) {

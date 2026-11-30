@@ -14,6 +14,7 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackupProtectionCard } from "@/pages/backup-protection";
+import { BackupMissingCard } from "@/pages/backup/missing-card";
 import { BackupCoverageCard } from "@/pages/backup-coverage";
 import { HostMoveCard } from "@/pages/backup-migrate";
 import { errorMessage } from "@/errors";
@@ -549,6 +550,7 @@ export function BackupCenterPage({
       </Card>
       <Overview tx={tx} overview={hostId ? undefined : overview.data} artifacts={items} onNavigate={onNavigate} />
       {!hostId && <BackupProtectionCard hosts={hostOptions} refresh={refresh} />}
+      {!hostId && policies.data && <BackupMissingCard hosts={hostOptions} policies={(policies.data.policies || []) as unknown as V8BackupPolicy[]} onAdded={reload} onNavigate={onNavigate} />}
       {!hostId && <BackupCoverageCard refresh={refresh} onStorage={() => onNavigate("/backups/storage")} />}
       </>}
       {section === "artifacts" && <Artifacts tx={tx} refresh={refresh} reload={reload} loading={artifacts.loading} failed={Boolean(artifacts.error)} items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} hosts={hostOptions} />}

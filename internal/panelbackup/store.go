@@ -19,6 +19,10 @@ const TimerUnit = "/etc/systemd/system/server-panel-backup.timer"
 
 var bundleName = regexp.MustCompile(`^panel-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz$`)
 
+// filesName is a bundle of the data files that are not in the daily ones:
+// session recordings and the backups stored on the panel server.
+var filesName = regexp.MustCompile(`^panel-files-[0-9]{8}T[0-9]{6}Z\.tar\.gz$`)
+
 var ErrNotFound = errors.New("备份不存在")
 
 // Bundle is one backup on disk.
@@ -52,7 +56,15 @@ func (s Store) dir() string {
 }
 
 // List returns the bundles, newest first.
-func (s Store) List() ([]Bundle, error) {
+func (s Store) List() ([]Bundle, error) { return s.list(bundleName) }
+
+// Files returns the bundles of recordings and stored backups, newest first.
+func (s Store) Files() ([]Bundle, error) { return s.list(filesName) }
+
+// FilesStatus is the outcome of the last of those, or false before the first.
+func (s Store) FilesStatus() (Status, bool) { return s.status("files.json") }
+
+func (s Store) list(names *regexp.Regexp) ([]Bundle, error) {
 	entries, err := os.ReadDir(s.dir())
 	if errors.Is(err, os.ErrNotExist) {
 		return []Bundle{}, nil
@@ -62,7 +74,7 @@ func (s Store) List() ([]Bundle, error) {
 	}
 	bundles := []Bundle{}
 	for _, entry := range entries {
-		if !bundleName.MatchString(entry.Name()) {
+		if !names.MatchString(entry.Name()) {
 			continue
 		}
 		info, err := entry.Info()
@@ -120,7 +132,7 @@ func (s Store) Request() error {
 
 // Path resolves a bundle name to its file, refusing anything else.
 func (s Store) Path(name string) (string, error) {
-	if !bundleName.MatchString(name) {
+	if !bundleName.MatchString(name) && !filesName.MatchString(name) {
 		return "", ErrNotFound
 	}
 	path := filepath.Join(s.dir(), name)
@@ -128,6 +140,16 @@ func (s Store) Path(name string) (string, error) {
 		return "", ErrNotFound
 	}
 	return path, nil
+}
+
+// Unchanged reports whether a bundle still has this digest (by its sidecar).
+func (s Store) Unchanged(name, sum string) bool {
+	raw, err := os.ReadFile(filepath.Join(s.dir(), name+".json"))
+	if err != nil || sum == "" {
+		return false
+	}
+	var meta Bundle
+	return json.Unmarshal(raw, &meta) == nil && meta.SHA256 == sum
 }
 
 // Scheduled reports whether the daily timer is installed.

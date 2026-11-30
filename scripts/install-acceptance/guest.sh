@@ -83,6 +83,40 @@ t "recovery enabled" systemctl is-enabled server-panel-upgrade-recover.service
 t "marker removed" test ! -e /etc/server-panel/install-incomplete
 t "panel not root" bash -c '[ "$(ps -o user= -p $(systemctl show -p MainPID --value server-panel) | tr -d " ")" = server-panel ] || [ "$(ps -o user= -p $(systemctl show -p MainPID --value server-panel))" = "server-+" ]'
 t "same version is left alone" bash -c 'cd r1; bash install.sh -y | grep -q r1'
+# recordings and stored backups: a weekly bundle of their own
+V=/var/lib/server-panel; O=$V/panel-backups; BK=/opt/server-panel/current/deploy/panel-backup.sh; RS=/opt/server-panel/current/deploy/panel-restore.sh
+install -d -o server-panel -g server-panel -m 700 $V/recordings $V/data $V/data/backups
+echo one > $V/recordings/a.cast; echo two > "$V/data/backups/b c.tar.gz"; chown -R server-panel:server-panel $V/recordings $V/data
+t "backup" bash $BK
+F=$(ls $O/panel-files-*.tar.gz 2>/dev/null)
+t "files bundle" test -s "$F" -a -s "$F.json" -a "$(stat -c %U:%G:%a "$F")" = root:server-panel:640
+t "files bundle digest" grep -q "$(sha256sum "$F" | cut -c1-64)" "$F.json"
+t "files status" grep -q '"ok":true' $O/files.json
+t "main backup still reported" bash -c 'grep -q "\"ok\":true" '$O'/last.json && ls '$O'/panel-backup-*.tar.gz'
+sleep 1
+t "backup again" bash $BK
+t "packed once a week" test "$(echo $O/panel-files-*.tar.gz)" = "$F"
+t "files verify" bash $RS --verify-only "$F"
+rm -f $V/recordings/a.cast; echo mine > "$V/data/backups/b c.tar.gz"; cp "$F" /root/files.tar.gz
+t "files restore" bash $RS --yes /root/files.tar.gz
+t "lost file is back" test "$(cat $V/recordings/a.cast)" = one -a "$(stat -c %U "$V/recordings/a.cast")" = server-panel
+t "present file is kept" grep -qx mine "$V/data/backups/b c.tar.gz"
+rm -rf $V/recordings
+t "files restore without the folder" bash $RS --yes /root/files.tar.gz
+t "folder is the panel's" test "$(stat -c %U $V/recordings)" = server-panel -a -s $V/recordings/a.cast
+mkdir bad; tar -C bad -xzf files.tar.gz; echo changed > bad/recordings/a.cast; tar -C bad -czf bad.tar.gz .
+t "changed bundle is refused" bash -c "! bash $RS --yes /root/bad.tar.gz"
+rm -rf bad; mkdir bad; tar -C bad -xzf files.tar.gz; ln -s /etc bad/recordings/l; tar -C bad -czf bad.tar.gz .; rm -rf bad
+t "links are refused" bash -c "! bash $RS --yes /root/bad.tar.gz && test ! -e $V/recordings/l"
+touch -d '8 days ago' "$F"; sleep 1
+t "over the limit" env PANEL_FILES_MAX_MB=-1 bash $BK
+t "over the limit is said" bash -c 'grep -q "\"ok\":false" '$O'/files.json && grep -q "\"ok\":true" '$O'/last.json && test -f '"$F"
+sleep 1
+t "next week" bash $BK
+t "only the newest stays" test "$(ls $O/panel-files-*.tar.gz | wc -l)" = 1 -a ! -e "$F" -a ! -e "$F.json"
+t "nothing half-done left" bash -c '! ls '$O'/*.partial /var/tmp/server-panel-backup.* 2>/dev/null | grep .'
+# The fixtures' backup must not look like one made for the next upgrade.
+rm -rf $O/panel-files-* $O/files.json $V/recordings $V/data/backups files.tar.gz bad.tar.gz
 # upgrade
 export PANEL_UPGRADE_SMOKE=off
 t "upgrade to r2" I r2 -y; tail -4 out.log

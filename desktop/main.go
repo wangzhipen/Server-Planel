@@ -341,6 +341,7 @@ func (a *App) run(background bool, args []string) {
 	thePanelCopies.pick = a.pickCopyFolder
 	thePanelCopies.drill = theLab().drillCopy
 	go thePanelCopies.loop(panelGateways)
+	go a.watchPanels(panelGateways)
 	a.watchAway()
 	a.scheduleJumpList()
 	go cleanEdits()

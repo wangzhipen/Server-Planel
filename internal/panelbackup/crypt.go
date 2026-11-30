@@ -65,23 +65,51 @@ func nonce(prefix []byte, counter uint32, last bool) []byte {
 
 // Encrypt copies plain to out, encrypted with the passphrase.
 func Encrypt(out io.Writer, plain io.Reader, passphrase string) error {
-	if len([]rune(passphrase)) < 8 {
-		return ErrWeak
-	}
 	header := make([]byte, 24)
 	if _, err := rand.Read(header); err != nil {
 		return err
+	}
+	return encrypt(out, plain, passphrase, header, 0)
+}
+
+// Resume is how much of an encrypted bundle a computer already has.
+type Resume struct {
+	Header []byte // the file's first bytes: magic, salt and nonce prefix
+	Chunks uint32 // whole chunks after it
+}
+
+// Valid reports whether the rest of a bundle of this size can be sent: at
+// least its last chunk must be missing.
+func (r Resume) Valid(size int64) bool {
+	return len(r.Header) == len(Magic)+24 && IsEncrypted(r.Header) && r.Chunks > 0 && int64(r.Chunks)*chunkSize < size
+}
+
+// EncryptRest writes what follows the chunks a computer already has, so the
+// two parts together are one file. The caller makes sure the bundle is the
+// one the first part came from: a nonce is never used for other contents.
+func EncryptRest(out io.Writer, plain io.ReadSeeker, passphrase string, resume Resume) error {
+	if _, err := plain.Seek(int64(resume.Chunks)*chunkSize, io.SeekStart); err != nil {
+		return err
+	}
+	return encrypt(out, plain, passphrase, resume.Header[len(Magic):], resume.Chunks)
+}
+
+func encrypt(out io.Writer, plain io.Reader, passphrase string, header []byte, first uint32) error {
+	if len([]rune(passphrase)) < 8 {
+		return ErrWeak
 	}
 	aead, err := newAEAD(passphrase, header[:16])
 	if err != nil {
 		return err
 	}
-	if _, err := out.Write(append(append([]byte{}, Magic...), header...)); err != nil {
-		return err
+	if first == 0 {
+		if _, err := out.Write(append(append([]byte{}, Magic...), header...)); err != nil {
+			return err
+		}
 	}
 	reader := bufio.NewReaderSize(plain, chunkSize)
 	buffer := make([]byte, chunkSize)
-	for counter := uint32(0); ; counter++ {
+	for counter := first; ; counter++ {
 		if counter >= lastFlag {
 			return errors.New("backup is too large to encrypt")
 		}

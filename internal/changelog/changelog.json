@@ -1,5 +1,15 @@
 [
   {
+    "release": 474,
+    "date": "2026-12-01",
+    "items": [
+      {"area": "client", "zh": "面板失联提醒：面板连续 3 分钟连不上时弹出通知，恢复后再通知；会区分服务器没响应、面板没在运行、面板出错和证书问题，自己电脑断网不会误报。停在登录页或窗口隐藏时同样有效", "en": "Panel outage notice: the client notifies after 3 minutes without the panel and again when it is back. It tells a silent server, a stopped panel, a panel error and a certificate problem apart, does not blame the panel when this computer is offline, and works on the sign-in screen and with hidden windows"},
+      {"area": "panel", "zh": "备份中心新增「没有备份的数据」：查看每台主机的网站、数据库和 Docker 卷，没有备份的一键加入每日备份", "en": "New in Backups, Data without a backup: looks at every host's sites, databases and Docker volumes and adds a daily backup with one click"},
+      {"area": "panel", "zh": "面板备份补上会话录像和保存在本机的网站、数据库备份：每周单独打包一次，保存到电脑时一起下载和核对", "en": "Panel backups now include session recordings and the backups stored on the server: packed once a week, downloaded to and checked on computers that keep copies"},
+      {"area": "client", "zh": "保存面板备份到电脑时断点续传：网络中断、客户端重启后从断开的地方继续，并显示下载进度", "en": "Copies of the panel backup resume: after a broken line or a client restart the download goes on from there, and its progress is shown"}
+    ]
+  },
+  {
     "release": 473,
     "date": "2026-12-01",
     "items": [

@@ -582,6 +582,7 @@ func (g *Gateway) serveHealth(writer http.ResponseWriter, request *http.Request)
 type panelCheck struct {
 	done   chan struct{}
 	result map[string]any
+	err    error
 }
 
 // panelHealthTimeout is how long the panel gets to answer before it counts as
@@ -605,6 +606,7 @@ func (g *Gateway) checkPanel() *panelCheck {
 		probe, _ := http.NewRequestWithContext(ctx, http.MethodGet, route.url+"/health", nil)
 		started := time.Now()
 		response, err := route.transport.RoundTrip(probe)
+		check.err = err
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 			response.Body.Close()

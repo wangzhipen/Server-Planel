@@ -15,7 +15,7 @@ import { text } from "@/pages/system/shared";
 
 interface Drill { ok: boolean; at: string; file: string; message?: string; tables?: number }
 export interface ComputerCopy { id: string; computer: string; user: string; name: string; size: number; kept: number; at?: string; problem?: string; stale: boolean; drill?: Drill | null }
-interface Local { enabled: boolean; configured: boolean; id: string; dir: string; keep: number; maxGb: number; name: string; at?: string; problem: string; damaged?: string[] | null; checkedAt?: string; doing: string; drill?: Drill | null; drillSkip: string; files: number; bytes: number; freeBytes?: number }
+interface Local { enabled: boolean; configured: boolean; id: string; dir: string; keep: number; maxGb: number; name: string; at?: string; problem: string; damaged?: string[] | null; checkedAt?: string; filesAt?: string; fetched?: number; fetchTotal?: number; doing: string; drill?: Drill | null; drillSkip: string; files: number; bytes: number; freeBytes?: number }
 
 class Refused extends Error {
   constructor(public seconds: number) { super("refused"); }
@@ -48,7 +48,7 @@ export function ComputerBackup({ copies, onChanged }: { copies: ComputerCopy[]; 
     return () => window.clearInterval(timer);
   }, [doing, onChanged]);
 
-  const problemText = (problem: string) => ({ "signed-out": t("computerBackup.problemSignedOut"), "needs-admin": t("computerBackup.problemAdmin"), "disk-full": t("computerBackup.problemDisk"), "code-unreadable": t("computerBackup.problemCode"), "no-backups": t("computerBackup.problemEmpty"), removed: t("computerBackup.problemRemoved") }[problem] || problem);
+  const problemText = (problem: string) => ({ "signed-out": t("computerBackup.problemSignedOut"), "needs-admin": t("computerBackup.problemAdmin"), "download-stopped": t("computerBackup.problemStopped"), "disk-full": t("computerBackup.problemDisk"), "code-unreadable": t("computerBackup.problemCode"), "no-backups": t("computerBackup.problemEmpty"), removed: t("computerBackup.problemRemoved") }[problem] || problem);
   const skipText = (reason: string) => ({ "no-lab": t("computerBackup.skipLab"), "no-image": t("computerBackup.skipImage"), "no-memory": t("computerBackup.skipMemory"), "no-disk": t("computerBackup.skipDisk") }[reason] || reason);
   const fail = (error: unknown) => toast(error instanceof Refused ? (error.seconds ? t("computerBackup.refusedRecently", { seconds: error.seconds }) : t("computerBackup.refused")) : t("computerBackup.failed", { error: text(error) }));
   const act = (action: string, more?: Record<string, unknown>, done?: () => void) => {
@@ -90,9 +90,10 @@ export function ComputerBackup({ copies, onChanged }: { copies: ComputerCopy[]; 
       {!desktop && <p className="text-sm text-muted-foreground">{t("computerBackup.needClient")}</p>}
       {desktop && state && <div className="space-y-2 text-sm">
         {state.configured && <p className="flex flex-wrap items-center gap-2 font-medium">{t("computerBackup.here")}<Badge variant={state.enabled ? "success" : "secondary"}>{state.enabled ? t("computerBackup.on") : t("computerBackup.off")}</Badge></p>}
-        {doing && <p className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{doing === "drill" ? t("computerBackup.drilling") : doing === "check" ? t("computerBackup.checking") : t("computerBackup.working")}</p>}
+        {doing && <p className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{doing === "drill" ? t("computerBackup.drilling") : doing === "check" ? t("computerBackup.checking") : state.fetchTotal ? t("computerBackup.fetching", { done: formatBytes(state.fetched || 0), total: formatBytes(state.fetchTotal) }) : t("computerBackup.working")}</p>}
         {state.configured && <div className="space-y-1 text-muted-foreground">
           <p>{state.at ? t("computerBackup.last", { time: formatTimestamp(state.at) }) : t("computerBackup.noneYet")}</p>
+          {state.filesAt && <p>{t("computerBackup.filesLast", { time: formatTimestamp(state.filesAt) })}</p>}
           <p className="break-all">{t("computerBackup.folder", { dir: state.dir })}</p>
           <p>{t("computerBackup.stored", { count: state.files, size: formatBytes(state.bytes), free: formatBytes(state.freeBytes || 0) })}</p>
           {state.problem && !doing && <p className="text-destructive">{state.problem === "removed" ? t("computerBackup.problemRemoved") : t("computerBackup.problem", { reason: problemText(state.problem) })}</p>}

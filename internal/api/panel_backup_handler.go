@@ -146,6 +146,12 @@ func (h *PanelBackupHandler) List(c *gin.Context) {
 	if drill, ok := h.Store.Drill(); ok {
 		answer["drill"] = drill
 	}
+	if files, err := h.Store.Files(); err == nil {
+		answer["files"] = files
+	}
+	if status, ok := h.Store.FilesStatus(); ok {
+		answer["filesLast"] = status
+	}
 	copies := []gin.H{}
 	if list, err := h.Copies.List(c.Request.Context()); err == nil {
 		for _, item := range list {
@@ -300,6 +306,10 @@ func (h *PanelBackupHandler) DownloadCopy(c *gin.Context) {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 		Code string `json:"code"`
+		// What the computer already has of it, and of which contents.
+		SHA256 string `json:"sha256"`
+		Header []byte `json:"header"`
+		Chunks uint32 `json:"chunks"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 	if c.ShouldBindJSON(&input) != nil {
@@ -322,6 +332,18 @@ func (h *PanelBackupHandler) DownloadCopy(c *gin.Context) {
 		return
 	}
 	defer file.Close()
+	resume := panelbackup.Resume{Header: input.Header, Chunks: input.Chunks}
+	if info, err := file.Stat(); err == nil && resume.Valid(info.Size()) && h.Store.Unchanged(input.Name, input.SHA256) {
+		audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_backup.download", Target: input.Name, Outcome: "success", Message: "resumed"})
+		c.Header("X-Panel-Backup-Resume", strconv.FormatUint(uint64(input.Chunks), 10))
+		c.Header("Content-Type", "application/octet-stream")
+		c.Header("Cache-Control", "no-store")
+		c.Status(http.StatusOK)
+		if err := panelbackup.EncryptRest(c.Writer, file, input.Code, resume); err != nil && !errors.Is(err, panelbackup.ErrWeak) {
+			attachCause(c, err)
+		}
+		return
+	}
 	h.send(c, principal, file, input.Name, input.Code)
 }
 

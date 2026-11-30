@@ -14,12 +14,14 @@ import { useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
 import { ComputerBackup, type ComputerCopy } from "@/pages/system/computer-backup";
+import { englishServerMessage } from "@/errors/server-messages";
+import "@/i18n/pages/panel-files";
 import { field, text } from "@/pages/system/shared";
 import { Field } from "@/components/ui/field";
 
 /* ---------------- Panel data backup ---------------- */
 
-export interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; copies?: ComputerCopy[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
+export interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; files?: PanelBundle[]; filesLast?: { ok: boolean; time: string; message: string }; copies?: ComputerCopy[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
 
 export const panelBackupApi = {
   list: () => v8Api.call<PanelBackupState & { success: boolean }>("GET", "/api/v8/settings/panel-backups"),
@@ -27,8 +29,9 @@ export const panelBackupApi = {
 };
 
 export function PanelBackupCard() {
-  const { tx } = useI18n();
+  const { t, tx, language } = useI18n();
   const { toast } = useToast();
+  const reasonText = (message: string) => (language.startsWith("zh") ? message : englishServerMessage(message) || message);
   const [state, setState] = useState<PanelBackupState | null>(null);
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState("");
@@ -83,6 +86,14 @@ export function PanelBackupCard() {
               </TableRow>)}</TableBody>
             </Table>
           </div>}
+          {(state.files?.[0] || state.filesLast || state.scheduled) && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+            <div className="min-w-0 space-y-1">
+              <p className="font-medium">{t("panelFiles.title")}</p>
+              <p className="text-muted-foreground">{state.files?.[0] ? t("panelFiles.have", { time: formatTimestamp(state.files[0].createdAt), size: formatBytes(state.files[0].size) }) : t("panelFiles.none")}</p>
+              {state.filesLast && !state.filesLast.ok && <p className="text-destructive">{t("panelFiles.failed", { time: formatTimestamp(state.filesLast.time), reason: reasonText(state.filesLast.message) })}</p>}
+            </div>
+            {state.files?.[0] && <Button size="sm" variant="ghost" onClick={() => { setSelected(state.files![0].name); setPassphrase(""); setAgain(""); }}><Download className="h-4 w-4" />{tx("下载", "Download")}</Button>}
+          </div>}
           {selected && <div className="space-y-3 rounded-lg border p-3">
             <p className="text-sm">{tx("备份包含解密全部已保存密码的密钥，下载前必须设置口令加密。恢复时需要这个口令，面板不保存它，请记好。", "The backup holds the key to every stored password, so it is encrypted with a passphrase before download. Restoring needs this passphrase; the panel does not keep it.")}</p>
             <p className="font-mono text-xs text-muted-foreground">{selected}</p>
@@ -107,6 +118,7 @@ export function PanelBackupCard() {
               <li>{tx("把下载的 .enc 备份文件复制到新服务器，以 root 运行（会提示输入口令）：", "Copy the downloaded .enc file to the new server and run as root (asks for the passphrase):")}<code className="mt-1 block break-all rounded bg-muted px-2 py-1 font-mono text-xs">/opt/server-panel/current/deploy/panel-restore.sh panel-backup-….tar.gz.enc</code></li>
               <li>{tx("把面板的域名或 IP 指向新服务器，Agent 会自动重新连上。", "Point the panel's domain or IP at the new server; Agents reconnect on their own.")}</li>
             </ol>
+            <p className="mt-2 text-muted-foreground">{t("panelFiles.restore")}</p>
             <p className="mt-2 text-muted-foreground">{tx("只想确认备份可用、不改动面板时，加 --verify-only：会把数据库恢复到临时库检查后删除。", "To only check a backup without changing anything, add --verify-only: the database is restored into a temporary database, checked and dropped.")}</p>
           </details>
         </>}

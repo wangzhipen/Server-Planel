@@ -148,10 +148,14 @@ func checkBundle(plain io.Reader) error {
 	if _, err := io.Copy(io.Discard, compressed); err != nil {
 		return fmt.Errorf("the bundle's end is damaged: %w", err)
 	}
-	if found["database.dump"] == "" || !hasKey {
+	// Recordings and stored backups come in a bundle of their own.
+	main := "database.dump"
+	if found["panel-files.json"] != "" {
+		main = "panel-files.json"
+	} else if found[main] == "" || !hasKey {
 		return errors.New("the bundle has no database dump or no credential key")
 	}
-	if sums["database.dump"] == "" {
+	if sums[main] == "" {
 		return errors.New("the bundle has no checksums")
 	}
 	for name, sum := range sums {

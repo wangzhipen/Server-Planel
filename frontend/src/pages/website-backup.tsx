@@ -25,6 +25,8 @@ function siteSource(hostId: string, domain: string, root: string, label: string)
 // Archive listings omit the source path, so the stable source id counts too.
 const sameSource = (source: { id?: string; hostId?: string; path?: string; kind?: string } | undefined, hostId: string, root: string, domain: string) => source?.kind === "files" && source.hostId === hostId && (source.id === `site-${domain}` || (source.path || "").replace(/\/+$/, "") === root.replace(/\/+$/, ""));
 
+export function siteCovered(source: Partial<V8BackupSource>, hostId: string, root: string, domain: string) { return sameSource(source, hostId, root, domain); }
+
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
 /** sitePolicy is the daily backup a new site gets unless the box is

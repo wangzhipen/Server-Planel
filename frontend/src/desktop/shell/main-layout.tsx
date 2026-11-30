@@ -211,24 +211,6 @@ export function MainLayout({
     }
   }, [hostStatuses]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The panel itself: a restart is over in a minute and is not worth a notice.
-  const panelDownNotified = useRef(false);
-  useEffect(() => {
-    if (!health.known) return;
-    if (health.online) {
-      if (panelDownNotified.current) {
-        panelDownNotified.current = false;
-        desktopPost({ t: "notify", title: tx("面板已恢复", "The panel is back"), body: tx("连接恢复了，页面继续可用。", "The connection is back and your pages carry on."), severity: "info", path: "" });
-      }
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      panelDownNotified.current = true;
-      desktopPost({ t: "notify", title: tx("面板连不上", "The panel cannot be reached"), body: tx("已经超过 1 分钟，告警提醒暂停，恢复后会告诉你。", "For over a minute now. Alerts cannot arrive until it is back, and you will be told when it is."), severity: "error", path: "" });
-    }, 60_000);
-    return () => window.clearTimeout(timer);
-  }, [health.known, health.online]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const hostScoped = Boolean(pathHostId(activePath));
   const activeHostId = pathHostId(activePath) || selectedHostId;
   const activeHost = hosts.find((host) => host.id === activeHostId);

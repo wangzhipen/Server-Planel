@@ -82,6 +82,8 @@ data/tls、data/local-agent。此文件等同于面板的全部钥匙，请妥�
   2. 把备份文件复制到新服务器，以 root 运行：
        /opt/server-panel/current/deploy/panel-restore.sh /path/to/panel-backup-*.tar.gz[.enc]
      加密备份会提示输入下载时设置的口令。
+     会话录像和保存在服务器上的备份在单独的 panel-files-*.tar.gz[.enc] 里，
+     恢复完成后用同一个命令再恢复它。
   3. 让面板地址（域名或 IP）指向新服务器；地址不变时 Agent 会自动重新连上。
 
 只校验备份能否恢复、不改动当前面板：
@@ -109,6 +111,63 @@ ls -1 "$OUT"/panel-backup-*.tar.gz 2>/dev/null | sort -r | while read -r old; do
   fi
   rm -f "$old" "$old.json"
 done
+
+# Session recordings and the backups stored on this server are large and
+# change slowly, so they go into a bundle of their own once a week. Only the
+# newest is kept. files.json says how the last one went.
+FILES_MAX_MB=${PANEL_FILES_MAX_MB:-1024}
+FILES_NAME="panel-files-$STAMP.tar.gz"
+files_status() {
+  printf '{"ok":%s,"time":"%s","reason":"%s","file":"%s","message":"%s"}\n' \
+    "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REASON" "$(json "${3:-}")" "$(json "$2")" > "$OUT/files.json.tmp"
+  chown root:server-panel "$OUT/files.json.tmp"
+  chmod 640 "$OUT/files.json.tmp"
+  mv -f "$OUT/files.json.tmp" "$OUT/files.json"
+}
+files_bundle() {
+  local dir present="" size=0 free files="$WORK/files"
+  for dir in recordings data/backups; do
+    [ -d "/var/lib/server-panel/$dir" ] && [ -n "$(ls -A "/var/lib/server-panel/$dir" 2>/dev/null)" ] && present="$present $dir"
+  done
+  [ -n "$present" ] || return 0
+  size=$(cd /var/lib/server-panel && du -smc $present | awk 'END {print $1}')
+  if [ "$size" -gt "$FILES_MAX_MB" ]; then
+    files_status false "会话录像和本机备份共 ${size} MB，超过 ${FILES_MAX_MB} MB 上限，没有打包"
+    return 0
+  fi
+  free=$(df -Pm /var/tmp "$OUT" | awk 'NR>1 && (min=="" || $4<min) {min=$4} END {print min}')
+  if [ "${free:-0}" -lt $((size * 3 + 1024)) ]; then
+    files_status false "磁盘剩余空间不足，会话录像和本机备份没有打包"
+    return 0
+  fi
+  # Copied first: a recording under way must not change between its checksum
+  # and the archive.
+  install -d -m 700 "$files/data"
+  for dir in $present; do cp -a "/var/lib/server-panel/$dir" "$files/$dir" || return 1; done
+  printf '{"format":1,"kind":"files","version":"%s","host":"%s","createdAt":"%s"}\n' "$(json "$VERSION")" "$(json "$(hostname)")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$files/panel-files.json"
+  (cd "$files" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > "$WORK/files.sums") || return 1
+  mv "$WORK/files.sums" "$files/SHA256SUMS"
+  tar -C "$files" -czf "$WORK/$FILES_NAME" . || return 1
+  rm -rf "$files"
+  install -o root -g server-panel -m 640 "$WORK/$FILES_NAME" "$OUT/$FILES_NAME.partial" || return 1
+  rm -f "$WORK/$FILES_NAME"
+  printf '{"version":"%s","reason":"%s","sha256":"%s","createdAt":"%s"}\n' "$(json "$VERSION")" "$REASON" "$(sha256sum "$OUT/$FILES_NAME.partial" | awk '{print $1}')" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/$FILES_NAME.json"
+  chown root:server-panel "$OUT/$FILES_NAME.json"
+  chmod 640 "$OUT/$FILES_NAME.json"
+  mv -f "$OUT/$FILES_NAME.partial" "$OUT/$FILES_NAME" || return 1
+  for dir in "$OUT"/panel-files-*.tar.gz; do
+    [ "$dir" = "$OUT/$FILES_NAME" ] || rm -f "$dir" "$dir.json"
+  done
+  files_status true "会话录像和本机备份已打包（$(du -h "$OUT/$FILES_NAME" | cut -f1)）" "$FILES_NAME"
+  echo "panel files written: $OUT/$FILES_NAME"
+}
+if [ "$REASON" = scheduled ] || [ "$REASON" = manual ]; then
+  if [ -z "$(find "$OUT" -maxdepth 1 -name 'panel-files-*.tar.gz' -mmin -$((6 * 24 * 60 + 720)) 2>/dev/null)" ]; then
+    # The daily backup above is done either way.
+    files_bundle || files_status false "会话录像和本机备份打包失败"
+    rm -f "$OUT"/panel-files-*.partial
+  fi
+fi
 
 status true "备份完成（$(du -h "$OUT/$NAME" | cut -f1)）" "$NAME"
 echo "panel backup written: $OUT/$NAME"
