@@ -107,6 +107,9 @@ install -o root -g root -m 600 "$WORK/new.env" "$ENV_FILE"
 [ -f "$B/etc/server-panel-relay.env" ] && install -o root -g root -m 600 "$B/etc/server-panel-relay.env" /etc/server-panel-relay.env
 if [ -d "$B/etc/server-panel" ]; then
   install -d -o root -g server-panel -m 750 /etc/server-panel
+  # Where this machine installed the panel and on which port: the next
+  # upgrade and the uninstaller read it.
+  rm -f "$B/etc/server-panel/install.conf" "$B/etc/server-panel/install-incomplete"
   cp -a "$B/etc/server-panel/." /etc/server-panel/
 fi
 for dir in tls local-agent; do
@@ -116,6 +119,22 @@ for dir in tls local-agent; do
     chown -R server-panel:server-panel "/var/lib/server-panel/$dir"
   fi
 done
+
+# On another machine the Agent of this server belongs to the fresh panel and
+# the restored one would refuse it: the panel gives it a new identity when it
+# starts (internal/panelhost). An Agent that reports to a panel elsewhere stays.
+AGENT_CONFIG=/etc/server-panel-agent-v8/config.json
+RESTORED_HOST=$(cat "$B/data/local-agent/host-id" 2>/dev/null || true)
+NEW_AGENT=""
+if [ -n "$RESTORED_HOST" ] && ! grep -qF "\"$RESTORED_HOST\"" "$AGENT_CONFIG" 2>/dev/null; then
+  if [ ! -f "$AGENT_CONFIG" ] || grep -Eq '"panelUrl": *"http://127\.0\.0\.1:' "$AGENT_CONFIG"; then
+    NEW_AGENT=1
+    systemctl stop server-panel-agent-v8.service 2>/dev/null || true
+    [ ! -f "$AGENT_CONFIG" ] || mv -f "$AGENT_CONFIG" "$AGENT_CONFIG.before-restore"
+    rm -f /var/lib/server-panel/local-agent/enroll.env
+    install -o server-panel -g server-panel -m 600 /dev/null /var/lib/server-panel/local-agent/reissue
+  fi
+fi
 
 say "starting the panel"
 # The panel's local port (PANEL_V4_BIND in the environment file, 3000 unless
@@ -130,5 +149,5 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 [ -n "$ok" ] || die "面板恢复后未通过健康检查；查看 journalctl -u server-panel。恢复前的备份在 /var/lib/server-panel/panel-backups"
-systemctl restart server-panel-agent-v8.service 2>/dev/null || true
+[ -n "$NEW_AGENT" ] || systemctl restart server-panel-agent-v8.service 2>/dev/null || true
 say "restore complete. Point the panel's domain or IP at this server; Agents reconnect on their own."

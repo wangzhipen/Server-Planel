@@ -712,7 +712,7 @@ func (s *Service) tick(ctx context.Context) {
 		return
 	}
 	for _, host := range s.Hosts(ctx) {
-		if !host.Enabled || s.agentOffline(ctx, host.ID) || strings.EqualFold(host.OS, "windows") {
+		if !host.Enabled || s.agentOffline(ctx, host.ID) || strings.Contains(strings.ToLower(host.OS), "windows") {
 			continue
 		}
 		tools, err := s.ToolStatus(ctx, host.ID, false)

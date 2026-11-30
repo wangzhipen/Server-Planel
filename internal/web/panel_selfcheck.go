@@ -53,3 +53,67 @@ func panelBackupSignals(store panelbackup.Store, now time.Time) []alerthub.Signa
 func panelBackupStore() panelbackup.Store {
 	return panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}
 }
+
+// panelCopies is the list of computers that keep copies of the panel's
+// backups; without a settings store there is none.
+func panelCopies(services Services) *panelbackup.Copies {
+	if services.Settings == nil || services.Settings.Store == nil {
+		return nil
+	}
+	return &panelbackup.Copies{KV: services.Settings.Store}
+}
+
+// watchPanelCopies alerts, every hour, when a computer that keeps copies of
+// the panel's backups has stored none for days, or could not restore one.
+func watchPanelCopies(hub *alerthub.Hub, copies *panelbackup.Copies) {
+	if hub == nil || copies == nil {
+		return
+	}
+	known := map[string]bool{}
+	for {
+		ctx := context.Background()
+		if list, err := copies.List(ctx); err == nil {
+			for _, signal := range panelCopySignals(list, known, time.Now()) {
+				hub.Fire(ctx, signal)
+			}
+		}
+		time.Sleep(time.Hour)
+	}
+}
+
+// panelCopySignals also closes the alerts of computers removed since the
+// last call (known).
+func panelCopySignals(list []panelbackup.ComputerCopy, known map[string]bool, now time.Time) []alerthub.Signal {
+	signals := []alerthub.Signal{}
+	listed := map[string]bool{}
+	for _, item := range list {
+		listed[item.ID], known[item.ID] = true, true
+		stale := alerthub.Signal{Source: "panel", Key: "panel-copy:" + item.ID, Level: "warning", Title: "电脑上的面板备份没有更新 / Panel backups on a computer are out of date", NoAI: true, Resolved: !item.Stale(now)}
+		if !stale.Resolved {
+			last, lastEn := "还没有成功过", "none so far"
+			if !item.At.IsZero() {
+				at := item.At.Local().Format("2006-01-02 15:04")
+				last, lastEn = "上次 "+at, "last "+at
+			}
+			problem := ""
+			if item.Problem != "" {
+				problem = "最近的错误：" + item.Problem + "。"
+			}
+			stale.Text = stamped("电脑「" + item.Computer + "」已超过 3 天没有保存新的面板备份（" + last + "）。" + problem + "打开那台电脑上的桌面客户端并登录；不再使用那台电脑时，在「系统设置 → 面板数据备份」里移除它。\nThe computer " + item.Computer + " has stored no new panel backup for over 3 days (" + lastEn + "). Open the desktop client there and sign in, or remove the computer under System settings → Panel data backup.")
+		}
+		drill := alerthub.Signal{Source: "panel", Key: "panel-copy-drill:" + item.ID, Level: "warning", Title: "电脑上的面板备份恢复演练失败 / The restore drill of a computer's panel backup failed", NoAI: true, Resolved: item.Drill == nil || item.Drill.OK}
+		if !drill.Resolved {
+			drill.Text = stamped("电脑「" + item.Computer + "」没能在临时虚拟机里恢复 " + item.Drill.File + "：" + item.Drill.Message + "\nThe computer " + item.Computer + " could not restore " + item.Drill.File + " in a throwaway machine: " + item.Drill.Message)
+		}
+		signals = append(signals, stale, drill)
+	}
+	for id := range known {
+		if !listed[id] {
+			for _, key := range []string{"panel-copy:", "panel-copy-drill:"} {
+				signals = append(signals, alerthub.Signal{Source: "panel", Key: key + id, NoAI: true, Resolved: true})
+			}
+			delete(known, id)
+		}
+	}
+	return signals
+}

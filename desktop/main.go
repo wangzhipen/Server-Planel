@@ -319,7 +319,7 @@ func (a *App) run(background bool, args []string) {
 	labConsent = a.consentWait
 	labGranted = a.granted
 	go theLab().watch()
-	go theLab().reportLoop(func() []*Gateway {
+	panelGateways := func() []*Gateway {
 		found := make(chan []*Gateway, 1)
 		ui(func() {
 			list := []*Gateway{}
@@ -336,7 +336,11 @@ func (a *App) run(background bool, args []string) {
 		case <-time.After(10 * time.Second):
 			return nil
 		}
-	})
+	}
+	go theLab().reportLoop(panelGateways)
+	thePanelCopies.pick = a.pickCopyFolder
+	thePanelCopies.drill = theLab().drillCopy
+	go thePanelCopies.loop(panelGateways)
 	a.watchAway()
 	a.scheduleJumpList()
 	go cleanEdits()

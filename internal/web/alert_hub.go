@@ -80,6 +80,7 @@ func newAlertHub(services Services) *alerthub.Hub {
 		go reconcileAlertHub(hub, services.Alerts, services.K8s, services.Security, services.Probe, knownHosts(services.Hosts))
 		go reportRolledBackUpgrade(context.Background(), hub, os.Getenv("PANEL_DATA_DIR"))
 		go watchPanelBackups(hub, panelBackupStore())
+		go watchPanelCopies(hub, panelCopies(services))
 	}
 	return hub
 }

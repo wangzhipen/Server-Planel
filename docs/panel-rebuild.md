@@ -59,6 +59,8 @@ bash /opt/server-panel/current/deploy/panel-restore.sh /root/panel-backup-….ta
 - 脚本会提示输入口令；无人值守时可以用环境变量 `PANEL_BACKUP_PASSPHRASE` 传入（注意不要留在 shell 历史里）。
 - 也可以先单独解密：`server-panelctl backup decrypt --in 文件.spenc --out 文件.tar.gz`。
 - 恢复保留新机器上的数据库地址，其余——数据库内容、凭据加密密钥（`PANEL_CREDENTIAL_ENCRYPTION_KEY`）、Relay 设置、Agent 信任的面板证书——全部来自备份。所以恢复后原来保存的主机密码、SSH 密钥都能解密。
+- 新机器自己的安装目录、端口保留不变；面板主机自己的 Agent 会自动换成原来那台主机的身份重新登记，几十秒后上线。
+- 「保存到这台电脑」的 `.enc` 文件也是同一种格式，口令就是恢复码；这种情况跳过第 2 步，直接把文件复制到新服务器。
 - `--verify-only` 失败时不要继续恢复：换前一天的那份再试，并检查口令是否对应那个密钥编号。
 
 ## 4. 把地址指回来

@@ -2,7 +2,7 @@
 import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { appPath } from "@/app/routes";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArchiveRestore, Download, Loader2, RefreshCw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
@@ -13,12 +13,13 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
+import { ComputerBackup, type ComputerCopy } from "@/pages/system/computer-backup";
 import { field, text } from "@/pages/system/shared";
 import { Field } from "@/components/ui/field";
 
 /* ---------------- Panel data backup ---------------- */
 
-export interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
+export interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; copies?: ComputerCopy[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
 
 export const panelBackupApi = {
   list: () => v8Api.call<PanelBackupState & { success: boolean }>("GET", "/api/v8/settings/panel-backups"),
@@ -34,8 +35,8 @@ export function PanelBackupCard() {
   const [selected, setSelected] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [again, setAgain] = useState("");
-  const load = () => panelBackupApi.list().then((r) => { setState(r); setFailed(""); }).catch((e) => setFailed(text(e)));
-  useEffect(() => { void load(); }, []);
+  const load = useCallback(() => panelBackupApi.list().then((r) => { setState(r); setFailed(""); }).catch((e) => setFailed(text(e))), []);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!state?.pending) return;
     const timer = window.setInterval(() => void load(), 3000);
@@ -98,6 +99,7 @@ export function PanelBackupCard() {
               <Button variant="outline" onClick={() => { setSelected(""); setPassphrase(""); setAgain(""); }}>{tx("取消", "Cancel")}</Button>
             </div>
           </div>}
+          <ComputerBackup copies={state.copies || []} onChanged={load} />
           <details className="rounded-lg border p-3 text-sm">
             <summary className="cursor-pointer font-medium">{tx("如何在新服务器上恢复", "How to restore on a new server")}</summary>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">

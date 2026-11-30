@@ -89,7 +89,7 @@ func (s *Service) syncFail2banWhitelist(ctx context.Context, entry WhitelistEntr
 		syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
 		for _, host := range s.Hosts(syncCtx) {
-			if !host.Enabled || (entry.HostID != "" && entry.HostID != host.ID) || s.agentOffline(syncCtx, host.ID) || strings.EqualFold(host.OS, "windows") {
+			if !host.Enabled || (entry.HostID != "" && entry.HostID != host.ID) || s.agentOffline(syncCtx, host.ID) || strings.Contains(strings.ToLower(host.OS), "windows") {
 				continue
 			}
 			tools, err := s.ToolStatus(syncCtx, host.ID, true)

@@ -147,6 +147,9 @@ type PanelDrills struct {
 	// Verify restores the dump; panelbackup.VerifyDump unless a test sets it.
 	Verify func(ctx context.Context, dsn, dump string, tools postgres.RestoreOptions) (panelbackup.VerifyReport, error)
 	Alert  func(ctx context.Context, alert PanelDrillAlert)
+	// Computers reports whether a Windows client keeps a recent copy on its
+	// computer, which counts as off-site.
+	Computers func(ctx context.Context) bool
 	Now    func() time.Time
 
 	owner   string
@@ -602,12 +605,12 @@ func (d *PanelDrills) checkCoverage(ctx context.Context, covering int) {
 			hasBundles = len(bundles) > 0
 		}
 	}
-	if covering > 0 || !hasBundles {
+	if covering > 0 || !hasBundles || (d.Computers != nil && d.Computers(ctx)) {
 		d.alert(ctx, PanelDrillAlert{Key: PanelDrillAlertUncovered, Resolved: true})
 		return
 	}
 	d.alert(ctx, PanelDrillAlert{Key: PanelDrillAlertUncovered, Title: "面板备份没有异地副本 / The panel's own backups are not copied off-site",
-		Text: "面板每天备份自己的数据，但没有启用的异地存储勾选了「同时复制面板自身的每日灾备包」。面板服务器损坏时，这些备份会和它一起丢失。在「备份 → 存储 → 异地存储」添加或编辑一个目标。\nThe panel backs up its own data every day, but no enabled off-site target takes these bundles; losing the panel server would lose them too. Add or edit a target under Backups → Storage → Offsite storage."})
+		Text: "面板每天备份自己的数据，但没有启用的异地存储勾选了「同时复制面板自身的每日灾备包」。面板服务器损坏时，这些备份会和它一起丢失。在「备份 → 存储 → 异地存储」添加或编辑一个目标，或者用桌面客户端在「系统设置 → 面板数据备份」里开启「保存到这台电脑」。\nThe panel backs up its own data every day, but no enabled off-site target takes these bundles; losing the panel server would lose them too. Add or edit a target under Backups → Storage → Offsite storage, or turn on Keep copies on this computer in the desktop client under System settings → Panel data backup."})
 }
 
 // checkStale alerts when no drill has passed for StaleDays although a

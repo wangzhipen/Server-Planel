@@ -86,6 +86,9 @@ func handWrittenRoutePermission(path, method string) (string, bool) {
 	if strings.HasPrefix(path, "/ws/v8/") && method == http.MethodGet {
 		return "host-access", true
 	}
+	if (path == "/api/v8/settings/panel-backups/copies" || path == "/api/v8/settings/panel-backups/copies/enroll" || path == "/api/v8/settings/panel-backups/copies/download") && method == http.MethodPost || strings.HasPrefix(path, "/api/v8/settings/panel-backups/copies/") && method == http.MethodDelete {
+		return "admin", true
+	}
 	if path == "/api/v8/settings/panel-backups" && (method == http.MethodGet || method == http.MethodPost) || path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost || path == "/api/v8/settings/upgrade-check" && method == http.MethodGet || path == "/api/v8/settings/panel-release" && method == http.MethodGet || path == "/api/v8/settings/panel-release/rollback" && method == http.MethodPost {
 		return "admin", true
 	}

@@ -187,6 +187,8 @@ export const namedActions: Record<string, Pair> = {
   "settings.https.certificate.clear": ["移除 HTTPS 证书", "Remove HTTPS certificate"],
   "settings.panel_backup.run": ["备份面板", "Back up the panel"],
   "settings.panel_backup.download": ["下载面板备份", "Download panel backup"],
+  "settings.panel_backup.copy_enable": ["开启电脑备份", "Keep panel backups on a computer"],
+  "settings.panel_backup.copy_remove": ["移除电脑备份", "Stop panel backups on a computer"],
   "settings.panel_release.rollback": ["回滚面板版本", "Roll back the panel"],
   "settings.panel_update.config": ["修改面板更新设置", "Change panel update settings"],
   "settings.panel_update.upgrade": ["升级面板", "Upgrade the panel"],

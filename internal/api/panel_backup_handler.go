@@ -23,6 +23,8 @@ import (
 // a passphrase the administrator chooses (a bundle holds every key).
 type PanelBackupHandler struct {
 	Store panelbackup.Store
+	// Copies: what the Windows clients keep of these backups.
+	Copies *panelbackup.Copies
 	// Smoke holds the latest post-upgrade check, shown beside the backups.
 	Smoke *smoke.Runner
 	Audit *audit.Service
@@ -38,6 +40,10 @@ func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandl
 	group.GET("/settings/panel-backups", handler.List)
 	group.POST("/settings/panel-backups", handler.Run)
 	group.POST("/settings/panel-backups/download", handler.Download)
+	group.POST("/settings/panel-backups/copies", handler.ReportCopy)
+	group.POST("/settings/panel-backups/copies/enroll", handler.EnrollCopy)
+	group.POST("/settings/panel-backups/copies/download", handler.DownloadCopy)
+	group.DELETE("/settings/panel-backups/copies/:id", handler.RemoveCopy)
 	group.GET("/settings/upgrade-check", handler.UpgradeCheck)
 	group.GET("/settings/panel-release", handler.ReleaseInfo)
 	group.POST("/settings/panel-release/rollback", handler.Rollback)
@@ -140,7 +146,97 @@ func (h *PanelBackupHandler) List(c *gin.Context) {
 	if drill, ok := h.Store.Drill(); ok {
 		answer["drill"] = drill
 	}
+	copies := []gin.H{}
+	if list, err := h.Copies.List(c.Request.Context()); err == nil {
+		for _, item := range list {
+			entry := gin.H{"id": item.ID, "computer": item.Computer, "user": item.User, "name": item.Name, "size": item.Size, "kept": item.Kept, "since": item.Since, "seenAt": item.SeenAt, "problem": item.Problem, "drill": item.Drill, "stale": item.Stale(time.Now())}
+			if !item.At.IsZero() {
+				entry["at"] = item.At
+			}
+			copies = append(copies, entry)
+		}
+	}
+	answer["copies"] = copies
 	c.JSON(http.StatusOK, answer)
+}
+
+// ReportCopy is a client saying what it keeps on its computer.
+func (h *PanelBackupHandler) ReportCopy(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input panelbackup.ComputerCopy
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	input.User = principal.Username
+	bundles, _ := h.Store.List()
+	_, err := h.Copies.Report(c.Request.Context(), input, func(name string) string {
+		for _, bundle := range bundles {
+			if bundle.Name == name {
+				return bundle.SHA256
+			}
+		}
+		return ""
+	})
+	if err != nil {
+		writeCopyError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func writeCopyError(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, panelbackup.ErrNoCopy) {
+		status = http.StatusNotFound
+	}
+	attachCause(c, err)
+	c.JSON(status, gin.H{"success": false, "message": err.Error()})
+}
+
+// EnrollCopy lets a computer fetch a backup every day. The gateway asks the
+// administrator to confirm it is them (reauth), as for a download by hand.
+func (h *PanelBackupHandler) EnrollCopy(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input panelbackup.ComputerCopy
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	input.User = principal.Username
+	saved, err := h.Copies.Enroll(c.Request.Context(), input)
+	if err != nil {
+		writeCopyError(c, err)
+		return
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_backup.copy_enable", Target: saved.Computer, Outcome: "success"})
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// RemoveCopy stops expecting copies from a computer.
+func (h *PanelBackupHandler) RemoveCopy(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	removed, found, err := h.Copies.Remove(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		attachCause(c, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if found {
+		audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_backup.copy_remove", Target: removed.Computer, Outcome: "success"})
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *PanelBackupHandler) Run(c *gin.Context) {
@@ -190,12 +286,52 @@ func (h *PanelBackupHandler) Download(c *gin.Context) {
 		return
 	}
 	defer file.Close()
-	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_backup.download", Target: input.Name, Outcome: "success"})
+	h.send(c, principal, file, input.Name, input.Passphrase)
+}
+
+// DownloadCopy is the daily download of an enrolled computer: without asking
+// again, and only encrypted with the recovery code that computer enrolled.
+func (h *PanelBackupHandler) DownloadCopy(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Code string `json:"code"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	if err := h.Copies.Allows(c.Request.Context(), input.ID, input.Code); err != nil {
+		writeCopyError(c, err)
+		return
+	}
+	path, err := h.Store.Path(input.Name)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		attachCause(c, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法读取备份：" + err.Error()})
+		return
+	}
+	defer file.Close()
+	h.send(c, principal, file, input.Name, input.Code)
+}
+
+func (h *PanelBackupHandler) send(c *gin.Context, principal server.Principal, file *os.File, name, passphrase string) {
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_backup.download", Target: name, Outcome: "success"})
 	c.Header("Content-Type", "application/octet-stream")
-	c.Header("Content-Disposition", `attachment; filename="`+input.Name+`.enc"`)
+	c.Header("Content-Disposition", `attachment; filename="`+name+`.enc"`)
 	c.Header("Cache-Control", "no-store")
 	c.Status(http.StatusOK)
-	if err := panelbackup.Encrypt(c.Writer, file, input.Passphrase); err != nil && !errors.Is(err, panelbackup.ErrWeak) {
+	if err := panelbackup.Encrypt(c.Writer, file, passphrase); err != nil && !errors.Is(err, panelbackup.ErrWeak) {
 		attachCause(c, err)
 	}
 }

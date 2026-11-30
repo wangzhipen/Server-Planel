@@ -95,6 +95,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["这次演练已经结束", "This drill has already finished"],
   ["这台电脑没有允许面板创建演练虚拟机", "This computer has not allowed the panel to make drill machines"],
   ["电脑正在用电池", "The computer is on battery"],
+  ["电脑备份的信息不正确", "The computer's backup details are not valid"],
+  ["这台电脑没有登记，或已在面板上移除", "This computer is not registered, or was removed on the panel"],
   ["客户端没有这个发行版的模板", "The client has no template for this distribution"],
   ["客户端没有及时回应", "The client did not answer in time"],
   ["演练虚拟机的 Agent 没有上线：%w", "The drill machine's Agent did not come online: $1"],

@@ -31,6 +31,7 @@ func newPanelDrills(services Services, offsite *backupcenter.Offsite) *backupcen
 	}
 	if services.Settings != nil && services.Settings.Store != nil {
 		drills.Settings = services.Settings.Store
+		drills.Computers = (&panelbackup.Copies{KV: services.Settings.Store}).Covered
 	}
 	if hub := services.AlertHub; hub != nil {
 		drills.Alert = func(ctx context.Context, alert backupcenter.PanelDrillAlert) {

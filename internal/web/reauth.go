@@ -33,6 +33,8 @@ func reauthRequired(path, method string) bool {
 		path == "/api/v8/account/email" && method == http.MethodPost,
 		path == "/api/v8/settings/mail" && method == http.MethodPut,
 		path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost,
+		// Lets a computer fetch a backup every day without asking again.
+		path == "/api/v8/settings/panel-backups/copies/enroll" && method == http.MethodPost,
 		// Letting the panel fix hosts by itself (trust ladder).
 		path == "/api/v8/ai/remedy/ladder" && method == http.MethodPost,
 		path == "/api/v8/users" || strings.HasPrefix(path, "/api/v8/users/"):
@@ -72,6 +74,7 @@ func (s *Server) withReauth(authorize v8server.PermissionChecker) v8server.Permi
 			case request.URL.Path == "/api/v8/settings/security",
 				request.URL.Path == "/api/v8/settings/mail",
 				request.URL.Path == "/api/v8/settings/panel-backups/download",
+				request.URL.Path == "/api/v8/settings/panel-backups/copies/enroll",
 				request.URL.Path == "/api/v8/account/email",
 				request.URL.Path == "/api/v8/mcp/tokens",
 				strings.HasPrefix(request.URL.Path, "/api/v8/account/mfa/"),

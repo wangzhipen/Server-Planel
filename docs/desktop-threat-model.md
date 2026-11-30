@@ -59,6 +59,9 @@
 | proxy 代理 | `set proxy`（值有变化时） | **每次**确认，显示新代理 |
 | lock 锁定 | `set lock`（只在放宽时：关闭锁定、关闭随 Windows 锁定、空闲时间变为不锁或变长） | **每次**确认；收紧锁定不询问 |
 | import 导入主机 | 网关 `/__local/import?source=ssh|putty|xshell|xts`：读本机 `~/.ssh/config`、PuTTY 注册表会话、Xshell 会话文件夹或用户选的 .xts/.xsh 导出文件（C6） | **每次**确认，显示来源；只读名称、地址、端口和分组，不读用户名、密钥和口令，结果只回到导入对话框供核对 |
+| panelCopy 保存面板备份 | 网关 `/__local/panel-copies` 的 `prepare` | **每次**确认，之前先由用户在 Windows 原生文件夹选择框选文件夹；`start`、`settings`、`run`、`check`、`drill` 只作用于已确认的文件夹，不再询问；文件名只接受面板的备份名格式；下载只用登记时的恢复码加密，页面换不了恢复码；演练虚拟机与 drill 相同，带标记，用完删除 |
+| panelCopyCode 查看恢复码 | 网关 `/__local/panel-copies` 的 `reveal` | **每次**确认；恢复码用 DPAPI 保存，只有当前 Windows 用户能读 |
+| panelCopyStop 停止保存 | 网关 `/__local/panel-copies` 的 `stop` | **每次**确认；已保存的文件不删除 |
 | diagnostics 上传诊断 | 网关 `/__local/diagnostics`：生成和「导出」相同的已脱敏诊断包，交给页面上传到**当前面板**的 `/api/v8/desktop-diagnostics`（C10） | **每次**确认；面板只给管理员看，保留 14 天，单个最多 20 MB，上传、下载、删除都记审计 |
 | agent 客户端工具 | `clientTool`：AI 请求的网络检查、截图、附加文件、读剪贴板（CA2） | **每次**确认，显示面板、工具和参数，**从不记住**；不能运行任意命令 |
 | aiBrowserSite AI 浏览器打开外部网站 | 执行通道的 `browser.open`，地址不在本机、局域网或工作区预览里时（DA2） | 每个网站在客户端运行期间确认一次（只记在内存里），显示面板和网站；页面里点到、跳转到的外部地址不询问，直接拦下 |

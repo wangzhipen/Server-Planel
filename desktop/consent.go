@@ -75,6 +75,9 @@ var capabilities = map[string]Capability{
 	"import":        {ID: "import", Zh: "读取这台电脑上 SSH 配置、PuTTY 或 Xshell 会话里的主机名和端口（不读用户名、密钥和口令）", En: "read host names and ports from this computer's SSH config, PuTTY or Xshell sessions (no user names, keys or passwords)"},
 	"agent":         {ID: "agent", Zh: "让面板的 AI 在这台电脑上做一件事（不能运行任意命令）", En: "let the panel's AI do one thing on this computer (it cannot run arbitrary commands)"},
 	"aiBrowserSite": {ID: "aiBrowserSite", Zh: "让 AI 浏览器打开一个外部网站（AI 会读取这个网站的页面；浏览器不带你的登录信息，允许后客户端运行期间这个网站不再询问）", En: "let the AI browser open an outside site (the assistant reads its pages; the browser has none of your sign-ins, and the site is not asked about again while the client runs)"},
+	"panelCopy":     {ID: "panelCopy", Zh: "每天把这个面板的加密备份保存到这台电脑，并定期在临时虚拟机里试着恢复（演练结束后删除虚拟机）", En: "keep encrypted backups of this panel on this computer, fetched every day, and now and then restore one in a throwaway virtual machine (deleted afterwards)"},
+	"panelCopyCode": {ID: "panelCopyCode", Zh: "显示这台电脑上面板备份的恢复码（有了它和备份文件就能打开备份里的全部密码）", En: "show the recovery code of the panel backups on this computer (with it and a backup file every stored password can be opened)"},
+	"panelCopyStop": {ID: "panelCopyStop", Zh: "停止把面板备份保存到这台电脑（已保存的文件不会删除）", En: "stop keeping panel backups on this computer (files already saved stay)"},
 	"drill":         {ID: "drill", Remembered: true, Zh: "在这台电脑上创建和删除用于验证备份的临时虚拟机（只能删除演练创建的虚拟机）", En: "create and delete throwaway virtual machines on this computer to check backups (only machines a drill made can be deleted)"},
 }
 

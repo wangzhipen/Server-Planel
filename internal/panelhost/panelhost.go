@@ -68,11 +68,16 @@ func Ensure(ctx context.Context, manager HostManager, agents Agents, dataDir, pa
 		}
 		log.Printf("panel host registered as %s", host.ID)
 	}
-	if _, err := agents.ByHost(ctx, host.ID); err == nil {
+	// Left by panel-restore.sh on a new server: the Agent in the restored
+	// database is the old server's.
+	reissue := filepath.Join(dir, "reissue")
+	_, err := os.Stat(reissue)
+	moved := err == nil
+	if _, err := agents.ByHost(ctx, host.ID); err == nil && !moved {
 		return nil // already has an Agent
 	}
 	request := filepath.Join(dir, "enroll.env")
-	if info, err := os.Stat(request); err == nil && time.Since(info.ModTime()) < tokenTTL-time.Hour {
+	if info, err := os.Stat(request); err == nil && time.Since(info.ModTime()) < tokenTTL-time.Hour && !moved {
 		return nil // a request is still pending
 	}
 	_, agentID, token, err := agents.Issue(ctx, host, tokenTTL)
@@ -86,7 +91,13 @@ func Ensure(ctx context.Context, manager HostManager, agents Agents, dataDir, pa
 		return err
 	}
 	log.Printf("panel host %s is waiting for its local Agent", host.ID)
-	return os.Rename(temp, request)
+	if err := os.Rename(temp, request); err != nil {
+		return err
+	}
+	if moved {
+		return os.Remove(reissue)
+	}
+	return nil
 }
 
 // Start runs Ensure now and every 10 minutes, so a removed Agent or a

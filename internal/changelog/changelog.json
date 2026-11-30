@@ -1,5 +1,17 @@
 [
   {
+    "release": 472,
+    "date": "2026-12-01",
+    "items": [
+      {"area": "client", "zh": "面板备份保存到自己的电脑（系统设置 → 面板数据备份）：客户端每天自动下载加密的最新备份，逐个文件核对，按份数和空间保留，漏掉的日子会补上", "en": "Panel backups on your own computer (System settings → Panel data backup): the client downloads the newest one encrypted every day, checks every file, keeps as many as you allow and catches up on missed days"},
+      {"area": "client", "zh": "电脑上的备份每周核对一次，有虚拟机组件和 Rocky Linux 9 镜像时每 30 天在临时虚拟机里真正恢复一次", "en": "Copies are checked every week and, with the virtual machine component and a Rocky Linux 9 image, restored in a throwaway machine every 30 days"},
+      {"area": "panel", "zh": "电脑超过 3 天没有新备份或恢复演练失败时告警；开启时需要确认身份，备份只用那台电脑的恢复码加密，面板不保存恢复码", "en": "Alerts when a computer has no new copy for over 3 days or its restore drill fails; turning it on needs an identity check, and backups are encrypted only with that computer's recovery code, which the panel does not keep"},
+      {"area": "panel", "zh": "修复：在新服务器恢复后，面板主机自己的 Agent 会自动重新登记，不再一直离线", "en": "Fix: after a restore on a new server the panel host's own Agent registers again by itself instead of staying offline"},
+      {"area": "panel", "zh": "修复：Windows 家庭版等系统的每日安全检查一直没有结果", "en": "Fix: the daily security check never finished on some Windows editions"},
+      {"area": "panel", "zh": "修复：换机恢复后保留新服务器自己的安装目录和端口记录，不再被旧服务器的覆盖", "en": "Fix: restoring on a new server keeps its own install directory and port record instead of the old server's"}
+    ]
+  },
+  {
     "release": 471,
     "date": "2026-12-01",
     "items": [

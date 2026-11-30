@@ -351,6 +351,8 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		g.serveHostImport(writer, request)
+	case requestPath == "/__local/panel-copies" && g.hasPanel:
+		g.serveCopies(writer, request)
 	case strings.HasPrefix(requestPath, labPrefix):
 		if !g.permit(writer, "lab", "") {
 			return

@@ -3,6 +3,7 @@ package web
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,5 +40,36 @@ func TestPanelBackupSignalsFollowLastRunAndDrill(t *testing.T) {
 	write("drill.json", `{"ok":false,"time":"2026-11-03T02:05:00Z","file":"b.tar.gz","message":"pg_restore failed"}`)
 	if backup, drill := open(); !backup || !drill {
 		t.Fatal("a failed backup and a failed drill should both alert")
+	}
+}
+
+func TestPanelCopySignals(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	known := map[string]bool{"gone": true}
+	list := []panelbackup.ComputerCopy{
+		{ID: "fresh", Computer: "PC-1", Since: now.AddDate(0, -1, 0), At: now.Add(-71 * time.Hour)},
+		{ID: "late", Computer: "PC-2", Since: now.AddDate(0, -1, 0), At: now.Add(-73 * time.Hour), Problem: "disk-full"},
+		{ID: "new", Computer: "PC-3", Since: now.Add(-time.Hour)},
+		{ID: "broken", Computer: "PC-4", Since: now, Drill: &panelbackup.CopyDrill{File: "f", Message: "pg_restore: error"}},
+	}
+	open := map[string]string{}
+	resolved := map[string]bool{}
+	for _, signal := range panelCopySignals(list, known, now) {
+		if signal.Resolved {
+			resolved[signal.Key] = true
+		} else {
+			open[signal.Key] = signal.Text
+		}
+	}
+	if len(open) != 2 || !strings.Contains(open["panel-copy:late"], "PC-2") || !strings.Contains(open["panel-copy:late"], "disk-full") || !strings.Contains(open["panel-copy-drill:broken"], "pg_restore") {
+		t.Fatalf("open: %+v", open)
+	}
+	for _, key := range []string{"panel-copy:fresh", "panel-copy:new", "panel-copy:gone", "panel-copy-drill:gone", "panel-copy-drill:late"} {
+		if !resolved[key] {
+			t.Errorf("%s is not closed", key)
+		}
+	}
+	if known["gone"] || !known["fresh"] {
+		t.Errorf("known: %v", known)
 	}
 }
