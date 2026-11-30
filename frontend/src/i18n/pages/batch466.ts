@@ -100,6 +100,8 @@ definePageMessages(
     never: "还没有检查过",
     failed: "上次检查失败：{error}",
     found: "{count} 个有新版本",
+    unchecked: "{count} 个正在使用的镜像没有查到",
+    uncheckedHint: "多半是这台主机连不上镜像仓库。在上面配置可用的镜像加速，或升级 Agent 到最新版（会从镜像原来拉取的加速站查询）。",
   },
   {
     enabled: "Check the images in use every day and alert on newer versions (all hosts; nothing is updated automatically)",
@@ -107,5 +109,7 @@ definePageMessages(
     never: "Not checked yet",
     failed: "The last check failed: {error}",
     found: "{count} with a newer version",
+    unchecked: "{count} images in use could not be checked",
+    uncheckedHint: "Most likely this host cannot reach the registry. Set a working mirror above, or upgrade the Agent (it asks the mirror the image was pulled from).",
   },
 );

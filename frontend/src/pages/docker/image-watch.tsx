@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import "@/i18n/pages/batch466";
 
-export type ImageWatch = { enabled: boolean; canEdit: boolean; checkedAt: string; error: string; updates: { image: string; id: string }[] };
+export type ImageWatch = { enabled: boolean; canEdit: boolean; checkedAt: string; error: string; updates: { image: string; id: string }[]; unchecked: { image: string; error: string }[] };
 
 const path = (hostId: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}/docker/image-watch`;
 
@@ -52,6 +52,13 @@ export function ImageWatchLine({ hostId, watch }: { hostId: string; watch: Retur
           {value.checkedAt ? t("imageWatch.checked", { time: formatTimestamp(value.checkedAt) }) : t("imageWatch.never")}
           {value.updates.length ? ` · ${t("imageWatch.found", { count: value.updates.length })}` : ""}
         </p>
+      )}
+      {value.enabled && value.unchecked.length > 0 && (
+        <details className="text-xs text-warning">
+          <summary className="cursor-pointer">{t("imageWatch.unchecked", { count: value.unchecked.length })}</summary>
+          <ul className="mt-1 space-y-0.5 text-muted-foreground">{value.unchecked.map((item) => <li key={item.image} className="break-all"><span className="font-mono">{item.image}</span> · {item.error}</li>)}</ul>
+          <p className="mt-1 text-muted-foreground">{t("imageWatch.uncheckedHint")}</p>
+        </details>
       )}
       {value.enabled && value.error && <p className="break-words text-xs text-warning">{t("imageWatch.failed", { error: value.error })}</p>}
       {problem && <p role="alert" className="text-destructive">{problem}</p>}

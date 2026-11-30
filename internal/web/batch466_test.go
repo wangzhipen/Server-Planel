@@ -66,6 +66,9 @@ func TestImageWatch(t *testing.T) {
 	if docker.checks != 2 || updates() != 1 {
 		t.Fatalf("%d checks, %d updates", docker.checks, updates())
 	}
+	if results, _ := watch.results(ctx); len(results["h"].Unchecked) != 1 {
+		t.Fatal("an image without an answer is not named")
+	}
 	// The container was updated: noticed without the registry.
 	docker.snapshot.Images[0].ImageID = "ddd"
 	watch.tick(ctx, now.Add(26*time.Hour))

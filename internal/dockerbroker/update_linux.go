@@ -55,9 +55,9 @@ func (h *handler) imageUpdates(ctx context.Context) protocol.DockerResponse {
 				item.Error = "built locally, not pulled from a registry"
 				return
 			}
-			checkCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			remote, err := remoteDigest(checkCtx, registryClient, ref, mirrors)
+			remote, err := remoteDigest(checkCtx, registryClient, ref, append(pulledFrom(ref, local), mirrors...))
 			if err != nil {
 				item.Error = err.Error()
 				return

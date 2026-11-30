@@ -38,6 +38,8 @@ type imageWatchResult struct {
 	TriedAt   time.Time                  `json:"triedAt"`
 	Error     string                     `json:"error,omitempty"`
 	Updates   []dockerbroker.ImageUpdate `json:"updates"`
+	// Unchecked are the images in use nobody answered for, with why.
+	Unchecked []dockerbroker.ImageUpdate `json:"unchecked,omitempty"`
 }
 
 // imageWatch asks every Docker host once a day which images in use have a
@@ -127,7 +129,7 @@ func (w *imageWatch) tick(ctx context.Context, now time.Time) {
 }
 
 func (w *imageWatch) checkHost(ctx context.Context, host hosts.Host, result *imageWatchResult, now time.Time) {
-	due := now.Sub(result.CheckedAt) >= 24*time.Hour && now.Sub(result.TriedAt) >= 6*time.Hour
+	due := (now.Sub(result.CheckedAt) >= 24*time.Hour || len(result.Unchecked) > 0) && now.Sub(result.TriedAt) >= 6*time.Hour
 	if !due && len(result.Updates) == 0 {
 		return
 	}
@@ -162,6 +164,7 @@ func (w *imageWatch) checkHost(ctx context.Context, host hosts.Host, result *ima
 		return
 	}
 	result.CheckedAt, result.Error = now, ""
+	result.Unchecked = unchecked(found, snapshot)
 	result.Updates = mergeImageUpdates(result.Updates, found, snapshot)
 }
 
@@ -197,6 +200,22 @@ func stillOpen(updates []dockerbroker.ImageUpdate, snapshot core.Snapshot) []doc
 	out := []dockerbroker.ImageUpdate{}
 	for _, item := range updates {
 		if used[item.Image] && ids[item.Image] == shortImageID(item.ID) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// unchecked are the images in use that should have an answer and have none.
+// One built here or pinned to a digest has no newer version to look for.
+func unchecked(found []dockerbroker.ImageUpdate, snapshot core.Snapshot) []dockerbroker.ImageUpdate {
+	used := map[string]bool{}
+	for _, container := range snapshot.Containers {
+		used[withTag(container.Image)] = true
+	}
+	out := []dockerbroker.ImageUpdate{}
+	for _, item := range found {
+		if item.Error != "" && used[item.Image] && item.Error != "pinned or local image" && item.Error != "built locally, not pulled from a registry" {
 			out = append(out, item)
 		}
 	}
@@ -309,5 +328,9 @@ func (w *imageWatch) answer(c *gin.Context, principal server.Principal, hostID s
 	if updates == nil {
 		updates = []dockerbroker.ImageUpdate{}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": w.enabled(c.Request.Context()), "canEdit": principal.Role == "admin", "checkedAt": checked, "error": result.Error, "updates": updates})
+	unanswered := result.Unchecked
+	if unanswered == nil {
+		unanswered = []dockerbroker.ImageUpdate{}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "unchecked": unanswered, "enabled": w.enabled(c.Request.Context()), "canEdit": principal.Role == "admin", "checkedAt": checked, "error": result.Error, "updates": updates})
 }

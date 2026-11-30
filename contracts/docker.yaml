@@ -246,6 +246,7 @@ schema:
       checkedAt: string
       error: string
       updates: object[]
+      unchecked: object[]
   V8DockerImageWatchInput:
     fields:
       enabled: boolean

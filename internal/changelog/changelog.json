@@ -1,5 +1,13 @@
 [
   {
+    "release": 467,
+    "date": "2026-11-30",
+    "items": [
+      {"area":"panel","zh":"镜像更新检查：连不上镜像仓库时如实列出没查到的镜像和原因，不再显示成没有更新","en":"Image update checks: images that could not be checked are listed with the reason instead of looking up to date"},
+      {"area":"agent","zh":"镜像更新检查会先问镜像原来拉取的加速站，连不上 Docker Hub 的主机也能查到","en":"Image update checks first ask the mirror an image was pulled from, so hosts that cannot reach Docker Hub get an answer too"}
+    ]
+  },
+  {
     "release": 466,
     "date": "2026-11-30",
     "items": [

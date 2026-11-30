@@ -67,7 +67,10 @@ func remoteDigest(ctx context.Context, client *http.Client, ref imageRef, mirror
 	}
 	var last error
 	for _, base := range bases {
-		digest, err := manifestDigest(ctx, client, base+"/v2/"+ref.Repository+"/manifests/"+ref.Tag)
+		// One that hangs must leave time for the next.
+		baseCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		digest, err := manifestDigest(baseCtx, client, base+"/v2/"+ref.Repository+"/manifests/"+ref.Tag)
+		cancel()
 		if err == nil && digest != "" {
 			return digest, nil
 		}
@@ -174,6 +177,24 @@ type ImageUpdate struct {
 	Remote string `json:"remote,omitempty"`
 	Update bool   `json:"update"`
 	Error  string `json:"error,omitempty"`
+}
+
+// pulledFrom returns the mirrors a Docker Hub image was pulled from under
+// their own name ("docker.m.daocloud.io/library/nginx") before it was tagged.
+// Where the Hub cannot be reached they are the ones that answer.
+func pulledFrom(ref imageRef, repoDigests []string) []string {
+	out := []string{}
+	if ref.Registry != "docker.io" {
+		return out
+	}
+	for _, value := range repoDigests {
+		name, _, _ := strings.Cut(value, "@")
+		host, rest, found := strings.Cut(name, "/")
+		if found && rest == ref.Repository && strings.Contains(host, ".") && host != "docker.io" {
+			out = append(out, "https://"+host)
+		}
+	}
+	return out
 }
 
 func hasDigest(repoDigests []string, digest string) bool {
