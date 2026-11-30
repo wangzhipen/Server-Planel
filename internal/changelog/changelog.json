@@ -1,5 +1,12 @@
 [
   {
+    "release": 468,
+    "date": "2026-11-30",
+    "items": [
+      {"area":"panel","zh":"修复：同一镜像有多个名字（例如从加速站拉取后改名）时漏报新版本；手动检查时镜像没查到，不再提示都是最新的","en":"Fixed: updates missed for images with several names (pulled through a mirror and renamed, for example); a manual check that got no answer no longer says everything is up to date"}
+    ]
+  },
+  {
     "release": 467,
     "date": "2026-11-30",
     "items": [

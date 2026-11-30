@@ -10,6 +10,12 @@ import "@/i18n/pages/batch466";
 
 export type ImageWatch = { enabled: boolean; canEdit: boolean; checkedAt: string; error: string; updates: { image: string; id: string }[]; unchecked: { image: string; error: string }[] };
 
+/** All names of an image row: further ones are listed behind its tag. */
+export const imageNames = (row: { repository: string; tag: string }) => String(row.tag || "").split(/,\s*/).map((tag, index) => (index ? tag : `${row.repository}:${tag}`));
+
+/** Whether a check should have got an answer for an image and did not. */
+export const unanswered = (error?: string) => Boolean(error) && error !== "pinned or local image" && error !== "built locally, not pulled from a registry";
+
 const path = (hostId: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}/docker/image-watch`;
 
 /** The last daily result of a host; undefined until it is read. */

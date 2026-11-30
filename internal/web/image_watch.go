@@ -195,7 +195,9 @@ func stillOpen(updates []dockerbroker.ImageUpdate, snapshot core.Snapshot) []doc
 		used[withTag(container.Image)] = true
 	}
 	for _, image := range snapshot.Images {
-		ids[image.Repository+":"+image.Tag] = shortImageID(image.ImageID)
+		for _, name := range imageNames(image) {
+			ids[name] = shortImageID(image.ImageID)
+		}
 	}
 	out := []dockerbroker.ImageUpdate{}
 	for _, item := range updates {
@@ -220,6 +222,14 @@ func unchecked(found []dockerbroker.ImageUpdate, snapshot core.Snapshot) []docke
 		}
 	}
 	return out
+}
+
+// imageNames are all names of an image: the snapshot keeps one row for each
+// and lists its further names behind the tag (docker.mergeImageTags).
+func imageNames(image core.Image) []string {
+	names := strings.Split(image.Tag, ", ")
+	names[0] = image.Repository + ":" + names[0]
+	return names
 }
 
 func withTag(image string) string {

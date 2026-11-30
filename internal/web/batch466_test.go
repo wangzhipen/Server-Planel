@@ -39,10 +39,10 @@ func (watchedHosts) AuthorizeHost(hosts.User, string) (hosts.Host, error) {
 }
 
 func TestImageWatch(t *testing.T) {
-	docker := &watchedDocker{output: `[{"image":"nginx:latest","id":"aaa","update":true},{"image":"unused:1","id":"ccc","update":true},{"image":"redis:7","id":"bbb","update":false}]`}
+	docker := &watchedDocker{output: `[{"image":"nginx:latest","id":"aaa","update":true},{"image":"redis:8","id":"eee","update":true},{"image":"unused:1","id":"ccc","update":true},{"image":"redis:7","id":"bbb","update":false}]`}
 	docker.snapshot.Host.Running = true
-	docker.snapshot.Containers = []core.Container{{Image: "nginx"}, {Image: "redis:7"}}
-	docker.snapshot.Images = []core.Image{{Repository: "nginx", Tag: "latest", ImageID: "sha256:aaa"}, {Repository: "redis", Tag: "7", ImageID: "bbb"}, {Repository: "unused", Tag: "1", ImageID: "ccc"}}
+	docker.snapshot.Containers = []core.Container{{Image: "nginx"}, {Image: "redis:7"}, {Image: "redis:8"}}
+	docker.snapshot.Images = []core.Image{{Repository: "nginx", Tag: "latest", ImageID: "sha256:aaa"}, {Repository: "mirror.example.com/library/redis", Tag: "8, redis:8", ImageID: "eee"}, {Repository: "redis", Tag: "7", ImageID: "bbb"}, {Repository: "unused", Tag: "1", ImageID: "ccc"}}
 	watch := &imageWatch{settings: beatStore{}, docker: docker, hosts: watchedHosts{}}
 	ctx, now := context.Background(), time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
 	updates := func() int {
@@ -53,11 +53,12 @@ func TestImageWatch(t *testing.T) {
 		return len(results["h"].Updates)
 	}
 	watch.tick(ctx, now)
-	if docker.checks != 1 || updates() != 1 {
+	// One of them is a further name of an image pulled through a mirror.
+	if docker.checks != 1 || updates() != 2 {
 		t.Fatalf("%d checks, %d updates", docker.checks, updates())
 	}
 	watch.tick(ctx, now.Add(time.Hour))
-	if docker.checks != 1 || updates() != 1 {
+	if docker.checks != 1 || updates() != 2 {
 		t.Fatal("asked the registry again within the day")
 	}
 	// The registry does not answer the next day: what is known stays.

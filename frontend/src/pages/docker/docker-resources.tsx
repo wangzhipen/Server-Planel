@@ -6,7 +6,7 @@ import { ContainerFilesDialog, ContainerLimitsDialog, ContainerNetworkDialog, Do
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { localize } from "@/i18n";
-import { ImageWatchLine } from "@/pages/docker/image-watch";
+import { ImageWatchLine, imageNames } from "@/pages/docker/image-watch";
 import { type DockerImageRow, NetworkCard, Output, sizeBytes } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
 import { Input } from "@/components/ui/input";
@@ -34,7 +34,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
             id="docker-images"
             aiBatch
             columns={[
-              { key: "repository", header: t("docker.repository"), required: true, value: (image: DockerImageRow) => image.repository, cell: (image: DockerImageRow) => <span className="font-medium">{image.repository}{updateFor(`${image.repository}:${image.tag}`)?.update ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}</span> },
+              { key: "repository", header: t("docker.repository"), required: true, value: (image: DockerImageRow) => image.repository, cell: (image: DockerImageRow) => <span className="font-medium">{image.repository}{imageNames(image).some((name) => updateFor(name)?.update) ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}</span> },
               { key: "tag", header: t("docker.tag"), width: 140, value: (image: DockerImageRow) => image.tag, cell: (image: DockerImageRow) => image.tag },
               { key: "id", header: t("docker.id"), width: 150, value: (image: DockerImageRow) => image.imageId, cell: (image: DockerImageRow) => <span className="font-mono text-xs text-muted-foreground">{image.imageId}</span> },
               { key: "size", header: t("docker.size"), width: 110, value: (image: DockerImageRow) => sizeBytes(image.size), csv: (image: DockerImageRow) => image.size, cell: (image: DockerImageRow) => <span className="text-muted-foreground">{image.size || "—"}</span> },

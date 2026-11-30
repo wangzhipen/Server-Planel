@@ -6,7 +6,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { dockerFailure } from "@/pages/docker-failures";
 import type { CustomContainerSpec } from "@/pages/docker-custom-create";
 import { localize } from "@/i18n";
-import { useImageWatch } from "@/pages/docker/image-watch";
+import { imageNames, unanswered, useImageWatch } from "@/pages/docker/image-watch";
 import { errorMessage } from "@/errors";
 import { inspectText, requireSuccess } from "@/pages/docker/shared";
 import type { useDockerState } from "@/pages/docker/use-docker-state";
@@ -47,7 +47,9 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
       for (const item of JSON.parse(output) as Array<{ image: string; update: boolean; error?: string }>) items[item.image] = { update: item.update, error: item.error };
       setImageUpdates({ hostId: activeHostId, items });
       const count = Object.values(items).filter((item) => item.update).length;
-      toast(count ? localize("{n} 个镜像有新版本", "{n} images have a newer version", { n: count }) : localize("镜像都是最新的", "All images are up to date"));
+      const missing = Object.values(items).filter((item) => unanswered(item.error)).length;
+      if (missing && !count) toast(t("imageWatch.unchecked", { count: missing }), t("imageWatch.uncheckedHint"));
+      else toast(count ? localize("{n} 个镜像有新版本", "{n} images have a newer version", { n: count }) : localize("镜像都是最新的", "All images are up to date"));
     } catch (error) {
       toast(localize("检查失败", "Check failed"), errorMessage(error, t));
     } finally {
@@ -61,7 +63,7 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
     // From the daily check, as long as the tag is still the image it checked.
     const known = imageWatch.value?.enabled ? imageWatch.value.updates.find((item) => item.image === tagged) : undefined;
     const short = (id: string) => id.replace(/^sha256:/, "").slice(0, 12);
-    return known && snapshot.data?.images.some((row) => `${row.repository}:${row.tag}` === tagged && short(row.imageId) === short(known.id)) ? { update: true } : undefined;
+    return known && snapshot.data?.images.some((row) => imageNames(row).includes(tagged) && short(row.imageId) === short(known.id)) ? { update: true } : undefined;
   };
   useEffect(() => { setPendingAction(null); setCreateError(""); }, [activeHostId]);
   useEffect(() => {
