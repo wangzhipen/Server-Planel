@@ -4,6 +4,8 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["网站未启用，或不是由面板创建的网站", "The site is not enabled, or was not created by the panel"],
+  ["这台主机没有安装 Nginx", "Nginx is not installed on this host"],
   ["Nginx 打不开这个端口，没有改动。开启 SELinux 的主机请用 8008、8009 或 9000", "Nginx cannot open this port; nothing was changed. On hosts with SELinux use 8008, 8009 or 9000"],
   ["这个网站的预发布正在处理，请稍候", "This site's staging copy is being worked on; wait a moment"],
   ["正式网站在复制之后被改过，发布会覆盖这些改动", "The live site changed after the copy was made; publishing overwrites those changes"],
