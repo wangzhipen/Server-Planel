@@ -1,5 +1,12 @@
 [
   {
+    "release": 473,
+    "date": "2026-12-01",
+    "items": [
+      {"area": "client", "zh": "修复：没有添加过 AI 工作文件夹的电脑打开客户端设置时提示“应用出现异常”", "en": "Fix: client settings failed to open on computers without an AI working folder"}
+    ]
+  },
+  {
     "release": 472,
     "date": "2026-12-01",
     "items": [

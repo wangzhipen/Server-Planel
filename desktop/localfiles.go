@@ -44,7 +44,7 @@ func setGrantedRoots(roots []LocalRoot) {
 func listGrantedRoots() []LocalRoot {
 	grantedRoots.mu.RLock()
 	defer grantedRoots.mu.RUnlock()
-	return append([]LocalRoot(nil), grantedRoots.roots...)
+	return append([]LocalRoot{}, grantedRoots.roots...)
 }
 
 var errOutsideRoot = errors.New("the path is outside the folder")

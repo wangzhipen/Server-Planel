@@ -53,8 +53,10 @@ export function AISettingsRows({ Row, open }: { Row: (props: RowProps) => ReactE
   return <AISettingsBody Row={Row} ai={ai} />;
 }
 
-export function AISettingsBody({ Row, ai }: { Row: (props: RowProps) => ReactElement; ai: AIClientState }) {
+export function AISettingsBody({ Row, ai: given }: { Row: (props: RowProps) => ReactElement; ai: AIClientState }) {
   const { t } = useI18n();
+  // A client up to 2.9.472 sends null for an empty list.
+  const ai = { ...given, folders: given.folders ?? [], sites: given.sites ?? [], terminals: given.terminals ?? [] };
   const shells: Array<[string, string]> = [["auto", t("clientAI.shellAuto")], ["bash", "Git Bash"], ["powershell", "PowerShell"], ["cmd", "cmd"]];
   return (
     <>

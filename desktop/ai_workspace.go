@@ -59,7 +59,7 @@ func setAIRoots(roots []LocalRoot) {
 func listAIRoots() []LocalRoot {
 	aiRoots.mu.RLock()
 	defer aiRoots.mu.RUnlock()
-	return append([]LocalRoot(nil), aiRoots.roots...)
+	return append([]LocalRoot{}, aiRoots.roots...) // never null in JSON
 }
 
 func init() {
