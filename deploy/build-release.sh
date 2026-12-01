@@ -210,6 +210,12 @@ printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","agentB
   cd "$SOURCE_POSIX"
   go run ./cmd/releasegate -root "$OUT_NATIVE"
 )
+# The list of every file, which install.sh checks before it changes anything,
+# signed when this machine has the release key.
+SIGNING_KEY=${RELEASE_SIGNING_KEY:-$HOME/.server-panel/desktop-update.key}
+SIGN=()
+if [ -f "$SIGNING_KEY" ]; then SIGN=(-key "$SIGNING_KEY"); fi
+(cd "$SOURCE_POSIX" && go run ./cmd/releasesign ${SIGN[@]+"${SIGN[@]}"} -tree "$OUT_NATIVE")
 PACKAGE_TOOL="$REPO_ROOT/deploy/package-release.py"
 PACKAGE_PYTHON=${PACKAGE_PYTHON:-}
 if [ -n "$PACKAGE_PYTHON" ]; then
@@ -225,6 +231,7 @@ else
   exit 1
 fi
 "$PACKAGE_PYTHON" "$PACKAGE_TOOL" "$OUT_NATIVE" "$PACKAGE_NATIVE"
+(cd "$SOURCE_POSIX" && go run ./cmd/releasesign ${SIGN[@]+"${SIGN[@]}"} -file "$PACKAGE_NATIVE")
 echo "release built at $OUT_POSIX"
 echo "release package at $PACKAGE_POSIX"
 RELEASE_DONE=1

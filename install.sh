@@ -16,7 +16,9 @@
 #   --tune | --no-tune         raise kernel limits that are too low / 调整内核参数
 #   --no-firewall              leave the firewall alone / 不改防火墙
 #   --keep-build               keep the toolchain for the next build / 保留编译工具
-#   --check                    only examine this server / 只检测环境
+#   --check                    only check the package and this server / 只检测环境
+#   --no-verify                do not check the package's files (after changing them
+#                              yourself) / 不校验安装包（自己改过文件时用）
 #   --uninstall [--purge]      remove the panel (--purge: and all data) / 卸载
 #   --lang zh|en
 #
@@ -41,6 +43,9 @@ YES=0
 ACTION=install
 PURGE=0
 KEEP_BUILD=0
+VERIFY=1
+# The key releases are signed with (Ed25519); the same one is in docs/install.md.
+RELEASE_KEY=MCowBQYDK2VwAyEABHsY0lS1XZoa9sOkVHeBRVEfk28AkVkkXAj/0Tw95t8=
 
 BASE=/opt/server-panel
 ENV_FILE=/etc/server-panel.env
@@ -53,7 +58,9 @@ UNITS=/etc/systemd/system
 m() { if [ "$LANGUAGE" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else B=""; G=""; Y=""; R=""; N=""; fi
 ok() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
-warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
+WARNINGS=0
+warn() { WARNINGS=$((WARNINGS + 1)); printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
+hint() { printf '    → %s\n' "$*"; }
 bad() { printf '  %s✗%s %s\n' "$R" "$N" "$*" >&2; }
 die() { bad "$*"; exit 1; }
 title() { printf '\n%s%s%s\n' "$B" "$*" "$N"; }
@@ -73,10 +80,11 @@ while [ $# -gt 0 ]; do
     --no-firewall) FIREWALL=0 ;;
     --keep-build) KEEP_BUILD=1 ;;
     --check) ACTION=check ;;
+    --no-verify) VERIFY=0 ;;
     --uninstall) ACTION=uninstall ;;
     --purge) PURGE=1 ;;
     --lang) need "$@"; LANGUAGE=$2; shift ;;
-    -h|--help) sed -n '2,24p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -140,6 +148,58 @@ fi
 # Nothing may end without saying why.
 trap 'bad "install.sh: line $LINENO: $BASH_COMMAND"' ERR
 
+# --- the package itself ---------------------------------------------------------
+# What went wrong with the files a list names, or nothing.
+damaged() { # DIR LIST
+  (cd "$1" && LC_ALL=C sha256sum -c "$2" 2>/dev/null | sed -n -e 's/: FAILED open or read$/ (missing)/p' -e 's/: FAILED$//p' || true)
+}
+verify_package() {
+  local list=$ROOT/PACKAGE.sha256 marker=$ROOT/.build/verified bad_files work result
+  title "$(m '校验安装包' 'Checking the package')"
+  if [ "$VERIFY" = 0 ]; then warn "$(m '已按 --no-verify 跳过' 'skipped (--no-verify)')"; return 0; fi
+  if [ ! -f "$list" ]; then
+    if [ "$KIND" = source ]; then ok "$(m '没有校验清单（直接下载的源码），跳过' 'no checksum list (a plain source download); skipped')"
+    else
+      # Older releases list only their programs.
+      bad_files=$(damaged "$ROOT" SHA256SUMS)
+      [ -z "$bad_files" ] || damaged_package "$bad_files"
+      warn "$(m '安装包没有完整的校验清单，只核对了程序文件' 'the package has no full checksum list; only its programs were checked')"
+    fi
+  else
+    result=unchecked
+    if [ ! -f "$list.sig" ]; then result=unsigned
+    elif has openssl && openssl pkeyutl -help 2>&1 | grep -q -- -rawin; then
+      work=$(mktemp -d)
+      printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$RELEASE_KEY" > "$work/key"
+      if openssl pkeyutl -verify -pubin -inkey "$work/key" -rawin -in "$list" -sigfile "$list.sig" >/dev/null 2>&1; then result=good; else result=wrong; fi
+      rm -rf "$work"
+    fi
+    if [ "$result" = wrong ]; then
+      bad "$(m '签名不正确：这不是官方发布的安装包，或者校验清单被改动过' 'the signature is wrong: not an official package, or its checksum list was changed')"
+      hint "$(m '请从原来的地方重新下载；不要继续安装' 'download it again from where it came from; do not go on')"
+      exit 1
+    fi
+    # Building changes some of a source package's files; it is checked once.
+    if [ "$KIND" = source ] && [ "$(cat "$marker" 2>/dev/null)" = "$(sha256sum "$list" | cut -c1-64)" ]; then :
+    else
+      bad_files=$(damaged "$ROOT" PACKAGE.sha256)
+      [ -z "$bad_files" ] || damaged_package "$bad_files"
+      if [ "$KIND" = source ]; then install -d -m 755 "$ROOT/.build"; sha256sum "$list" | cut -c1-64 > "$marker"; fi
+    fi
+    case "$result" in
+      good) ok "$(m "文件完整（$(grep -c '^[0-9a-f]' "$list") 个），官方签名正确" "all $(grep -c '^[0-9a-f]' "$list") files are intact and the official signature is right")" ;;
+      unsigned) warn "$(m '文件完整，但这个安装包没有签名' 'all files are intact, but the package is not signed')" ;;
+      *) warn "$(m '文件完整；这个系统的 openssl 太旧，没有核对签名' 'all files are intact; the openssl here is too old to check the signature')" ;;
+    esac
+  fi
+}
+damaged_package() {
+  bad "$(m "安装包不完整，或有文件被改动过（$(printf '%s\n' "$1" | wc -l) 个）：" "the package is incomplete or was changed ($(printf '%s\n' "$1" | wc -l) files):")"
+  printf '%s\n' "$1" | head -n 8 | sed 's/^/      /' >&2
+  hint "$(m '请重新下载并完整解压；如果是你自己改的，加 --no-verify' 'download and extract it again; if you changed the files yourself, add --no-verify')"
+  exit 1
+}
+
 # --- examine this server -------------------------------------------------------
 # shellcheck disable=SC1091
 OS_ID=$(. /etc/os-release 2>/dev/null; echo "${ID:-unknown}")
@@ -155,7 +215,8 @@ SYSTEMD=$(systemctl --version 2>/dev/null | awk 'NR == 1 {print $2}' | tr -cd '0
 PKG=""
 for manager in apt-get dnf yum zypper; do if has "$manager"; then PKG=$manager; break; fi; done
 FATAL=0
-fatal() { bad "$*"; FATAL=1; }
+FATALS=0
+fatal() { bad "$*"; FATAL=1; FATALS=$((FATALS + 1)); }
 
 # Kernel parameters: name, the least value the panel, Docker and the log
 # watchers work well with.
@@ -207,12 +268,206 @@ examine() {
     if [ "${#have}" -lt 16 ] && [ "$have" -lt "$want" ]; then LOW_SYSCTLS="$LOW_SYSCTLS $entry"; warn "$(m "内核参数 $name = $have，偏低（建议 $want）" "Kernel parameter $name = $have is low (recommended $want)")"; fi
   done
   [ -n "$LOW_SYSCTLS" ] || ok "$(m '内核参数：满足要求' 'Kernel parameters: fine')"
-  if has docker && docker info >/dev/null 2>&1; then ok "Docker $(docker version -f '{{.Server.Version}}' 2>/dev/null || true)$(m '（已安装，直接使用）' ' (installed, used as it is)')"
-  else ok "$(m 'Docker：未安装，将自动安装' 'Docker: not installed, will be')"; fi
+  examine_docker
+  examine_packages
   if has firewall-cmd && systemctl is-active -q firewalld 2>/dev/null; then ok "$(m '防火墙：firewalld，将放行面板端口' 'Firewall: firewalld, the port will be opened')"
   elif has ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then ok "$(m '防火墙：ufw，将放行面板端口' 'Firewall: ufw, the port will be opened')"; fi
   if [ "$KIND" = source ]; then ok "$(m '安装方式：源码包，在本机编译' 'Package: source, built on this server')"
   else ok "$(m '安装方式：发布包，无需编译' 'Package: release, nothing to build')"; fi
+  examine_space
+  examine_conflicts
+  examine_network
+  examine_clock
+}
+has_compose() { docker compose version >/dev/null 2>&1 || has docker-compose; }
+
+NEED_DOCKER=0
+examine_docker() {
+  local version path
+  if ! has docker; then
+    NEED_DOCKER=1
+    ok "$(m 'Docker：未安装，将自动安装' 'Docker: not installed, will be')"
+  else
+    path=$(readlink -f "$(command -v docker)")
+    if docker --version 2>/dev/null | grep -qi podman; then
+      fatal "$(m 'docker 命令其实是 Podman，面板不能用它' 'the docker command is really Podman, which the panel cannot use')"
+      hint "$([ "$PKG" = apt-get ] && echo 'apt-get remove podman-docker' || echo "$PKG remove podman-docker")"
+      return 0
+    fi
+    case "$path" in *snap*)
+      fatal "$(m 'Docker 是用 snap 安装的，它读不到安装目录里的文件' 'Docker was installed with snap and cannot read files in the install directory')"
+      hint "$(m 'snap remove docker（先备份其中的容器数据），安装程序会装系统自带的 Docker' 'snap remove docker (save its container data first); the installer then installs the system package')"
+      return 0 ;;
+    esac
+    if docker info >/dev/null 2>&1; then
+      version=$(docker version -f '{{.Server.Version}}' 2>/dev/null || true)
+      if [ -n "$version" ] && [ "$(printf '20.10\n%s\n' "$version" | sort -V | head -n 1)" != 20.10 ]; then
+        warn "$(m "Docker $version 太旧，建议升级到 20.10 以上" "Docker $version is old; 20.10 or newer is recommended")"
+      else ok "Docker $version$(m '（已安装，直接使用）' ' (installed, used as it is)')"; fi
+    else
+      warn "$(m 'Docker 已安装但没有运行，安装时会启动它' 'Docker is installed but not running; it will be started')"
+      hint "systemctl status docker"
+    fi
+    if ! has_compose; then NEED_DOCKER=1; ok "$(m 'Docker compose 插件：未安装，将自动安装' 'Docker compose plugin: not installed, will be')"; fi
+  fi
+}
+
+examine_packages() { # a package manager that cannot install anything
+  local lock
+  case "$PKG" in
+    apt-get)
+      if has dpkg && [ -n "$(dpkg --audit 2>/dev/null | head -n 1)" ]; then
+        fatal "$(m '有软件包只装了一半，现在装不了任何软件' 'a package is half installed; nothing can be installed now')"
+        hint "dpkg --configure -a && apt-get -f install"
+      fi
+      lock=$(stat -c %i /var/lib/dpkg/lock-frontend 2>/dev/null || true)
+      if [ -n "$lock" ] && grep -q ":$lock " /proc/locks 2>/dev/null; then
+        warn "$(m '系统正在安装其他软件（通常是自动更新），安装程序会等它结束，最多 10 分钟' 'other software is being installed (usually automatic updates); the installer waits for it, 10 minutes at most')"
+      fi ;;
+    dnf|yum)
+      if has rpm && ! rpm -q rpm >/dev/null 2>&1; then
+        fatal "$(m '软件包数据库损坏' 'the package database is damaged')"
+        hint "rpm --rebuilddb"
+      fi ;;
+  esac
+}
+
+# Too little space stops --check; an installation asks for its directory first
+# and looks again then.
+space() { # LABEL PATH NEED_MB
+  local have
+  have=$(free_mb "$2")
+  [ -n "$have" ] || return 0
+  if [ "$have" -ge "$3" ]; then ok "$(m "磁盘：$1 剩余 $have MB（需要 $3 MB）" "Disk: $have MB free for $1 ($3 MB needed)")"; return 0; fi
+  if [ "$ACTION" = check ]; then fatal "$(m "磁盘：$1（$2）只剩 $have MB，需要 $3 MB" "Disk: only $have MB free for $1 ($2), $3 MB needed")"
+  else warn "$(m "磁盘：$1（$2）只剩 $have MB，需要 $3 MB" "Disk: only $have MB free for $1 ($2), $3 MB needed")"; fi
+}
+docker_root() {
+  local root
+  root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null | head -n 1 || true)
+  case "$root" in /*) echo "$root" ;; *) echo /var/lib/docker ;; esac
+}
+examine_space() {
+  local path dir=${DIR} left
+  [ -z "$(conf INSTALL_DIR)" ] || [ "$DIR_SET" = 1 ] || dir=$(conf INSTALL_DIR)
+  if [ "$KIND" = source ] && [ ! -f "$ROOT/.build/release/release-manifest.json" ]; then space "$(m '编译' 'building')" "$ROOT" 5000; fi
+  space "$(m '安装目录' 'the install directory')" "$dir" 3000
+  space Docker "$(docker_root)" 1500
+  for path in "$dir" "$(docker_root)" /var; do
+    left=$(df -Pi "$(existing_parent "$path")" 2>/dev/null | awk 'NR == 2 && $2 > 0 {print int($4)}')
+    if [ -n "$left" ] && [ "$left" -lt 20000 ]; then
+      warn "$(m "磁盘：$path 所在分区只剩 $left 个 inode（文件数上限），可能写不进新文件" "Disk: only $left inodes are left where $path is; new files may be refused")"
+      hint "df -i"
+      break
+    fi
+  done
+  for path in /etc /opt /usr /var/lib; do
+    [ -w "$path" ] || fatal "$(m "$path 是只读的，无法安装" "$path is read-only")"
+  done
+}
+
+examine_conflicts() {
+  local found="" p
+  [ -d /www/server/panel ] && found="$found $(m 宝塔 BaoTa)"
+  { [ -d /opt/1panel ] || has 1pctl; } && found="$found 1Panel"
+  [ -d /usr/local/cwpsrv ] && found="$found CWP"
+  [ -d /usr/local/cpanel ] && found="$found cPanel"
+  [ -d /usr/local/psa ] && found="$found Plesk"
+  if [ -n "$found" ]; then
+    warn "$(m "已装有其他面板：${found# }。可以共存，但两边都会改网站、数据库和防火墙，不建议同时管理本机" "another panel is here:$found. They can coexist, but both change sites, databases and the firewall; managing this server with both is not advised")"
+  fi
+  [ "$ACTION" = check ] && ! [ -e "$BASE/current" ] || return 0
+  if port_busy "$PORT"; then
+    warn "$(m "面板端口 $PORT 已被占用，安装时会选其他端口" "the panel port $PORT is in use; the installer picks another")"
+    if has ss; then hint "$(ss -ltnpH "sport = :$PORT" 2>/dev/null | sed -n 's/.*users:((\("[^"]*",pid=[0-9]*\).*/\1/p' | head -n 1)"; fi
+  fi
+  for p in 3000 5432 4822 9090; do
+    if port_busy "$p"; then ok "$(m "内部端口 $p 已被占用，会自动换一个" "internal port $p is in use; another is taken")"; fi
+  done
+}
+
+# What has to be downloaded, and whether its sites answer. Tried at the same
+# time: an unreachable one takes six seconds.
+NET_DATE=""
+examine_network() {
+  local work images=0 image group sites url host best name any=0 failed=""
+  if [ -e "$BASE/current" ] && [ ! -f "$INCOMPLETE" ] && [ "$KIND" = release ]; then return 0; fi
+  if ! has curl; then warn "$(m '没有 curl，跳过网络检测（安装时会先装上）' 'there is no curl, so the network was not tested (it is installed first)')"; return 0; fi
+  for image in postgres:16.4-alpine $([ "$LITE" = 1 ] || echo guacamole/guacd:1.5.5 prom/prometheus:v2.53.2); do
+    has docker && docker image inspect "$image" >/dev/null 2>&1 || images=1
+  done
+  group=()
+  if [ "$PKG" = apt-get ]; then
+    url=$(apt-get --print-uris update 2>/dev/null | sed -n "s/^'\(http[^']*\)'.*/\1/p" | head -n 1 || true)
+    if [ -n "$url" ] && [ "$NEED_DOCKER" = 1 ]; then group+=("$(m 系统软件源 'system packages')|$url"); fi
+  elif [ "$OS_ID" = rocky ] && [ "$NEED_DOCKER" = 1 ]; then
+    group+=("$(m 系统软件源 'system packages')|https://mirrors.rockylinux.org/ https://dl.rockylinux.org/ https://mirrors.aliyun.com/rockylinux/")
+  fi
+  if [ "$NEED_DOCKER" = 1 ] && [ "$PKG" != apt-get ] && [ "$PKG" != zypper ]; then group+=("Docker|https://download.docker.com/linux/centos/gpg https://mirrors.aliyun.com/docker-ce/linux/centos/gpg"); fi
+  if [ "$images" = 1 ]; then group+=("$(m 容器镜像 'container images')|https://registry-1.docker.io/v2/ https://docker.m.daocloud.io/v2/ https://docker.1ms.run/v2/"); fi
+  if [ "$KIND" = source ] && [ ! -f "$ROOT/.build/release/release-manifest.json" ]; then
+    group+=("Go|https://dl.google.com/go/ https://mirrors.aliyun.com/golang/ https://golang.google.cn/dl/")
+    group+=("$(m 'Go 模块' 'Go modules')|https://proxy.golang.org/golang.org/x/text/@v/list https://goproxy.cn/golang.org/x/text/@v/list https://mirrors.aliyun.com/goproxy/golang.org/x/text/@v/list")
+    if [ ! -f "$ROOT/web/static/react/index.html" ]; then group+=("Node.js|https://nodejs.org/dist/ https://npmmirror.com/mirrors/node/" "npm|https://registry.npmjs.org/ https://registry.npmmirror.com/"); fi
+  fi
+  [ "${#group[@]}" -gt 0 ] || { ok "$(m '网络：没有需要下载的内容' 'Network: nothing needs downloading')"; return 0; }
+  work=$(mktemp -d)
+  local pids="" i=0 entry
+  for entry in "${group[@]}"; do
+    i=$((i + 1))
+    for url in ${entry#*|}; do
+      # Any answer counts: a registry says 401 to strangers.
+      curl -sS -L --max-redirs 2 -m 6 -o /dev/null -D "$work/head.$i.$(printf '%s' "$url" | cksum | cut -d' ' -f1)" -w "%{time_total} %{http_code} $url\n" "$url" > "$work/out.$i.$(printf '%s' "$url" | cksum | cut -d' ' -f1)" 2>/dev/null &
+      pids="$pids $!"
+    done
+  done
+  # shellcheck disable=SC2086
+  wait $pids 2>/dev/null || true
+  i=0
+  for entry in "${group[@]}"; do
+    i=$((i + 1)); name=${entry%%|*}
+    best=$(cat "$work/out.$i".* 2>/dev/null | awk '$2 ~ /^[234]/ && $2 != 407' | sort -n | head -n 1 || true)
+    if [ -n "$best" ]; then
+      any=1
+      host=$(printf '%s' "${best##* }" | sed 's#^[a-z]*://##; s#/.*##')
+      ok "$(m "网络：$name 可以下载（$host，$(printf '%s' "$best" | awk '{print int($1 * 1000)}') 毫秒）" "Network: $name can be downloaded ($host, $(printf '%s' "$best" | awk '{print int($1 * 1000)}') ms)")"
+    else
+      sites=$(for url in ${entry#*|}; do printf '%s ' "$url" | sed 's#^[a-z]*://##; s#/.*##'; printf ' '; done)
+      failed="$failed $name"
+      if [ "$ACTION" = check ]; then fatal "$(m "网络：$name 下载不了，连不上：$sites" "Network: $name cannot be downloaded; no answer from: $sites")"
+      else warn "$(m "网络：$name 可能下载不了，连不上：$sites" "Network: $name probably cannot be downloaded; no answer from: $sites")"; fi
+    fi
+  done
+  NET_DATE=$(cat "$work"/head.* 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | tail -n 1 || true)
+  if [ -n "$failed" ]; then
+    if [ "$any" = 0 ] && ! timeout 8 getent hosts registry-1.docker.io >/dev/null 2>&1 && ! timeout 8 getent hosts mirrors.aliyun.com >/dev/null 2>&1; then
+      hint "$(m '域名解析不了：检查 /etc/resolv.conf 里的 DNS 服务器' 'names do not resolve: check the DNS servers in /etc/resolv.conf')"
+    fi
+    hint "$(m '要通过代理上网时先 export https_proxy=…' 'behind a proxy, export https_proxy=... first')"
+  fi
+  rm -rf "$work"
+}
+
+examine_clock() {
+  local now real drift
+  now=$(date +%s)
+  if [ -n "$NET_DATE" ] && real=$(date -d "$NET_DATE" +%s 2>/dev/null); then
+    drift=$((now - real)); drift=${drift#-}
+    if [ "$drift" -gt 120 ]; then
+      warn "$(m "系统时间差了 $drift 秒：证书会验证失败，两步验证码也会不对" "the clock is $drift seconds off: certificates fail and two-step codes do not match")"
+      hint "timedatectl set-ntp true"
+    else ok "$(m '系统时间：准确' 'Clock: right')"; fi
+  elif real=$(stat -c %Y "$ROOT/VERSION" 2>/dev/null) && [ "$now" -lt $((real - 172800)) ]; then
+    warn "$(m "系统时间 $(date '+%F %R') 早于这个安装包的发布时间，请先校准" "the clock says $(date '+%F %R'), before this package was made; set it first")"
+    hint "$(m 'date -s "年-月-日 时:分"' 'date -s "YYYY-MM-DD HH:MM"')"
+  fi
+}
+
+examine_summary() {
+  echo
+  if [ "$FATALS" -gt 0 ]; then bad "$(m "检测结果：$FATALS 项不满足，$WARNINGS 项提醒。解决上面打 ✗ 的项后再安装" "Result: $FATALS problems and $WARNINGS warnings. Solve the items marked ✗ first")"
+  elif [ "$WARNINGS" -gt 0 ]; then ok "$(m "检测结果：可以安装，有 $WARNINGS 项提醒" "Result: it can be installed; $WARNINGS warnings")"
+  else ok "$(m '检测结果：可以安装' 'Result: it can be installed')"; fi
 }
 
 # --- answers -------------------------------------------------------------------
@@ -523,9 +778,10 @@ show_result() {
 
 # --- main ------------------------------------------------------------------------
 printf '%sServer Panel %s%s\n' "$B" "$(tr -d ' \r\n' < "$ROOT/VERSION" 2>/dev/null || true)" "$N"
+verify_package
 examine
+examine_summary
 if [ "$ACTION" = check ]; then
-  for p in "$PORT" 3000 5432 4822 9090; do if port_busy "$p"; then warn "$(m "端口 $p 已被占用" "port $p is in use")"; fi; done
   echo
   exit "$FATAL"
 fi
@@ -588,7 +844,8 @@ if [ "$INSTALLED" = 0 ] && { [ -z "$LOCAL_PORT" ] || port_busy "$LOCAL_PORT"; };
 # Space: the toolchain, modules and compile cache, then the release and images.
 if [ "$KIND" = source ] && [ ! -f "$ROOT/.build/release/release-manifest.json" ] && [ "$(free_mb "$ROOT")" -lt 5000 ]; then die "$(m "$ROOT 所在分区剩余空间不足 5 GB，无法编译" "less than 5 GB free where $ROOT is; building needs that")"; fi
 if [ "$(free_mb "$DIR")" -lt 3000 ]; then die "$(m "$DIR 所在分区剩余空间不足 3 GB" "less than 3 GB free where $DIR is")"; fi
-if [ "$INSTALLED" = 0 ] && [ "$(free_mb /var/lib/docker)" -lt 1500 ]; then die "$(m '/var/lib/docker 所在分区剩余空间不足 1.5 GB' 'less than 1.5 GB free where /var/lib/docker is')"; fi
+DOCKER_ROOT=$(docker_root)
+if [ "$INSTALLED" = 0 ] && [ "$(free_mb "$DOCKER_ROOT")" -lt 1500 ]; then die "$(m "$DOCKER_ROOT 所在分区剩余空间不足 1.5 GB" "less than 1.5 GB free where $DOCKER_ROOT is")"; fi
 
 title "$(m '即将执行' 'About to')"
 if [ "$INSTALLED" = 1 ]; then

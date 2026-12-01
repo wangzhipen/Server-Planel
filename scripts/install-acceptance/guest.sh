@@ -13,7 +13,7 @@ cat > /usr/local/bin/docker <<'E'
 #!/bin/bash
 case "$*" in
   *"pull -q"*) [ ! -f /root/nopull ] || { echo "pull refused"; exit 1; } ;;
-  "image inspect"*) exit 1 ;;
+  "image inspect"*) [ -f /root/haveimages ]; exit ;;
   "volume inspect"*) exit 1 ;;
   *"postgres --version"*) echo "postgres (PostgreSQL) 16.4" ;;
   *pg_dump*) echo dump ;;
@@ -43,7 +43,8 @@ E
   cp server-panel-migrate server-panelctl; chmod 755 server-panel*
   sed -i "s/$OLDV/$2/g" VERSION release-manifest.json web/static/frontend-manifest.json web/static/react/frontend-manifest.json
   h=$(sha256sum server-panel | cut -c1-64); sed -i "s/\"binaryHash\":\"[0-9a-f]*\"/\"binaryHash\":\"$h\"/" release-manifest.json
-  sha256sum $(awk '{print $2}' SHA256SUMS) > S && mv S SHA256SUMS ); }
+  sha256sum $(awk '{print $2}' SHA256SUMS) > S && mv S SHA256SUMS; relist ); }
+relist() { rm -f PACKAGE.sha256*; find . -type f ! -name 'PACKAGE.sha256*' -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum > /root/list; { echo "# Server Panel package"; cat /root/list; } > PACKAGE.sha256; }
 SRC=/root/release; OLDV=$(cat "$SRC/VERSION")
 mk r1 v1.2.0-aaaaaaaa-r1; mk r2 v1.2.0-aaaaaaaa-r2
 clean() { bash r1/install.sh --uninstall --purge -y > clean.log 2>&1; rm -f dockerup nopull nomigrate; }
@@ -145,4 +146,44 @@ t "lite skips the others" bash -c '! grep -q GUACD_ADDR /etc/server-panel.env'
 t "HTTPS on 8444" curl -ksSf https://127.0.0.1:8444/health
 clean
 t "purge after the default dir" bash -c '! ls -d /opt/server-panel /var/lib/server-panel /etc/server-panel.env 2>/dev/null | grep .'
+# the package's own checks; with the images there, nothing needs the network
+touch haveimages
+C() { (cd r1 && bash install.sh --check "$@") > check.log 2>&1; }
+H() { grep -q "$1" check.log; }
+t "check passes here" C
+t "unsigned is said" H "没有签名"
+t "check gives a result" H "检测结果：可以安装"
+t "check changes nothing" bash -c '! ls -d /opt/server-panel /etc/server-panel /etc/server-panel.env 2>/dev/null | grep .'
+t "check in English" bash -c 'cd r1; bash install.sh --check --lang en | grep -q "it can be installed"'
+echo x >> r1/web/static/react/index.html; mv r1/deploy/uninstall.sh r1/deploy/u
+t "a changed package is refused" bash -c 'cd r1; ! bash install.sh -y > ../check.log 2>&1'
+t "the changed file is named" H "^ *web/static/react/index.html$"
+t "the missing file is named" H "deploy/uninstall.sh (missing)"
+t "nothing was touched" test ! -e /etc/server-panel
+mv r1/deploy/u r1/deploy/uninstall.sh
+t "--no-verify goes on" C --no-verify
+(cd r1 && relist)
+head -c 64 /dev/urandom > r1/PACKAGE.sha256.sig
+t "a wrong signature is refused" bash -c 'cd r1; ! bash install.sh -y > ../check.log 2>&1 && grep -q "签名不正确" ../check.log'
+if [ -f release/PACKAGE.sha256.sig ]; then
+  cp -a release r3
+  t "the real release's signature" bash -c 'cd r3; bash install.sh --check > ../check.log 2>&1; grep -q "官方签名正确" ../check.log'
+  sed -i 's/^\(.*\)  VERSION$/\1  VERSIOn/' r3/PACKAGE.sha256
+  t "a changed list is refused" bash -c 'cd r3; ! bash install.sh --check > ../check.log 2>&1 && grep -q "签名不正确" ../check.log'
+  rm -rf r3
+fi
+(cd r1 && relist)
+# the server's checks
+port=8443; (setsid python3 -m http.server $port --bind 127.0.0.1 >port.log 2>&1 </dev/null &); sleep 4
+curl -s -o /dev/null http://127.0.0.1:8443/; cat port.log; C; cat check.log; t "a taken port is said" H "面板端口 8443 已被占用"; pkill -f "http.server $port"
+mkdir -p /www/server/panel; C; t "another panel is said" H "其他面板：宝塔"; rm -rf /www/server/panel; rmdir /www/server /www 2>/dev/null
+mv /usr/local/bin/docker /root/docker.fake; printf '#!/bin/sh\necho podman version 4\n' > /usr/local/bin/docker; chmod 755 /usr/local/bin/docker
+t "podman as docker is refused" bash -c 'cd r1; ! bash install.sh --check > ../check.log 2>&1 && grep -q Podman ../check.log'
+mv /root/docker.fake /usr/local/bin/docker
+T=$(date +%s); timedatectl set-ntp false 2>/dev/null; date -s '2020-01-01 00:00' >/dev/null; C; date -s "@$T" >/dev/null
+t "a wrong clock is said" H "系统时间"
+rm -f haveimages; ip route add blackhole default metric 1; sysctl -qw net.ipv6.conf.all.disable_ipv6=1
+t "no network fails the check" bash -c 'cd r1; ! bash install.sh --check > ../check.log 2>&1 && grep -q "容器镜像 下载不了" ../check.log'
+cat check.log
+ip route del blackhole default metric 1; sysctl -qw net.ipv6.conf.all.disable_ipv6=0
 echo "passed $pass failed $fail"

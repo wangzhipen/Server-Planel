@@ -27,7 +27,11 @@ mkdir -p "$WORK/$NAME/web/static/react"
 cp -r "$REACT/." "$WORK/$NAME/web/static/react/"
 find "$WORK/$NAME/web/static/react" -name frontend-manifest.json -delete
 grep -q "^commit=$COMMIT" "$WORK/$NAME/deploy/SOURCE" || { echo "deploy/SOURCE does not name the commit" >&2; exit 1; }
+SIGNING_KEY=${RELEASE_SIGNING_KEY:-$HOME/.server-panel/desktop-update.key}
+SIGN=()
+if [ -f "$SIGNING_KEY" ]; then SIGN=(-key "$SIGNING_KEY"); fi
+go run ./cmd/releasesign ${SIGN[@]+"${SIGN[@]}"} -tree "$WORK/$NAME"
 # tar on Windows marks nothing executable; install.sh is run through bash.
 tar -C "$WORK" --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' -czf "$OUT" "$NAME"
-(cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
+go run ./cmd/releasesign ${SIGN[@]+"${SIGN[@]}"} -file "$OUT"
 ls -l "$OUT"

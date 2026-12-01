@@ -1,5 +1,13 @@
 [
   {
+    "release": 475,
+    "date": "2026-12-02",
+    "items": [
+      {"area": "panel", "zh": "安装前预检：bash install.sh --check 只检测不安装，新增网络、系统时间、磁盘空间、端口占用、Docker 冲突和软件包管理器检测，每个问题给出解决办法", "en": "Checks before installing: bash install.sh --check changes nothing and now also tests the network, clock, disk space, ports, Docker conflicts and the package manager, with what to do about each problem"},
+      {"area": "panel", "zh": "安装包校验：安装前核对每个文件和官方签名，文件缺失、损坏或被改动时不安装并列出文件；下载的压缩包也有签名，解压前就能核对", "en": "Package verification: every file and the official signature are checked before anything is installed, and missing, damaged or changed files are listed; archives are signed too and can be checked before extracting"}
+    ]
+  },
+  {
     "release": 474,
     "date": "2026-12-01",
     "items": [

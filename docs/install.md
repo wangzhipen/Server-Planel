@@ -26,7 +26,45 @@ cd server-panel-1.2.0-r470
 
 也可以直接下载 Git 仓库的源码压缩包；它不含编译好的界面，安装程序会多下载 Node.js 来编译，约多用 2 GB 磁盘和 10 分钟。
 
+### 核对下载的文件
+
+安装程序开始前会自己核对包里的每个文件，有缺失或被改动就不安装，并列出是哪些文件；带官方签名的包还会核对签名（系统的 OpenSSL 低于 3.0 时只核对文件）。
+
+要在解压之前就确认下载的文件来自官方，把同名的 `.sha256` 和 `.sha256.sig` 也下载下来，放在一起执行：
+
+```bash
+cat > server-panel.pub <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEABHsY0lS1XZoa9sOkVHeBRVEfk28AkVkkXAj/0Tw95t8=
+-----END PUBLIC KEY-----
+EOF
+F=server-panel-1.2.0-r475-source.tar.gz
+openssl pkeyutl -verify -pubin -inkey server-panel.pub -rawin -in "$F.sha256" -sigfile "$F.sha256.sig"
+sha256sum -c "$F.sha256"
+```
+
+两条都成功（`Signature Verified Successfully` 和 `OK`）才解压。任何一条失败都不要安装，重新下载。
+
 ## 3. 一键安装
+
+### 先检测，不安装（可选）
+
+```bash
+sudo bash install.sh --check
+```
+
+只核对安装包、检测服务器，不改动系统。每项前面：`✓` 满足，`!` 提醒（能装），`✗` 不满足（先解决），后面的 `→` 是解决办法。有 `✗` 时退出码是 1。除了系统和硬件，还会检测：
+
+- **Docker**：是不是 Podman 冒充的、snap 装的、太旧或没有运行；
+- **软件包管理器**：有没有装了一半的软件、正在进行的自动更新；
+- **磁盘**：安装目录、Docker 目录和编译目录的空间，inode 是否用完，系统分区是否只读；
+- **端口和其他面板**：面板端口被谁占用，是否装有宝塔、1Panel 等；
+- **网络**：每一类需要下载的内容（系统软件、Docker、容器镜像、Go）至少有一个来源能连上，连不上时区分域名解析问题；
+- **系统时间**：和网络时间差多少，差得多会导致证书和两步验证码失败。
+
+正式安装前也会做同样的检测。
+
+### 安装
 
 ```bash
 sudo bash install.sh
@@ -64,7 +102,7 @@ sudo bash install.sh
 sudo bash install.sh -y --dir /data/server-panel --port 9443 --admin-user boss --admin-password-file /root/pw
 ```
 
-密码写在文件的第一行（`-` 表示从标准输入读取），不写则随机生成。其他选项：`--lite` 轻量安装，`--mirror cn|global` 指定下载源，`--no-tune` 不改内核参数，`--no-firewall` 不改防火墙，`--check` 只检测环境，`--lang en` 英文界面。`bash install.sh --help` 有完整说明。
+密码写在文件的第一行（`-` 表示从标准输入读取），不写则随机生成。其他选项：`--lite` 轻量安装，`--mirror cn|global` 指定下载源，`--no-tune` 不改内核参数，`--no-firewall` 不改防火墙，`--check` 只检测，`--no-verify` 不校验安装包（自己改过文件时用），`--lang en` 英文界面。`bash install.sh --help` 有完整说明。
 
 ### 升级
 
@@ -174,6 +212,7 @@ server-panel-admin rotate-key             # 预演：更换主密钥会改动哪
 
 - **提示内存或磁盘不足**：加内存、清理磁盘，或改用发布包（不需要编译）和 `--lite`。
 - **下载很慢或失败**：加 `--mirror cn` 或 `--mirror global` 指定下载源后重新运行，已下载的部分不会重复下载。
+- **提示安装包不完整或被改动过**：重新下载并完整解压。自己改过源码时加 `--no-verify`。
 - **Docker 装不上**：先按发行版的方法装好 Docker 和 compose 插件，再运行 `install.sh`，它会直接使用。
 - **浏览器打不开**：检查云安全组和服务器防火墙是否放行面板端口；在服务器上执行 `curl -k https://127.0.0.1:面板端口/health` 确认面板本身正常。
 - **想用自己的域名和证书**：先用 IP 装好，再到「设置 → 系统 → 面板访问与 HTTPS」上传证书，或用 DNS 验证自动申请 Let's Encrypt 证书。
