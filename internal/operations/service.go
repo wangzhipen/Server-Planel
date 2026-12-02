@@ -936,7 +936,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		}
 		phpStep := ""
 		if request.Kind == "php" && request.Proxy == "" {
-			phpStep = phpSocketStep
+			phpStep = phpSocketStep(slug)
 		}
 		tmp := "/tmp/server-panel-" + slug + ".XXXXXX.conf"
 		backup := "/tmp/server-panel-" + slug + ".XXXXXX.bak"

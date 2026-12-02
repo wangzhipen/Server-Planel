@@ -391,12 +391,14 @@ func (h *SiteSSLHandler) SaveSettings(c *gin.Context) {
 		Upstream *sitessl.Upstream      `json:"upstream"`
 		Rewrite  *sitessl.Rewrite       `json:"rewrite"`
 		Paths    []sitessl.PathRedirect `json:"paths"`
+		Tuning   *sitessl.Tuning        `json:"tuning"`
+		PHP      string                 `json:"php"`
 	}
 	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	settings, err := h.service.SaveSiteSettings(c.Request.Context(), input.HostID, input.Domain, sitessl.Settings{Aliases: input.Aliases, Redirect: input.Redirect, Allow: input.Allow, Deny: input.Deny, Waf: input.Waf, Upstream: input.Upstream, Rewrite: input.Rewrite, Paths: input.Paths}, input.Auth)
+	settings, err := h.service.SaveSiteSettings(c.Request.Context(), input.HostID, input.Domain, sitessl.Settings{Aliases: input.Aliases, Redirect: input.Redirect, Allow: input.Allow, Deny: input.Deny, Waf: input.Waf, Upstream: input.Upstream, Rewrite: input.Rewrite, Paths: input.Paths, Tuning: input.Tuning, PHP: input.PHP}, input.Auth)
 	if err != nil {
 		writeSiteSSLError(c, err)
 		return

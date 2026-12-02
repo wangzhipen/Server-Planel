@@ -129,6 +129,12 @@ routes:
     path: /api/v8/alert-center/rules/{ruleId}
     response: V8Result
     permission: authenticated
+  - name: alerts.center.watches
+    method: POST
+    path: /api/v8/alert-center/watches
+    request: V8HostWatchInput
+    response: V8HostWatches
+    permission: admin
   - name: alerts.center.insights
     method: GET
     path: /api/v8/alert-center/insights
@@ -265,6 +271,17 @@ routes:
     response: V8RemedyLadderResult
     permission: admin
 schema:
+  V8HostWatchInput:
+    fields:
+      action: string
+      id: string?
+      watch: object?
+  V8HostWatches:
+    fields:
+      success: boolean
+      watches: object[]
+      reading: object?
+      state: string?
   V8MonitoringStatus:
     fields:
       success: boolean

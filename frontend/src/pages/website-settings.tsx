@@ -16,12 +16,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Radio } from "@/components/ui/radio-group";
 import { Field } from "@/components/ui/field";
 import { RewriteTab, rewriteCount, rewriteFromSettings, rewritePayload, type PathRule, type RewriteState } from "@/pages/website-rewrite";
+import { TuningTab, tuningCount, tuningFromSettings, tuningPayload, type PHPSocket, type Tuning, type TuningState } from "@/pages/website-tuning";
 
 type Redirect = { target: string; code: number; keepPath: boolean };
 type UpstreamServer = { address: string; weight?: number; backup?: boolean };
 type Upstream = { method: string; servers: UpstreamServer[]; original?: string };
 type Health = { address: string; status: number; seconds: number; error?: string };
-type Settings = { aliases: string[]; redirect?: Redirect; allow: string[]; deny: string[]; authUsers: string[]; waf?: string[]; upstream?: Upstream; proxy?: boolean; rewrite?: { template: string; custom?: string }; paths?: PathRule[] };
+type Settings = { aliases: string[]; redirect?: Redirect; allow: string[]; deny: string[]; authUsers: string[]; waf?: string[]; upstream?: Upstream; proxy?: boolean; rewrite?: { template: string; custom?: string }; paths?: PathRule[]; tuning?: Tuning; php?: string; phpSockets?: PHPSocket[] };
 
 const WAF_RULES: Array<[string, [string, string], [string, string]]> = [
   ["sqli", ["SQL 注入", "SQL injection"], ["拦截查询参数里的 union select、sleep()、' or '1'='1 等", "Blocks union select, sleep(), ' or '1'='1 and the like in query strings"]],
@@ -42,7 +43,9 @@ function lines(text: string) {
 export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved }: { hostId: string; domain: string; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
-  const [tab, setTab] = useState<"aliases" | "redirect" | "rewrite" | "access" | "waf" | "balance" | "history">("aliases");
+  const [tab, setTab] = useState<"aliases" | "redirect" | "rewrite" | "tuning" | "access" | "waf" | "balance" | "history">("aliases");
+  const [tuning, setTuning] = useState<TuningState>(() => tuningFromSettings());
+  const [sockets, setSockets] = useState<PHPSocket[]>([]);
   const [rewrite, setRewrite] = useState<RewriteState>(() => rewriteFromSettings());
   const [waf, setWaf] = useState<string[]>([]);
   const [proxy, setProxy] = useState(false);
@@ -74,6 +77,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
       setWaf(settings.waf || []);
       setProxy(Boolean(settings.proxy));
       setRewrite(rewriteFromSettings(settings.rewrite, settings.paths));
+      setTuning(tuningFromSettings(settings.tuning, settings.php));
+      setSockets(settings.phpSockets || []);
       setBalanceOn(Boolean(settings.upstream));
       setUpstream(settings.upstream || { method: "", servers: [{ address: "", weight: 1 }, { address: "", weight: 1 }] });
       setHealth(null);
@@ -95,6 +100,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
         waf,
         upstream: balanceOn ? { method: upstream.method, servers: upstream.servers.filter((server) => server.address.trim()) } : null,
         ...rewritePayload(rewrite),
+        ...tuningPayload(tuning),
       });
       toast(tx("网站设置已生效", "Site settings applied"), tx("Nginx 配置校验通过并已重载", "Nginx config checked and reloaded"));
       onSaved?.();
@@ -111,6 +117,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
     ["aliases", ["域名别名", "Aliases"], lines(aliases).length],
     ["redirect", ["重定向", "Redirect"], redirectOn ? 1 : 0],
     ["rewrite", ["伪静态", "Rewrite"], rewriteCount(rewrite)],
+    ["tuning", ["性能与限制", "Performance"], tuningCount(tuning)],
     ["access", ["访问控制", "Access"], allowCount + lines(deny).length + auth.length],
     ["waf", ["防护", "Protection"], waf.length],
     ...(proxy ? [["balance", ["负载均衡", "Load balancing"], balanceOn ? upstream.servers.filter((server) => server.address.trim()).length : 0] as [typeof tab, [string, string], number]] : []),
@@ -167,6 +174,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
             )}
 
             {tab === "rewrite" && <RewriteTab value={rewrite} onChange={setRewrite} proxy={proxy} />}
+
+            {tab === "tuning" && <TuningTab value={tuning} onChange={setTuning} sockets={sockets} phpSite={Boolean(tuning.php)} />}
 
             {tab === "access" && (
               <div className="space-y-4">

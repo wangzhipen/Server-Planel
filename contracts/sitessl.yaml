@@ -13,6 +13,12 @@ routes:
     request: V8SiteStageAction
     response: V8SiteStageStatus
     permission: admin
+  - name: siteMove
+    method: POST
+    path: /api/v8/site-move
+    request: V8SiteMoveInput
+    response: V8SiteMoveResult
+    permission: admin
   - name: siteSsl.certs
     method: GET
     path: /api/v8/site-ssl/certs
@@ -121,6 +127,17 @@ schema:
       upstream: object?
       rewrite: object?
       paths: object[]?
+      tuning: object?
+      php: string?
+  V8SiteMoveInput:
+    fields:
+      action: string
+      id: string?
+      request: object?
+  V8SiteMoveResult:
+    fields:
+      success: boolean
+      job: object
   V8SiteSslCerts:
     fields:
       success: boolean

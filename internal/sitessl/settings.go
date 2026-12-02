@@ -45,6 +45,11 @@ type Settings struct {
 	Upstream  *Upstream      `json:"upstream,omitempty"`
 	Rewrite   *Rewrite       `json:"rewrite,omitempty"`
 	Paths     []PathRedirect `json:"paths"`
+	Tuning    *Tuning        `json:"tuning,omitempty"`
+	// PHP is the PHP-FPM socket a PHP site uses; PHPSockets are the ones
+	// running on the host (read only).
+	PHP        string      `json:"php,omitempty"`
+	PHPSockets []PHPSocket `json:"phpSockets,omitempty"`
 	// Proxy: the site is a reverse proxy, so it can balance backends.
 	Proxy bool `json:"proxy"`
 }
@@ -68,7 +73,7 @@ const (
 	maxAuthUsers  = 20
 	settingsMark  = "# server-panel "
 	acmeLocation  = "location ^~ " + challengePath + " {\n    root " + acmeRoot + ";\n    default_type text/plain;\n    allow all;\n    auth_basic off;\n    try_files $uri =404;\n}\n"
-	settingsFiles = "aliases redirect access waf balance paths rewrite"
+	settingsFiles = "aliases redirect access waf balance paths rewrite tuning"
 )
 
 func normalizeAddresses(values []string) ([]string, error) {
@@ -112,6 +117,12 @@ func normalizeSettings(domain string, settings Settings, users []AuthUser) (Sett
 	}
 	if out.Paths, err = normalizePaths(settings.Paths); err != nil {
 		return Settings{}, nil, err
+	}
+	if out.Tuning, err = normalizeTuning(settings.Tuning); err != nil {
+		return Settings{}, nil, err
+	}
+	if out.PHP = strings.TrimSpace(settings.PHP); out.PHP != "" && !phpSocketPattern.MatchString(out.PHP) {
+		return Settings{}, nil, invalid("PHP-FPM 地址不正确：%s", out.PHP)
 	}
 	seen := map[string]bool{domain: true}
 	for _, alias := range settings.Aliases {
@@ -191,7 +202,7 @@ func markLine(value any) string {
 
 // renderSettings returns the three include files ("" removes one).
 func renderSettings(slug string, settings Settings) map[string]string {
-	files := map[string]string{"aliases": "", "redirect": "", "access": "", "waf": renderWaf(settings.Waf), "balance": "", "paths": renderPaths(settings.Paths), "rewrite": renderRewrite(settings.Rewrite)}
+	files := map[string]string{"aliases": "", "redirect": "", "access": "", "waf": renderWaf(settings.Waf), "balance": "", "paths": renderPaths(settings.Paths), "rewrite": renderRewrite(settings.Rewrite), "tuning": renderTuning(slug, settings.Tuning)}
 	if settings.Upstream != nil {
 		files["balance"] = balanceInclude
 	}
@@ -230,8 +241,8 @@ func settingsReadScript(slug string) string {
 for n in %[3]s; do f="$D/$n.conf"; [ -f "$f" ] && printf 'file %%s %%s\n' "$n" "$(head -n 1 "$f")"; done
 [ -f "$C" ] && grep -m 1 '^%[6]s' "$C"
 grep -q 'proxy_pass' "$C" 2>/dev/null && echo proxy
-[ -f %[4]s/%[2]s.htpasswd ] && cut -d: -f1 %[4]s/%[2]s.htpasswd | sed 's/^/user /'
-true`, includeRoot, slug, settingsFiles, authRoot, siteFile(slug), upstreamMark)
+%[7]s[ -f %[4]s/%[2]s.htpasswd ] && cut -d: -f1 %[4]s/%[2]s.htpasswd | sed 's/^/user /'
+true`, includeRoot, slug, settingsFiles, authRoot, siteFile(slug), upstreamMark, phpRead)
 }
 
 func parseSettings(output string) Settings {
@@ -239,6 +250,9 @@ func parseSettings(output string) Settings {
 	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
 		if line == "proxy" {
 			settings.Proxy = true
+			continue
+		}
+		if parsePHP(line, &settings) {
 			continue
 		}
 		if upstream := parseUpstream(line); upstream != nil {
@@ -276,6 +290,8 @@ func parseSettings(output string) Settings {
 			if json.Unmarshal([]byte(data), &rewrite) == nil && rewrite.Template != "" {
 				settings.Rewrite = &rewrite
 			}
+		case "tuning":
+			settings.Tuning = parseTuning(data)
 		case "waf":
 			var rules []string
 			if json.Unmarshal([]byte(data), &rules) == nil {
@@ -294,7 +310,7 @@ func parseSettings(output string) Settings {
 
 // settingsWriteScript replaces the include files and the password file in
 // one validated step; any failure restores all of them.
-func settingsWriteScript(slug string, files map[string]string, users []AuthUser, upstream *Upstream) string {
+func settingsWriteScript(slug string, files map[string]string, users []AuthUser, upstream *Upstream, tuning *Tuning, php string) string {
 	var writes strings.Builder
 	for _, name := range strings.Fields(settingsFiles) {
 		if files[name] == "" {
@@ -327,16 +343,20 @@ umask 022; mkdir -p "$D"
 cp -p "$C" "$T/site.bak"
 for n in %[5]s acme; do [ -f "$D/$n.conf" ] && cp -p "$D/$n.conf" "$T/$n.bak"; done
 [ -f "$P" ] && cp -p "$P" "$T/htpasswd.bak"
+[ -d "$D/errors" ] && cp -rp "$D/errors" "$T/errors.bak"
+[ -f "$D/php.sock" ] && cp -p "$D/php.sock" "$T/php.sock.bak"
 restore() {
+  rm -rf "$D/errors"; [ -d "$T/errors.bak" ] && cp -rp "$T/errors.bak" "$D/errors"
+  if [ -f "$T/php.sock.bak" ]; then cp -p "$T/php.sock.bak" "$D/php.sock"; else rm -f "$D/php.sock"; fi
   for n in %[5]s acme; do if [ -f "$T/$n.bak" ]; then cp -p "$T/$n.bak" "$D/$n.conf"; else rm -f "$D/$n.conf"; fi; done
   if [ -f "$T/htpasswd.bak" ]; then cp -p "$T/htpasswd.bak" "$P"; else rm -f "$P"; fi
   cp -p "$T/site.bak" "$C"; nginx -s reload 2>/dev/null
 }
 %[6]s%[7]s[ -f "$D/acme.conf" ] && printf '%%s' %[8]s > "$D/acme.conf"
 %[9]s
-%[10]sif ! nginx -t > "$T/err" 2>&1; then e=$(tail -n 3 "$T/err" | tr '\n' ' '); restore; echo "__FAILED__ nginx -t: $e"; exit 1; fi
+%[10]s%[11]sif ! nginx -t > "$T/err" 2>&1; then e=$(tail -n 3 "$T/err" | tr '\n' ' '); restore; echo "__FAILED__ nginx -t: $e"; exit 1; fi
 if ! { systemctl reload nginx 2>/dev/null || nginx -s reload; }; then restore; echo "__FAILED__ reload"; exit 1; fi
-echo __INSTALLED__`, siteFile(slug), includeRoot, slug, authRoot, settingsFiles, writes.String(), auth.String(), shellQuote(acmeLocation), ensureInclude(slug), upstreamScript(slug, upstream))
+echo __INSTALLED__`, siteFile(slug), includeRoot, slug, authRoot, settingsFiles, writes.String(), auth.String(), shellQuote(acmeLocation), ensureInclude(slug), upstreamScript(slug, upstream), tuningScript(tuning, php))
 }
 
 // SiteSettings reads aliases, redirect and access rules from the host.
@@ -390,10 +410,16 @@ func (s *Service) SaveSiteSettings(ctx context.Context, hostID, domain string, s
 	if clean.Upstream != nil && !current.Proxy {
 		return Settings{}, invalid("只有反向代理网站可以配置负载均衡")
 	}
+	php := clean.PHP
+	if php == current.PHP {
+		php = ""
+	} else if php != "" && current.PHP == "" {
+		return Settings{}, invalid("只有 PHP 网站可以选择 PHP 版本")
+	}
 	if clean.Rewrite != nil && clean.Rewrite.Template != "custom" && current.Proxy {
 		return Settings{}, invalid("反向代理网站的路径由后端处理，不能使用伪静态模板")
 	}
-	script := settingsWriteScript(slug, renderSettings(slug, clean), users, clean.Upstream)
+	script := settingsWriteScript(slug, renderSettings(slug, clean), users, clean.Upstream, clean.Tuning, php)
 	if len(asRoot(script)) > maxSettingsScript {
 		return Settings{}, invalid("规则太多，超出了一次能写入的长度：请减少重定向、自定义规则或防护规则")
 	}

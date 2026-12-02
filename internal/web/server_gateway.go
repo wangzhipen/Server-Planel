@@ -35,6 +35,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/hostwatch"
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
@@ -580,6 +581,13 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 	}
 	registerImageWatchRoutes(gateway.API(), images)
+	watches := &hostWatch{hub: s.services.AlertHub, audit: s.services.Audit, states: map[string]*hostwatch.State{}, offsets: map[string]int64{}, last: map[string]time.Time{}}
+	if s.services.Settings != nil && s.services.Hosts != nil && s.services.HostExec != nil {
+		watches.settings, watches.hosts, watches.exec = s.services.Settings, s.services.Hosts, s.services.HostExec.RunRoot
+		go watches.run(s.runtimeShutdown)
+	}
+	registerHostWatchRoutes(gateway.API(), watches)
+	registerSiteMoveRoutes(gateway.API(), s.newSiteMove(), s.services.Audit)
 	staging := &v8api.SiteStageHandler{Audit: s.services.Audit}
 	if exec := s.services.HostExec; exec != nil && s.services.Hosts != nil {
 		staging.Hosts = s.services.Hosts

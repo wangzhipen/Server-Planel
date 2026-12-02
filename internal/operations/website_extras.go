@@ -36,11 +36,15 @@ func websiteSiteContent(request protocol.OperationRequest, domain, slug string, 
 
 const phpSocketPlaceholder = "__SERVER_PANEL_PHP_FPM__"
 
-// phpSocketStep finds the PHP-FPM socket of the host (Debian and RHEL
-// layouts) and writes it into the staged config.
-const phpSocketStep = `sock=$(ls /run/php/php*-fpm.sock /run/php-fpm/www.sock /run/php-fpm/*.sock /var/run/php-fpm/*.sock 2>/dev/null | head -n 1); ` +
-	`[ -n "$sock" ] || { echo 'PHP-FPM is not running on this host; install PHP from Software first' >&2; exit 1; }; ` +
-	`sed -i "s#` + phpSocketPlaceholder + `#unix:$sock#" "$tmp"; `
+// phpSocketStep finds the PHP-FPM socket of the site: the one chosen in its
+// settings (php.sock beside its include files) while it runs, else the
+// first of the host (Debian and RHEL layouts). It writes it into the staged
+// config.
+func phpSocketStep(slug string) string {
+	return `sock=$(sudo -n cat /etc/nginx/server-panel.d/` + slug + `/php.sock 2>/dev/null || true); if [ -z "$sock" ] || ! sudo -n test -S "$sock"; then sock=$(ls /run/php/php*-fpm.sock /run/php-fpm/www.sock /run/php-fpm/*.sock /var/run/php-fpm/*.sock 2>/dev/null | head -n 1); fi; ` +
+		`[ -n "$sock" ] || { echo 'PHP-FPM is not running on this host; install PHP from Software first' >&2; exit 1; }; ` +
+		`sed -i "s#` + phpSocketPlaceholder + `#unix:$sock#" "$tmp"; `
+}
 
 // websiteStatsCommand summarises the last 20000 requests of the site's
 // access log (the shared log when the site has none yet): totals, status

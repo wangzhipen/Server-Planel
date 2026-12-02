@@ -115,7 +115,8 @@ func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters 
 		for _, item := range items {
 			firing[monitorAlertKey(item)] = true
 		}
-		checks["monitor"] = func(key string) bool { return firing[key] }
+		// Host checks (host_watch.go) close their own alerts.
+		checks["monitor"] = func(key string) bool { return firing[key] || strings.HasPrefix(key, "watch:") }
 	}
 	if clusters != nil {
 		if firing, err := clusters.FiringAlertKeys(ctx); err != nil {

@@ -18,6 +18,7 @@ import "@/i18n/pages/alert-hosts";
 import { EventsTab } from "@/pages/alerts/events-tab";
 import { InsightsTab } from "@/pages/alerts/insights-tab";
 import { RulesTab } from "@/pages/alerts/rules-tab";
+import { WatchesCard } from "@/pages/alerts/watches";
 import { SilencesTab } from "@/pages/alerts/silences-tab";
 import { PoliciesTab } from "@/pages/alerts/policies-tab";
 
@@ -58,7 +59,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
       {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /><CapacityReport refresh={refresh} onNavigate={onNavigate} /></div>}
       {tab === "stats" && <div className="space-y-4"><AlertStats refresh={refresh} hostName={hostName} /><FatigueCard refresh={refresh} hostName={hostName} /></div>}
-      {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} />}
+      {tab === "rules" && <div className="space-y-4"><RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} />{isAdmin && <WatchesCard hosts={hostOptions} hostName={hostName} />}</div>}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "policies" && isAdmin && <PoliciesTab tx={tx} refresh={refresh} hosts={hostOptions} />}
       {tab === "autopilot" && isAdmin && <AutopilotSettings hosts={hostOptions} hostName={hostName} />}

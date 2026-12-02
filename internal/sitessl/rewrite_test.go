@@ -122,7 +122,7 @@ func TestRewriteSettingsFitOneCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := settingsWriteScript("example-com", renderSettings("example-com", settings), nil, nil)
+	script := settingsWriteScript("example-com", renderSettings("example-com", settings), nil, nil, nil, "")
 	command := asRoot(script)
 	if len(command) > maxSettingsScript || !strings.Contains(command, "gzip -dc") {
 		t.Fatalf("full settings take %d characters", len(command))
