@@ -26,6 +26,7 @@ import hashlib
 import http.cookiejar
 import json
 import os
+import re
 import secrets
 import shutil
 import ssl
@@ -284,25 +285,49 @@ def ledger_events(panel, host, kind):
     return reply.get("events") or []
 
 
+def container_id(panel, host, name, timeout=60):
+    """The full ID the panel knows a container by: start, stop and remove
+    take the ID from the host's Docker snapshot, not a name."""
+    def probe():
+        _, snapshot = panel.get(f"/api/v8/hosts/{host}/docker")
+        for item in snapshot.get("containers") or []:
+            if (item.get("name") or "").lstrip("/") == name:
+                return item.get("containerId") or item.get("id")
+        return None
+    return wait(f"container {name} in the panel's Docker snapshot", probe, timeout, 3)
+
+
+def slug(label):
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+
+
+def ledger_mentions(panel, host, needles):
+    return [e for e in ledger_events(panel, host, "agent_command")
+            if any(needle in json.dumps(e) for needle in needles)]
+
+
 def ledger_round(panel, host, label):
     """Sends changes through the panel and waits for the Agent's ledger to
-    report them back."""
-    name = f"e2e-ledger-{label}"
-    before = len(ledger_events(panel, host, "agent_command"))
-    steps = [
-        ("create", dict(commandProfile="custom", containerName=name, imageRef="busybox:1.36", command=["sleep", "600"], memoryMiB=64, confirm=True)),
-        ("stop", dict(containerId=name, confirm=True)),
-        ("start", dict(containerId=name, confirm=True)),
-        ("stop", dict(containerId=name, confirm=True)),
-        ("remove", dict(containerId=name, confirm=True)),
-    ]
-    for action, fields in steps:
-        ok, detail = panel.docker(host, action, **fields)
+    report each of them back."""
+    name = f"e2e-ledger-{slug(label)}"
+    run("docker", "pull", "-q", "busybox:1.36")
+    ok, detail = panel.docker(host, "create", commandProfile="custom", containerName=name, imageRef="busybox:1.36",
+                              command=["sleep", "600"], memoryMiB=64, confirm=True)
+    check(f"ledger ({label}): docker create through the panel", ok, detail)
+    ident = container_id(panel, host, name)
+    if not check(f"ledger ({label}): the new container shows in the panel", ident):
+        run("docker", "rm", "-f", name)
+        return
+    for action in ("stop", "start", "stop", "remove"):
+        ok, detail = panel.docker(host, action, containerId=ident, confirm=True)
         check(f"ledger ({label}): docker {action} through the panel", ok, detail)
+    run("docker", "rm", "-f", name)
+    # Each change names the container, by name or by ID, in the ledger.
+    needles = (name, ident[:12])
     got = wait(f"the Agent's ledger to report the {label} changes",
-               lambda: len(ledger_events(panel, host, "agent_command")) >= before + len(steps), 300, 10)
-    check(f"ledger ({label}): the Agent's ledger lists the {len(steps)} changes", got,
-          f"{len(ledger_events(panel, host, 'agent_command')) - before} new entries")
+               lambda: len(ledger_mentions(panel, host, needles)) >= 5, 300, 10)
+    check(f"ledger ({label}): the Agent's ledger lists the 5 changes", got,
+          f"{len(ledger_mentions(panel, host, needles))} entries name {name}")
 
 
 def ledger_clean(panel, host, label):
@@ -380,6 +405,7 @@ def seed(args):
     check("seed: a member account", 200 <= status < 300, (status, reply))
     status, reply = panel.call("PUT", f"/api/v8/hosts/{host}/docker/image-watch", {"enabled": True})
     check("seed: a setting (image watch on)", status == 200, (status, reply))
+    run("docker", "pull", "-q", "busybox:1.36")
     ok, detail = panel.docker(host, "create", commandProfile="custom", containerName="drill-keep", imageRef="busybox:1.36",
                               command=["sleep", "86400"], memoryMiB=64, restartPolicy="unless-stopped", confirm=True)
     check("seed: a container made through the panel", ok, detail)
@@ -432,7 +458,8 @@ def after_upgrade(args):
     check("the setting made before the upgrade is kept", watch.get("enabled") is True, watch)
     ok, snapshot = True, panel.get(f"/api/v8/hosts/{host}/docker")[1]
     names = json.dumps(snapshot)
-    check("the container made before the upgrade is still there", "drill-keep" in names, str(snapshot)[:400])
+    check("the container made before the upgrade is still there",
+          any((c.get("name") or "").lstrip("/") == "drill-keep" for c in snapshot.get("containers") or []), names[:400])
 
     env, deps = fingerprint(env_file()), fingerprint(env_file("/etc/server-panel-deps.env"))
     for label, before, after in (("panel", state["env"], env), ("dependencies", state["deps"], deps)):
@@ -458,8 +485,10 @@ def after_upgrade(args):
     ledger_round(panel, host, "after the upgrade")
     ledger_clean(panel, host, "after the upgrade")
     chains_intact(panel, host, "after the upgrade")
-    panel.docker(host, "stop", containerId="drill-keep", confirm=True)
-    panel.docker(host, "remove", containerId="drill-keep", confirm=True)
+    keep = container_id(panel, host, "drill-keep", 10)
+    if keep:
+        panel.docker(host, "stop", containerId=keep, confirm=True)
+        panel.docker(host, "remove", containerId=keep, confirm=True)
 
 
 def ready(_args):
