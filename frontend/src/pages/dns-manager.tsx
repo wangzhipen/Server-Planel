@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { englishServerMessage } from "@/errors/server-messages";
 import { formatTimestamp } from "@/lib/formatters";
+import { hostDisplayName } from "@/lib/host-name";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,7 @@ export function DnsManagerDialog({ open, onOpenChange }: { open: boolean; onOpen
   }
 
   const accountName = (id: string) => accounts.data?.find((item) => item.id === id)?.name || id;
-  const hostName = (id?: string) => hosts.find((host) => host.id === id)?.name || id || "";
+  const hostName = (id?: string) => hostDisplayName(id, hosts, t);
   const noAccounts = accounts.data && !accounts.data.length;
   return <>
     <Dialog open={open} onOpenChange={onOpenChange}>
