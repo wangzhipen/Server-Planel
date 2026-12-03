@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -63,8 +64,21 @@ type imageWatch struct {
 
 var imageWatchUser = hosts.User{ID: "image-watch", Role: "admin"}
 
+// imageWatchEvery is how often the watch runs: hourly, the first time ten
+// minutes after start. PANEL_IMAGE_WATCH_EVERY (a Go duration, at least ten
+// seconds) runs it more often; the end-to-end test on a real install
+// (scripts/e2e) sets it so as not to wait an hour.
+func imageWatchEvery(value string) (first, every time.Duration) {
+	first, every = 10*time.Minute, time.Hour
+	if d, err := time.ParseDuration(strings.TrimSpace(value)); err == nil && d >= 10*time.Second {
+		every, first = d, min(first, d)
+	}
+	return first, every
+}
+
 func (w *imageWatch) run(stop <-chan struct{}) {
-	timer := time.NewTimer(10 * time.Minute)
+	first, every := imageWatchEvery(os.Getenv("PANEL_IMAGE_WATCH_EVERY"))
+	timer := time.NewTimer(first)
 	defer timer.Stop()
 	for {
 		select {
@@ -75,7 +89,7 @@ func (w *imageWatch) run(stop <-chan struct{}) {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Minute)
 		w.tick(ctx, time.Now())
 		cancel()
-		timer.Reset(time.Hour)
+		timer.Reset(every)
 	}
 }
 

@@ -3,10 +3,17 @@ name: Install
 # A real installation on a clean machine: the source package is built and
 # installed by install.sh with real Docker images and a real database, the
 # helpers are exercised under the systemd units they ship with, the next
-# version is installed over it, rolled back and uninstalled. The failure
-# paths, which need fakes, run in local VMs (scripts/install-acceptance).
+# version is installed over it, rolled back and uninstalled. On that real
+# install, with the panel host's own Agent, scripts/e2e/panel_e2e.py checks
+# the container image update alert and the Agent's command ledger end to end.
+# The failure paths, which need fakes, run in local VMs
+# (scripts/install-acceptance).
+#
+# It runs on every pull request too, so a change that breaks installing is
+# seen before it reaches main (docs/ci-gate.md).
 
 on:
+  pull_request:
   push:
     branches: [main]
     paths:
@@ -62,6 +69,10 @@ jobs:
           cd "$RUNNER_TEMP/one"
           sudo bash install.sh -y --admin-password-file "$RUNNER_TEMP/password"
           curl -ksSf https://127.0.0.1:8443/health
+      - name: "End to end: the image update alert"
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py image-watch
+      - name: "End to end: the command ledger and audit chains"
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py ledger
       - name: The helpers under their real permissions
         run: sudo python3 scripts/sandbox-test.py /opt/server-panel/current
       - name: Upgrade to the next version
@@ -73,6 +84,8 @@ jobs:
           echo "$before -> $after"
           [ "$before" != "$after" ]
           curl -ksSf https://127.0.0.1:8443/health
+      - name: "End to end: the command ledger follows on after the upgrade"
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py ledger --label "after an upgrade" --no-restart
       - name: Roll back
         run: |
           before=$(cat /opt/server-panel/current/VERSION)

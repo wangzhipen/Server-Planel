@@ -1,0 +1,65 @@
+name: Main gate
+
+# Says so at once when main is red. After every run of CI, Install or the
+# Upgrade drill on main, it looks at the newest run of each on main: when one
+# failed it opens an issue "main is red" (or adds to the open one) naming the
+# commit and the failed runs, which sends the repository owner a GitHub
+# email; when all pass again it closes that issue. Pushes to main that skip
+# pull requests are why install checks stayed red five times unnoticed
+# (docs/ci-gate.md).
+
+on:
+  workflow_run:
+    workflows: [CI, Install, Upgrade drill]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-gate
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "main is red / main 没通过检查"
+    steps:
+      - name: Open, update or close the issue
+        run: |
+          red=""
+          for workflow in ci.yml install.yml upgrade-drill.yml; do
+            run=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&status=completed&per_page=10" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | first | select(. != null) | "\(.conclusion) \(.head_sha) \(.html_url) \(.name)"')
+            [ -n "$run" ] || continue
+            read -r conclusion sha url name <<< "$run"
+            case "$conclusion" in
+              success|skipped|cancelled) ;;
+              *) red="$red"$'\n'"- **$name** on \`${sha:0:8}\`: $conclusion, $url" ;;
+            esac
+          done
+          issue=$(gh api "repos/$GH_REPO/issues?state=open&per_page=50" --jq "[.[] | select(.pull_request == null and .title == \"$TITLE\")] | first | .number // empty")
+          if [ -n "$red" ]; then
+            body="These checks failed on the newest commit of main / main 最新提交没通过这些检查：$red"$'\n\n'"Deploy waits until they pass again (docs/ci-gate.md). / 修好之前不会自动部署。"
+            if [ -z "$issue" ]; then
+              gh api "repos/$GH_REPO/issues" -f title="$TITLE" -f body="$body" --jq .html_url
+            else
+              # Only news: the same failures are not said twice.
+              last=$(gh api "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq 'last | .body // empty')
+              [ "$last" = "$body" ] || gh api "repos/$GH_REPO/issues/$issue/comments" -f body="$body" --jq .html_url
+            fi
+          elif [ -n "$issue" ]; then
+            gh api "repos/$GH_REPO/issues/$issue/comments" -f body="All checks pass on main again. / main 的检查已全部通过。" --jq .html_url
+            gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f state=closed -f state_reason=completed --jq .html_url
+          else
+            echo "main is green"
+          fi
