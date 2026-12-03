@@ -129,6 +129,8 @@ def docker_broker():
     for action in ("project_ps", "project_logs", "project_stop", "project_restart", "project_down"):
         works(action, action, **project)
     works("uninstall a project", "project_uninstall", deleteData=True, **project)
+    # A running container is not deleted; the page stops it first.
+    works("stop before removing", "stop", containerId="sandbox-box", confirm=True)
     works("remove a container", "remove", containerId="sandbox-box", confirm=True)
     listed = ask("networks")[1].get("networks") or []
     network = next((item for item in listed if item.get("name") == "sandbox-net"), {})
