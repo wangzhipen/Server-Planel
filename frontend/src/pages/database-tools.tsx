@@ -92,7 +92,7 @@ export function DatabaseImportDialog({ target, onClose }: { target: DatabaseTarg
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed p-3 hover:bg-muted/40">
             <Upload className="h-4 w-4 text-muted-foreground" />
             <span className="flex-1 truncate">{file ? t("dbTools.fileHint", { name: file.name, size: formatBytes(file.size) }) : t("dbTools.chooseFile")}</span>
-            <input type="file" className="sr-only" accept=".sql,.gz" onChange={(event) => choose(event.target.files?.[0] || null)} />
+            <Input type="file" className="sr-only" accept=".sql,.gz" onChange={(event) => choose(event.target.files?.[0] || null)} />
           </label>
           <p className="rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">{t("dbTools.importSafety", { database: target.database })}</p>
           <label className="flex items-start gap-2"><Checkbox className="mt-0.5" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />{t("dbTools.importConfirm", { database: target.database })}</label>
@@ -232,7 +232,7 @@ export function CsvImportDialog({ target, table, columns, onClose, onDone }: { t
       <DialogBody className="space-y-3 text-sm">
         <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed p-3 hover:bg-muted/40">
           <Upload className="h-4 w-4 text-muted-foreground" /><span className="flex-1 truncate">{name || t("dbTools.chooseFile")}</span>
-          <input type="file" className="sr-only" accept=".csv,.tsv,.txt" disabled={busy} onChange={(event) => void choose(event.target.files?.[0])} />
+          <Input type="file" className="sr-only" accept=".csv,.tsv,.txt" disabled={busy} onChange={(event) => void choose(event.target.files?.[0])} />
         </label>
         {rows && <>
           <div className="flex flex-wrap gap-x-5 gap-y-2">

@@ -10,6 +10,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
+import { LoadingState } from "@/components/ui/states";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -165,7 +166,7 @@ export function DnsManagerDialog({ open, onOpenChange }: { open: boolean; onOpen
               <Table>
                 <TableHeader><TableRow><TableHead>{t("dnsManage.name")}</TableHead><TableHead>{t("dnsManage.type")}</TableHead><TableHead>{t("dnsManage.value")}</TableHead><TableHead className="text-right">{t("dnsManage.ttl")}</TableHead><TableHead>{t("dnsManage.status")}</TableHead><TableHead className="text-right">{t("dnsManage.actions")}</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {zone && list === null && <TableRow><TableCell colSpan={6} className="text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></TableCell></TableRow>}
+                  {zone && list === null && <TableRow><TableCell colSpan={6} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
                   {shown.map((item) => <TableRow key={item.id}>
                     <TableCell className="font-mono">{item.name}</TableCell>
                     <TableCell className="font-mono text-xs">{item.type}{item.type === "MX" && item.priority ? ` ${item.priority}` : ""}</TableCell>
@@ -192,7 +193,7 @@ export function DnsManagerDialog({ open, onOpenChange }: { open: boolean; onOpen
               <Table>
                 <TableHeader><TableRow><TableHead>{t("dnsManage.name")}</TableHead><TableHead>{t("dnsManage.source")}</TableHead><TableHead>{t("dnsManage.lastIp")}</TableHead><TableHead>{t("dnsManage.lastChecked")}</TableHead><TableHead>{t("dnsManage.lastChanged")}</TableHead><TableHead className="text-right">{t("dnsManage.actions")}</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {entries === null && <TableRow><TableCell colSpan={6} className="text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></TableCell></TableRow>}
+                  {entries === null && <TableRow><TableCell colSpan={6} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
                   {entries?.map((item) => <TableRow key={item.id}>
                     <TableCell><span className="font-mono">{item.name === "@" ? item.zone : `${item.name}.${item.zone}`}</span> <span className="text-xs text-muted-foreground">{item.type} · {accountName(item.account)}{item.enabled ? "" : ` · ${t("dnsManage.disabled")}`}</span></TableCell>
                     <TableCell className="text-xs">{item.source === "panel" ? t("dnsManage.sourcePanel") : hostName(item.hostId)} · {item.minutes} min</TableCell>

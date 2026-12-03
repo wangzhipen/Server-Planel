@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { englishServerMessage } from "@/errors/server-messages";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import "@/i18n/pages/docker-jobs";
@@ -79,8 +80,8 @@ export function DockerJobDialog({ hostId, job: kind, onClose, onDone }: { hostId
               {label(t("dockerJobs.tag"), <Input className="h-9 font-mono" value={tag} placeholder="myapp:1.0" onChange={(event) => setTag(event.target.value)} />)}
             </div>
             <div className="flex flex-wrap gap-4">
-              <label className="flex items-center gap-2"><input type="checkbox" checked={noCache} onChange={(event) => setNoCache(event.target.checked)} />{t("dockerJobs.noCache")}</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={pull} onChange={(event) => setPull(event.target.checked)} />{t("dockerJobs.pull")}</label>
+              <label className="flex items-center gap-2"><Checkbox checked={noCache} onChange={(event) => setNoCache(event.target.checked)} />{t("dockerJobs.noCache")}</label>
+              <label className="flex items-center gap-2"><Checkbox checked={pull} onChange={(event) => setPull(event.target.checked)} />{t("dockerJobs.pull")}</label>
             </div>
           </>}
           {kind.kind === "load" && label(t("dockerJobs.file"), <Input className="h-9 font-mono" value={file} placeholder="/root/image.tar.gz" onChange={(event) => setFile(event.target.value)} />)}

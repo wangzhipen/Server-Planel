@@ -14,6 +14,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -108,7 +109,7 @@ export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAdd
                 <TableBody>
                   {item.peers.map((peer) => (
                     <TableRow key={peer.publicKey}>
-                      <TableCell><div className="font-medium">{peer.name || "—"}</div><div className="font-mono text-[11px] text-muted-foreground">{peer.publicKey.slice(0, 16)}…</div></TableCell>
+                      <TableCell><div className="font-medium">{peer.name || "—"}</div><div className="font-mono text-xs text-muted-foreground">{peer.publicKey.slice(0, 16)}…</div></TableCell>
                       <TableCell className="font-mono text-xs">{peer.allowedIps}{peer.endpoint ? <div className="text-muted-foreground">{peer.endpoint}</div> : null}</TableCell>
                       <TableCell className="text-xs">{peer.latestHandshake ? formatTimestamp(peer.latestHandshake * 1000) : <span className="text-muted-foreground">{t("wireguard.never")}</span>}</TableCell>
                       <TableCell className="text-xs">{formatBytes(peer.rx || 0)} / {formatBytes(peer.tx || 0)}</TableCell>
@@ -165,7 +166,7 @@ function CreateDialog({ hostAddress, existing, busy, onClose, onCreate }: { host
         {field(t("wireguard.address"), address, setAddress, "10.8.0.1/24")}
         {field(t("wireguard.endpoint"), peerEndpoint, setPeerEndpoint, "vpn.example.com:51820")}
         {field(t("wireguard.dns"), dns, setDns)}
-        <label className="flex items-center gap-2"><input type="checkbox" checked={nat} onChange={(event) => setNat(event.target.checked)} />{t("wireguard.nat")}</label>
+        <label className="flex items-center gap-2"><Checkbox checked={nat} onChange={(event) => setNat(event.target.checked)} />{t("wireguard.nat")}</label>
       </DialogBody>
       <DialogFooter>
         <Button variant="outline" disabled={busy} onClick={onClose}>{t("wireguard.close")}</Button>
@@ -186,7 +187,7 @@ function AddPeerDialog({ iface, busy, onClose, onAdd }: { iface: Iface; busy: bo
       <DialogBody className="space-y-3 text-sm">
         <label className="block space-y-1"><span className="text-muted-foreground">{t("wireguard.peerName")}</span><Input className="h-9" value={name} placeholder="phone" onChange={(event) => setName(event.target.value)} /></label>
         <label className="block space-y-1"><span className="text-muted-foreground">{t("wireguard.peerAddress")}</span><Input className="h-9 font-mono" value={address} onChange={(event) => setAddress(event.target.value)} /></label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={allTraffic} onChange={(event) => setAllTraffic(event.target.checked)} />{t("wireguard.allTraffic")}</label>
+        <label className="flex items-center gap-2"><Checkbox checked={allTraffic} onChange={(event) => setAllTraffic(event.target.checked)} />{t("wireguard.allTraffic")}</label>
       </DialogBody>
       <DialogFooter>
         <Button variant="outline" disabled={busy} onClick={onClose}>{t("wireguard.close")}</Button>

@@ -10,6 +10,7 @@ import { formatBytes } from "@/lib/formatters";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
+import { LoadingState } from "@/components/ui/states";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -209,7 +210,7 @@ export function MongoManager({ hostId }: { hostId: string }) {
         <Table>
           <TableHeader><TableRow><TableHead>{t("mongo.collections")}</TableHead><TableHead className="text-right">{t("mongo.documents")}</TableHead><TableHead className="text-right">{t("mongo.size")}</TableHead><TableHead className="text-right">{t("mongo.indexes")}</TableHead><TableHead className="text-right">{t("mongo.actions")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {collections === null && <TableRow><TableCell colSpan={5} className="text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></TableCell></TableRow>}
+            {collections === null && <TableRow><TableCell colSpan={5} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
             {collections?.map((item) => <TableRow key={item.name}>
               <TableCell className="font-mono">{item.name}{item.type === "view" ? " (view)" : ""}</TableCell>
               <TableCell className="text-right tabular-nums">{item.count.toLocaleString()}</TableCell>
@@ -228,7 +229,7 @@ export function MongoManager({ hostId }: { hostId: string }) {
       {tab === "users" && <Table>
         <TableHeader><TableRow><TableHead>{t("mongo.user")}</TableHead><TableHead>{t("mongo.database")}</TableHead><TableHead>{t("mongo.roles")}</TableHead><TableHead className="text-right">{t("mongo.actions")}</TableHead></TableRow></TableHeader>
         <TableBody>
-          {users === null && <TableRow><TableCell colSpan={4} className="text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></TableCell></TableRow>}
+          {users === null && <TableRow><TableCell colSpan={4} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
           {users?.map((item) => <TableRow key={`${item.db}.${item.user}`}>
             <TableCell className="font-mono">{item.user}</TableCell>
             <TableCell className="font-mono">{item.db}</TableCell>
