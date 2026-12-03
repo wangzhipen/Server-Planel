@@ -50,7 +50,7 @@ func StartScript(id, pre, body string) string {
 // StatusScript prints the end of job id's log; a finished job's log is
 // removed once read.
 func StatusScript(id string) string {
-	return "L='" + base(id) + "'; [ -f \"$L.log\" ] || { echo __GONE__; exit 0; }; tail -c 6000 \"$L.log\"; grep -q '^__EXIT__ ' \"$L.log\" && rm -f \"$L.log\"; exit 0"
+	return "L='" + base(id) + "'; [ -f \"$L.log\" ] || { echo __GONE__; exit 0; }; O=$(tail -c 6000 \"$L.log\"); printf '%s\n' \"$O\"; case \"$(printf '%s\n' \"$O\" | tail -n 1)\" in '__EXIT__ '*) rm -f \"$L.log\";; esac; exit 0"
 }
 
 // Status is where a job stands.

@@ -93,8 +93,9 @@ func StatusScript(id string) string {
 		`T=$(cat "$L.target" 2>/dev/null)`,
 		`echo "__TOTAL__ $(cat "$L.total" 2>/dev/null || echo 0)"`,
 		`if [ -f "$T.part" ]; then echo "__DONE__ $(stat -c %s "$T.part" 2>/dev/null || echo 0)"; elif [ -f "$T" ]; then echo "__DONE__ $(stat -c %s "$T" 2>/dev/null || echo 0)"; fi`,
-		`tail -c 2000 "$L.log"`,
-		`grep -q '^__EXIT__ ' "$L.log" && rm -f "$L.log" "$L.total" "$L.target"`,
+		`O=$(tail -c 2000 "$L.log"); printf '%s\n' "$O"`,
+		// Decide on the copy just printed: the job may finish between two reads.
+		`case "$(printf '%s\n' "$O" | tail -n 1)" in '__EXIT__ '*) rm -f "$L.log" "$L.total" "$L.target";; esac`,
 		`exit 0`,
 	)
 }

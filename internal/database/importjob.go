@@ -87,7 +87,7 @@ func ImportScript(engine string, port int, user, database, file string) (string,
 // ends with "__EXIT__ <code>", and its log is removed once read.
 func ImportStatusScript(id string) string {
 	log := shellQuote("/var/tmp/sp-import-" + id + ".log")
-	return "L=" + log + "; [ -f \"$L\" ] || { echo __GONE__; exit 0; }; tail -c 4000 \"$L\"; grep -q '^__EXIT__ ' \"$L\" && rm -f \"$L\"; exit 0"
+	return "L=" + log + "; [ -f \"$L\" ] || { echo __GONE__; exit 0; }; O=$(tail -c 4000 \"$L\"); printf '%s\n' \"$O\"; case \"$(printf '%s\n' \"$O\" | tail -n 1)\" in '__EXIT__ '*) rm -f \"$L\";; esac; exit 0"
 }
 
 // ImportState reads ImportStatusScript's output: running, done or failed,
