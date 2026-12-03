@@ -108,7 +108,7 @@ func (s *Service) Logs(ctx context.Context, actor hosts.User, hostID string, con
 // changes operate, deletes and teardown manage.
 func actionLevel(action string) hosts.Level {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "remove", "image_remove", "network_remove", "project_delete", "project_uninstall", "project_down", "compose_uninstall", "compose_down", "registry_mirrors_set":
+	case "remove", core.RecoveryInspectAction, "image_remove", "network_remove", "project_delete", "project_uninstall", "project_down", "compose_uninstall", "compose_down", "registry_mirrors_set":
 		return hosts.LevelManage
 	}
 	if IsTrackedMutation(action) {

@@ -297,6 +297,11 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 		if result.Output == "" {
 			return protocol.DockerResponse{Error: "Docker inspect response is invalid"}
 		}
+	case dockerpolicy.RecoveryInspectAction:
+		result.Output = dockerpolicy.SanitizeRecoveryInspect(output)
+		if result.Output == "" {
+			return protocol.DockerResponse{Error: "Docker inspect response is invalid"}
+		}
 	}
 	return result
 }
@@ -753,7 +758,7 @@ func brokerArgs(request protocol.DockerRequest) []string {
 		return []string{"network", "inspect", "--format", "{{json .}}", request.NetworkName}
 	case "logs":
 		return dockerpolicy.LogsArgs(ref, request.Tail, request.EventsSince, request.EventsUntil)
-	case "inspect":
+	case "inspect", dockerpolicy.RecoveryInspectAction:
 		return []string{"inspect", "--format", "{{json .}}", ref}
 	case "create":
 		cpu := fmt.Sprintf("%.3f", float64(request.CPUMilli)/1000)

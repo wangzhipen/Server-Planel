@@ -51,7 +51,7 @@ var fileReads = map[string]bool{
 
 var dockerReads = map[string]bool{
 	"status": true, "containers": true, "images": true, "volumes": true, "networks": true,
-	"network_inspect": true, "logs": true, "inspect": true, "events": true, "stats": true,
+	"network_inspect": true, "logs": true, "inspect": true, "recovery_inspect": true, "events": true, "stats": true,
 }
 
 var databaseReads = map[string]bool{
