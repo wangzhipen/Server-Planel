@@ -103,7 +103,7 @@ def docker_broker():
         return reply
 
     works("status", "status")
-    works("pull an image", "image_pull", imageRef="busybox:1.36")
+    works("pull an image", "image_pull", imageRef="busybox:1.36", confirm=True)
     for action in ("containers", "images", "volumes", "networks", "compose_ls", "registry_mirrors"):
         works(action, action)
     # The engine asks the registries; the broker has no network of its own.
