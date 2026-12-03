@@ -133,6 +133,9 @@ func (e *AgentDockerExecutor) ListContainers(ctx context.Context) (protocol.Dock
 func (e *AgentDockerExecutor) InspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "inspect", ContainerID: id})
 }
+func (e *AgentDockerExecutor) RecoveryInspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: RecoveryInspectAction, ContainerID: id})
+}
 func (e *AgentDockerExecutor) CreateContainer(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
 	return e.request(ctx, request)
 }
@@ -382,6 +385,25 @@ func (e *SSHDockerExecutor) InspectContainer(ctx context.Context, id string) (pr
 		return protocol.DockerResponse{}, err
 	}
 	output = SanitizeInspect(output)
+	if output == "" {
+		return protocol.DockerResponse{}, errors.New("docker inspect response is invalid")
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+func (e *SSHDockerExecutor) RecoveryInspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	if !safeIdentifier(id) {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: RecoveryInspectAction, ContainerID: id}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
+	output, err := e.run(ctx, "docker inspect --format '{{json .}}' "+shellQuote(id))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	output = SanitizeRecoveryInspect(output)
 	if output == "" {
 		return protocol.DockerResponse{}, errors.New("docker inspect response is invalid")
 	}
@@ -905,6 +927,59 @@ func SanitizeInspect(value string) string {
 	return string(summary)
 }
 
+// RecoveryInspectAction reads what the recycle bin needs to make a container
+// again before it is deleted: its name, image, environment, command, labels,
+// mounts, restart policy, published ports and limits. Unlike "inspect" it
+// keeps the environment, so the panel asks for it only inside a delete that
+// keeps a recovery point (never from the HTTP API), at the delete's own
+// permission level.
+const RecoveryInspectAction = "recovery_inspect"
+
+// SanitizeRecoveryInspect keeps the fields of `docker inspect` that make the
+// container again and drops the rest (state, mounts' sources on disk, network
+// settings, the image's own history). Empty when the output is not one
+// container.
+func SanitizeRecoveryInspect(value string) string {
+	var raw struct {
+		ID     string `json:"Id"`
+		Name   string `json:"Name"`
+		Config struct {
+			Image  string            `json:"Image"`
+			Env    []string          `json:"Env"`
+			Cmd    []string          `json:"Cmd"`
+			Labels map[string]string `json:"Labels"`
+		} `json:"Config"`
+		HostConfig struct {
+			Binds         []string `json:"Binds"`
+			RestartPolicy struct {
+				Name string `json:"Name"`
+			} `json:"RestartPolicy"`
+			PortBindings map[string][]struct {
+				HostIP   string `json:"HostIp"`
+				HostPort string `json:"HostPort"`
+			} `json:"PortBindings"`
+			NanoCpus int64 `json:"NanoCpus"`
+			Memory   int64 `json:"Memory"`
+		} `json:"HostConfig"`
+	}
+	text := strings.TrimSpace(value)
+	if strings.HasPrefix(text, "[") {
+		var list []json.RawMessage
+		if json.Unmarshal([]byte(text), &list) != nil || len(list) != 1 {
+			return ""
+		}
+		text = string(list[0])
+	}
+	if json.Unmarshal([]byte(text), &raw) != nil || raw.ID == "" || raw.Config.Image == "" {
+		return ""
+	}
+	out, err := json.Marshal(raw)
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
 func SplitLogs(value string) []string {
 	value = boundOutput(value)
 	lines := strings.Split(strings.TrimRight(value, "\r\n"), "\n")
@@ -949,6 +1024,14 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.ListContainers(ctx)
 	case "inspect":
 		return executor.InspectContainer(ctx, request.ContainerID)
+	case RecoveryInspectAction:
+		inspector, ok := executor.(interface {
+			RecoveryInspectContainer(context.Context, string) (protocol.DockerResponse, error)
+		})
+		if !ok {
+			return protocol.DockerResponse{}, ErrUnsupportedMode
+		}
+		return inspector.RecoveryInspectContainer(ctx, request.ContainerID)
 	case "create":
 		return executor.CreateContainer(ctx, request)
 	case "start":

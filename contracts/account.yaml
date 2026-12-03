@@ -296,6 +296,23 @@ routes:
     request: V8SecuritySettingsInput
     response: V8SecuritySettings
     permission: admin
+  - name: settings.sso
+    method: GET
+    path: /api/v8/settings/sso
+    response: V8SSOSettings
+    permission: admin
+  - name: settings.sso.update
+    method: PUT
+    path: /api/v8/settings/sso
+    request: V8SSOSettingsInput
+    response: V8SSOSettings
+    permission: admin
+  - name: settings.sso.test
+    method: POST
+    path: /api/v8/settings/sso/test
+    request: V8SSOTestInput
+    response: V8SSOTestResult
+    permission: admin
   - name: account.api.tokens
     method: GET
     path: /api/v8/account/api-tokens
@@ -353,7 +370,7 @@ schema:
       data: object
   V8AccountReauth:
     fields:
-      password: string
+      password: string?
       code: string?
   V8AccountEmailChange:
     fields:
@@ -485,6 +502,25 @@ schema:
   V8SecuritySettingsInput:
     fields:
       policy: object
+  V8SSOSettings:
+    fields:
+      success: boolean
+      supported: boolean
+      config: object
+      callbackUrl: string
+  V8SSOSettingsInput:
+    fields:
+      config: object
+  V8SSOTestInput:
+    fields:
+      kind: string
+      config: object
+      username: string?
+      password: string?
+  V8SSOTestResult:
+    fields:
+      success: boolean
+      result: object
   V8APITokenList:
     fields:
       success: boolean

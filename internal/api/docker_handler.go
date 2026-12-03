@@ -74,6 +74,12 @@ func (h *DockerHandler) Action(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid Docker request"})
 		return
 	}
+	// The recycle bin's read keeps a container's environment; it runs only
+	// inside a delete, never on its own.
+	if strings.EqualFold(strings.TrimSpace(request.Action), core.RecoveryInspectAction) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid Docker request"})
+		return
+	}
 	if dockerservice.IsTrackedMutation(request.Action) {
 		task, err := h.service.SubmitMutation(c.Request.Context(), actor, c.Param("hostId"), request)
 		if err != nil {

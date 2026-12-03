@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/sso-settings";
 import "@/i18n/pages/user-invites";
 import "@/i18n/pages/users-extra";
 import { formatTimestamp as formatDateTime } from "@/lib/formatters";
@@ -110,6 +111,23 @@ export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: Pas
   );
 }
 
+/** A single sign-on or directory account: its password lives at the provider. */
+function ExternalPasswordCard({ source }: { source: "oidc" | "ldap" }) {
+  const { t } = useI18n();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{t("ssoSettings.accountHowTitle")}</CardTitle>
+        <CardDescription>
+          {source === "oidc"
+            ? t("ssoSettings.accountOidc")
+            : t("ssoSettings.accountLdap")}
+        </CardDescription>
+      </CardHeader>
+    </Card>
+  );
+}
+
 export function QrImage({ text }: { text: string }) {
   const [svg, setSvg] = useState("");
   useEffect(() => {
@@ -138,6 +156,10 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const adminMfaLocked = profile.role === "admin" && Boolean(policy?.requireMfaForAdmins);
+  // A single sign-on account has no panel password: the session's recent
+  // sign-in (or an identity check) stands in for it.
+  const sso = profile.authSource === "oidc";
+  const passwordLabel = profile.authSource === "ldap" ? t("ssoSettings.directoryPassword") : tx("当前密码", "Current password");
   async function run(action: () => Promise<unknown>, ok: string) {
     setBusy(true);
     setMessage(null);
@@ -171,7 +193,7 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
         {!profile.mfaEnabled && !setup && !newCodes && (
           <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
             event.preventDefault();
-            if (!password || busy) return;
+            if ((!password && !sso) || busy) return;
             setBusy(true);
             setMessage(null);
             try {
@@ -184,8 +206,8 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
               setBusy(false);
             }
           }}>
-            <Input type="password" autoComplete="current-password" aria-label={tx("当前密码", "Current password")} placeholder={tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />
-            <Button type="submit" disabled={busy || !password}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始设置", "Set up")}</Button>
+            {!sso && <Input type="password" autoComplete="current-password" aria-label={passwordLabel} placeholder={profile.authSource === "ldap" ? t("ssoSettings.directoryPasswordFirst") : tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />}
+            <Button type="submit" disabled={busy || (!password && !sso)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始设置", "Set up")}</Button>
           </form>
         )}
         {!profile.mfaEnabled && setup && (
@@ -226,15 +248,15 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
           ) : (
             <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
               event.preventDefault();
-              if (!password || busy) return;
+              if ((!password && !sso) || busy) return;
               if (!(await confirm(t("usersExtra.mfaDisableConfirm"), { destructive: true }))) return;
               if (await run(() => accountApi.mfaDisable(password), tx("两步验证已关闭。", "Two-factor authentication is off."))) {
                 setPassword("");
                 onChanged();
               }
             }}>
-              <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={tx("密码", "Password")} />
-              <Button type="submit" variant="outline" disabled={busy || !password}>{tx("关闭两步验证", "Turn off")}</Button>
+              {!sso && <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={passwordLabel} />}
+              <Button type="submit" variant="outline" disabled={busy || (!password && !sso)}>{tx("关闭两步验证", "Turn off")}</Button>
             </form>
           )
         )}
@@ -508,7 +530,7 @@ export function AccountSection() {
     <div className="space-y-6">
       <ProfileCard profile={account.profile} onSaved={account.reload} />
       <EmailCard profile={account.profile} onChanged={account.reload} />
-      <PasswordChangeCard policy={account.policy} onChanged={account.reload} />
+      {account.profile.authSource ? <ExternalPasswordCard source={account.profile.authSource} /> : <PasswordChangeCard policy={account.policy} onChanged={account.reload} />}
       <MFACard profile={account.profile} policy={account.policy} onChanged={account.reload} />
       <PasskeysCard />
       <OwnSessionsCard />

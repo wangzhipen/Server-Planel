@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	dockerruntime "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/recovery"
 )
 
@@ -92,5 +93,33 @@ func TestRecoveryRouteKeysExist(t *testing.T) {
 	}
 	if len(guards) != len(panelObjects)+len(listItems)+5 {
 		t.Fatalf("%d guards, want %d", len(guards), len(panelObjects)+len(listItems)+5)
+	}
+}
+
+// The recycle bin reads a container through every Docker path (Agent, root
+// broker, SSH) as SanitizeRecoveryInspect leaves it; the plain inspect's
+// summary was never enough, so no container delete ever kept a point.
+func TestCreateProfileFromRecoveryInspect(t *testing.T) {
+	raw := `{"Id":"69e436d27429aa","Name":"/e2e","State":{"Status":"exited"},"NetworkSettings":{"IPAddress":"172.17.0.2"},
+		"Config":{"Image":"busybox:1.36","Env":["PATH=/bin","TOKEN=x"],"Cmd":["sleep","600"],"Labels":{"a":"b"}},
+		"HostConfig":{"Binds":null,"RestartPolicy":{"Name":"no"},"Memory":67108864}}`
+	output := dockerruntime.SanitizeRecoveryInspect(raw)
+	if output == "" || strings.Contains(output, "172.17.0.2") || strings.Contains(output, "exited") {
+		t.Fatalf("sanitized = %s", output)
+	}
+	container, err := parseInspect(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := createProfile(container)
+	if request.ContainerName != "e2e" || request.ImageRef != "busybox:1.36" || request.MemoryMiB != 64 || request.RestartPolicy != "" ||
+		strings.Join(request.Command, " ") != "sleep 600" || len(request.Env) != 2 {
+		t.Fatalf("profile = %+v", request)
+	}
+	if _, err := parseInspect(dockerruntime.SanitizeInspect(raw)); err == nil {
+		t.Fatal("the plain inspect summary unexpectedly carries a create profile")
+	}
+	if dockerruntime.SanitizeRecoveryInspect(`[]`) != "" || dockerruntime.SanitizeRecoveryInspect(`{"Id":"x"}`) != "" {
+		t.Fatal("not one container must give nothing")
 	}
 }

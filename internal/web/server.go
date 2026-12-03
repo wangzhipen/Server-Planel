@@ -102,6 +102,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
 	"github.com/dapenginfo/server-panel-v4/internal/smoke"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/dapenginfo/server-panel-v4/internal/sso"
 	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
@@ -117,8 +118,10 @@ type Services struct {
 	Database    *sql.DB
 	Auth        *auth.Service
 	Credentials *credentials.Resolver
-	SSH         *remote.SSHClient
-	HostKey     ssh.HostKeyCallback
+	// SSO is single sign-on (OIDC, and LDAP as the Auth directory).
+	SSO     *sso.Service
+	SSH     *remote.SSHClient
+	HostKey ssh.HostKeyCallback
 	// TrustedHostKeys holds Direct SSH host keys an admin confirmed.
 	TrustedHostKeys *remote.TrustedHostKeyStore
 	// DirectFileRoots bounds Direct SSH file access and directory backups.
@@ -298,12 +301,15 @@ type Server struct {
 	frontendManifestOK  bool
 	v8Gateway           *v8server.Gateway
 	loginRateLimit      *v8server.RateLimiter
-	v8WSRateLimit       *v8server.RateLimiter
-	v8AgentRateLimit    *v8server.RateLimiter
-	moduleReadiness     *aireadiness.Registry
-	agentCapabilities   *agentv8service.Service
-	notificationSlots   chan struct{}
-	qrLogins            qrLoginStore
+	// ssoConfirm holds identity checks finished at the SSO provider.
+	ssoConfirms       *ssoConfirmStore
+	ssoConfirmInit    sync.Once
+	v8WSRateLimit     *v8server.RateLimiter
+	v8AgentRateLimit  *v8server.RateLimiter
+	moduleReadiness   *aireadiness.Registry
+	agentCapabilities *agentv8service.Service
+	notificationSlots chan struct{}
+	qrLogins          qrLoginStore
 }
 
 func NewServer(services Services) *Server {
@@ -401,6 +407,16 @@ func NewServer(services Services) *Server {
 	if services.SystemMail == nil && services.Settings != nil && services.NotifyChannels != nil {
 		services.SystemMail = sysmail.New(services.Settings, services.NotifyChannels)
 		services.SystemMail.Record = api.RecordMail(services.Audit)
+	}
+	if services.SSO == nil && services.Settings != nil && services.Auth != nil && services.Auth.SSOSupported() {
+		var seal, open func(string) (string, error)
+		if services.Credentials != nil {
+			seal, open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
+		}
+		services.SSO = sso.New(services.Settings, seal, open)
+	}
+	if services.SSO != nil && services.Auth != nil {
+		services.Auth.SetDirectory(services.SSO)
 	}
 	if services.SecurityNotices == nil && services.SystemMail != nil && services.Auth != nil {
 		services.SecurityNotices = secnotice.New(services.SystemMail, services.Auth)
@@ -1299,6 +1315,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/login/passkey.js", s.passkeyLoginScript)
 	s.mux.HandleFunc("/login/passkey/begin", s.signInGate(s.passkeyLoginBegin))
 	s.mux.HandleFunc("/login/passkey/finish", s.signInGate(s.passkeyLoginFinish))
+	s.mux.HandleFunc(ssoStartPath, s.signInGate(s.ssoStart))
+	s.mux.HandleFunc(ssoCallbackPath, s.signInGate(s.ssoCallback))
+	s.mux.HandleFunc(ssoConfirmPath, s.signInGate(s.ssoConfirm))
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)

@@ -67,6 +67,18 @@ const zh = {
   policyGapAction: "打开策略管理",
   backupUnverified: "按计划完成，最新归档未校验：{names}",
   notesFailed: "这次没能取到更新说明（连接面板较慢），稍后再打开可以重新获取；不影响下载更新。",
+  rolloutTitle: "分批升级",
+  rolloutCanary: "先升级（金丝雀）",
+  rolloutBatch: "之后每批",
+  rolloutSoak: "每批之后观察",
+  rolloutNoCanary: "不用金丝雀",
+  rolloutHosts: "{n} 台",
+  rolloutNoWait: "不等待，检查通过就继续",
+  rolloutMinutes: "{n} 分钟",
+  rolloutSeconds: "{n} 秒",
+  rolloutCanaryFirst: "先升级 {c}，通过检查后",
+  rolloutRest: "其余 {n} 台分 {b} 批升级，同一批的主机一起升级。",
+  rolloutRule: "每批升级后确认 Agent 重新连上、版本正确、心跳正常再进入下一批；有一台失败就停止，没轮到的主机保持原版本，可在任务中心重试。",
 };
 
 const en = {
@@ -134,6 +146,18 @@ const en = {
   policyGapAction: "Open policies",
   backupUnverified: "On schedule; newest archive not verified: {names}",
   notesFailed: "The release notes could not be fetched this time (the panel answered slowly); open this again later to retry. Updating still works.",
+  rolloutTitle: "Staged upgrade",
+  rolloutCanary: "First (canary)",
+  rolloutBatch: "Then per batch",
+  rolloutSoak: "Watch after each batch",
+  rolloutNoCanary: "No canary",
+  rolloutHosts: "{n} hosts",
+  rolloutNoWait: "No wait; go on once the check passes",
+  rolloutMinutes: "{n} min",
+  rolloutSeconds: "{n} s",
+  rolloutCanaryFirst: "{c} goes first; once it passes, ",
+  rolloutRest: "the other {n} are upgraded in {b} batches, each batch together. ",
+  rolloutRule: "After each batch every Agent must be back online on the new version with fresh heartbeats before the next starts. One failure stops the rollout; hosts not yet started keep their version and can be retried from the Task Center.",
 };
 
 definePageMessages("inspectionFixes", zh, en);

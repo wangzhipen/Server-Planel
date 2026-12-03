@@ -1,7 +1,7 @@
 [
   {
-    "release": 476,
-    "date": "2026-12-02",
+    "release": 477,
+    "date": "2026-12-03",
     "items": [
       {"area": "panel", "zh": "告警：服务、进程或容器停止，inode、交换分区、自定义脚本和日志关键字都能设告警规则；可以只针对一台主机", "en": "Alerts: rules for a stopped service, process or container, inodes, swap, a custom script and log keywords, and for a single host"},
       {"area": "panel", "zh": "网站：PHP 版本、防盗链、缓存和 gzip、错误页、上传大小和带宽限制可在网站设置里改；整站可迁移到另一台主机", "en": "Sites: PHP version, hotlink protection, caching and gzip, error pages, upload size and bandwidth limit in the site settings; a whole site can move to another host"},
@@ -12,6 +12,13 @@
       {"area": "panel", "zh": "WireGuard：在网络页创建接口（可开启转发上网），添加客户端后扫码或下载配置即可连接，客户端私钥只显示一次", "en": "WireGuard: create an interface on the Network page (optionally with internet forwarding), add clients and scan or download their configuration; a client's private key is shown only once"},
       {"area": "panel", "zh": "通知：短信和电话通知（阿里云、腾讯云）；Telegram 告警消息带“确认”按钮，在群里点一下即在面板里确认", "en": "Notifications: SMS and phone calls (Alibaba Cloud, Tencent Cloud); Telegram alerts carry an acknowledge button that acknowledges the alert in the panel"},
       {"area": "panel", "zh": "安全：外部攻击面检查在自签名证书的网站上也检查敏感路径，单页应用不再被误报为泄露 .env；AI 的验收探针不再能访问面板本机服务和云元数据地址，404 不再算通过", "en": "Security: the external surface scan checks sensitive paths behind self-signed certificates and no longer reports single-page apps as exposing .env; the AI's verification probe can no longer reach the panel's own services or the cloud metadata address, and a 404 no longer passes"}
+    ]
+  },
+  {
+    "release": 476,
+    "date": "2026-12-03",
+    "items": [
+      {"area": "panel", "zh": "单点登录：可以用公司的 OIDC 身份提供方（Keycloak、Entra ID、Okta 等）或 LDAP / Active Directory 登录面板，按组自动分配角色，首次登录自动建账号；两步验证、IP 白名单、锁定和审计照常生效，本地管理员始终可以用面板密码登录。在 设置 → 安全 里配置", "en": "Single sign-on: sign in with your company's OIDC provider (Keycloak, Entra ID, Okta and others) or LDAP / Active Directory, with roles from groups and accounts made at first sign-in; two-factor, the address allowlist, lockout and audit still apply, and local administrators can always sign in with their panel password. Set it up in Settings → Security"}
     ]
   },
   {

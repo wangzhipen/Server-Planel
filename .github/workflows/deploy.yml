@@ -10,6 +10,10 @@ name: Deploy
 #   deploy starts at once and does not wait for CI to run again on main.
 # - Otherwise the gate waits for CI on the commit itself (up to an hour) and
 #   stops if CI failed.
+# Then the same code must also have passed the Install workflow (when the
+# change touched what it covers) and the Upgrade drill, which upgrades the
+# last release to this code on a clean machine (docs/ci-gate.md). A deploy
+# run by hand can skip those two in an emergency (skip_install_checks).
 # Runs by hand (Actions -> Deploy -> Run workflow), or on every push to main
 # when the repository variable AUTO_DEPLOY is "true" and the push changed more
 # than documentation.
@@ -18,6 +22,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      skip_install_checks:
+        description: Deploy without waiting for Install and the Upgrade drill (emergencies only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,7 +41,7 @@ jobs:
   gate:
     if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 150
     permissions:
       contents: read
       actions: read
@@ -91,6 +100,7 @@ jobs:
             esac
             echo "CI passed on pull request #$number with the same code: ${run##* }"
             echo "Deploying commit \`${sha:0:8}\`: CI passed on pull request #$number with the same code (${run##* }); not waiting for CI on main." >> "$GITHUB_STEP_SUMMARY"
+            echo "tested=$head" >> "$GITHUB_OUTPUT"
           }
           if pr_ci; then
             {
@@ -124,7 +134,40 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "deploy=true" >> "$GITHUB_OUTPUT"
           echo "ci_run=${ci_run:-}" >> "$GITHUB_OUTPUT"
+          echo "tested=$sha" >> "$GITHUB_OUTPUT"
           echo "Deploying commit \`${sha:0:8}\` (CI passed)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Install and the upgrade drill passed on this code
+        if: steps.ci.outputs.deploy == 'true' && !inputs.skip_install_checks
+        env:
+          TESTED: ${{ steps.ci.outputs.tested }}
+        run: |
+          # wait_for WORKFLOW REQUIRED: the newest run on the tested commit must
+          # pass. A workflow that is not required may have no run at all (the
+          # Install workflow runs on main only when a push touched what it
+          # installs).
+          wait_for() {
+            local workflow=$1 required=$2 start deadline run
+            start=$(date +%s) deadline=$(( $(date +%s) + 5400 ))
+            while :; do
+              run=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?head_sha=$TESTED&per_page=20" \
+                --jq '.workflow_runs | first | select(. != null) | "\(.status) \(.conclusion) \(.html_url)"')
+              case "$run" in
+                "completed success "*) echo "$workflow passed: ${run##* }"; return 0 ;;
+                "completed "*) echo "::error::$workflow did not pass on ${TESTED:0:8}: $run"; return 1 ;;
+                "")
+                  if [ $(( $(date +%s) - start )) -gt 180 ]; then
+                    if [ "$required" = yes ]; then echo "::error::$workflow has not run on ${TESTED:0:8}"; return 1; fi
+                    echo "$workflow did not run on ${TESTED:0:8} (nothing it covers changed)"; return 0
+                  fi ;;
+              esac
+              [ "$(date +%s)" -lt "$deadline" ] || { echo "::error::$workflow on ${TESTED:0:8} did not finish in time"; return 1; }
+              echo "waiting for $workflow: ${run:-not started}"
+              sleep 20
+            done
+          }
+          wait_for install.yml no
+          wait_for upgrade-drill.yml yes
+          echo "Install and the upgrade drill passed on \`${TESTED:0:8}\`." >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: gate
@@ -229,6 +272,9 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DESKTOP_UPDATE_KEY_FILE: ${{ steps.keys.outputs.update_key }}
+          # The release key is the update key; with it build-release.sh signs
+          # the package's checksum lists that install.sh verifies.
+          RELEASE_SIGNING_KEY: ${{ steps.keys.outputs.update_key }}
           SERVER_PANEL_SIGN_PFX: ${{ steps.keys.outputs.pfx }}
           SERVER_PANEL_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
           SERVER_PANEL_UPDATE_SOURCE: ${{ vars.DESKTOP_UPDATE_SOURCE }}

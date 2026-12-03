@@ -152,6 +152,11 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 		if response.Output == "" {
 			return protocol.DockerResponse{Error: "docker inspect response is invalid"}
 		}
+	case dockerservice.RecoveryInspectAction:
+		response.Output = dockerservice.SanitizeRecoveryInspect(output)
+		if response.Output == "" {
+			return protocol.DockerResponse{Error: "docker inspect response is invalid"}
+		}
 	}
 	return response
 }

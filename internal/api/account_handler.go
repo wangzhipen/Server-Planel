@@ -14,6 +14,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/secnotice"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
+	"github.com/dapenginfo/server-panel-v4/internal/sso"
 	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/gin-gonic/gin"
 )
@@ -37,6 +38,10 @@ type AccountHandler struct {
 	MailChannels MailChannelLister
 	// Notices mails owners about security events on their accounts.
 	Notices *secnotice.Notifier
+	// SSO is the single sign-on configuration; SSOCallbackURL is the
+	// redirect URI administrators register at the OIDC provider.
+	SSO            *sso.Service
+	SSOCallbackURL func(*http.Request) string
 }
 
 func NewAccountHandler(authService *auth.Service, meta *hostmeta.Service, access *hosts.AccessResolver, settingsService *settings.Service, auditService *audit.Service, clientAddress func(*http.Request) string, sessionToken func(*http.Request) string) *AccountHandler {
@@ -79,6 +84,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.PUT(generated.GinPath("hostmeta.set"), h.SetHostMeta)
 	group.GET(generated.GinPath("settings.security"), h.Security)
 	group.PUT(generated.GinPath("settings.security.update"), h.SaveSecurity)
+	registerSSORoutes(group, h)
 	registerMailRoutes(group, h)
 	registerGuideRoutes(group, h)
 	registerInviteRoutes(group, h)
@@ -122,8 +128,10 @@ func writeAccountError(c *gin.Context, err error) {
 		status, message = http.StatusBadRequest, "invalid one-time code"
 	case errors.Is(err, auth.ErrUserNotFound), errors.Is(err, hostmeta.ErrMissing):
 		status, message = http.StatusNotFound, "not found"
-	case errors.Is(err, auth.ErrLastAdmin):
+	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrExternalAccount):
 		status, message = http.StatusConflict, err.Error()
+	case errors.Is(err, auth.ErrDirectoryUnavailable):
+		status, message = http.StatusServiceUnavailable, "the directory service (LDAP) is unavailable"
 	case errors.Is(err, auth.ErrUnavailable), errors.Is(err, settings.ErrUnavailable):
 		status, message = http.StatusServiceUnavailable, "account service unavailable"
 	case errors.Is(err, hosts.ErrDenied):
@@ -234,7 +242,12 @@ func (h *AccountHandler) MFASetup(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid password"})
 		return
 	}
-	secret, url, err := h.auth.BeginMFASetup(c.Request.Context(), p.ID, input.Password)
+	// A single sign-on account has no password: the recent sign-in or
+	// identity check of this session stands in for it.
+	if h.ssoNeedsReauth(c, p.ID) {
+		return
+	}
+	secret, url, err := h.auth.BeginMFASetupForSession(c.Request.Context(), p.ID, h.token(c), input.Password)
 	if err != nil {
 		writeAccountError(c, err)
 		return
@@ -290,7 +303,7 @@ func (h *AccountHandler) Reauth(c *gin.Context) {
 		return
 	}
 	var input generated.V8AccountReauth
-	if err := c.ShouldBindJSON(&input); err != nil || input.Password == "" {
+	if err := c.ShouldBindJSON(&input); err != nil || input.Password == "" && h.auth.AuthSource(c.Request.Context(), p.ID) != auth.ProviderOIDC {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "password required"})
 		return
 	}
@@ -310,6 +323,10 @@ func (h *AccountHandler) Reauth(c *gin.Context) {
 	case errors.Is(err, auth.ErrUnauthorized):
 		h.record(c, p, "account.reauth", p.ID, "failed", "wrong password")
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "current password is incorrect"})
+	case errors.Is(err, auth.ErrSSOReauth):
+		// No password and no panel two-factor: the page sends the browser
+		// to the identity provider (/login/sso/oidc?reauth=1).
+		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "SSO_REAUTH", "message": err.Error()})
 	default:
 		h.record(c, p, "account.reauth", p.ID, "failed", "identity check failed")
 		writeAccountError(c, err)
@@ -330,7 +347,10 @@ func (h *AccountHandler) MFADisable(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "the security policy requires two-factor authentication for administrators"})
 		return
 	}
-	if err := h.auth.DisableMFA(c.Request.Context(), p.ID, input.Password); err != nil {
+	if h.ssoNeedsReauth(c, p.ID) {
+		return
+	}
+	if err := h.auth.DisableMFAForSession(c.Request.Context(), p.ID, h.token(c), input.Password); err != nil {
 		writeAccountError(c, err)
 		return
 	}
@@ -851,4 +871,16 @@ func (h *AccountHandler) address(c *gin.Context) string {
 		return ""
 	}
 	return h.clientAddress(c.Request)
+}
+
+// ssoNeedsReauth answers REAUTH_REQUIRED for a single sign-on account whose
+// session has not confirmed its owner lately: it has no password to type
+// in, so the page asks for the identity check (code, or a new sign-in at
+// the provider) and sends the request again.
+func (h *AccountHandler) ssoNeedsReauth(c *gin.Context, userID string) bool {
+	if h.auth.AuthSource(c.Request.Context(), userID) != auth.ProviderOIDC || h.auth.RecentlyVerified(h.token(c)) {
+		return false
+	}
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "code": "REAUTH_REQUIRED", "message": "confirm your identity first"})
+	return true
 }

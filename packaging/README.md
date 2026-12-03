@@ -63,6 +63,8 @@
 
 ## 6. macOS 分发与 Homebrew Cask（`homebrew/`）
 
+> 注意：目前**还没有 macOS 客户端程序**。`desktop/` 只能编译出 Windows 版，下面的脚本只负责把现成的 `ServerPanel-darwin-<arch>` 打包，找不到时会跳过。要出 macOS 版，得先另做一个 macOS 客户端；在那之前 Mac 上用浏览器访问面板（见 `docs/desktop-support-scope.md`）。
+
 - `packaging/homebrew/server-panel.rb` 为 Homebrew Cask 模板（同时支持 Apple Silicon `arm64` 与 Intel `amd64`）。
 - 在 macOS 构建机运行 `DESKTOP_VERSION=2.8.441 OUT_DIR=build/macos bash deploy/build-macos-client.sh`，可打包 `.app` / `.dmg`（支持 `MACOS_CODESIGN_IDENTITY` 代码签名），并通过 `deploy/ci/homebrew-cask.py` 自动生成填好版本号与 SHA-256 的 `server-panel.rb`。
 

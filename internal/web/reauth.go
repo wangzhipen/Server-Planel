@@ -11,7 +11,7 @@ import (
 // reauthRequired lists the actions a browser session may only take within
 // auth.ReauthWindow of signing in or confirming its owner: new API and MCP
 // tokens, replacing the two-factor secret or its recovery codes, member
-// management, the security policy, panel backups (they hold every secret),
+// management, the security policy and single sign-on, panel backups (they hold every secret),
 // the account email and the system mail channel (where reset links go)
 // and deleting hosts.
 func reauthRequired(path, method string) bool {
@@ -28,6 +28,9 @@ func reauthRequired(path, method string) bool {
 		path == "/api/v8/account/mfa/recovery-codes" && method == http.MethodPost,
 		path == "/api/v8/mcp/tokens" && method == http.MethodPost,
 		path == "/api/v8/settings/security" && method == http.MethodPut,
+		// Single sign-on decides who gets in; its test signs a person in.
+		path == "/api/v8/settings/sso" && method == http.MethodPut,
+		path == "/api/v8/settings/sso/test" && method == http.MethodPost,
 		path == "/api/v8/settings/import" && method == http.MethodPost,
 		// A changed address or mail server would receive reset links.
 		path == "/api/v8/account/email" && method == http.MethodPost,
@@ -72,6 +75,7 @@ func (s *Server) withReauth(authorize v8server.PermissionChecker) v8server.Permi
 			// archives with secrets, or alter account MFA/passkeys/mail.
 			switch {
 			case request.URL.Path == "/api/v8/settings/security",
+				strings.HasPrefix(request.URL.Path, "/api/v8/settings/sso"),
 				request.URL.Path == "/api/v8/settings/mail",
 				request.URL.Path == "/api/v8/settings/panel-backups/download",
 				request.URL.Path == "/api/v8/settings/panel-backups/copies/enroll",

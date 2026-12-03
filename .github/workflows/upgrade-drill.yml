@@ -1,0 +1,95 @@
+name: Upgrade drill
+
+# The production upgrade, rehearsed on a clean machine before it reaches the
+# panel server: the last published release is installed the way a server is
+# installed (its own install.sh), given data, settings and a container, and
+# then upgraded to this commit the way Deploy upgrades the server (this
+# commit's release package and deploy/ci/remote-deploy.sh, with the
+# post-upgrade check on). After it: the version moved on, the same accounts
+# sign in, settings, data and configuration are all still there, the panel
+# host's Agent is back and answers, and the audit chains and the Agent's
+# command ledger carry on without a break. See scripts/e2e/panel_e2e.py.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Release tag to upgrade from (empty = the newest release)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-drill-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: The release to upgrade from
+        id: from
+        env:
+          FROM: ${{ inputs.from }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -n "$FROM" ]; then tag=$FROM; else
+            # The newest release with a package that is not this commit.
+            tag=$(gh api "repos/$GH_REPO/releases?per_page=20" --jq \
+              "[.[] | select(.draft == false and (.assets | map(.name) | any(endswith(\".tar.gz\"))) and .target_commitish != \"$HEAD_SHA\")] | sort_by(.created_at) | last | .tag_name // empty")
+          fi
+          [ -n "$tag" ] || { echo "::error::no release to upgrade from"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Upgrading from \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: This commit's release package (built as CI builds it for Deploy)
+        id: version
+        run: |
+          out=$(bash deploy/ci/release-version.sh)
+          echo "$out" >> "$GITHUB_OUTPUT"
+          version=$(echo "$out" | sed -n 's/^version=//p')
+          VERSION="$version" OUT="build/release-$version" PACKAGE="build/pkg/$version.tar.gz" bash deploy/build-release.sh
+          echo "to \`$version\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install the previous release
+        env:
+          TAG: ${{ steps.from.outputs.tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/old"
+          gh release download "$TAG" --pattern '*.tar.gz' --dir "$RUNNER_TEMP/dl"
+          tar -xzf "$RUNNER_TEMP"/dl/*.tar.gz -C "$RUNNER_TEMP/old"
+          dir=$(dirname "$(find "$RUNNER_TEMP/old" -maxdepth 3 -name install.sh -path '*/install.sh' ! -path '*/deploy/*' | head -n 1)")
+          [ -f "$dir/install.sh" ] || { echo "::error::$TAG has no install.sh"; exit 1; }
+          openssl rand -hex 12 | sed 's/^/ci1/' > "$RUNNER_TEMP/password"
+          cd "$dir"
+          sudo bash install.sh -y --admin-password-file "$RUNNER_TEMP/password"
+          curl -ksSf https://127.0.0.1:8443/health
+      - name: Data, settings and a container on the old release
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py seed --state "$RUNNER_TEMP/drill.json"
+      - name: Upgrade the way Deploy upgrades the server
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sudo bash deploy/ci/remote-deploy.sh "$VERSION" "$PWD/build/pkg/$VERSION.tar.gz"
+      - name: Nothing lost, the Agent back
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py after-upgrade --state "$RUNNER_TEMP/drill.json"
+      - name: What went wrong
+        if: failure()
+        run: |
+          sudo tail -n 120 /var/log/server-panel-install.log || true
+          sudo sh -c 'tail -n 150 /var/log/server-panel/upgrade-*.log' || true
+          sudo journalctl -u 'server-panel*' -n 200 --no-pager || true

@@ -2,9 +2,11 @@ package security
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -163,5 +165,223 @@ func TestAHostWhoseUpgradeCouldNotStartSaysWhy(t *testing.T) {
 	failure := rows[0].LastFailure
 	if !rows[0].Upgradable || failure == nil || !failure.Unchanged || !strings.Contains(failure.Error, "tunnel") {
 		t.Fatalf("row %+v failure %+v", rows[0], failure)
+	}
+}
+
+func TestAgentRolloutPlanIsCheckedAndSplitIntoWaves(t *testing.T) {
+	plan, err := ParseAgentRollout("")
+	if err != nil || plan.staged() || len(plan.waves(3)) != 3 {
+		t.Fatalf("plain plan=%+v err=%v", plan, err)
+	}
+	for _, bad := range []string{"x", `{"canary":-1}`, `{"batchSize":21}`, `{"soakSeconds":99999}`, `{"canary":1,"extra":1}`} {
+		if _, err := ParseAgentRollout(bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s accepted: %v", bad, err)
+		}
+	}
+	plan, err = ParseAgentRollout(`{"canary":1,"batchSize":2,"soakSeconds":30}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waves := plan.waves(6)
+	if len(waves) != 4 || len(waves[0]) != 1 || len(waves[1]) != 2 || len(waves[3]) != 1 || waves[3][0] != 5 {
+		t.Fatalf("waves=%v", waves)
+	}
+	if plan.waveLabel(0, 4) != "金丝雀" || plan.waveLabel(2, 4) != "第 3/4 批" {
+		t.Fatal("labels")
+	}
+	service, _ := newBatchService(t)
+	service.Hosts = func(context.Context) []HostRef { return []HostRef{{ID: "a", Name: "a", Mode: "agent", Enabled: true}} }
+	if _, err := service.StartBatch(context.Background(), hosts.User{ID: "u1", Role: "admin"}, "u1", "agent-upgrade", `{"batchSize":0.5}`, []string{"a"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad plan started: %v", err)
+	}
+}
+
+// fakeFleet upgrades hosts instantly: the host worker reports success and
+// the panel sees the new version on the next heartbeat, unless the host is
+// set to break.
+type fakeFleet struct {
+	mu       sync.Mutex
+	release  AgentRelease
+	agents   map[string]AgentInfo
+	jobs     map[string]string // job id -> host
+	order    []string          // hosts in the order their upgrades started
+	rollback map[string]bool   // the new version does not connect; the host restores
+	sicken   map[string]bool   // the new version connects, then goes offline
+	uploads  map[string]string
+}
+
+func newFakeFleet(service *Service, ids ...string) *fakeFleet {
+	fleet := &fakeFleet{release: AgentRelease{Version: "v1.2.0-new-r80", AgentSHA: strings.Repeat("c", 64)}, agents: map[string]AgentInfo{}, jobs: map[string]string{}, rollback: map[string]bool{}, sicken: map[string]bool{}, uploads: map[string]string{}}
+	refs := []HostRef{}
+	for _, id := range ids {
+		refs = append(refs, HostRef{ID: id, Name: id, Mode: "agent", OS: "linux", Enabled: true})
+		fleet.agents[id] = AgentInfo{AgentID: "agent-" + id, Version: "v1.1.0-old-r40", Status: "online", LastHeartbeat: time.Now()}
+	}
+	service.AgentRelease = func() AgentRelease { return fleet.release }
+	service.Hosts = func(context.Context) []HostRef { return refs }
+	service.Agent = func(_ context.Context, id string) (AgentInfo, error) {
+		fleet.mu.Lock()
+		defer fleet.mu.Unlock()
+		info, ok := fleet.agents[id]
+		if !ok {
+			return AgentInfo{}, errors.New("no agent")
+		}
+		return info, nil
+	}
+	service.Runner = func(_ context.Context, hostID, script string, _ time.Duration) (string, int, error) {
+		fleet.mu.Lock()
+		defer fleet.mu.Unlock()
+		if strings.Contains(script, "printf '%s' '") && strings.Contains(payloadNoT(script), "__RC__") {
+			if fleet.rollback[hostID] {
+				return "__RC__ 41\n__MSG__ 新版本启动后没有连上面板，已自动恢复旧版本\n", 0, nil
+			}
+			info := fleet.agents[hostID]
+			info.Version = fleet.release.Version
+			if fleet.sicken[hostID] {
+				info.Status = "offline"
+			}
+			fleet.agents[hostID] = info
+			return "__RC__ 0\n__MSG__ 已升级\n", 0, nil
+		}
+		switch {
+		case strings.HasSuffix(script, "&& echo __OK__"):
+			if strings.Contains(script, "cat > ") {
+				fleet.uploads[hostID] = ""
+			}
+			fleet.uploads[hostID] += script[strings.Index(script, "printf '%s' '")+len("printf '%s' '") : strings.Index(script, "' | $S sh")]
+			return "__OK__\n", 0, nil
+		case strings.Contains(script, "base64 -d ") && strings.Contains(script, ".part"):
+			decoded, _ := base64.StdEncoding.DecodeString(fleet.uploads[hostID])
+			return fwHelperSumOf(string(decoded)) + "\n", 0, nil
+		}
+		fleet.order = append(fleet.order, hostID)
+		return "__STARTED__\n", 0, nil
+	}
+	return fleet
+}
+
+func fastRollout(t *testing.T) {
+	t.Helper()
+	poll, check := agentUpgradePollEvery, rolloutCheckEvery
+	agentUpgradePollEvery, rolloutCheckEvery = 5*time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { agentUpgradePollEvery, rolloutCheckEvery = poll, check })
+}
+
+func stageStatuses(t *testing.T, tasks *taskcenter.Service, taskID string) []string {
+	t.Helper()
+	stages, err := tasks.Stages(context.Background(), "u1", "admin", taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, len(stages))
+	for _, stage := range stages {
+		out[stage.Sequence] = stage.Status
+	}
+	return out
+}
+
+func TestAgentRolloutUpgradesTheCanaryThenBatches(t *testing.T) {
+	fastRollout(t)
+	ctx := context.Background()
+	service, tasks := newBatchService(t)
+	fleet := newFakeFleet(service, "h1", "h2", "h3", "h4", "h5")
+	task, err := service.StartBatch(ctx, hosts.User{ID: "u1", Role: "admin"}, "u1", "agent-upgrade", `{"canary":1,"batchSize":2,"soakSeconds":0}`, []string{"h1", "h2", "h3", "h4", "h5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitTask(t, tasks, task.ID)
+	if done.Status != taskcenter.Success || !strings.Contains(done.Message, "成功 5") {
+		t.Fatalf("task=%+v", done)
+	}
+	if len(fleet.order) != 5 || fleet.order[0] != "h1" {
+		t.Fatalf("order=%v", fleet.order)
+	}
+	logs, _ := tasks.Logs(ctx, "u1", "admin", task.ID, 0, 100)
+	text := ""
+	for _, line := range logs {
+		text += line.Message + "\n"
+	}
+	if !strings.Contains(text, "金丝雀：h1") || !strings.Contains(text, "第 2/3 批：h2、h3") || !strings.Contains(text, "开始下一批") {
+		t.Fatalf("logs=%s", text)
+	}
+}
+
+func TestAgentRolloutStopsWhenTheCanaryRollsBack(t *testing.T) {
+	fastRollout(t)
+	ctx := context.Background()
+	service, tasks := newBatchService(t)
+	fleet := newFakeFleet(service, "h1", "h2", "h3")
+	fleet.rollback["h1"] = true
+	task, err := service.StartBatch(ctx, hosts.User{ID: "u1", Role: "admin"}, "u1", "agent-upgrade", `{"canary":1,"batchSize":2}`, []string{"h1", "h2", "h3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitTask(t, tasks, task.ID)
+	statuses := stageStatuses(t, tasks, task.ID)
+	if done.Status != taskcenter.Failed || strings.Join(statuses, ",") != "failed,cancelled,cancelled" || len(fleet.order) != 1 {
+		t.Fatalf("task=%+v stages=%v order=%v", done, statuses, fleet.order)
+	}
+	if !strings.Contains(done.Message, "金丝雀") || !strings.Contains(done.Message, "已自动恢复旧版本") {
+		t.Fatalf("message=%q", done.Message)
+	}
+	stages, _ := tasks.Stages(ctx, "u1", "admin", task.ID)
+	if !strings.Contains(stages[1].Message, "金丝雀有主机失败，已停止") {
+		t.Fatalf("stage=%+v", stages[1])
+	}
+}
+
+func TestAgentRolloutStopsWhenAnUpgradedHostTurnsUnhealthy(t *testing.T) {
+	fastRollout(t)
+	ctx := context.Background()
+	service, tasks := newBatchService(t)
+	fleet := newFakeFleet(service, "h1", "h2", "h3", "h4")
+	fleet.sicken["h3"] = true
+	task, err := service.StartBatch(ctx, hosts.User{ID: "u1", Role: "admin"}, "u1", "agent-upgrade", `{"canary":1,"batchSize":2,"soakSeconds":1}`, []string{"h1", "h2", "h3", "h4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitTask(t, tasks, task.ID)
+	statuses := stageStatuses(t, tasks, task.ID)
+	// h3 upgraded but went offline: h2 and h3 ran together, h4 never starts.
+	if done.Status != taskcenter.Failed || strings.Join(statuses, ",") != "success,success,failed,cancelled" {
+		t.Fatalf("task=%+v stages=%v", done, statuses)
+	}
+	if !strings.Contains(done.Message, "检查没有通过") || !strings.Contains(done.Message, "离线") {
+		t.Fatalf("message=%q", done.Message)
+	}
+	for _, host := range fleet.order {
+		if host == "h4" {
+			t.Fatal("h4 upgraded after a failed batch")
+		}
+	}
+}
+
+func TestAgentRolloutCancelDuringSoakKeepsTheRestUntouched(t *testing.T) {
+	fastRollout(t)
+	ctx := context.Background()
+	service, tasks := newBatchService(t)
+	fleet := newFakeFleet(service, "h1", "h2")
+	task, err := service.StartBatch(ctx, hosts.User{ID: "u1", Role: "admin"}, "u1", "agent-upgrade", `{"canary":1,"soakSeconds":600}`, []string{"h1", "h2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		fleet.mu.Lock()
+		started, upgraded := len(fleet.order), fleet.agents["h1"].Version == fleet.release.Version
+		fleet.mu.Unlock()
+		if started == 1 && upgraded {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if _, err := tasks.Cancel(ctx, "u1", "admin", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := waitTask(t, tasks, task.ID)
+	statuses := stageStatuses(t, tasks, task.ID)
+	if done.Status != taskcenter.Cancelled || statuses[1] != "cancelled" || len(fleet.order) != 1 {
+		t.Fatalf("task=%+v stages=%v order=%v", done, statuses, fleet.order)
 	}
 }
