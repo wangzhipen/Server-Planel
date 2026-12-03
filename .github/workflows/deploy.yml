@@ -229,6 +229,9 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DESKTOP_UPDATE_KEY_FILE: ${{ steps.keys.outputs.update_key }}
+          # The release key is the update key; with it build-release.sh signs
+          # the package's checksum lists that install.sh verifies.
+          RELEASE_SIGNING_KEY: ${{ steps.keys.outputs.update_key }}
           SERVER_PANEL_SIGN_PFX: ${{ steps.keys.outputs.pfx }}
           SERVER_PANEL_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
           SERVER_PANEL_UPDATE_SOURCE: ${{ vars.DESKTOP_UPDATE_SOURCE }}
