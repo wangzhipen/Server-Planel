@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentChanges } from "./agent-upgrade";
+import { agentChanges, defaultRollout, rolloutRequest } from "./agent-upgrade";
 
 const changelog = [
   { release: 349, date: "", items: [{ area: "agent", zh: "新", en: "new" }, { area: "panel", zh: "面板", en: "panel" }] },
@@ -14,5 +14,24 @@ describe("agent changes", () => {
   it("is empty when nothing is behind or versions are unreadable", () => {
     expect(agentChanges(changelog, ["v1.1.0-ccc-r349"], "v1.1.0-ccc-r349")).toEqual([]);
     expect(agentChanges(changelog, ["dev"], "v1.1.0-ccc-r349")).toEqual([]);
+  });
+});
+
+describe("staged upgrade request", () => {
+  it("sends one host without a plan", () => {
+    expect(rolloutRequest(["a"], defaultRollout(["a"]))).toEqual({ hostIds: ["a"] });
+  });
+  it("moves the canary to the front and sends the plan", () => {
+    const request = rolloutRequest(["a", "b", "c"], { canary: "c", batchSize: 2, soakSeconds: 60 });
+    expect(request.hostIds).toEqual(["c", "a", "b"]);
+    expect(JSON.parse(request.param || "")).toEqual({ canary: 1, batchSize: 2, soakSeconds: 60 });
+  });
+  it("keeps the order and sends no canary when none is chosen", () => {
+    const request = rolloutRequest(["a", "b"], { canary: "", batchSize: 1, soakSeconds: 0 });
+    expect(request.hostIds).toEqual(["a", "b"]);
+    expect(JSON.parse(request.param || "")).toEqual({ canary: 0, batchSize: 1, soakSeconds: 0 });
+  });
+  it("defaults to the first host as canary, batches of 3, 2 minutes", () => {
+    expect(defaultRollout(["x", "y"])).toEqual({ canary: "x", batchSize: 3, soakSeconds: 120 });
   });
 });
