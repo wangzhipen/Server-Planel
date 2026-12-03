@@ -1,5 +1,12 @@
 [
   {
+    "release": 476,
+    "date": "2026-12-03",
+    "items": [
+      {"area": "panel", "zh": "单点登录：可以用公司的 OIDC 身份提供方（Keycloak、Entra ID、Okta 等）或 LDAP / Active Directory 登录面板，按组自动分配角色，首次登录自动建账号；两步验证、IP 白名单、锁定和审计照常生效，本地管理员始终可以用面板密码登录。在 设置 → 安全 里配置", "en": "Single sign-on: sign in with your company's OIDC provider (Keycloak, Entra ID, Okta and others) or LDAP / Active Directory, with roles from groups and accounts made at first sign-in; two-factor, the address allowlist, lockout and audit still apply, and local administrators can always sign in with their panel password. Set it up in Settings → Security"}
+    ]
+  },
+  {
     "release": 475,
     "date": "2026-12-02",
     "items": [
