@@ -283,7 +283,7 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 			return ErrInvalid
 		}
 		return requireContainer(request)
-	case "inspect":
+	case "inspect", RecoveryInspectAction:
 		return requireContainer(request)
 	case "create":
 		if request.CommandProfile == ManagedCommandProfile {

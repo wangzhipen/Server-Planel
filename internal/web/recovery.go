@@ -435,7 +435,7 @@ func dockerRecoveryHook(svc *recovery.Service, docker *dockerv8service.Service) 
 			id := strings.TrimSpace(request.ContainerID)
 			capture.Kind, capture.Object = recovery.KindContainer, id
 			capture.Take = func(ctx context.Context) (recovery.Taken, error) {
-				response, err := docker.Action(ctx, actor, hostID, protocol.DockerRequest{Action: "inspect", ContainerID: id})
+				response, err := docker.Action(ctx, actor, hostID, protocol.DockerRequest{Action: dockerruntime.RecoveryInspectAction, ContainerID: id})
 				if err != nil {
 					return recovery.Taken{}, err
 				}

@@ -348,7 +348,7 @@ func isLinuxOS(value string) bool {
 
 func requiresContainer(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "logs", "inspect", "start", "stop", "restart", "remove":
+	case "logs", "inspect", RecoveryInspectAction, "start", "stop", "restart", "remove":
 		return true
 	default:
 		return false

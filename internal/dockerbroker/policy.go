@@ -49,7 +49,7 @@ func ValidateRequest(request protocol.DockerRequest) error {
 	}
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	switch action {
-	case "status", "containers", "images", "volumes", "networks", "network_inspect", "logs", "inspect", "events":
+	case "status", "containers", "images", "volumes", "networks", "network_inspect", "logs", "inspect", dockerpolicy.RecoveryInspectAction, "events":
 		return nil
 	case "create":
 		if request.CommandProfile == dockerpolicy.CustomCommandProfile {

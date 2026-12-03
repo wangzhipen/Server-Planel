@@ -165,7 +165,7 @@ func dockerArgs(request protocol.DockerRequest) []string {
 		return []string{"rmi", strings.TrimSpace(request.ImageID)}
 	case "logs":
 		return dockerservice.LogsArgs(id, request.Tail, request.EventsSince, request.EventsUntil)
-	case "inspect":
+	case "inspect", dockerservice.RecoveryInspectAction:
 		return []string{"inspect", "--format", "{{json .}}", id}
 	case "start", "stop", "restart":
 		return []string{action, id}
