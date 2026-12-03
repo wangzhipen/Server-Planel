@@ -115,7 +115,7 @@ func ValidateNetworks(items []string) error {
 var entranceShape = regexp.MustCompile(`^/[A-Za-z0-9_-]{6,64}$`)
 
 // reservedEntrances are paths the panel itself serves.
-var reservedEntrances = []string{"/api", "/agent", "/login", "/logout", "/static", "/app", "/desktop", "/health", "/ready", "/metrics", "/ws", "/status"}
+var reservedEntrances = []string{"/api", "/agent", "/login", "/logout", "/static", "/app", "/desktop", "/health", "/ready", "/metrics", "/ws", "/status", "/share", "/hooks"}
 
 // ValidateEntrance checks a secure entrance path; empty turns it off.
 func ValidateEntrance(path string) error {

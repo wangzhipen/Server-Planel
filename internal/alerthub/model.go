@@ -69,6 +69,8 @@ type Signal struct {
 	Repeat bool
 	// Link is filled by the hub: where the alert opens in the panel.
 	Link string
+	// EventID is filled by the hub: the event the signal was recorded as.
+	EventID string `json:"-"`
 	// Group is a correlation class (GroupHostDown): a new alert of a group
 	// waits a moment (Hub.GroupHold) for others of its group, and two or
 	// more that fire together become one incident.

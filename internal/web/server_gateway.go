@@ -33,10 +33,12 @@ import (
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/hostwatch"
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
+	"github.com/dapenginfo/server-panel-v4/internal/mongoadmin"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
@@ -588,6 +590,35 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	registerHostWatchRoutes(gateway.API(), watches)
 	registerSiteMoveRoutes(gateway.API(), s.newSiteMove(), s.services.Audit)
+	registerDatabaseImportRoutes(gateway.API(), s.services.HostExec, s.services.Credentials, s.services.Audit)
+	var mongo *mongoadmin.Service
+	if s.services.HostExec != nil {
+		mongo = &mongoadmin.Service{Run: s.services.HostExec.RunWithSecretEnv}
+	}
+	registerMongoRoutes(gateway.API(), mongo, s.services.Credentials, s.services.Audit)
+	dnsManage := &dnsManager{accounts: s.services.SiteSSL, audit: s.services.Audit, checked: map[string]time.Time{}}
+	if s.services.Settings != nil {
+		dnsManage.settings = s.services.Settings
+		if s.services.HostExec != nil {
+			dnsManage.exec = s.services.HostExec.RunRoot
+		}
+		if s.services.SiteSSL != nil {
+			go dnsManage.run(s.runtimeShutdown)
+		}
+	}
+	registerDNSRoutes(gateway.API(), dnsManage)
+	var runRoot func(context.Context, hosts.User, string, string, time.Duration) (hostexec.Result, error)
+	if s.services.HostExec != nil {
+		runRoot = s.services.HostExec.RunRoot
+	}
+	var shareStore shareSettings
+	if s.services.Settings != nil {
+		shareStore = s.services.Settings
+	}
+	registerFileShareRoutes(gateway.API(), shareStore, runRoot, s.services.Audit)
+	registerFileFetchRoutes(gateway.API(), runRoot, s.services.Audit)
+	registerDockerJobRoutes(gateway.API(), runRoot, s.services.Audit)
+	registerWireGuardRoutes(gateway.API(), runRoot, s.services.Audit)
 	staging := &v8api.SiteStageHandler{Audit: s.services.Audit}
 	if exec := s.services.HostExec; exec != nil && s.services.Hosts != nil {
 		staging.Hosts = s.services.Hosts

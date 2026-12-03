@@ -1272,6 +1272,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/hooks/k8s-build/", s.buildWebhook)
 	s.mux.HandleFunc("/hooks/ai/", s.aiTaskWebhook)
 	s.mux.HandleFunc("/hooks/alerts/", s.alertIngestWebhook)
+	// File share links: the token in the path is the key, with an optional
+	// access code; the file streams from its host.
+	s.mux.HandleFunc("/share/", s.fileShareDownload)
 	s.mux.HandleFunc("/ready", s.ready)
 	s.mux.HandleFunc("/migration-proof", s.migrationProof)
 	if s.services.Smoke != nil {

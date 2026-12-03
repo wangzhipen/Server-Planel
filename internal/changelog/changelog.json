@@ -1,5 +1,20 @@
 [
   {
+    "release": 476,
+    "date": "2026-12-02",
+    "items": [
+      {"area": "panel", "zh": "告警：服务、进程或容器停止，inode、交换分区、自定义脚本和日志关键字都能设告警规则；可以只针对一台主机", "en": "Alerts: rules for a stopped service, process or container, inodes, swap, a custom script and log keywords, and for a single host"},
+      {"area": "panel", "zh": "网站：PHP 版本、防盗链、缓存和 gzip、错误页、上传大小和带宽限制可在网站设置里改；整站可迁移到另一台主机", "en": "Sites: PHP version, hotlink protection, caching and gzip, error pages, upload size and bandwidth limit in the site settings; a whole site can move to another host"},
+      {"area": "panel", "zh": "数据库：建表和改表结构（加改删列、索引、改名）、导入 .sql/.sql.gz 文件（导入前自动备份）和 CSV；MongoDB 管理（库、集合、文档、用户和密码）", "en": "Databases: create and change tables (columns, indexes, renames), import .sql/.sql.gz files (with a backup first) and CSV; MongoDB management (databases, collections, documents, users and passwords)"},
+      {"area": "panel", "zh": "域名解析：在面板里管理阿里云、腾讯云和 Cloudflare 的解析记录；DDNS 按主机或面板的公网 IP 自动更新记录", "en": "DNS: manage Alibaba Cloud, Tencent Cloud and Cloudflare records in the panel; DDNS keeps a record on a host's or the panel's public IP"},
+      {"area": "panel", "zh": "文件：有时效的分享链接（可设访问码和下载次数，不用登录即可下载）；让主机直接从网址下载文件", "en": "Files: time-limited share links (optional access code and download limit, no sign-in needed to download); a host can download a URL itself"},
+      {"area": "panel", "zh": "容器：在普通主机上用 Dockerfile 构建镜像，镜像导出为文件和从文件导入，过程在主机上后台进行并可查看输出", "en": "Containers: build an image from a Dockerfile on any host, export an image to a file and import one, running on the host in the background with its output"},
+      {"area": "panel", "zh": "WireGuard：在网络页创建接口（可开启转发上网），添加客户端后扫码或下载配置即可连接，客户端私钥只显示一次", "en": "WireGuard: create an interface on the Network page (optionally with internet forwarding), add clients and scan or download their configuration; a client's private key is shown only once"},
+      {"area": "panel", "zh": "通知：短信和电话通知（阿里云、腾讯云）；Telegram 告警消息带“确认”按钮，在群里点一下即在面板里确认", "en": "Notifications: SMS and phone calls (Alibaba Cloud, Tencent Cloud); Telegram alerts carry an acknowledge button that acknowledges the alert in the panel"},
+      {"area": "panel", "zh": "安全：外部攻击面检查在自签名证书的网站上也检查敏感路径，单页应用不再被误报为泄露 .env；AI 的验收探针不再能访问面板本机服务和云元数据地址，404 不再算通过", "en": "Security: the external surface scan checks sensitive paths behind self-signed certificates and no longer reports single-page apps as exposing .env; the AI's verification probe can no longer reach the panel's own services or the cloud metadata address, and a 404 no longer passes"}
+    ]
+  },
+  {
     "release": 475,
     "date": "2026-12-02",
     "items": [

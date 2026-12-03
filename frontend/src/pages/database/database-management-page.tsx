@@ -3,7 +3,7 @@ import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import "@/i18n/pages/database-delete";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Database, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Database, KeyRound, Loader2, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { DatabaseOps } from "@/pages/database-ops";
 import { RedisManager } from "@/pages/redis-manager";
+import { MongoManager } from "@/pages/mongo-manager";
 import { DatabaseDataBrowser } from "@/pages/database-data-browser";
 import { DatabaseSQL } from "@/pages/database-sql";
 import { DatabaseReplication } from "@/pages/database/replication";
@@ -33,6 +34,7 @@ import { DatabaseCreateWizard, type DatabaseDraft } from "@/pages/database-creat
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { DatabaseImportDialog } from "@/pages/database-tools";
 import { credentialKey, databaseErrorMessage, type Engine, EngineCard, engineDefaults, inputClass, parseDatabaseEngines, type Pending, readSaved, requireSuccess, rows, systemDatabases } from "@/pages/database/parts";
 
 export function DatabaseManagementPage({
@@ -121,6 +123,7 @@ export function DatabaseManagementPage({
   const [tab, setTab] = useState<"databases" | "users" | "ops" | "sql" | "replication" | "pitr">("databases");
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
+  const [importing, setImporting] = useState("");
   const [creatingDatabase, setCreatingDatabase] = useState(false);
   const [userDraft, setUserDraft] = useState({ name: "", password: "", database: "", permission: "ALL PRIVILEGES" });
   const [grantDraft, setGrantDraft] = useState({ database: "", permission: "ALL PRIVILEGES" });
@@ -417,14 +420,16 @@ export function DatabaseManagementPage({
                         { key: "size", header: label.size, width: 110, align: "right" as const, value: (name: string) => schemaStats.get(name)?.bytes, cell: (name: string) => { const stats = schemaStats.get(name); return <span className="tabular-nums">{systemDatabases.has(name) ? "—" : stats ? formatBytes(stats.bytes) : schemaLoading ? "…" : "0 B"}</span>; } },
                         { key: "collation", header: label.collation, width: 170, value: (name: string) => schemaStats.get(name)?.collation || "", cell: (name: string) => <span className="font-mono text-xs text-muted-foreground">{schemaStats.get(name)?.collation || "—"}</span> },
                       ] : []),
-                      { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 220, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex justify-end gap-1">
+                      { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 280, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex justify-end gap-1">
                                   {browsable && <Button size="sm" variant="ghost" onClick={() => setDataDatabase(name)}>{label.browse}</Button>}
                                   {!system && <Button size="sm" variant="ghost" onClick={() => setTab("sql")}>SQL</Button>}
+                                  {!system && isAdmin && <Button size="sm" variant="ghost" onClick={() => setImporting(name)}><Upload className="h-3.5 w-3.5" />{t("dbTools.importMenu")}</Button>}
                                   {engine === "mysql" && !system && !rowsSupported && <span className="self-center text-xs text-muted-foreground" title={tx("升级此主机的 Agent 后可浏览和编辑表数据", "Upgrade this host's Agent to browse and edit table data")}>{tx("需升级 Agent", "Upgrade Agent")}</span>}
                                   {!system && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{label.drop}</Button>}
                                 </div>; } },
                     ]}
                   />
+                  {importing && <DatabaseImportDialog target={{ hostId, engine, port, credentialId, database: importing }} onClose={() => { setImporting(""); void databases.reload(); }} />}
                   {detailDatabase && (() => {
                     const name = detailDatabase;
                     const system = systemDatabases.has(name);
@@ -487,6 +492,7 @@ export function DatabaseManagementPage({
       </Card>
 
       {hostId && ready && !/windows/i.test(String((host as { os?: string } | undefined)?.os || "")) && <RedisManager hostId={hostId} />}
+      {hostId && ready && !/windows/i.test(String((host as { os?: string } | undefined)?.os || "")) && <MongoManager hostId={hostId} />}
 
       <Dialog open={creatingDatabase} onOpenChange={(open) => !open && !acting && setCreatingDatabase(false)}>
         <DialogContent className="max-w-xl">

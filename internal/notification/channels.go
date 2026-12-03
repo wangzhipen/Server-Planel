@@ -68,6 +68,19 @@ type Channel struct {
 	To           []string `json:"to,omitempty"`
 	// ChatID is the Telegram chat (user, group or @channel) to post to.
 	ChatID string `json:"chatId,omitempty"`
+	// AckButton adds an "acknowledge" button to Telegram alerts; a press
+	// in the chat acknowledges the alert in the panel.
+	AckButton bool `json:"ackButton,omitempty"`
+	// SMS and voice channels (cloudmsg.go): Provider is aliyun or tencent,
+	// Secret holds the AccessKey secret.
+	Provider     string   `json:"provider,omitempty"`
+	AccessKeyID  string   `json:"accessKeyId,omitempty"`
+	SignName     string   `json:"signName,omitempty"`
+	TemplateID   string   `json:"templateId,omitempty"`
+	AppID        string   `json:"appId,omitempty"`
+	Region       string   `json:"region,omitempty"`
+	CallerNumber string   `json:"callerNumber,omitempty"`
+	Phones       []string `json:"phones,omitempty"`
 	// MinLevel keeps lower messages off this channel: "warning" or
 	// "critical" (empty: everything it subscribes to). Recoveries always
 	// pass, so a problem it heard of is also heard resolved.
@@ -111,6 +124,9 @@ type Message struct {
 	// and button.
 	Source string
 	Link   string
+	// EventID is the alert centre event, for channels that can
+	// acknowledge it (Telegram's button).
+	EventID string
 	// Channels sends to these channels only (enabled ones, whatever their
 	// subscriptions); empty means every channel subscribed to Kind.
 	Channels []string
@@ -250,7 +266,7 @@ func (c *Channels) Replace(ctx context.Context, incoming []Channel) ([]PublicCha
 		}
 		// A channel sent somewhere else is untested again: its old outcome
 		// says nothing about the new address.
-		moved := !known || item.Type != old.Type || item.ChatID != old.ChatID || item.SMTPHost != old.SMTPHost || item.SMTPPort != old.SMTPPort || item.SMTPUser != old.SMTPUser || item.SMTPSecurity != old.SMTPSecurity || item.From != old.From || strings.Join(item.To, ",") != strings.Join(old.To, ",")
+		moved := !known || item.Type != old.Type || item.ChatID != old.ChatID || item.SMTPHost != old.SMTPHost || item.SMTPPort != old.SMTPPort || item.SMTPUser != old.SMTPUser || item.SMTPSecurity != old.SMTPSecurity || item.From != old.From || strings.Join(item.To, ",") != strings.Join(old.To, ",") || item.Provider != old.Provider || item.AccessKeyID != old.AccessKeyID || strings.Join(item.Phones, ",") != strings.Join(old.Phones, ",")
 		for _, field := range []struct {
 			value *string
 			old   string
@@ -349,6 +365,16 @@ func (c *Channels) validate(item Channel) error {
 			return fmt.Errorf("%w: %s needs a server URL and an application token", ErrInvalid, item.Name)
 		}
 		return validateChannelURL("webhook", plain)
+	case "sms", "voice":
+		if c.open(item.Secret) == "" {
+			return fmt.Errorf("%w: %s needs an AccessKey secret", ErrInvalid, item.Name)
+		}
+		if plain := c.open(item.URL); plain != "" {
+			if err := validateChannelURL("webhook", plain); err != nil {
+				return err
+			}
+		}
+		return validatePhoneChannel(item)
 	case "email":
 		if strings.TrimSpace(item.SMTPHost) == "" || item.SMTPPort <= 0 || item.SMTPPort > 65535 {
 			return fmt.Errorf("%w: %s needs an SMTP host and port", ErrInvalid, item.Name)
@@ -577,8 +603,13 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 			"event_action": action,
 			"dedup_key":    truncate(message.Source+":"+message.Title, 200),
 			"payload": map[string]any{
-				"summary":  truncate(message.Title, 1024),
-				"source":   func() string { if message.Source != "" { return message.Source }; return "server-panel" }(),
+				"summary": truncate(message.Title, 1024),
+				"source": func() string {
+					if message.Source != "" {
+						return message.Source
+					}
+					return "server-panel"
+				}(),
 				"severity": severity,
 				"custom_details": map[string]any{
 					"text": message.Text,
@@ -593,7 +624,11 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 		if base == "" {
 			base = "https://api.telegram.org"
 		}
-		return c.post(ctx, base+"/bot"+c.open(item.Secret)+"/sendMessage", map[string]any{"chat_id": strings.TrimSpace(item.ChatID), "text": truncate(title+"\n"+message.Text, 4000), "disable_web_page_preview": true}, nil, func(reply map[string]any) error {
+		body := map[string]any{"chat_id": strings.TrimSpace(item.ChatID), "text": truncate(title+"\n"+message.Text, 4000), "disable_web_page_preview": true}
+		if item.AckButton && message.EventID != "" && message.Level != "resolved" && message.Level != "success" {
+			body["reply_markup"] = ackKeyboard("✅ 确认 / Acknowledge", "ack:"+message.EventID)
+		}
+		return c.post(ctx, base+"/bot"+c.open(item.Secret)+"/sendMessage", body, nil, func(reply map[string]any) error {
 			if ok, _ := reply["ok"].(bool); !ok {
 				detail, _ := reply["description"].(string)
 				return fmt.Errorf("receiver rejected the message: %s", truncate(detail, 120))
@@ -629,6 +664,8 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 			headers["Authorization"] = "Bearer " + token
 		}
 		return c.post(ctx, base, map[string]any{"topic": topic, "title": title, "message": truncate(message.Text, 4000), "priority": priority, "tags": []string{"server-panel"}}, headers, nil)
+	case "sms", "voice":
+		return c.sendPhone(ctx, item, message)
 	case "email":
 		return c.sendMail(ctx, item, title, message)
 	case "serverchan":

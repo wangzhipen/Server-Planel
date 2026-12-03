@@ -1,5 +1,9 @@
 // Images, image maintenance, volumes, networks, events and Compose.
-import { Loader2, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { Download, Hammer, Loader2, RefreshCw, Upload } from "lucide-react";
+import { useI18n } from "@/i18n";
+import { useSession } from "@/pages/k8s/k8s-data";
+import { DockerJobDialog, type DockerJobKind } from "@/pages/docker/docker-jobs";
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/data-table";
 import { ContainerFilesDialog, ContainerLimitsDialog, ContainerNetworkDialog, DockerCleanupDialog, DockerEventsCard, DockerVolumesCard } from "@/pages/docker-tools";
@@ -14,8 +18,15 @@ import { Select } from "@/components/ui/select";
 
 export function DockerResources({ fm }: { fm: DockerController }) {
   const { acting, activeHostId, canMutateAny, checkImageUpdates, checkingUpdates, cleanupOpen, composeFile, confirm, dockerTools, effectiveHostReady, filesContainer, host, imageWatch, limitsContainer, networkContainer, networkItems, networks, runDockerAction, selectedImage, setCleanupOpen, setComposeFile, setFilesContainer, setLimitsContainer, setNetworkContainer, setPendingAction, setSelectedImage, snapshot, t, updateFor, volumes } = fm;
+  const { t: tm } = useI18n();
+  const session = useSession();
+  const isAdmin = (session.data as { user?: { role?: string } } | undefined)?.user?.role === "admin";
+  const [job, setJob] = useState<DockerJobKind | null>(null);
+  const jobs = Boolean(isAdmin && dockerTools && activeHostId && effectiveHostReady && host?.running);
+  const chosen = snapshot.data?.images.find((image) => image.imageId === selectedImage);
   return (
     <>
+      {job && activeHostId ? <DockerJobDialog hostId={activeHostId} job={job} onClose={() => setJob(null)} onDone={() => snapshot.reload()} /> : null}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -23,9 +34,15 @@ export function DockerResources({ fm }: { fm: DockerController }) {
               <CardTitle>{t("docker.images")}</CardTitle>
               <CardDescription>{t("docker.imageDescription")}</CardDescription>
             </div>
-            <Button size="sm" variant="outline" disabled={!activeHostId || !effectiveHostReady || checkingUpdates} onClick={() => void checkImageUpdates()}>
-              {checkingUpdates ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{localize("检查更新", "Check for updates")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {jobs ? <>
+                <Button size="sm" variant="outline" onClick={() => setJob({ kind: "build" })}><Hammer className="h-4 w-4" />{tm("dockerJobs.build")}</Button>
+                <Button size="sm" variant="outline" onClick={() => setJob({ kind: "load" })}><Upload className="h-4 w-4" />{tm("dockerJobs.load")}</Button>
+              </> : null}
+              <Button size="sm" variant="outline" disabled={!activeHostId || !effectiveHostReady || checkingUpdates} onClick={() => void checkImageUpdates()}>
+                {checkingUpdates ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{localize("检查更新", "Check for updates")}
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -81,6 +98,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
           >
             {t("docker.deleteImage")}
           </Button>
+          {jobs ? <Button variant="outline" disabled={!chosen} onClick={() => chosen && setJob({ kind: "save", image: chosen.tag && chosen.tag !== "<none>" ? `${chosen.repository}:${chosen.tag}` : chosen.imageId })}><Download className="h-4 w-4" />{tm("dockerJobs.save")}</Button> : null}
         </CardContent>
       </Card>
       {dockerTools && activeHostId ? <DockerVolumesCard hostId={activeHostId} ready={effectiveHostReady && Boolean(host?.running)} confirm={confirm} /> : <Card>

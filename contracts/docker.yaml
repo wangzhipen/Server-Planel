@@ -1,6 +1,12 @@
 version: v8
 name: docker
 routes:
+  - name: docker.jobs
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/jobs
+    request: V8DockerJobInput
+    response: V8DockerJobResult
+    permission: admin
   - name: docker.snapshot
     method: GET
     path: /api/v8/hosts/{hostId}/docker
@@ -94,6 +100,25 @@ routes:
     response: V8DockerCopyOutResult
     permission: host-access
 schema:
+  V8DockerJobInput:
+    fields:
+      action: string
+      id: string?
+      context: string?
+      dockerfile: string?
+      tag: string?
+      noCache: boolean?
+      pull: boolean?
+      image: string?
+      directory: string?
+      name: string?
+      file: string?
+  V8DockerJobResult:
+    fields:
+      success: boolean
+      id: string?
+      target: string?
+      status: object?
   V8DockerHost:
     fields:
       id: string

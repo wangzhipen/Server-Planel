@@ -13,6 +13,18 @@ routes:
     request: V8SiteStageAction
     response: V8SiteStageStatus
     permission: admin
+  - name: dns.records
+    method: POST
+    path: /api/v8/dns/records
+    request: V8DNSRecordsInput
+    response: V8DNSRecordsResult
+    permission: admin
+  - name: dns.ddns
+    method: POST
+    path: /api/v8/dns/ddns
+    request: V8DDNSInput
+    response: V8DDNSResult
+    permission: admin
   - name: siteMove
     method: POST
     path: /api/v8/site-move
@@ -129,6 +141,28 @@ schema:
       paths: object[]?
       tuning: object?
       php: string?
+  V8DNSRecordsInput:
+    fields:
+      action: string
+      account: string
+      zone: string?
+      id: string?
+      record: object?
+  V8DNSRecordsResult:
+    fields:
+      success: boolean
+      zones: string[]?
+      records: object[]?
+      id: string?
+  V8DDNSInput:
+    fields:
+      action: string
+      id: string?
+      entry: object?
+  V8DDNSResult:
+    fields:
+      success: boolean
+      entries: object[]
   V8SiteMoveInput:
     fields:
       action: string

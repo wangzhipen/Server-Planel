@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { virtualWindow } from "@/lib/data-table";
 // The listing of a folder, beside the local pane when it is open.
 import { MAX_TEXT_BYTES } from "@/lib/file-experience";
-import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle, MoreHorizontal } from "lucide-react";
+import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle, MoreHorizontal, Link2 } from "lucide-react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { openContextMenu } from "@/lib/context-menu";
 import { handFilesToAgent } from "@/pages/file-manager/hand-off";
@@ -24,6 +24,9 @@ import { emptyListState, stringValue } from "@/pages/file-manager/shared";
 import type { FileManagerController } from "@/pages/file-manager-page";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { FetchDialog, ShareDialog, SharesDialog } from "@/pages/file-manager/share-fetch";
+import { useSession } from "@/pages/k8s/k8s-data";
+import "@/i18n/pages/file-share";
 
 /** Folders longer than this draw only the rows in view. */
 export const FILE_WINDOW_THRESHOLD = 300;
@@ -32,6 +35,11 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
   const { allSelected, askLeave, beginArchive, beginExtract, beginRename, busy, classify, clipboard, createDirectory, createFile, dirSizes, download, downloadToLocal, dropEnabled, editOnComputer, entries, favourites, fileCapabilities, fileUnavailable, goToPath, host, linuxTools, listing, loadPath, localOpen, measureFolders, openFile, parent, paste, path, pathDraft, pickClipboard, removeSelected, roots, runSearch, search, searchDraft, selected, setBulkPermissions, setClipboard, setFavourites, setGrepOpen, setPathDraft, setPendingDelete, setPermissionEntry, setPermissionError, setPermissionMode, setSearch, setSearchDraft, setSelected, setSendPaths, setTrashOpen, socket, t, toggleLocal, upload, uploadInputRef, uploadLocal, visibleEntries } = fm;
   // A folder with thousands of entries draws only the rows in view.
   const scroller = useRef<HTMLDivElement>(null);
+  const session = useSession();
+  const isAdmin = (session.data as { user?: { role?: string } } | undefined)?.user?.role === "admin";
+  const [shareEntry, setShareEntry] = useState<{ path: string; name: string } | null>(null);
+  const [sharesOpen, setSharesOpen] = useState(false);
+  const [fetchOpen, setFetchOpen] = useState(false);
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
   const [rowHeight, setRowHeight] = useState(44);
   const windowed = visibleEntries.length > FILE_WINDOW_THRESHOLD;
@@ -160,6 +168,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                 ...(fileCapabilities.dirSize === true ? [{ label: localize("计算文件夹大小", "Folder sizes"), icon: <HardDrive className="h-4 w-4" />, onSelect: () => void measureFolders(visibleEntries), disabled: !socket || busy || listing || !visibleEntries.some((entry) => entry.directory) }] : []),
                 ...(linuxTools ? [{ label: localize("权限/所有者", "Mode/owner"), icon: <KeyRound className="h-4 w-4" />, onSelect: () => setBulkPermissions([...selected]), disabled: !selected.length || busy }] : []),
                 ...((host.hosts.data?.hosts.length || 0) > 1 ? [{ label: localize("发送到其他主机", "Send to host"), icon: <Send className="h-4 w-4" />, onSelect: () => setSendPaths(visibleEntries.filter((entry) => entry.path && !entry.directory && selected.includes(entry.path)).map((entry) => entry.path as string)), disabled: busy || !visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path)), hint: busy || visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path)) ? undefined : t("inspectionFixes.selectFilesFirst") }] : []),
+                ...(linuxTools && isAdmin ? [{ label: t("fileShare.fetchMenu"), icon: <Download className="h-4 w-4" />, onSelect: () => setFetchOpen(true), disabled: !path }, { label: t("fileShare.manage"), icon: <Link2 className="h-4 w-4" />, onSelect: () => setSharesOpen(true) }] : []),
                 ...(linuxTools ? [{ label: localize("搜索内容", "Search contents"), icon: <TextSearch className="h-4 w-4" />, onSelect: () => setGrepOpen(true), disabled: !socket }] : []),
                 ...(host.hostId && isLinuxHost(host.host?.os) ? [{ label: localize("回收站", "Recycle bin"), icon: <Recycle className="h-4 w-4" />, onSelect: () => setTrashOpen(true) }] : []),
               ]}
@@ -229,6 +238,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                             ? { label: localize("打开", "Open"), icon: <FolderOpen className="h-4 w-4" />, disabled: !idle, onSelect: () => loadPath(entry.path || "") }
                             : { label: t("core.edit"), icon: <Pencil className="h-4 w-4" />, disabled: !idle, onSelect: () => void openFile(entry) },
                           !entry.directory ? { label: t("core.download"), icon: <Download className="h-4 w-4" />, disabled: !idle, onSelect: () => download(entry) } : null,
+                          !entry.directory && linuxTools && isAdmin && entry.path ? { label: t("fileShare.menu"), icon: <Link2 className="h-4 w-4" />, onSelect: () => setShareEntry({ path: entry.path || "", name: entry.name || "" }) } : null,
                           isDesktop() && !entry.directory && (entry.size === undefined || entry.size <= MAX_TEXT_BYTES) ? { label: localize("用本机程序打开", "Open on this computer"), icon: <MonitorUp className="h-4 w-4" />, disabled: !idle, onSelect: () => void editOnComputer(entry, false) } : null,
                           "separator",
                           { label: t("core.rename"), disabled: !idle || !canMove, onSelect: () => beginRename(entry) },
@@ -347,6 +357,9 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
         </CardContent>
       </Card>
       </div>
+      {shareEntry && host.hostId && <ShareDialog hostId={host.hostId} path={shareEntry.path} name={shareEntry.name} onClose={() => setShareEntry(null)} />}
+      {sharesOpen && <SharesDialog hostName={(id) => host.hosts.data?.hosts.find((item) => item.id === id)?.name || id} onClose={() => setSharesOpen(false)} />}
+      {fetchOpen && host.hostId && path && <FetchDialog hostId={host.hostId} directory={path} onClose={() => setFetchOpen(false)} onDone={() => void loadPath(path)} />}
     </>
   );
 }

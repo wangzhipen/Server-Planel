@@ -45,7 +45,7 @@ func newAlertHub(services Services) *alerthub.Hub {
 	hub := &alerthub.Hub{Store: store, PolicyStore: policyStore}
 	if channels := services.NotifyChannels; channels != nil {
 		hub.Send = func(message alerthub.Message) int {
-			return channels.Notify(notification.Message{Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, Channels: message.Channels, Done: message.Done, Source: message.Source, Link: message.Link})
+			return channels.Notify(notification.Message{Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, Channels: message.Channels, Done: message.Done, Source: message.Source, Link: message.Link, EventID: message.EventID})
 		}
 	}
 	if automation := services.AIAutomation; automation != nil {
@@ -77,6 +77,13 @@ func newAlertHub(services Services) *alerthub.Hub {
 	}
 	if services.Database != nil {
 		hub.Start(context.Background())
+		if channels := services.NotifyChannels; channels != nil {
+			// Telegram "acknowledge" buttons (channels with AckButton).
+			go channels.RunTelegramAck(nil, func(ctx context.Context, eventID, user string) error {
+				_, err := hub.Acknowledge(ctx, eventID, user)
+				return err
+			})
+		}
 		go reconcileAlertHub(hub, services.Alerts, services.K8s, services.Security, services.Probe, knownHosts(services.Hosts))
 		go reportRolledBackUpgrade(context.Background(), hub, os.Getenv("PANEL_DATA_DIR"))
 		go watchPanelBackups(hub, panelBackupStore())

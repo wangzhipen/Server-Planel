@@ -283,6 +283,24 @@ routes:
     path: /api/v8/desktop/recording-status
     response: V8TerminalRecordingResult
     permission: authenticated
+  - name: files.shares
+    method: POST
+    path: /api/v8/file-shares
+    request: V8FileSharesInput
+    response: V8FileSharesResult
+    permission: admin
+  - name: wireguard
+    method: POST
+    path: /api/v8/hosts/{hostId}/wireguard
+    request: V8WireGuardInput
+    response: V8WireGuardResult
+    permission: admin
+  - name: files.fetch
+    method: POST
+    path: /api/v8/hosts/{hostId}/files/fetch
+    request: V8FileFetchInput
+    response: V8FileFetchResult
+    permission: admin
   - name: files.trash
     method: GET
     path: /api/v8/hosts/{hostId}/file-trash
@@ -469,6 +487,46 @@ routes:
     response: V8GuardSettings
     permission: authenticated
 schema:
+  V8FileSharesInput:
+    fields:
+      action: string
+      hostId: string?
+      path: string?
+      hours: integer?
+      maxDownloads: integer?
+      code: string?
+      token: string?
+  V8FileSharesResult:
+    fields:
+      success: boolean
+      share: object?
+      shares: object[]?
+  V8WireGuardInput:
+    fields:
+      action: string
+      interface: string?
+      create: object?
+      peer: object?
+      publicKey: string?
+  V8WireGuardResult:
+    fields:
+      success: boolean
+      status: object?
+      warnings: string[]?
+      config: string?
+  V8FileFetchInput:
+    fields:
+      action: string
+      url: string?
+      directory: string?
+      name: string?
+      id: string?
+  V8FileFetchResult:
+    fields:
+      success: boolean
+      id: string?
+      name: string?
+      status: object?
   V8GuardSettings:
     fields:
       success: boolean

@@ -12,6 +12,8 @@ import { DnsView, InterfacesView, RawOutput, RoutesView } from "@/pages/network-
 import { DnsCompare, FirewallHits, NetworkTrends, SpeedTest } from "@/pages/network-depth";
 import { Output, type ReadyProps, Shell } from "@/pages/operations/shared";
 import { NetworkPorts } from "@/pages/operations/ports-page";
+import { useSession } from "@/pages/k8s/k8s-data";
+import { WireGuardCard } from "@/pages/wireguard-card";
 
 const interfaceKindLabels: Record<string, [string, string]> = {
   physical: ["物理网卡", "Ethernet"],
@@ -73,6 +75,8 @@ function NetworkOutputPage({
   actions: string[];
 }) {
   const { t, tx } = useI18n();
+  const session = useSession();
+  const isAdmin = (session.data as { user?: { role?: string } } | undefined)?.user?.role === "admin";
   return (
     <Shell
       area={area}
@@ -146,6 +150,7 @@ function NetworkOutputPage({
               <FirewallHits hostId={state.hostId} />
               <DnsCompare hostId={state.hostId} />
               <SpeedTest hostId={state.hostId} />
+              {isAdmin && <WireGuardCard hostId={state.hostId} hostAddress={state.host?.address} />}
             </>}
           </> : null}
           </>

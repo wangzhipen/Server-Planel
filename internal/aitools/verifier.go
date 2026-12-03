@@ -2,15 +2,40 @@ package aitools
 
 import (
 	"context"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
+
+// verifyLoopbackForTests lets tests probe their local servers.
+var verifyLoopbackForTests = false
+
+// verifyDialer reaches LAN hosts (the hosts the panel manages) but never the
+// panel's own loopback services or a cloud metadata address: the AI runs
+// this probe without asking, so it must not become a port scanner of the
+// panel server.
+func verifyDialer(timeout time.Duration) *net.Dialer {
+	guard := netguard.Control(true)
+	if verifyLoopbackForTests {
+		return &net.Dialer{Timeout: timeout}
+	}
+	return &net.Dialer{Timeout: timeout, Control: func(network, address string, raw syscall.RawConn) error {
+		host, _, _ := net.SplitHostPort(address)
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return netguard.ErrBlocked
+		}
+		return guard(network, address, raw)
+	}}
+}
 
 // Post-action verification & durable workflow tools (Stage 1):
 // - panel_workflow_manage: persists multi-step execution state & contracts in DB
@@ -151,10 +176,18 @@ func (d *Deps) runVerifyAction(ctx context.Context, call ai.LocalCall) (any, err
 		if err != nil {
 			return nil, err
 		}
-		client := &http.Client{Timeout: 8 * time.Second}
+		client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: verifyDialer(5 * time.Second).DialContext, TLSHandshakeTimeout: 5 * time.Second}}
 		resp, err := client.Do(req)
 		res.LatencyMs = time.Since(started).Milliseconds()
-		if err != nil {
+		var unknownAuthority x509.UnknownAuthorityError
+		var invalidCertificate x509.CertificateInvalidError
+		var wrongHost x509.HostnameError
+		if err != nil && (errors.As(err, &unknownAuthority) || errors.As(err, &invalidCertificate) || errors.As(err, &wrongHost)) {
+			// The site answers; its certificate is the problem (not issued
+			// yet, self-signed, expired): fixing it is not a rollback.
+			res.Summary = "HTTPS 证书不受信任：" + err.Error()
+			res.RetryRecommended = true
+		} else if err != nil {
 			res.Passed = false
 			res.Summary = "HTTP 探针连接失败：" + err.Error()
 			res.RetryRecommended = true
@@ -162,11 +195,13 @@ func (d *Deps) runVerifyAction(ctx context.Context, call ai.LocalCall) (any, err
 		} else {
 			_ = resp.Body.Close()
 			res.StatusCode = resp.StatusCode
-			res.Passed = resp.StatusCode >= 200 && resp.StatusCode < 500
+			// A protected page (401/403) is up; 404 and other errors are
+			// not what a change should leave behind.
+			res.Passed = resp.StatusCode < 400 || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
 			if res.Passed {
 				res.Summary = fmt.Sprintf("HTTP %d 正常响应（%dms）", resp.StatusCode, res.LatencyMs)
 			} else {
-				res.Summary = fmt.Sprintf("HTTP %d 服务端异常（%dms）", resp.StatusCode, res.LatencyMs)
+				res.Summary = fmt.Sprintf("HTTP %d 异常响应（%dms）", resp.StatusCode, res.LatencyMs)
 				res.RetryRecommended = true
 				res.RollbackRecommended = true
 			}
@@ -176,7 +211,7 @@ func (d *Deps) runVerifyAction(ctx context.Context, call ai.LocalCall) (any, err
 		if err != nil || host == "" || port == "" {
 			return nil, fmt.Errorf("invalid tcp verification target %q (expected host:port)", target)
 		}
-		dialer := net.Dialer{Timeout: 5 * time.Second}
+		dialer := verifyDialer(5 * time.Second)
 		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
 		res.LatencyMs = time.Since(started).Milliseconds()
 		if err != nil {

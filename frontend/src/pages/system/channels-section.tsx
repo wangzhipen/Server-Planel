@@ -17,10 +17,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { field, text } from "@/pages/system/shared";
 import { Field } from "@/components/ui/field";
 import { SystemMailCard } from "@/pages/system/system-mail-card";
+import { PhoneChannelFields, TelegramAckField, phoneChannelTypes, usePhoneTypeLabels, type PhoneChannel } from "@/pages/system/phone-channel-fields";
 
 /* ---------------- Notification channels ---------------- */
 
-export interface Channel {
+export interface Channel extends PhoneChannel {
   id: string; type: string; name: string; enabled: boolean; events: string[];
   url?: string; secret?: string; chatId?: string; minLevel?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
   quietFrom?: string; quietTo?: string; quietZone?: string; template?: string;
@@ -59,11 +60,12 @@ export function secretField(type: string): { zh: string; en: string; placeholder
 
 export function ChannelsSection() {
   const { tx } = useI18n();
+  const phoneLabels = usePhoneTypeLabels();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [busy, setBusy] = useState("");
-  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), slack: "Slack", discord: "Discord", teams: "Microsoft Teams", pagerduty: "PagerDuty", telegram: "Telegram", bark: "Bark (iOS)", ntfy: "ntfy", serverchan: tx("Server 酱（微信）", "ServerChan (WeChat)"), gotify: "Gotify", email: tx("邮件 (SMTP)", "Email (SMTP)"), webhook: tx("通用 Webhook", "Generic webhook") };
+  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), slack: "Slack", discord: "Discord", teams: "Microsoft Teams", pagerduty: "PagerDuty", telegram: "Telegram", bark: "Bark (iOS)", ntfy: "ntfy", serverchan: tx("Server 酱（微信）", "ServerChan (WeChat)"), gotify: "Gotify", email: tx("邮件 (SMTP)", "Email (SMTP)"), ...phoneLabels, webhook: tx("通用 Webhook", "Generic webhook") };
   const eventLabel: Record<string, string> = { "task.failed": tx("任务失败", "Task failed"), "task.success": tx("任务完成", "Task succeeded"), "alert.firing": tx("告警触发", "Alert firing"), "alert.resolved": tx("告警恢复", "Alert resolved"), security: tx("安全事件（账号锁定）", "Security (account lock)"), probe: tx("拨测告警与恢复", "Probe alerts and recoveries"), ai: tx("AI 故障分析与巡检报告", "AI analyses and inspection reports") };
   const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", slack: "https://hooks.slack.com/services/T000/B000/XXXX", discord: "https://discord.com/api/webhooks/…", teams: "https://outlook.office.com/webhook/…", pagerduty: "https://events.pagerduty.com/v2/enqueue", telegram: "https://api.telegram.org", bark: "https://api.day.app/<device key>", ntfy: "https://ntfy.sh/<topic>", serverchan: "https://sctapi.ftqq.com", gotify: "https://gotify.example.com", webhook: "https://example.com/hooks/panel" };
   const reload = () => channelApi.list().then((r) => setChannels(r.channels || [])).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
@@ -121,7 +123,7 @@ export function ChannelsSection() {
             </div>
           </div>
           {item.lastStatus === "failed" && item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
-          {item.type !== "email" ? (
+          {phoneChannelTypes.includes(item.type) ? <PhoneChannelFields item={item} update={(patch) => update(index, patch)} /> : item.type !== "email" ? (
             <div className="grid gap-2 md:grid-cols-2">
               <Field label={<>{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : item.type === "serverchan" ? tx("服务器地址（可选，默认官方）", "Server URL (optional; official by default)") : item.type === "gotify" ? tx("Gotify 服务器地址", "Gotify server URL") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</>}><Input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></Field>
               {(() => {
@@ -129,6 +131,7 @@ export function ChannelsSection() {
                 return secret && <Field label={<>{tx(secret.zh, secret.en)} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</>}><Input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder={secret.placeholder} /></Field>;
               })()}
               {item.type === "telegram" && <Field label="Chat ID"><Input className={`${field} font-mono`} autoComplete="off" value={item.chatId || ""} onChange={(e) => update(index, { chatId: e.target.value })} placeholder={tx("数字 ID 或 @频道名", "Numeric ID or @channel")} /></Field>}
+              {item.type === "telegram" && <TelegramAckField item={item} update={(patch) => update(index, patch)} />}
             </div>
           ) : (
             <div className="grid gap-2 md:grid-cols-3">

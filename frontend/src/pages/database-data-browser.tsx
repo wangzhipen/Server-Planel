@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AlterTableDialog, CreateTableDialog, CsvImportDialog } from "@/pages/database-tools";
 
 type Column = { name: string; type: string; primary: boolean; nullable: boolean; generated: boolean; autoIncrement: boolean; hasDefault: boolean };
 type Data = { columns?: Column[]; tables?: string[]; records?: (string | null)[][]; hasMore?: boolean; total?: number; insertId?: string };
@@ -66,7 +67,7 @@ function Cell({ value, kind, tx }: { value: string | null; kind: Kind; tx: Retur
  * rows (typed, paged, filterable, editable by primary key) and structure.
  * All cells remain strings/NULL: no JS-number conversion of BIGINT/DECIMAL. */
 export function DatabaseDataBrowser({ hostId, database, credentialId, port, engine, onClose }: { hostId: string; database: string; credentialId: string; port: number; engine: string; onClose: () => void }) {
-  const { tx } = useI18n();
+  const { tx, t } = useI18n();
   const { toast } = useToast();
   const account = useAccountProfile();
   const writable = account.profile?.role === "admin";
@@ -102,6 +103,8 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
   const kinds = useMemo(() => columns.map((column) => columnKind(column.type)), [columns]);
   const hasBinary = kinds.includes("binary");
   const editable = writable && columns.some((c) => c.primary) && !hasBinary;
+  const [tool, setTool] = useState<"" | "create" | "alter" | "csv">("");
+  const target = { hostId, engine, port, credentialId, database };
   const base = { hostId, engine, port, credentialId, database };
   async function call(action: string, payload: object, signal?: AbortSignal) {
     const response = await v8Api.call<{ success: boolean; response: Data; message?: string }>("POST", `/api/v8/hosts/${encodeURIComponent(hostId)}/database/data/${action}`, { ...base, ...payload }, { signal });
@@ -234,7 +237,8 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
           <PlainButton type="button" className={cn("font-mono hover:text-primary hover:underline", !table && "font-semibold")} onClick={() => chooseTable("")}>{database}</PlainButton>
           {table && <><ChevronRight className="h-3.5 w-3.5 text-muted-foreground" /><span className="truncate font-mono font-semibold">{table}</span></>}
         </nav>
-        <Button variant="ghost" size="sm" className="ml-auto" disabled={busy} onClick={() => table ? void load() : reloadTables()}><RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} />{tx("刷新", "Refresh")}</Button>
+        {writable && !table && <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => setTool("create")}><Plus className="h-4 w-4" />{t("dbTools.newTable")}</Button>}
+        <Button variant="ghost" size="sm" className={cn(!(writable && !table) && "ml-auto")} disabled={busy} onClick={() => table ? void load() : reloadTables()}><RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} />{tx("刷新", "Refresh")}</Button>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
@@ -276,7 +280,9 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
                   ))}
                 </TabBar>
                 {tableStats && <span className="text-xs text-muted-foreground">{tableStats.engine} · {tx("约 {n} 行", "≈ {n} rows", { n: tableStats.rows.toLocaleString() })} · {formatBytes(tableStats.data + tableStats.index)}</span>}
-                {view === "data" && <Button size="sm" className="ml-auto" disabled={busy || !columns.length || !writable || hasBinary} onClick={() => edit(null)}><Plus className="h-4 w-4" />{tx("新增数据", "Insert row")}</Button>}
+                {writable && view === "structure" && <Button size="sm" variant="outline" className="ml-auto" disabled={busy || !columns.length} onClick={() => setTool("alter")}><Columns3 className="h-4 w-4" />{t("dbTools.alterMenu")}</Button>}
+                {writable && view === "data" && <Button size="sm" variant="outline" className="ml-auto" disabled={busy || !columns.length} onClick={() => setTool("csv")}><Rows3 className="h-4 w-4" />{t("dbTools.csvMenu")}</Button>}
+                {view === "data" && <Button size="sm" className={cn(!writable && "ml-auto")} disabled={busy || !columns.length || !writable || hasBinary} onClick={() => edit(null)}><Plus className="h-4 w-4" />{tx("新增数据", "Insert row")}</Button>}
               </div>
 
               {view === "structure" ? (
@@ -402,5 +408,8 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
       </DialogContent>
     </Dialog>
     {confirmation}
+    {tool === "create" && <CreateTableDialog target={target} onClose={() => setTool("")} onDone={(name) => { setTool(""); reloadTables(); chooseTable(name); }} />}
+    {tool === "alter" && <AlterTableDialog target={target} table={table} columns={columns} onClose={() => setTool("")} onDone={(name) => { setTool(""); if (name !== table) { reloadTables(); chooseTable(name); } else void load(); }} />}
+    {tool === "csv" && <CsvImportDialog target={target} table={table} columns={columns} onClose={() => setTool("")} onDone={() => void load()} />}
   </>;
 }

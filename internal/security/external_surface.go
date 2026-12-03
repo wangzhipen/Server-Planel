@@ -26,9 +26,9 @@ import (
 var surfaceTargetRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,253}$`)
 
 type ExternalSurfaceInput struct {
-	Target          string `json:"target"` // public IP or domain
-	CheckWebPaths   bool   `json:"checkWebPaths"`
-	AllowLoopback   bool   `json:"-"` // tests only
+	Target        string `json:"target"` // public IP or domain
+	CheckWebPaths bool   `json:"checkWebPaths"`
+	AllowLoopback bool   `json:"-"` // tests only
 }
 
 type SurfacePortFinding struct {
@@ -61,12 +61,12 @@ type SurfaceTLSInfo struct {
 }
 
 type ExternalSurfaceReport struct {
-	Target        string               `json:"target"`
-	Score         int                  `json:"score"` // 0..100
-	HighRiskCount int                  `json:"highRiskCount"`
-	ScannedAt     time.Time            `json:"scannedAt"`
-	Ports         []SurfacePortFinding `json:"ports"`
-	TLS           SurfaceTLSInfo       `json:"tls"`
+	Target         string               `json:"target"`
+	Score          int                  `json:"score"` // 0..100
+	HighRiskCount  int                  `json:"highRiskCount"`
+	ScannedAt      time.Time            `json:"scannedAt"`
+	Ports          []SurfacePortFinding `json:"ports"`
+	TLS            SurfaceTLSInfo       `json:"tls"`
 	SensitivePaths []SurfacePathFinding `json:"sensitivePaths"`
 }
 
@@ -247,6 +247,10 @@ func probeSensitivePaths(ctx context.Context, baseURL string, allowPrivate bool)
 	tr := &http.Transport{
 		DialContext:         netguard.Dialer(4*time.Second, allowPrivate).DialContext,
 		TLSHandshakeTimeout: 4 * time.Second,
+		// Only public paths are read and nothing is sent: a self-signed or
+		// expired certificate (reported by the TLS check) must not hide an
+		// exposed /.env.
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // read-only exposure probe
 	}
 	defer tr.CloseIdleConnections()
 	client := &http.Client{
@@ -268,8 +272,7 @@ func probeSensitivePaths(ctx context.Context, baseURL string, allowPrivate bool)
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
-		lower := strings.ToLower(string(body))
-		exposed := resp.StatusCode == http.StatusOK && strings.Contains(lower, strings.ToLower(item.signature))
+		exposed := resp.StatusCode == http.StatusOK && pathExposed(item.path, item.signature, resp.Header.Get("Content-Type"), string(body))
 		if exposed {
 			out = append(out, SurfacePathFinding{
 				Path:       item.path,
@@ -282,6 +285,24 @@ func probeSensitivePaths(ctx context.Context, baseURL string, allowPrivate bool)
 		}
 	}
 	return out
+}
+
+var envLine = regexp.MustCompile(`(?m)^(export[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=`)
+
+// pathExposed says whether a 200 answer is the sensitive file itself, not a
+// page every path returns (a single-page app's index.html).
+func pathExposed(path, signature, contentType, body string) bool {
+	trimmed := strings.TrimSpace(body)
+	if path != "/phpinfo.php" && (strings.Contains(strings.ToLower(contentType), "html") || strings.HasPrefix(trimmed, "<")) {
+		return false
+	}
+	switch path {
+	case "/.env":
+		return envLine.MatchString(body)
+	case "/.git/HEAD":
+		return strings.HasPrefix(trimmed, "ref:") || regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(trimmed)
+	}
+	return strings.Contains(strings.ToLower(body), strings.ToLower(signature))
 }
 
 // BuildSecurityComplianceMarkdown renders a concise, client-ready Markdown

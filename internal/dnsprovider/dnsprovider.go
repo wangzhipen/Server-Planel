@@ -347,7 +347,7 @@ func (c *Client) tencent(ctx context.Context, action string, params map[string]a
 	_ = json.Unmarshal(envelope.Response, &failure)
 	if failure.Error != nil {
 		// An account without domains answers ResourceNotFound.NoDataOfDomain.
-		if action == "DescribeDomainList" && strings.HasPrefix(failure.Error.Code, "ResourceNotFound") {
+		if (action == "DescribeDomainList" || action == "DescribeRecordList") && strings.HasPrefix(failure.Error.Code, "ResourceNotFound") {
 			return nil
 		}
 		return fmt.Errorf("腾讯云 DNS：%s %s", failure.Error.Code, failure.Error.Message)

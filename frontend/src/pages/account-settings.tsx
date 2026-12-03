@@ -110,7 +110,7 @@ export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: Pas
   );
 }
 
-function QrImage({ text }: { text: string }) {
+export function QrImage({ text }: { text: string }) {
   const [svg, setSvg] = useState("");
   useEffect(() => {
     let alive = true;

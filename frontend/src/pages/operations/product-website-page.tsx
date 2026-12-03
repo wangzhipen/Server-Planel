@@ -2,7 +2,7 @@
 import { PageActions } from "@/components/page-shell";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useState, type ReactNode } from "react";
-import { Archive, BarChart3, Copy, FolderOpen, Lock, Gauge, MoreHorizontal, Power, Radar, ScrollText, Settings2, FileText, Loader2, Plus, RefreshCw, ShieldCheck, Trash2, Truck } from "lucide-react";
+import { Archive, BarChart3, Copy, FolderOpen, Lock, Gauge, MoreHorizontal, Power, Radar, ScrollText, Settings2, FileText, Globe, Loader2, Plus, RefreshCw, ShieldCheck, Trash2, Truck } from "lucide-react";
 import { WebsiteAccessDialog, WebsiteStatsDialog } from "@/pages/website-access";
 import { v8Api, type V8HostOperationRequest } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,8 @@ import { DataTable } from "@/components/data-table";
 import { DetailDrawer, DetailFields } from "@/components/detail-drawer";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
 import { CertOverviewDialog } from "@/pages/website-ssl-extras";
+import { DnsManagerDialog } from "@/pages/dns-manager";
+import { useSession } from "@/pages/k8s/k8s-data";
 import { SiteSettingsDialog } from "@/pages/website-settings";
 import { SiteStagingDialog } from "@/pages/website-staging";
 import { SiteMoveDialog } from "@/pages/website-move";
@@ -56,6 +58,9 @@ export function ProductWebsitePage({
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
   const [certOverview, setCertOverview] = useState(false);
+  const [dnsOpen, setDnsOpen] = useState(false);
+  const session = useSession();
+  const isAdmin = (session.data as { user?: { role?: string } } | undefined)?.user?.role === "admin";
   const [saving, setSaving] = useState(false);
   const [detailFile, setDetailFile] = useState("");
   // A link from the assistant (plan I2) opens the new-site form filled in;
@@ -208,6 +213,7 @@ export function ProductWebsitePage({
         return (
           <>
             {!windowsHost && <SiteCertsSync hostId={state.hostId} tick={certTick} listed={state.output} onCerts={setCerts} />}
+            {dnsOpen && <DnsManagerDialog open={dnsOpen} onOpenChange={setDnsOpen} />}
             <CertOverviewDialog open={certOverview} onOpenChange={(open) => { setCertOverview(open); if (!open) setCertTick((value) => value + 1); }} />
             {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机已有另一套 Nginx 在运行（{path}），通常由宝塔等其他面板管理。为避免端口冲突和改坏现有网站，本面板不会接管它，也请不要再安装第二个 Nginx；请继续在原管理工具中维护这些网站。", "Another nginx is already running on this host ({path}), usually managed by another panel such as BaoTa. To avoid port conflicts and breaking existing sites, this panel will not take it over; don't install a second nginx, and keep managing these sites in the original tool.", { path: nginxForeign })}</div>
               : nginxMissing && (windowsHost
@@ -224,7 +230,7 @@ export function ProductWebsitePage({
                     <CardDescription>{tx("共 {count} 个网站", "{count} sites", { count: listed.sites.length })}</CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <PageActions primary={<Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>}><Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>{!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{tx("证书总览", "All certificates")}</Button>}</PageActions>
+                    <PageActions primary={<Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>}><Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>{!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{tx("证书总览", "All certificates")}</Button>}{isAdmin && <Button variant="outline" size="sm" onClick={() => setDnsOpen(true)}><Globe className="h-4 w-4" />{t("dnsManage.menu")}</Button>}</PageActions>
                   </div>
                 </div>
               </CardHeader>

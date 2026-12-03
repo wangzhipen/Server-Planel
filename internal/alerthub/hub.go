@@ -24,6 +24,8 @@ type Message struct {
 	// alert out (mail explains it by source and links back).
 	Source string
 	Link   string
+	// EventID is the alert centre event the message is about.
+	EventID string
 }
 
 // Hub routes every alert. All hooks are optional.
@@ -276,7 +278,7 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 				signal.Channels = routed
 			}
 		}
-		signal.Link = h.link(event.ID)
+		signal.Link, signal.EventID = h.link(event.ID), event.ID
 		tracked, results := trackDelivery(signal)
 		sent, held := h.send(tracked, now)
 		decision.Sent = sent
@@ -378,7 +380,7 @@ func messageOf(signal Signal) Message {
 	if signal.Link != "" && !signal.Resolved {
 		text += "\n\n打开处理 / Open: " + signal.Link
 	}
-	return Message{Kind: kind, Level: level, Title: signal.Title, Text: text, Channels: signal.Channels, Done: signal.Done, Source: signal.Source, Link: signal.Link}
+	return Message{Kind: kind, Level: level, Title: signal.Title, Text: text, Channels: signal.Channels, Done: signal.Done, Source: signal.Source, Link: signal.Link, EventID: signal.EventID}
 }
 
 // send delivers at once, or holds the signal for the minute's digest when
@@ -527,7 +529,7 @@ func (h *Hub) recoverHeld(ctx context.Context) {
 			log.Printf("alert hub: save: %v", err)
 			continue
 		}
-		h.held = append(h.held, Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text, HostID: event.HostID, Link: h.link(event.ID)})
+		h.held = append(h.held, Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text, HostID: event.HostID, Link: h.link(event.ID), EventID: event.ID})
 	}
 	if len(h.held) > 0 && h.flusher == nil {
 		h.flusher = time.AfterFunc(time.Minute, h.flush)

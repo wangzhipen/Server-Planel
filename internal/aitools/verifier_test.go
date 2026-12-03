@@ -39,6 +39,8 @@ func TestPostActionVerifierAndWorkflowBinding(t *testing.T) {
 	}
 	wf := created.(ai.AgentWorkflow)
 
+	verifyLoopbackForTests = true
+	defer func() { verifyLoopbackForTests = false }()
 	// Start a local test HTTP server returning 200
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -86,5 +88,17 @@ func TestPostActionVerifierAndWorkflowBinding(t *testing.T) {
 	}
 	if !tcpAny.(VerificationResult).Passed {
 		t.Fatalf("expected tcp verify passed, got %+v", tcpAny)
+	}
+}
+
+func TestVerifierRefusesLoopback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	d := &Deps{}
+	for _, call := range []map[string]any{{"category": "http", "target": srv.URL}, {"category": "tcp", "target": srv.Listener.Addr().String()}} {
+		result, err := d.runVerifyAction(context.Background(), ai.LocalCall{UserID: "u", Arguments: call})
+		if err != nil || result.(VerificationResult).Passed {
+			t.Fatalf("%v reached the panel's loopback: %+v %v", call, result, err)
+		}
 	}
 }
