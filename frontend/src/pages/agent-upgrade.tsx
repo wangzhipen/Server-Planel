@@ -16,6 +16,8 @@ import { DetailDrawer } from "@/components/detail-drawer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TaskProgress } from "@/pages/security-fleet";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 
 export type AgentRow = { hostId: string; name: string; mode: string; version: string; status: string; upgradable: boolean; reason?: string; job?: { id: string; status: string }; lastFailure?: UpgradeFailure; clockSkewSeconds?: number };
 
@@ -82,8 +84,72 @@ export function agentChanges(changelog: Parameters<typeof notesBetween>[0], from
     .flatMap((note) => note.items.map((item) => ({ release: note.release, zh: item.zh, en: item.en })));
 }
 
-function ConfirmUpgrade({ open, names, version, from, busy, onCancel, onConfirm }: { open: boolean; names: string[]; version: string; from: string[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+/** How a multi-host upgrade advances: the canary host first, then batches. */
+export type RolloutChoice = { canary: string; batchSize: number; soakSeconds: number };
+
+export const ROLLOUT_BATCH_SIZES = [1, 2, 3, 5, 10, 20];
+export const ROLLOUT_SOAK_SECONDS = [0, 60, 120, 300, 600];
+
+/** The default plan for these hosts: the first as canary, then batches of 3 watched for 2 minutes. */
+export function defaultRollout(hostIds: string[]): RolloutChoice {
+  return { canary: hostIds[0] || "", batchSize: 3, soakSeconds: 120 };
+}
+
+/** The batch request for a plan: the canary moves to the front, and the plan goes in param. One host needs no plan. */
+export function rolloutRequest(hostIds: string[], choice?: RolloutChoice): { hostIds: string[]; param?: string } {
+  if (hostIds.length < 2 || !choice) return { hostIds };
+  const canary = hostIds.includes(choice.canary) ? choice.canary : "";
+  const ordered = canary ? [canary, ...hostIds.filter((id) => id !== canary)] : hostIds;
+  return { hostIds: ordered, param: JSON.stringify({ canary: canary ? 1 : 0, batchSize: choice.batchSize, soakSeconds: choice.soakSeconds }) };
+}
+
+function soakLabel(seconds: number, t: (key: string, values?: Record<string, string | number>) => string) {
+  if (!seconds) return t("inspectionFixes.rolloutNoWait");
+  return seconds % 60 === 0 ? t("inspectionFixes.rolloutMinutes", { n: seconds / 60 }) : t("inspectionFixes.rolloutSeconds", { n: seconds });
+}
+
+function RolloutOptions({ hosts, value, onChange, disabled }: { hosts: { id: string; name: string }[]; value: RolloutChoice; onChange: (value: RolloutChoice) => void; disabled: boolean }) {
+  const { t } = useI18n();
+  const canary = hosts.find((host) => host.id === value.canary);
+  const rest = hosts.length - (canary ? 1 : 0);
+  const batches = Math.ceil(rest / value.batchSize);
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <p className="text-sm font-medium">{t("inspectionFixes.rolloutTitle")}</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label={t("inspectionFixes.rolloutCanary")}>
+          <Select value={value.canary} disabled={disabled} onChange={(event) => onChange({ ...value, canary: event.target.value })}>
+            {hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}
+            <option value="">{t("inspectionFixes.rolloutNoCanary")}</option>
+          </Select>
+        </Field>
+        <Field label={t("inspectionFixes.rolloutBatch")}>
+          <Select value={String(value.batchSize)} disabled={disabled} onChange={(event) => onChange({ ...value, batchSize: Number(event.target.value) })}>
+            {ROLLOUT_BATCH_SIZES.map((size) => <option key={size} value={size}>{t("inspectionFixes.rolloutHosts", { n: size })}</option>)}
+          </Select>
+        </Field>
+        <Field label={t("inspectionFixes.rolloutSoak")}>
+          <Select value={String(value.soakSeconds)} disabled={disabled} onChange={(event) => onChange({ ...value, soakSeconds: Number(event.target.value) })}>
+            {ROLLOUT_SOAK_SECONDS.map((seconds) => <option key={seconds} value={seconds}>{soakLabel(seconds, t)}</option>)}
+          </Select>
+        </Field>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {canary ? t("inspectionFixes.rolloutCanaryFirst", { c: canary.name }) : ""}
+        {t("inspectionFixes.rolloutRest", { n: rest, b: batches })}
+        {t("inspectionFixes.rolloutRule")}
+      </p>
+    </div>
+  );
+}
+
+function ConfirmUpgrade({ open, hosts, version, from, busy, onCancel, onConfirm }: { open: boolean; hosts: { id: string; name: string }[]; version: string; from: string[]; busy: boolean; onCancel: () => void; onConfirm: (request: { hostIds: string[]; param?: string }) => void }) {
   const { tx } = useI18n();
+  const names = hosts.map((host) => host.name);
+  const ids = hosts.map((host) => host.id).join(",");
+  const [rollout, setRollout] = useState<RolloutChoice>(() => defaultRollout(hosts.map((host) => host.id)));
+  // A new selection starts from the default plan again.
+  useEffect(() => { if (open) setRollout(defaultRollout(ids ? ids.split(",") : [])); }, [open, ids]);
   return (
     <Dialog open={open} onOpenChange={(value) => !value && !busy && onCancel()}>
       <DialogContent>
@@ -93,10 +159,10 @@ function ConfirmUpgrade({ open, names, version, from, busy, onCancel, onConfirm 
         </DialogHeader>
         <p className="rounded-lg bg-muted/40 p-3 text-sm">{names.join(listSep())}</p>
         <AgentReleaseNotes from={from} to={version} />
-        {names.length > 1 && <p className="text-xs text-muted-foreground">{tx("多台主机逐台升级。某台没能开始（如离线）会跳过它继续；某台升级中途失败就停止，其余主机保持原版本。", "Hosts are upgraded one at a time. A host where the upgrade cannot start (offline, say) is skipped; a failure midway stops the batch and the rest keep their version.")}</p>}
+        {hosts.length > 1 && <RolloutOptions hosts={hosts} value={rollout} onChange={setRollout} disabled={busy} />}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onCancel} disabled={busy}>{tx("取消", "Cancel")}</Button>
-          <Button onClick={onConfirm} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始升级", "Upgrade")}</Button>
+          <Button onClick={() => onConfirm(rolloutRequest(hosts.map((host) => host.id), rollout))} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始升级", "Upgrade")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -107,10 +173,10 @@ function useStartUpgrade(onStarted: (taskId: string) => void) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
-  const start = async (hostIds: string[]) => {
+  const start = async ({ hostIds, param }: { hostIds: string[]; param?: string }) => {
     setBusy(true);
     try {
-      const response = await v8Api.startSecurityBatch({ action: "agent-upgrade", hostIds });
+      const response = await v8Api.startSecurityBatch(param ? { action: "agent-upgrade", hostIds, param } : { action: "agent-upgrade", hostIds });
       const task = (response as { task?: { id?: string } }).task;
       if (!response.success || !task?.id) throw responseError(response, t);
       onStarted(String(task.id));
@@ -208,7 +274,7 @@ export function AgentUpgradePanel() {
         </div>
         </div>
       </DetailDrawer>
-      <ConfirmUpgrade open={confirming} names={chosen.map((row) => row.name || row.hostId)} version={release.version} from={chosen.map((row) => row.version)} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void start(chosen.map((row) => row.hostId)).then((ok) => { if (ok) { setConfirming(false); setSelected([]); } })} />
+      <ConfirmUpgrade open={confirming} hosts={chosen.map((row) => ({ id: row.hostId, name: row.name || row.hostId }))} version={release.version} from={chosen.map((row) => row.version)} busy={busy} onCancel={() => setConfirming(false)} onConfirm={(request) => void start(request).then((ok) => { if (ok) { setConfirming(false); setSelected([]); } })} />
     </>
   );
 }
@@ -234,7 +300,7 @@ export function AgentVersionDetail({ hostId, version, isAdmin }: { hostId: strin
       {!taskId && !row?.job && <div className="mt-2"><UpgradeFailureNote failure={row?.lastFailure} /></div>}
       {clockSkewText(row?.clockSkewSeconds, tx) && <p className="mt-2 text-xs text-warning" title={tx("时间不准会让监控、证书校验和计划任务出错。在主机上执行 chronyc makestep 校准，并确认时间同步服务正常。", "A wrong clock breaks monitoring, certificate checks and scheduled jobs. Run chronyc makestep on the host and check the time service.")}>{clockSkewText(row?.clockSkewSeconds, tx)}{tx("，请在主机上同步时间（如 chronyc makestep）", "; sync the host's time (e.g. chronyc makestep)")}</p>}
       {taskId ? <div className="mt-3"><TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /></div> : null}
-      <ConfirmUpgrade open={confirming} names={[row?.name || hostId]} version={release?.version || ""} from={[row?.version || version || ""]} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void start([hostId]).then((ok) => ok && setConfirming(false))} />
+      <ConfirmUpgrade open={confirming} hosts={[{ id: hostId, name: row?.name || hostId }]} version={release?.version || ""} from={[row?.version || version || ""]} busy={busy} onCancel={() => setConfirming(false)} onConfirm={(request) => void start(request).then((ok) => ok && setConfirming(false))} />
     </div>
   );
 }

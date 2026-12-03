@@ -157,6 +157,11 @@ func (s *Service) startBatch(ctx context.Context, actor hosts.User, by string, b
 			return taskcenter.Task{}, fmt.Errorf("%w: %s needs the policy version in param", ErrInvalid, batch.Action)
 		}
 	}
+	if batch.Action == agentUpgradeTool {
+		if _, err := ParseAgentRollout(batch.Param); err != nil {
+			return taskcenter.Task{}, err
+		}
+	}
 	seen := map[string]bool{}
 	unique := []string{}
 	for _, id := range batch.HostIDs {
@@ -225,6 +230,10 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 		delete(runtime.cancels, task.ID)
 		runtime.mu.Unlock()
 	}()
+	if batch.Action == agentUpgradeTool {
+		s.runAgentRollout(ctx, actor, batch, task)
+		return
+	}
 	background := context.Background()
 	_, _ = s.Tasks.Transition(background, actor.ID, "admin", task.ID, taskcenter.Running, "开始执行")
 	var mu sync.Mutex
@@ -238,15 +247,8 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 		mu.Unlock()
 		_, _ = s.Tasks.UpdateFields(background, actor.ID, "admin", task.ID, taskcenter.Running, progress, message, "")
 	}
-	// Agent upgrades run one host at a time and stop at the first host where
-	// the new version failed, so a bad release never reaches the whole fleet.
-	// A host that failed before anything changed (offline, no access, a
-	// check before the swap) does not stop the others.
-	concurrency, serial, stopped := batchConcurrency, batch.Action == "agent-upgrade", false
-	if serial {
-		concurrency = 1
-	}
-	slots := make(chan struct{}, concurrency)
+	// Agent upgrades run in waves instead (runAgentRollout).
+	slots := make(chan struct{}, batchConcurrency)
 	var wait sync.WaitGroup
 	for index, hostID := range batch.HostIDs {
 		index, hostID := index, hostID
@@ -258,17 +260,6 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 			_, _ = s.Tasks.SetStage(background, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: clip(s.hostName(background, hostID), 120), Status: "cancelled", Message: "已取消"})
 			continue
 		case slots <- struct{}{}:
-		}
-		mu.Lock()
-		halt := stopped
-		mu.Unlock()
-		if halt {
-			<-slots
-			mu.Lock()
-			cancelled++
-			mu.Unlock()
-			_, _ = s.Tasks.SetStage(background, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: clip(s.hostName(background, hostID), 120), Status: "cancelled", Message: "前一台升级失败，已停止后续主机"})
-			continue
 		}
 		wait.Add(1)
 		go func() {
@@ -289,10 +280,6 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 					firstFailure = name + "：" + clip(message, 300)
 				}
 				failed++
-				var unchanged upgradeUnchanged
-				if serial && !errors.As(err, &unchanged) {
-					stopped = true
-				}
 			default:
 				succeeded++
 			}
@@ -303,13 +290,19 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 		}()
 	}
 	wait.Wait()
+	s.finishBatch(actor, task, succeeded, failed, cancelled, firstFailure, ctx.Err() != nil)
+}
+
+// finishBatch writes a batch's summary and moves its task to its end state.
+func (s *Service) finishBatch(actor hosts.User, task taskcenter.Task, succeeded, failed, cancelled int, firstFailure string, interrupted bool) {
+	background := context.Background()
 	summary := fmt.Sprintf("成功 %d · 失败 %d", succeeded, failed)
 	if cancelled > 0 {
 		summary += fmt.Sprintf(" · 取消 %d", cancelled)
 	}
 	final := taskcenter.Success
 	switch {
-	case cancelled > 0 && ctx.Err() != nil:
+	case cancelled > 0 && interrupted:
 		final = taskcenter.Cancelled
 	case failed > 0:
 		final = taskcenter.Failed
@@ -677,7 +670,7 @@ func (a TaskAdapter) RecoverInterrupted(ctx context.Context, actor hosts.User, t
 func (s *Service) waitAgentUpgrade(job Job) (string, error) {
 	deadline := time.Now().Add(agentUpgradeMax + time.Minute)
 	for time.Now().Before(deadline) {
-		time.Sleep(10 * time.Second)
+		time.Sleep(agentUpgradePollEvery)
 		s.pollJob(context.Background(), job)
 		current, err := s.Store.Job(context.Background(), job.ID)
 		if err != nil {
