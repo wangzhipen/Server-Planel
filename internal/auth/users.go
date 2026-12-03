@@ -46,6 +46,9 @@ type ManagedUser struct {
 	ExpiresAt string `json:"expiresAt,omitempty"`
 	// EmailVerified: the address was confirmed through its link.
 	EmailVerified bool `json:"emailVerified"`
+	// AuthSource is "oidc" or "ldap" for an account that signs in through
+	// single sign-on or the directory, empty for a local account.
+	AuthSource string `json:"authSource,omitempty"`
 }
 
 // userManager is implemented by the durable store. The in-memory store used by
@@ -82,7 +85,18 @@ func (s *Service) ListUsers(ctx context.Context) ([]ManagedUser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.listUsers(ctx)
+	users, err := m.listUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if store, idErr := s.identities(); idErr == nil {
+		if sources, srcErr := store.identityProviders(ctx); srcErr == nil {
+			for i := range users {
+				users[i].AuthSource = sources[users[i].ID]
+			}
+		}
+	}
+	return users, nil
 }
 
 func (s *Service) CreateUser(ctx context.Context, username, password, role string) (ManagedUser, error) {
@@ -138,6 +152,12 @@ func (s *Service) SoftDeleteUser(ctx context.Context, id string) error {
 	}
 	if err := m.softDeleteUser(ctx, id); err != nil {
 		return err
+	}
+	// Deleting lets the person start afresh: their next single sign-on
+	// makes a new account (when automatic creation is on). Disabling the
+	// account is how to keep them out.
+	if store, idErr := s.identities(); idErr == nil {
+		_ = store.unlinkUser(ctx, id)
 	}
 	if s.OnRevokeTokens != nil {
 		s.OnRevokeTokens(ctx, id)

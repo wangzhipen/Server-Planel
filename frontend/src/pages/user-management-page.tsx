@@ -15,6 +15,7 @@ import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/sso-settings";
 import { RoleTableDialog } from "@/pages/user-roles";
 import "@/i18n/pages/account-email";
 import "@/i18n/pages/users-extra";
@@ -183,6 +184,7 @@ export function UserManagementPage() {
                           <ExpiryBadge user={user} />
                           {user.mustChangePassword && <Badge variant="warning">{tx("需改密码", "Must change")}</Badge>}
                           {user.mfaEnabled ? <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />2FA</Badge> : null}
+                          {user.authSource ? <Badge variant="outline" title={user.authSource === "oidc" ? t("ssoSettings.userOidc") : t("ssoSettings.userLdap")}>{user.authSource === "oidc" ? "SSO" : "LDAP"}</Badge> : null}
                         </div> },
     { key: "access", header: tx("授权", "Access"), width: 160, value: (user) => user.hostCount, cell: (user) => <div className="text-xs text-muted-foreground">{user.role === "admin" || user.role === "auditor" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
                         {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}</div> },

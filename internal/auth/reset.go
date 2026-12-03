@@ -165,6 +165,11 @@ func (s *Service) RequestPasswordReset(ctx context.Context, login string) (Passw
 	if user, err := s.store.User(ctx, account.ID); err != nil || !user.Enabled {
 		return PasswordResetMail{}, false, nil
 	}
+	if s.AuthSource(ctx, account.ID) != "" {
+		// Its password lives with the provider; a panel one would be a
+		// second way in that outlives the provider account.
+		return PasswordResetMail{}, false, nil
+	}
 	if !s.resetGuard.allowRequest(account.ID, s.now()) {
 		return PasswordResetMail{}, false, nil
 	}

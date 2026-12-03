@@ -45,6 +45,9 @@ type Profile struct {
 	LastLoginAt        string `json:"lastLoginAt,omitempty"`
 	// CreatedAt is when the account was made (the guide greets new ones).
 	CreatedAt string `json:"createdAt,omitempty"`
+	// AuthSource is "oidc" or "ldap" for an account that signs in through
+	// single sign-on or the directory (no panel password), empty if local.
+	AuthSource string `json:"authSource,omitempty"`
 }
 
 // SessionInfo describes one sign-in session without exposing its token.
@@ -222,7 +225,19 @@ func (s *Service) SignIn(ctx context.Context, input LoginInput) (Session, User, 
 		}
 	}
 	user, err := s.store.Authenticate(ctx, input.Username, input.Password)
+	if err != nil && s.directory != nil {
+		// A name with no local password account may be a directory user.
+		user, err = s.directorySignIn(ctx, input.Username, input.Password)
+		if errors.Is(err, ErrDirectoryUnavailable) {
+			// An outage is not a wrong password: it counts toward no lock.
+			return Session{}, User{}, "", err
+		}
+	}
 	if err != nil {
+		if errors.Is(err, ErrSSONoRole) || errors.Is(err, ErrSSONotProvisioned) || errors.Is(err, ErrSSOConflict) {
+			// The directory accepted the password; the panel refuses the account.
+			return Session{}, User{}, "", err
+		}
 		if accounts != nil && s.throttle.fail(input.Username, input.ClientAddress, policy.MaxFailedLogins, lockFor, s.now()) {
 			return Session{}, User{}, "", ErrLocked
 		}
@@ -472,6 +487,12 @@ func (s *Service) Profile(ctx context.Context, userID string) (Profile, error) {
 	if !flags.CreatedAt.IsZero() {
 		profile.CreatedAt = flags.CreatedAt.UTC().Format(time.RFC3339)
 	}
+	profile.AuthSource = s.AuthSource(ctx, userID)
+	if profile.AuthSource != "" {
+		// The provider owns the password; the panel never asks to change it.
+		profile.MustChangePassword = false
+		profile.PasswordExpiresAt = ""
+	}
 	return profile, nil
 }
 
@@ -544,6 +565,9 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, userID, currentToken, c
 	if err != nil {
 		return ErrUserNotFound
 	}
+	if s.AuthSource(ctx, userID) != "" {
+		return ErrExternalAccount
+	}
 	if _, err := s.store.Authenticate(ctx, flags.Username, current); err != nil {
 		return ErrPasswordMismatch
 	}
@@ -569,6 +593,9 @@ func (s *Service) AdminSetPassword(ctx context.Context, userID, password string,
 	accounts, err := s.accounts()
 	if err != nil {
 		return s.SetPassword(ctx, userID, password)
+	}
+	if s.AuthSource(ctx, userID) != "" {
+		return ErrExternalAccount
 	}
 	if err := s.Policy(ctx).CheckPassword(password); err != nil {
 		return err
@@ -615,6 +642,13 @@ func (s *Service) CreateUserWith(ctx context.Context, username, password, role s
 // The password is checked first: a stolen session must not be able to put its
 // own authenticator on the account.
 func (s *Service) BeginMFASetup(ctx context.Context, userID, password string) (string, string, error) {
+	return s.BeginMFASetupForSession(ctx, userID, "", password)
+}
+
+// BeginMFASetupForSession is BeginMFASetup for a browser session: an SSO
+// account, which has no password, proves itself with a recent sign-in or
+// identity check of that session instead.
+func (s *Service) BeginMFASetupForSession(ctx context.Context, userID, token, password string) (string, string, error) {
 	accounts, err := s.accounts()
 	if err != nil {
 		return "", "", err
@@ -626,8 +660,8 @@ func (s *Service) BeginMFASetup(ctx context.Context, userID, password string) (s
 	if flags.MFAEnabled {
 		return "", "", fmt.Errorf("%w: two-factor authentication is already enabled", ErrInvalidUserInput)
 	}
-	if _, err := s.store.Authenticate(ctx, flags.Username, password); err != nil {
-		return "", "", ErrPasswordMismatch
+	if err := s.confirmOwner(ctx, userID, flags.Username, token, password); err != nil {
+		return "", "", err
 	}
 	secret, err := newTOTPSecret()
 	if err != nil {
@@ -674,6 +708,12 @@ func (s *Service) EnableMFA(ctx context.Context, userID, code string) ([]string,
 
 // DisableMFA turns two-factor off after re-checking the password.
 func (s *Service) DisableMFA(ctx context.Context, userID, password string) error {
+	return s.DisableMFAForSession(ctx, userID, "", password)
+}
+
+// DisableMFAForSession is DisableMFA for a browser session (see
+// BeginMFASetupForSession).
+func (s *Service) DisableMFAForSession(ctx context.Context, userID, token, password string) error {
 	accounts, err := s.accounts()
 	if err != nil {
 		return err
@@ -682,8 +722,8 @@ func (s *Service) DisableMFA(ctx context.Context, userID, password string) error
 	if err != nil {
 		return ErrUserNotFound
 	}
-	if _, err := s.store.Authenticate(ctx, flags.Username, password); err != nil {
-		return ErrPasswordMismatch
+	if err := s.confirmOwner(ctx, userID, flags.Username, token, password); err != nil {
+		return err
 	}
 	if err := accounts.setTOTP(ctx, userID, "", false); err != nil {
 		return err

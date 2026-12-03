@@ -87,8 +87,24 @@ func (s *Service) Reauthenticate(ctx context.Context, userID, token, password, c
 		}
 		return cause
 	}
-	if _, err := s.store.Authenticate(ctx, flags.Username, password); err != nil {
-		return failed(ErrUnauthorized)
+	switch s.AuthSource(ctx, userID) {
+	case ProviderOIDC:
+		// No password: the authenticator code alone confirms an SSO account
+		// with panel two-factor; one without signs in at the provider again.
+		if !flags.MFAEnabled {
+			return ErrSSOReauth
+		}
+	case ProviderLDAP:
+		if err := s.checkDirectoryPassword(ctx, userID, flags.Username, password); err != nil {
+			if errors.Is(err, ErrDirectoryUnavailable) {
+				return err
+			}
+			return failed(ErrUnauthorized)
+		}
+	default:
+		if _, err := s.store.Authenticate(ctx, flags.Username, password); err != nil {
+			return failed(ErrUnauthorized)
+		}
 	}
 	if flags.MFAEnabled {
 		if _, ok := s.checkSecondFactor(ctx, userID, flags, code); !ok {

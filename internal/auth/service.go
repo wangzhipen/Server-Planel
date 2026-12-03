@@ -103,6 +103,8 @@ type Service struct {
 	resetGuard     resetGuard
 	// passkeys holds WebAuthn ceremonies between their two steps.
 	passkeys passkeyCeremonies
+	// directory is the LDAP directory password sign-in also asks (sso).
+	directory Directory
 }
 
 func NewService(store Store, ttl time.Duration) *Service {

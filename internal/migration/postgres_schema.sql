@@ -697,6 +697,9 @@ CREATE TABLE IF NOT EXISTS user_known_devices (user_id text NOT NULL, device_key
 CREATE TABLE IF NOT EXISTS user_passkeys (id text PRIMARY KEY, user_id text NOT NULL, name text NOT NULL, credential text NOT NULL, created_at timestamptz NOT NULL, last_used_at timestamptz);
 CREATE INDEX IF NOT EXISTS user_passkeys_user ON user_passkeys(user_id);
 CREATE TABLE IF NOT EXISTS user_passkey_handles (user_id text PRIMARY KEY, handle text NOT NULL UNIQUE);
+-- Single sign-on (internal/auth/external.go): the OIDC subject or directory login linked to an account.
+CREATE TABLE IF NOT EXISTS user_identities (provider text NOT NULL, subject text NOT NULL, user_id text NOT NULL, created_at timestamptz NOT NULL, last_login_at timestamptz, PRIMARY KEY (provider, subject));
+CREATE INDEX IF NOT EXISTS user_identities_user ON user_identities(user_id);
 -- Trust ladder (design T, internal/remedy/track.go): one row per fix and
 -- per change of a category's mode. Times are fixed-width UTC text, as the
 -- store also creates these tables on SQLite.

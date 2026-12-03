@@ -38,6 +38,10 @@ type loginPageData struct {
 	// two-factor step (account plan A7).
 	Passkey    bool
 	PasskeyMFA bool
+	// SSOName labels the single sign-on button (empty: no button);
+	// Directory says directory (LDAP) accounts may use the form.
+	SSOName    string
+	Directory  bool
 	Theme      string
 	ServerTime string
 	Zone       string
@@ -94,6 +98,13 @@ func (s *Server) loginPage(request *http.Request, page loginPageData) loginPageD
 		page.PasskeyMFA = s.passkeyMFAOffered(request, page.MFAToken)
 	} else {
 		page.Passkey = s.passkeyOffered(request)
+	}
+	if s.services.SSO != nil && s.services.Auth != nil && s.services.Auth.SSOSupported() {
+		status := s.services.SSO.Status(request.Context())
+		if status.OIDCEnabled {
+			page.SSOName = status.OIDCName
+		}
+		page.Directory = status.LDAPEnabled
 	}
 	page.Theme = config.Theme
 	now := time.Now()
