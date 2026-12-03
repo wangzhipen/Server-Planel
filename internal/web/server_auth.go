@@ -97,13 +97,29 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		observe("", false, "denied")
 		s.renderLoginPage(writer, request, http.StatusForbidden, username, "当前网络地址不在允许登录的范围内，请联系管理员。")
 		return
+	case errors.Is(err, auth.ErrDirectoryUnavailable):
+		// Not counted as a wrong password; local accounts still sign in.
+		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "LDAP: directory unavailable")
+		observe("", false, "directory")
+		s.renderLoginPage(writer, request, http.StatusServiceUnavailable, username, "目录服务（LDAP）暂时连不上，请稍后再试；面板本地账号不受影响。")
+		return
+	case errors.Is(err, auth.ErrSSONoRole), errors.Is(err, auth.ErrSSONotProvisioned), errors.Is(err, auth.ErrSSOConflict):
+		status, message, reason := ssoFailureMessage(err)
+		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "LDAP: "+reason)
+		observe("", false, "directory")
+		s.renderLoginPage(writer, request, status, username, message)
+		return
 	case err != nil:
 		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "authentication failed")
 		observe("", false, "failed")
 		s.renderLoginPage(writer, request, http.StatusUnauthorized, username, "用户名或密码错误，请检查账号和密码。")
 		return
 	}
-	s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded")
+	message := "login succeeded"
+	if s.services.Auth.AuthSource(request.Context(), user.ID) == auth.ProviderLDAP {
+		message = "login succeeded (LDAP)"
+	}
+	s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", message)
 	observe(user.ID, true, "")
 	s.signedIn(request, user, clientAddress, -1)
 	s.finishLogin(writer, request, session)

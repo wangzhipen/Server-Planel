@@ -421,6 +421,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.NotifyChannels != nil {
 		accountHandler.MailChannels = s.services.NotifyChannels
 	}
+	accountHandler.SSO, accountHandler.SSOCallbackURL = s.services.SSO, s.ssoCallbackURL
 	v8api.RegisterAccountRoutes(gateway.API(), accountHandler)
 	v8api.RegisterClientDiagnosticsRoutes(gateway.API(), &v8api.ClientDiagnosticsHandler{Store: s.services.ClientDiagnostics, Audit: s.services.Audit})
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))

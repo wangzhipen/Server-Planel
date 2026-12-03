@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import "@/i18n/pages/security-settings";
 import "@/i18n/pages/users-extra";
+import { SSOSettingsSection } from "@/pages/sso-settings";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -112,6 +113,7 @@ export function SecuritySection() {
         </CardContent>
       </Card>
       <div className="flex justify-end"><Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存安全策略", "Save security policy")}</Button></div>
+      <SSOSettingsSection />
     </div>
   );
 }

@@ -497,6 +497,12 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, rp PasskeyRP, ceremon
 		if err := s.checkedPasskey(ctx, store, credential); err != nil {
 			return Session{}, User{}, err
 		}
+		if s.AuthSource(ctx, owner.id) != "" {
+			// An SSO or directory account signs in at its provider first, so
+			// switching it off there keeps it out; its passkey is the second
+			// step only.
+			return Session{}, User{}, ErrPasskeyFailed
+		}
 		return s.passkeySession(ctx, owner.id, policy, clientAddress, userAgent)
 	}
 	// The second step of a password sign-in: claim the pending step first,

@@ -34,6 +34,9 @@ export interface AccountProfile {
   systemMail?: boolean;
   /** Unused two-factor recovery codes (only while two-factor is on). */
   recoveryCodesLeft?: number;
+  /** "oidc" or "ldap" when the account signs in through single sign-on or
+   * the directory (no panel password); absent for a local account. */
+  authSource?: "oidc" | "ldap";
 }
 
 export interface PasswordRules {
@@ -73,6 +76,9 @@ export interface ManagedUser {
   hostCount: number;
   groupIds: string[];
   sessionCount: number;
+  /** "oidc" or "ldap" for an account that signs in through single sign-on
+   * or the directory; its password cannot be set in the panel. */
+  authSource?: "oidc" | "ldap";
 }
 
 export interface LoginEvent {
