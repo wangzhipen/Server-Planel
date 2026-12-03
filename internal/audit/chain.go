@@ -283,7 +283,17 @@ func verifyChain(ctx context.Context, database *sql.DB, dialect chainDialect, ke
 	if database == nil {
 		return result, errors.New("audit store is unavailable")
 	}
-	if err := ensureChainHead(ctx, database); err != nil {
+	// ensureChainHead writes. On SQLite it must take the writers' lock, or a
+	// busy writer can hold the database past busy_timeout and the check
+	// fails with "database is locked" instead of answering.
+	if dialect.lock != nil {
+		dialect.lock.Lock()
+	}
+	err := ensureChainHead(ctx, database)
+	if dialect.lock != nil {
+		dialect.lock.Unlock()
+	}
+	if err != nil {
 		return result, err
 	}
 	// One snapshot for the head and the records: a record written between

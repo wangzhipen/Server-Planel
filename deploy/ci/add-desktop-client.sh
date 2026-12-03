@@ -31,5 +31,11 @@ REPO_ROOT="$REPO_ROOT" SOURCE_POSIX="$SOURCE_POSIX" SOURCE_NATIVE="$SOURCE_POSIX
 # CI's release gate already passed on the server part; the client changes
 # none of the files it checks. The binaries must still be the ones listed.
 (cd "$OUT_POSIX" && sha256sum -c --quiet SHA256SUMS)
-rm -f -- "$package"
+# The list of every file that install.sh checks was written before the client
+# was added, and CI holds no key to sign it. Write it again with the client in
+# it and sign it, and the archive's own list, with the release key (the update
+# key: install.sh carries its public half).
+go run ./cmd/releasesign -key "$DESKTOP_UPDATE_KEY_FILE" -tree "$OUT_POSIX"
+rm -f -- "$package" "$package.sha256" "$package.sha256.sig"
 python3 deploy/package-release.py "$OUT_POSIX" "$package"
+go run ./cmd/releasesign -key "$DESKTOP_UPDATE_KEY_FILE" -file "$package"

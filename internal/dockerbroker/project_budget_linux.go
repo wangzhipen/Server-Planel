@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+const customProfileLabelValue = "custom"
+
 // A broker lock serializes the fresh resource observation and the Compose up.
 // Stopped managed containers still retain commitment; down releases it.
 func (h *handler) requireProjectBudget(ctx context.Context, content []byte, name string, p ProjectPolicy) error {
@@ -78,17 +80,24 @@ func (h *handler) requireProjectBudget(ctx context.Context, content []byte, name
 		if !containerIDPattern.MatchString(id) {
 			return ErrDenied
 		}
-		out, err := h.runner.Run(ctx, "inspect", "--format", `{{.HostConfig.NanoCpus}}|{{.HostConfig.Memory}}|{{index .Config.Labels "com.docker.compose.project"}}`, id)
+		out, err := h.runner.Run(ctx, "inspect", "--format", `{{.HostConfig.NanoCpus}}|{{.HostConfig.Memory}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.server-panel.profile"}}`, id)
 		if err != nil {
 			return err
 		}
 		fields := strings.Split(strings.TrimSpace(out), "|")
-		if len(fields) != 3 {
+		if len(fields) != 4 {
 			return ErrDenied
 		}
 		cpu, e1 := parseDockerResourceInteger(fields[0])
 		mem, e2 := parseDockerResourceInteger(fields[1])
-		if e1 != nil || e2 != nil || cpu <= 0 || mem <= 0 {
+		if e1 != nil || e2 != nil || cpu < 0 || mem < 0 {
+			return ErrDenied
+		}
+		// An ordinary container created in the Docker page may have no CPU or
+		// memory limit; it commits nothing to the project budget. Without
+		// this, one such container refused every project start and every
+		// managed create on the host.
+		if (cpu == 0 || mem == 0) && fields[3] != customProfileLabelValue {
 			return ErrDenied
 		}
 		if fields[2] == name {
