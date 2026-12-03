@@ -64,7 +64,7 @@ jobs:
           out=$(bash deploy/ci/release-version.sh)
           echo "$out" >> "$GITHUB_OUTPUT"
           version=$(echo "$out" | sed -n 's/^version=//p')
-          OUT="build/release-$version" PACKAGE="build/pkg/$version.tar.gz" bash deploy/build-release.sh
+          VERSION="$version" OUT="build/release-$version" PACKAGE="build/pkg/$version.tar.gz" bash deploy/build-release.sh
           echo "to \`$version\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Install the previous release
         env:
