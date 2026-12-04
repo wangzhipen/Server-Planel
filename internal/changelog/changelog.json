@@ -1,5 +1,13 @@
 [
   {
+    "release": 481,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "升级自检报告列出升级前已经离线的主机（最后心跳时间、离线多久），不再只显示“3/3 台正常”；这些主机不检查，也不会让升级回滚", "en": "The post-upgrade check lists hosts that were already offline before the upgrade (last heartbeat, how long offline) instead of only \"3 of 3 fine\"; they are not checked and never roll the upgrade back"},
+      {"area": "panel", "zh": "主机列表里离线的主机显示离线多久，鼠标悬停可看最后一次数据的时间和原因", "en": "Offline hosts in the host list show how long they have been offline; hovering shows when the last data came and why"}
+    ]
+  },
+  {
     "release": 480,
     "date": "2026-12-04",
     "items": [

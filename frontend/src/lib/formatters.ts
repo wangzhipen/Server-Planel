@@ -46,6 +46,17 @@ export function formatDuration(seconds: unknown) {
   return hours ? `${hours}h ${minutes}m` : minutes ? `${minutes}m ${remaining}s` : `${remaining}s`;
 }
 
+// formatAgo says how long ago a moment was ("3 hours ago"), in the panel's
+// language; a moment in the future or one that can't be read gives "—".
+export function formatAgo(value: unknown, now = Date.now()) {
+  if (!value) return "—";
+  const at = new Date(String(value)).getTime();
+  if (Number.isNaN(at) || at > now + 60_000) return "—";
+  const seconds = Math.max(0, Math.round((now - at) / 1000));
+  const [amount, unit]: [number, Intl.RelativeTimeFormatUnit] = seconds < 60 ? [seconds, "second"] : seconds < 3600 ? [Math.floor(seconds / 60), "minute"] : seconds < 86400 ? [Math.floor(seconds / 3600), "hour"] : [Math.floor(seconds / 86400), "day"];
+  return new Intl.RelativeTimeFormat(uiLocale(), { numeric: "auto" }).format(-amount, unit);
+}
+
 // uiLocale is the locale for dates: the panel's language, not the browser's.
 export function uiLocale() {
   return storedLanguage();

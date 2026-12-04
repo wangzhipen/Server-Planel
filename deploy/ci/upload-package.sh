@@ -21,6 +21,10 @@ file=${1:?file}
 dest=${2:?remote directory}
 parts=${UPLOAD_PARTS:-4}
 tries=${UPLOAD_TRIES:-3}
+# Two stalled delta tries say the connection is in a bad spell; the parallel
+# pieces below get through one far more often than a third rsync does. Two
+# tries of 3 minutes leave the pieces enough of the deploy step's time limit.
+delta_tries=${UPLOAD_DELTA_TRIES:-2}
 limit=${UPLOAD_PART_TIMEOUT:-150}
 case "$dest" in (*[!A-Za-z0-9._/-]*|''|/*|*..*) echo "invalid remote directory: $dest" >&2; exit 2;; esac
 name=$(basename "$file")
@@ -47,9 +51,9 @@ delta() {
   tar -xzf "$file" -C "$tree"
   (cd "$tree" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$work/manifest.sha256"
   start=$(date +%s)
-  for try in $(seq 1 "$tries"); do
+  for try in $(seq 1 "$delta_tries"); do
     # --partial keeps what a stalled try already sent; the next try goes on from there.
-    if sent=$(timeout "${UPLOAD_DELTA_TIMEOUT:-300}" rsync -a --delete --partial -z --timeout=60 --stats \
+    if sent=$(timeout "${UPLOAD_DELTA_TIMEOUT:-180}" rsync -a --delete --partial -z --timeout=60 --stats \
         -e ssh "$tree/" "panel:$dest/stage/" | sed -n 's/^Total bytes sent: //p'); then
       timeout 60 scp -q "$work/manifest.sha256" "panel:$dest/manifest.sha256" || continue
       # shellcheck disable=SC2029
@@ -60,7 +64,7 @@ delta() {
       fi
       echo "::warning::the server's copy does not match the package after try $try"
     else
-      echo "::warning::sending the changes: try $try of $tries did not finish"
+      echo "::warning::sending the changes: try $try of $delta_tries did not finish"
     fi
   done
   return 1
