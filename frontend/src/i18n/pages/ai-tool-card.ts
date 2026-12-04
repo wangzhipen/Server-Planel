@@ -22,6 +22,18 @@ const zh = {
   l3Warning: "高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。",
   approve: "确认执行",
   reject: "拒绝",
+  stepPlan: "计划",
+  stepPreview: "预演",
+  stepRun: "执行",
+  stepReadBack: "回读",
+  stepsLabel: "改动步骤",
+  stepDone: "已完成",
+  stepCurrent: "进行中",
+  stepFailed: "失败",
+  stepSkipped: "跳过",
+  stepWaiting: "未开始",
+  previewSkipped: "已按规则自动执行，未经预演确认",
+  readBackSkipped: "这一步没有回读结果",
 };
 
 const en = {
@@ -45,6 +57,18 @@ const en = {
   l3Warning: "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.",
   approve: "Approve and run",
   reject: "Reject",
+  stepPlan: "Plan",
+  stepPreview: "Preview",
+  stepRun: "Run",
+  stepReadBack: "Read back",
+  stepsLabel: "Steps of the change",
+  stepDone: "done",
+  stepCurrent: "in progress",
+  stepFailed: "failed",
+  stepSkipped: "skipped",
+  stepWaiting: "not started",
+  previewSkipped: "Ran by a rule without a preview to approve",
+  readBackSkipped: "No read-back for this step",
 };
 
 definePageMessages("aiToolCard", zh, en);

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/ai-usage-months";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { seriesColor } from "@/lib/chart-colors";
@@ -18,7 +19,8 @@ import { Select } from "@/components/ui/select";
 type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
 export type UsageModel = { providerId: string; providerName?: string; model: string; requests: number; tokens: number; failures: number; monthTokens: number; monthCost?: number; days: number[] };
 export type ModelPrice = { providerId: string; model: string; input: number; output: number };
-export type Usage = { budget: { monthlyTokens: number; warnPercent: number; currency?: string; prices?: ModelPrice[] }; monthCost?: number; currency?: string; unpricedModels?: number; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: UsageModel[] };
+export type UsageMonth = { month: string; tokens: number; requests: number; failures: number; cost: number; unpriced: number };
+export type Usage = { months?: UsageMonth[]; budget: { monthlyTokens: number; warnPercent: number; currency?: string; prices?: ModelPrice[] }; monthCost?: number; currency?: string; unpricedModels?: number; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: UsageModel[] };
 
 // One colour per model, in ranking order; the rest share the last one.
 const palette = ["hsl(var(--primary))", ...Array.from({ length: 7 }, (_, index) => seriesColor(index + 1)), "hsl(var(--muted-foreground))"];
@@ -238,6 +240,7 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               <div className="mt-1 flex justify-between text-micro text-muted-foreground"><span>{data.days[0]?.day}</span><span>{data.days[data.days.length - 1]?.day}</span></div>
               {estimated > 0 && <p className="mt-2 text-xs text-muted-foreground">{tx("有 {n} 次请求的接口没有返回用量，按字数估算。", "{n} requests came from a provider that reports no usage; their tokens are estimated.", { n: estimated })}</p>}
             </section>
+            {data.months?.length ? <MonthTable months={data.months} currency={data.currency} /> : null}
             <section className="rounded-xl border p-3">
               <p className="mb-2 flex items-center gap-1.5 text-sm font-medium"><Trophy className="h-4 w-4 text-warning" />{tx("模型消耗排名", "Models by tokens")}</p>
               <Ranking models={models} total={total} tx={tx} currency={data.currency} />
@@ -248,6 +251,45 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Tokens and estimated cost for each of the last months, the current one last. */
+function MonthTable({ months, currency }: { months: UsageMonth[]; currency?: string }) {
+  const { t } = useI18n();
+  const peak = Math.max(1, ...months.map((item) => item.tokens));
+  return (
+    <section className="rounded-xl border p-3" data-testid="ai-usage-months">
+      <p className="mb-2 text-sm font-medium">{t("aiUsageMonths.title")}</p>
+      <div className="overflow-x-auto">
+        <Table dense className="min-w-full">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("aiUsageMonths.month")}</TableHead>
+              <TableHead>{t("aiUsageMonths.tokens")}</TableHead>
+              <TableHead className="text-right">{t("aiUsageMonths.requests")}</TableHead>
+              <TableHead className="text-right">{t("aiUsageMonths.cost")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {[...months].reverse().map((item) => (
+              <TableRow key={item.month}>
+                <TableCell className="tabular-nums">{item.month}</TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${(item.tokens / peak) * 100}%` }} /></div>
+                    <span className="tabular-nums">{formatTokens(item.tokens)}</span>
+                  </div>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{item.requests}</TableCell>
+                <TableCell className="text-right tabular-nums" title={item.unpriced ? t("aiUsageMonths.unpriced", { n: item.unpriced }) : undefined}>{formatCost(item.cost, currency)}{item.unpriced ? " *" : ""}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <p className="mt-2 text-micro text-muted-foreground">{t("aiUsageMonths.note")}</p>
+    </section>
   );
 }
 

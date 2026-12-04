@@ -1,5 +1,13 @@
 [
   {
+    "release": 488,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "AI 助手的每张改动卡都显示「计划 → 预演 → 执行 → 回读」四步和每一步的状态：按规则自动执行的跳过预演，没有回读的会写明", "en": "Every AI change card shows its four steps, plan, preview, run and read-back, with each step's state; a change run by a rule shows the preview skipped, and a missing read-back is said"},
+      {"area": "panel", "zh": "AI 用量与预算新增近 6 个月的按月用量和估算费用", "en": "AI usage and budget shows tokens and estimated cost for each of the last 6 months"}
+    ]
+  },
+  {
     "release": 487,
     "date": "2026-12-04",
     "items": [

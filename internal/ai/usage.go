@@ -396,7 +396,24 @@ type UsageReport struct {
 	MonthCost      float64 `json:"monthCost"`
 	Currency       string  `json:"currency"`
 	UnpricedModels int     `json:"unpricedModels"`
+	// Months is the last usageMonths calendar months, oldest first, the
+	// current month last, each priced with today's prices.
+	Months []UsageMonth `json:"months"`
 }
+
+// UsageMonth is one calendar month's total.
+type UsageMonth struct {
+	Month    string  `json:"month"` // 2006-01
+	Tokens   int64   `json:"tokens"`
+	Requests int     `json:"requests"`
+	Failures int     `json:"failures"`
+	Cost     float64 `json:"cost"`
+	// Unpriced counts the models used that month with no price, so Cost is
+	// known to leave them out.
+	Unpriced int `json:"unpriced"`
+}
+
+const usageMonths = 6
 
 func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error) {
 	if err := s.ready(); err != nil {
@@ -501,11 +518,79 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 	if err := rows.Err(); err != nil {
 		return report, err
 	}
+	months, err := s.usageMonths(ctx, now, report.Budget.Prices)
+	if err != nil {
+		return report, err
+	}
+	report.Months = months
 	names := s.providerNames(ctx)
 	for index := range report.Models {
 		report.Models[index].ProviderName = names[report.Models[index].ProviderID]
 	}
 	return report, nil
+}
+
+// usageMonths adds up the last usageMonths calendar months per model and
+// prices each with today's prices.
+func (s *Service) usageMonths(ctx context.Context, now time.Time, prices []ModelPrice) ([]UsageMonth, error) {
+	first := monthStart(now).AddDate(0, -(usageMonths - 1), 0)
+	months := make([]UsageMonth, usageMonths)
+	index := map[string]int{}
+	for i := range months {
+		months[i].Month = first.AddDate(0, i, 0).Format("2006-01")
+		index[months[i].Month] = i
+	}
+	type modelTotal struct{ prompt, completion int64 }
+	perModel := make([]map[[2]string]*modelTotal, usageMonths)
+	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), success FROM ai_usage_records WHERE created_at >= ?`, formatTime(first))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var created, success any
+		var providerID, model string
+		var tokens, prompt, completion int64
+		if err := rows.Scan(&created, &providerID, &model, &tokens, &prompt, &completion, &success); err != nil {
+			return nil, err
+		}
+		i, ok := index[scanTime(created).UTC().Format("2006-01")]
+		if !ok {
+			continue
+		}
+		months[i].Tokens += tokens
+		months[i].Requests++
+		if !truthy(success) {
+			months[i].Failures++
+		}
+		if prompt == 0 && completion == 0 {
+			prompt = tokens
+		}
+		if perModel[i] == nil {
+			perModel[i] = map[[2]string]*modelTotal{}
+		}
+		key := [2]string{providerID, model}
+		total := perModel[i][key]
+		if total == nil {
+			total = &modelTotal{}
+			perModel[i][key] = total
+		}
+		total.prompt += prompt
+		total.completion += completion
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range months {
+		for key, total := range perModel[i] {
+			if price, ok := priceFor(prices, key[0], key[1]); ok {
+				months[i].Cost += tokenCost(price, total.prompt, total.completion)
+			} else if total.prompt+total.completion > 0 {
+				months[i].Unpriced++
+			}
+		}
+	}
+	return months, nil
 }
 
 // providerNames maps provider ids to their names; best effort.

@@ -4,6 +4,10 @@
 // undone. Kept free of React for testing.
 import { changeFacts, record, resultText, type ToolCall } from "@/pages/ai/transcript";
 
+/** One of the four steps a change goes through: plan, preview, run, read-back. */
+export type ChangeStep = "done" | "current" | "failed" | "skipped" | "waiting";
+export type ChangeSteps = { plan: ChangeStep; preview: ChangeStep; run: ChangeStep; readBack: ChangeStep };
+
 export type ToolCardView = {
   pending: boolean;
   running: boolean;
@@ -26,6 +30,8 @@ export type ToolCardView = {
   /** After it ran: why it cannot be undone. */
   notUndoable?: string;
   changeId?: string;
+  /** For a change (not a plain read): where it stands in plan → preview → run → read-back. */
+  steps?: ChangeSteps;
 };
 
 export function toolCardView(tool: ToolCall): ToolCardView {
@@ -58,5 +64,19 @@ export function toolCardView(tool: ToolCall): ToolCardView {
   if (pending && typeof preview.available === "boolean") view.undoPreview = { available: preview.available, ...(typeof preview.reason === "string" && preview.reason ? { reason: preview.reason } : {}) };
   if (done && !tool.undone && facts.undoReason) view.notUndoable = facts.undoReason;
   if (typeof change.changeId === "string" && change.changeId) view.changeId = change.changeId;
+  if (pending || tool.resolution || view.autoApproved || view.check || view.changeId) view.steps = changeSteps(tool, view);
   return view;
+}
+
+/** The four steps of a change as the card shows them. A change approved by a
+ * rule skips the preview; one rejected or expired never runs; a run with no
+ * read-back declared shows that step skipped rather than passed. */
+export function changeSteps(tool: ToolCall, view: Pick<ToolCardView, "pending" | "running" | "failed" | "autoApproved" | "check">): ChangeSteps {
+  const stopped = tool.resolution === "rejected" || tool.resolution === "expired";
+  const preview: ChangeStep = view.pending ? "current" : view.autoApproved ? "skipped" : "done";
+  if (view.pending) return { plan: "done", preview, run: "waiting", readBack: "waiting" };
+  if (stopped) return { plan: "done", preview: "done", run: "skipped", readBack: "skipped" };
+  if (view.running) return { plan: "done", preview, run: "current", readBack: "waiting" };
+  if (view.failed) return { plan: "done", preview, run: "failed", readBack: "skipped" };
+  return { plan: "done", preview, run: "done", readBack: view.check ? (view.check.ok ? "done" : "failed") : "skipped" };
 }
