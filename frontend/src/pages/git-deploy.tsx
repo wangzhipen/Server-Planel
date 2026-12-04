@@ -1,7 +1,7 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useRef, useState } from "react";
-import { GitBranch, History, KeyRound, Loader2, Pencil, Play, Plus, RotateCcw, Save, Trash2, Undo2, Webhook } from "lucide-react";
+import { GitBranch, GitPullRequest, History, KeyRound, Loader2, Pencil, Play, Plus, RotateCcw, Save, Trash2, Undo2, Webhook } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";
 import { localize, useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -22,12 +22,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { WizardAssist } from "@/components/ai-entry/wizard-assist";
 import { fillDeploy } from "@/lib/wizard-fill";
 import "@/i18n/pages/git-deploy-extra";
+import { PreviewSettings, PreviewsDialog, type PreviewSettingsFields } from "./git-deploy-preview";
 
 /* Deploy from Git: clone → build → switch "current" → deploy → health
    check, rolling back on failure; push webhooks; versioned variables. */
 
 export type DeployRun = { id: string; appId: string; hostId: string; trigger: string; user: string; status: string; commit?: string; message?: string; release?: string; rolledTo?: string; envVersion: number; started: number; finished?: number; error?: string; log?: string; appName?: string };
-export type DeployApp = { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; preDeploy?: string; deploy: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
+export type DeployApp = PreviewSettingsFields & { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; preDeploy?: string; deploy: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
 type Release = { name: string; current: boolean; commit?: string };
 type MaskedVar = { key: string; value: string; secret: boolean };
 type EnvRow = { key: string; value: string; secret: boolean; keep: boolean };
@@ -76,6 +77,12 @@ export function when(seconds: number) {
   return seconds > 0 ? formatTimestamp(new Date(seconds * 1000).toISOString()) : "—";
 }
 
+/** What the app form sends: every editable field, the pre-deploy hook and
+    the preview settings included, so saving never drops one. */
+export function appBody(draft: DeployApp) {
+  return { name: draft.name, hostId: draft.hostId, repo: draft.repo, branch: draft.branch, dir: draft.dir, build: draft.build, preDeploy: draft.preDeploy || "", deploy: draft.deploy, healthUrl: draft.healthUrl, healthSeconds: Number(draft.healthSeconds) || 60, keep: Number(draft.keep) || 5, previews: Boolean(draft.previews), previewDeploy: draft.previewDeploy || "", previewStop: draft.previewStop || "", previewPort: Number(draft.previewPort) || 20000, previewUrl: draft.previewUrl || "" };
+}
+
 const blankApp = (hostId: string): DeployApp => ({ id: "", name: "", hostId, repo: "", branch: "main", dir: "", build: "", deploy: "", healthUrl: "", healthSeconds: 60, keep: 5, envVersion: 0, webhookPath: "" });
 
 export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
@@ -87,6 +94,7 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
   const [secret, setSecret] = useState<{ app: DeployApp; secret: string } | null>(null);
   const [runsFor, setRunsFor] = useState<DeployApp | null>(null);
   const [envFor, setEnvFor] = useState<DeployApp | null>(null);
+  const [previewsFor, setPreviewsFor] = useState<DeployApp | null>(null);
   const hostName = (id: string) => hostDisplayName(id, hosts.length ? hosts : undefined, t);
   const message = serverText;
   const anyRunning = (apps.data ?? []).some((app) => app.lastRun?.status === "running");
@@ -155,6 +163,7 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
               <Button size="sm" onClick={() => void deploy(app)} disabled={app.lastRun?.status === "running"}><Play className="h-4 w-4" />{tx("部署", "Deploy")}</Button>
               <Button size="sm" variant="outline" onClick={() => setRunsFor(app)}><History className="h-4 w-4" />{tx("记录与回滚", "Runs")}</Button>
               <Button size="sm" variant="outline" onClick={() => setEnvFor(app)}><KeyRound className="h-4 w-4" />{tx("变量", "Variables")}</Button>
+              {app.previews && <Button size="sm" variant="outline" onClick={() => setPreviewsFor(app)}><GitPullRequest className="h-4 w-4" />{t("gitDeployPreview.button")}</Button>}
               <Button size="sm" variant="ghost" onClick={() => setEditing(app)} aria-label={tx("编辑", "Edit")}><Pencil className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" onClick={() => void rotate(app)} aria-label="Webhook" title="Webhook"><Webhook className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" onClick={() => void remove(app)} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
@@ -166,6 +175,7 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
       {secret && <SecretDialog app={secret.app} secret={secret.secret} onClose={() => setSecret(null)} />}
       {runsFor && <RunsDialog app={runsFor} message={message} onClose={() => { setRunsFor(null); apps.reload(); }} />}
       {envFor && <EnvDialog app={envFor} onClose={() => { setEnvFor(null); apps.reload(); }} />}
+      {previewsFor && <PreviewsDialog app={previewsFor} message={message} onClose={() => setPreviewsFor(null)} />}
       {confirmDialog}
     </Card>
   );
@@ -192,7 +202,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
   const save = async () => {
     setBusy(true);
     try {
-      const body = { name: draft.name, hostId: draft.hostId, repo: draft.repo, branch: draft.branch, dir: draft.dir, build: draft.build, deploy: draft.deploy, healthUrl: draft.healthUrl, healthSeconds: Number(draft.healthSeconds) || 60, keep: Number(draft.keep) || 5 };
+      const body = appBody(draft);
       if (app.id) {
         const response = await v8Api.call<{ app: DeployApp }>("PUT", `${API}/apps/${app.id}`, body);
         onSaved(response.app);
@@ -227,6 +237,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
           <label className="space-y-1 sm:col-span-2">{label(tx("健康检查地址", "Health check URL"), tx("可选，在主机上访问，返回 2xx 即健康", "optional; fetched on the host, 2xx is healthy"))}<Input className={`w-auto ${mono}`} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
           <label className="space-y-1">{label(tx("健康检查等待（秒）", "Health check wait (s)"))}<Input className={`w-auto ${field}`} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
           <label className="space-y-1">{label(tx("保留版本数", "Releases kept"))}<Input className={`w-auto ${field}`} type="number" min={1} max={20} value={draft.keep} onChange={(event) => set({ keep: Number(event.target.value) })} /></label>
+          <PreviewSettings draft={draft} set={set} />
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
@@ -238,7 +249,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
 }
 
 function SecretDialog({ app, secret, onClose }: { app: DeployApp; secret: string; onClose: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const url = webhookUrl(window.location.origin, app.webhookPath);
   const rows: [string, string][] = [
     ["GitHub / Gitea", tx(`Payload URL 填上面的地址，Content type 选 application/json，Secret 填密钥，事件选 push。`, "Payload URL: the address above; content type application/json; secret: the key; event: push.")],
@@ -257,6 +268,7 @@ function SecretDialog({ app, secret, onClose }: { app: DeployApp; secret: string
           <div><p className="text-xs text-muted-foreground">{tx("地址", "URL")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{url}</code></div>
           <div><p className="text-xs text-muted-foreground">{tx("密钥", "Secret")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{secret}</code></div>
           <p className="text-xs text-muted-foreground">{tx(`只有推送到 ${app.branch} 分支才会部署，其他分支和 ping 事件会被忽略。代码仓库需要能访问到这个面板地址。`, `Only pushes to ${app.branch} deploy; other branches and ping events are ignored. The repository service must be able to reach this panel address.`)}</p>
+          {app.previews && <p className="text-xs text-muted-foreground">{t("gitDeployPreview.webhookNote")}</p>}
           <div className="space-y-1">{rows.map(([name, text]) => <p key={name} className="text-xs"><span className="font-medium">{name}：</span><span className="break-all text-muted-foreground">{text}</span></p>)}</div>
         </div>
         <div className="flex justify-end gap-2">

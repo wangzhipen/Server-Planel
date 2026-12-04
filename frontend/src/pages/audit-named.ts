@@ -124,6 +124,7 @@ export const namedActions: Record<string, Pair> = {
   "gitdeploy.run": ["执行 Git 部署", "Run Git deployment"],
   "gitdeploy.env": ["修改部署环境变量", "Update deployment variables"],
   "gitdeploy.rollback": ["回滚 Git 部署", "Roll back Git deployment"],
+  "gitdeploy.preview": ["PR 预览环境", "Pull request preview"],
   // Host operations
   "host_operation.market.cancel": ["取消软件安装", "Cancel software install"],
   "host_operation.website.access": ["修改网站访问设置", "Change website access"],

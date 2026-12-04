@@ -107,6 +107,13 @@ type App struct {
 	UpdatedAt     int64        `json:"updatedAt"`
 	SealedSecret  string       `json:"sealedSecret"`
 	EnvVersions   []EnvVersion `json:"envVersions"`
+	// Pull-request previews (plan P-22): each open PR from this repository
+	// into Branch gets its own copy under Dir/previews, on its own port.
+	Previews      bool   `json:"previews,omitempty"`
+	PreviewDeploy string `json:"previewDeploy,omitempty"`
+	PreviewStop   string `json:"previewStop,omitempty"`
+	PreviewPort   int    `json:"previewPort,omitempty"`
+	PreviewURL    string `json:"previewUrl,omitempty"`
 }
 
 // Run is one deploy or rollback.
@@ -140,6 +147,8 @@ type Service struct {
 	// ResolveOwner looks up the current user/role for webhook-triggered runs
 	// so non-admin app owners are never elevated to admin.
 	ResolveOwner func(ctx context.Context, userID string) (hosts.User, error)
+	// PreviewFinished is told about every finished preview deploy or removal.
+	PreviewFinished func(ctx context.Context, app App, preview Preview)
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -244,6 +253,9 @@ func normalize(app App) (App, error) {
 		return app, invalid("构建或部署命令太长")
 	case app.HealthURL != "" && !healthRule.MatchString(app.HealthURL):
 		return app, invalid("健康检查地址需为 http(s) 网址")
+	}
+	if err := normalizePreview(&app); err != nil {
+		return app, err
 	}
 	cleanDir := path.Clean(app.Dir)
 	for _, reserved := range []string{"/", "/etc", "/usr", "/bin", "/sbin", "/root", "/boot", "/proc", "/sys", "/dev"} {
@@ -350,7 +362,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.saveApps(ctx, kept); err != nil {
 		return err
 	}
-	return s.Store.SetMany(ctx, map[string]string{runsPrefix + id: "[]"})
+	return s.Store.SetMany(ctx, map[string]string{runsPrefix + id: "[]", previewsPrefix + id: "[]"})
 }
 
 // RotateSecret gives the app a new webhook secret and returns it.
@@ -901,7 +913,11 @@ func (s *Service) Webhook(ctx context.Context, appID string, header func(string)
 		return Run{}, false, ErrDenied
 	}
 	for _, name := range []string{"X-GitHub-Event", "X-Gitea-Event", "X-Gogs-Event", "X-Gitlab-Event", "X-Gitee-Event"} {
-		if event := strings.ToLower(header(name)); event != "" && event != "push" && event != "push hook" {
+		event := strings.ToLower(header(name))
+		if event == "pull_request" || event == "merge request hook" {
+			return s.previewWebhook(ctx, app, body)
+		}
+		if event != "" && event != "push" && event != "push hook" {
 			return Run{}, false, nil
 		}
 	}
