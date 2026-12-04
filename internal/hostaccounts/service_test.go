@@ -132,4 +132,16 @@ func TestFailuresAndWindows(t *testing.T) {
 	if !status.Managed || !status.TLS || status.ForceTLS || len(status.Accounts) != 1 || !status.Accounts[0].ReadOnly {
 		t.Fatalf("ftp %+v", status)
 	}
+	// A host that serves FTP with pure-ftpd: vsftpd is not installed, and
+	// the status says which server is there instead of just "not installed".
+	other := parseFTP("ftp|0|0|0|/etc/vsftpd.conf|0|0|1|pure-ftpd\n")
+	if other.Installed || other.Other != "pure-ftpd" {
+		t.Fatalf("pure-ftpd host %+v", other)
+	}
+	if odd := parseFTP("ftp|0|0|0|/etc/vsftpd.conf|0|0|1|; rm -rf /\n"); odd.Other != "" {
+		t.Fatalf("unknown server name kept: %+v", odd)
+	}
+	if err := failure("otherftp pure-ftpd"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "pure-ftpd") {
+		t.Fatalf("otherftp: %v", err)
+	}
 }

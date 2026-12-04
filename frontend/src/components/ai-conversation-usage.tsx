@@ -49,7 +49,7 @@ export function ConversationUsageChip({ conversationId, tokens }: { conversation
       open={open}
       onOpenChange={setOpen}
       className="w-72 p-3"
-      trigger={<PlainButton type="button" className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-micro tabular-nums text-muted-foreground hover:text-foreground" title={t("aiModelUsage.chip.title")} aria-expanded={open} onClick={toggle}>{tokenLabel(tokens)} tokens</PlainButton>}
+      trigger={<PlainButton type="button" className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-micro tabular-nums text-muted-foreground hover:text-foreground" title={t("aiModelUsage.chip.title")} aria-expanded={open} onClick={toggle}>{tokenLabel(tokens)} tokens</PlainButton>}
     >
       <p className="mb-2 text-xs font-medium text-muted-foreground">{t("aiModelUsage.chip.heading")}</p>
       {state.failed ? <p className="text-xs text-destructive">{t("aiModelUsage.chip.failed")}</p>

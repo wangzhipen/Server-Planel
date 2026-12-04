@@ -820,8 +820,9 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 }
 
 // websiteListScript prints one tab-separated "site" row per panel-managed
-// nginx config (domain, enabled, port, root, proxy, file) and one "nginx" row
-// (installed|missing, systemd state).
+// nginx config (domain, enabled, port, root, proxy, file), one "nginx" row
+// (installed|missing|foreign, systemd state) and, when Apache is running, an
+// "apache" row (unit, state, name-based virtual hosts).
 const websiteListScript = `for f in /etc/nginx/conf.d/server-panel-*.conf /etc/nginx/conf.d/server-panel-*.conf.disabled; do
   [ -f "$f" ] || continue
   name=${f##*/}; enabled=1; case "$name" in *.disabled) enabled=0 ;; esac
@@ -855,6 +856,21 @@ if [ "$installed" = missing ]; then
   [ -z "$foreign" ] || installed=foreign
 fi
 printf 'nginx\t%s\t%s\t%s\n' "$installed" "$state" "$foreign"
+# Apache serving the host's sites holds ports 80/443. The panel's sites run
+# on nginx, so say so instead of offering to install a second web server.
+apache=
+for u in apache2 httpd; do
+  if [ "$(systemctl is-active "$u" 2>/dev/null)" = active ]; then apache=$u; break; fi
+  for pid in $(pgrep -x "$u" 2>/dev/null); do
+    grep -qE 'docker|containerd|kubepods|libpod|lxc' "/proc/$pid/cgroup" 2>/dev/null && continue
+    apache=$u; break
+  done
+  [ -z "$apache" ] || break
+done
+if [ -n "$apache" ]; then
+  vhosts=$({ apache2ctl -S 2>/dev/null || apachectl -S 2>/dev/null || httpd -S 2>/dev/null; } | grep -c namevhost)
+  printf 'apache\t%s\tactive\t%s\n' "$apache" "${vhosts:-0}"
+fi
 # The whole effective configuration, so sites that existed before the panel
 # (or were written by hand) are visible too; each line is tagged "T<TAB>".
 if [ "$installed" = installed ]; then "$N" -T 2>/dev/null | head -n 5000 | sed 's/^/T\t/'; fi`

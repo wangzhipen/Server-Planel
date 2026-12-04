@@ -166,6 +166,23 @@ func (s *Service) ConversationCompression(ctx context.Context, actor hosts.User,
 	return engine.ConversationCompression(ctx, actor.ID, id)
 }
 
+// reasoningTranslator is the engine's reasoning translation, when it has one.
+type reasoningTranslator interface {
+	TranslateReasoning(context.Context, string, string, string, string) (string, error)
+}
+
+// TranslateReasoning puts a model's reasoning into Simplified Chinese.
+func (s *Service) TranslateReasoning(ctx context.Context, actor hosts.User, providerID, model, text string) (string, error) {
+	if s == nil {
+		return "", core.ErrUnavailable
+	}
+	engine, ok := s.engine.(reasoningTranslator)
+	if !ok {
+		return "", core.ErrUnavailable
+	}
+	return engine.TranslateReasoning(ctx, actor.ID, providerID, model, text)
+}
+
 func (s *Service) ListMemory(ctx context.Context, actor hosts.User, hostID string, limit int) ([]core.MemoryEntry, error) {
 	if s == nil || s.engine == nil {
 		return nil, core.ErrUnavailable

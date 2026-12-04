@@ -284,6 +284,9 @@ func (s *Service) saveDrill(ctx context.Context, drill Drill) error {
 
 // Drills lists the drill reports of one policy, newest first.
 func (s *Service) Drills(ctx context.Context, actor hosts.User, policyID string) ([]Drill, error) {
+	if strings.TrimSpace(policyID) == "" {
+		return s.allDrills(ctx, actor)
+	}
 	if _, err := s.GetPolicyForActor(ctx, actor, policyID); err != nil {
 		return nil, err
 	}
@@ -294,6 +297,29 @@ func (s *Service) Drills(ctx context.Context, actor hosts.User, policyID string)
 	}
 	if list == nil {
 		list = []Drill{}
+	}
+	return list, err
+}
+
+// allDrillsLimit caps the drills listed across every policy.
+const allDrillsLimit = 200
+
+// allDrills lists the newest drills of every policy the actor can see. It is
+// what the drill list returns when no policy is named, so the list never
+// answers 404 just because the policy filter was left out.
+func (s *Service) allDrills(ctx context.Context, actor hosts.User) ([]Drill, error) {
+	policies, err := s.ListPoliciesForActor(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	drills, err := s.loadDrills(ctx)
+	list := []Drill{}
+	for _, policy := range policies {
+		list = append(list, drills[policy.ID]...)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].At.After(list[j].At) })
+	if len(list) > allDrillsLimit {
+		list = list[:allDrillsLimit]
 	}
 	return list, err
 }

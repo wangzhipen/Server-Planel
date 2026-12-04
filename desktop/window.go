@@ -247,6 +247,13 @@ func (w *Window) embedFailed() {
 			"Failed to initialize the WebView2 runtime (it may be incomplete, incompatible, or blocked from writing its data folder)."+detail+"\n\nClick Yes to download the official Microsoft WebView2 Evergreen Bootstrapper to repair it."), "Server Panel", mbYesNo|mbIconWarn) == idYes {
 			shellOpen(webview2BootstrapperURL)
 		}
+		// With no page view in the main window and no other window open,
+		// staying in the tray only keeps the single-instance lock: the next
+		// start after repairing WebView2 would hand over to this broken run
+		// instead of starting fresh. Leave, so it starts clean.
+		if len(w.app.order) <= 1 {
+			defer ui(w.app.quit)
+		}
 	}
 	procDestroyWindow.Call(w.hwnd)
 }

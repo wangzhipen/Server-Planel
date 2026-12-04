@@ -67,7 +67,64 @@ func (d *Deps) projectWrite(ctx context.Context, call ai.LocalCall) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return projectView(project), nil
+	view := projectView(project)
+	if len(project.Pruned) > 0 {
+		view["pruned"] = project.Pruned
+		view["prunedNote"] = "项目数达到上限，最旧的这些项目已被移除"
+	}
+	// Read the project back by its id, so the answer proves the save and
+	// names the identifier a later conversation finds it by (audit F-06).
+	readBack, err := d.AI.Project(ctx, call.UserID, project.ID, true)
+	if err != nil {
+		view["verified"] = false
+		view["verifyError"] = err.Error()
+		return view, nil
+	}
+	view["verified"], view["mismatches"] = verifyProjectWrite(changes, readBack)
+	view["readWith"] = map[string]any{"tool": "project_read", "project": project.ID}
+	view["note"] = "以后用 projectId 读取（project 名也可以）；标题只用于显示。告诉用户时同时给出 projectId 和文件路径。"
+	return view, nil
+}
+
+// verifyProjectWrite checks the read-back project against what this call
+// wrote: deleted files are gone, whole-content writes match, the rest exist.
+func verifyProjectWrite(changes []ai.ProjectChange, project ai.Project) (bool, []string) {
+	files := map[string]string{}
+	for _, file := range project.Files {
+		files[file.Path] = file.Content
+	}
+	final := map[string]ai.ProjectChange{}
+	order := []string{}
+	for _, change := range changes {
+		clean, err := ai.CleanProjectPath(change.Path)
+		if err != nil {
+			continue
+		}
+		if _, seen := final[clean]; !seen {
+			order = append(order, clean)
+		}
+		if previous, ok := final[clean]; ok && change.Append && !previous.Delete && previous.Old == "" && !previous.Append {
+			previous.Content += change.Content
+			final[clean] = previous
+			continue
+		}
+		final[clean] = change
+	}
+	mismatches := []string{}
+	for _, file := range order {
+		change := final[file]
+		content, exists := files[file]
+		switch {
+		case change.Delete && exists:
+			mismatches = append(mismatches, file+"：应已删除，但仍在")
+		case change.Delete:
+		case !exists:
+			mismatches = append(mismatches, file+"：读回时不存在")
+		case change.Old == "" && !change.Append && content != change.Content:
+			mismatches = append(mismatches, file+"：读回内容与写入不一致")
+		}
+	}
+	return len(mismatches) == 0, mismatches
 }
 
 func (d *Deps) projectRead(ctx context.Context, call ai.LocalCall) (any, error) {
@@ -76,6 +133,16 @@ func (d *Deps) projectRead(ctx context.Context, call ai.LocalCall) (any, error) 
 	}
 	file := arg(call.Arguments, "path")
 	project, err := d.AI.Project(ctx, call.UserID, arg(call.Arguments, "project"), file != "")
+	if errors.Is(err, ai.ErrProjectNotFound) {
+		// Say what does exist, so a wrong name is not taken for a lost project.
+		known := []map[string]any{}
+		if list, listErr := d.AI.ProjectSummaries(ctx, call.UserID, 20); listErr == nil {
+			for _, item := range list {
+				known = append(known, map[string]any{"projectId": item.ID, "project": item.Name, "title": item.Title, "updatedAt": item.UpdatedAt})
+			}
+		}
+		return map[string]any{"found": false, "project": arg(call.Arguments, "project"), "projects": known, "hint": "没有这个项目。按 projectId、项目名或标题查找；下面是最近的项目。项目超过上限时最旧的会被移除。"}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -182,18 +249,8 @@ func (d *Deps) planDeploy(ctx context.Context, call ai.LocalCall) (deployPlan, e
 	if err != nil {
 		return plan, fmt.Errorf("could not read the host's websites: %w", err)
 	}
-	for _, line := range strings.Split(listing.Output, "\n") {
-		fields := strings.Split(line, "\t")
-		switch {
-		case len(fields) > 1 && fields[0] == "site" && fields[1] == plan.domain:
-			plan.siteExists = true
-		case len(fields) > 1 && fields[0] == "nginx" && fields[1] == "foreign":
-			return plan, errors.New("this host runs an nginx the panel does not manage (BaoTa or a source build), so the panel can't add a site to it")
-		case len(fields) > 1 && fields[0] == "nginx" && fields[1] == "missing":
-			plan.installNginx = true
-		}
-	}
-	return plan, nil
+	plan.siteExists, plan.installNginx, err = readWebsiteListing(listing.Output, plan.domain)
+	return plan, err
 }
 
 func (plan deployPlan) address() string {

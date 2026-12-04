@@ -384,7 +384,7 @@ export function WorkbenchLayout({
       hostScoped={hostScoped}
       modules={workspaceModules}
       onNavigate={onNavigate}
-      floating={<><Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense><ContextMenuHost /><Suspense fallback={null}><SlowRequestIndicator /><UnsentNotice /><TaskTray onNavigate={onNavigate} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</Suspense></>}
+      floating={<><Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense><ContextMenuHost /><Suspense fallback={null}><SlowRequestIndicator /><UnsentNotice /><TaskTray onNavigate={onNavigate} className={activeRoute === "ai" ? "max-md:hidden" : undefined} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</Suspense></>}
     /></Suspense>;
   }
 

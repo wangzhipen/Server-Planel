@@ -122,6 +122,12 @@ func TestRestoreDrill(t *testing.T) {
 	if len(history) != 3 || history[0].OK || !history[1].OK {
 		t.Fatalf("history %+v", history)
 	}
+	// Without a policy the list covers every visible policy, newest first,
+	// instead of answering 404.
+	all, err := service.Drills(ctx, actor, "")
+	if err != nil || len(all) != 3 || all[0].At.Before(all[2].At) {
+		t.Fatalf("all drills %+v %v", all, err)
+	}
 	// A missing archive is reported as such.
 	_ = os.Remove(item.Path)
 	drill, _ = service.RunDrill(ctx, actor, policy.ID, "manual")

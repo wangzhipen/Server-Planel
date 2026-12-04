@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -38,6 +39,9 @@ type FTPStatus struct {
 	Accounts []FTPAccount `json:"accounts"`
 	// ACL: setfacl is available, so folders keep their owner.
 	ACL bool `json:"acl"`
+	// Other names another FTP server running on the host (pure-ftpd,
+	// proftpd). The panel's FTP is vsftpd and leaves that one alone.
+	Other string `json:"other,omitempty"`
 }
 
 type FTPAccount struct {
@@ -51,15 +55,32 @@ const ftpConfig = `C=/etc/vsftpd.conf; [ -f /etc/vsftpd/vsftpd.conf ] && C=/etc/
 NL=$(command -v nologin 2>/dev/null || echo /usr/sbin/nologin)
 `
 
+// otherFTP sets O to another FTP server the host runs on its own: one whose
+// unit is active, or whose process runs outside a container.
+const otherFTP = `O=
+for u in pure-ftpd pure-ftpd-mysql pure-ftpd-postgresql pure-ftpd-ldap proftpd; do
+  [ "$(systemctl is-active "$u" 2>/dev/null)" = active ] && { O=$u; break; }
+done
+if [ -z "$O" ]; then
+  for p in pure-ftpd proftpd; do
+    for pid in $(pgrep -x "$p" 2>/dev/null); do
+      grep -qE 'docker|containerd|kubepods|libpod|lxc' "/proc/$pid/cgroup" 2>/dev/null && continue
+      O=$p; break
+    done
+    [ -z "$O" ] || break
+  done
+fi
+`
+
 // FTP reports vsftpd and the panel's FTP accounts.
 func (s *Service) FTP(ctx context.Context, hostID string) (FTPStatus, error) {
-	output, err := s.run(ctx, hostID, ftpConfig+`i=0; command -v vsftpd >/dev/null 2>&1 && i=1
+	output, err := s.run(ctx, hostID, ftpConfig+otherFTP+`i=0; command -v vsftpd >/dev/null 2>&1 && i=1
 r=0; systemctl is-active --quiet vsftpd 2>/dev/null && r=1
 m=0; grep -q '^# server-panel ftp begin' "$C" 2>/dev/null && m=1
 t=0; grep -Eq '^[[:space:]]*ssl_enable=YES' "$C" 2>/dev/null && t=1
 f=0; grep -Eq '^[[:space:]]*force_local_logins_ssl=YES' "$C" 2>/dev/null && f=1
 a=0; command -v setfacl >/dev/null 2>&1 && a=1
-echo "ftp|$i|$r|$m|$C|$t|$f|$a"
+echo "ftp|$i|$r|$m|$C|$t|$f|$a|$O"
 getent passwd | awk -F: -v t=`+ftpTag+` '$5 == t { print $1 }' | head -n 2000 | while read -r n; do
   d=$(sed -n 's/^local_root=//p' "`+ftpUserDir+`/$n" 2>/dev/null | head -n 1); [ -n "$d" ] || d=$(getent passwd "$n" | cut -d: -f6)
   w=1; grep -q '^write_enable=NO' "`+ftpUserDir+`/$n" 2>/dev/null && w=0
@@ -73,13 +94,18 @@ done
 	return parseFTP(output), nil
 }
 
+var otherFTPName = regexp.MustCompile(`^(pure-ftpd|pure-ftpd-mysql|pure-ftpd-postgresql|pure-ftpd-ldap|proftpd)$`)
+
 func parseFTP(output string) FTPStatus {
 	status := FTPStatus{Accounts: []FTPAccount{}, Ports: "21, 39000-39100"}
 	for _, fields := range splitLines(output) {
 		switch {
-		case fields[0] == "ftp" && len(fields) == 8:
+		case fields[0] == "ftp" && len(fields) >= 8:
 			status.Installed, status.Running, status.Managed, status.Config = fields[1] == "1", fields[2] == "1", fields[3] == "1", fields[4]
 			status.TLS, status.ForceTLS, status.ACL = fields[5] == "1", fields[6] == "1", fields[7] == "1"
+			if len(fields) > 8 && otherFTPName.MatchString(fields[8]) {
+				status.Other = fields[8]
+			}
 		case fields[0] == "account" && len(fields) == 5 && namePattern.MatchString(fields[1]):
 			status.Accounts = append(status.Accounts, FTPAccount{Name: fields[1], Directory: fields[2], ReadOnly: fields[3] == "0", Enabled: fields[4] == "1"})
 		}
@@ -97,7 +123,8 @@ func (s *Service) SetupFTP(ctx context.Context, hostID string, forceTLS bool) er
 	if forceTLS {
 		force = "YES"
 	}
-	_, err := s.run(ctx, hostID, ftpConfig+`if ! command -v vsftpd >/dev/null 2>&1; then
+	_, err := s.run(ctx, hostID, ftpConfig+otherFTP+`[ -z "$O" ] || fail otherftp "$O"
+if ! command -v vsftpd >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -q vsftpd >/tmp/server-panel-vsftpd.log 2>&1 || { apt-get update -q >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -q vsftpd >/tmp/server-panel-vsftpd.log 2>&1; } || fail install apt-get
   elif command -v dnf >/dev/null 2>&1; then dnf install -y -q vsftpd >/tmp/server-panel-vsftpd.log 2>&1 || fail install dnf
   elif command -v yum >/dev/null 2>&1; then yum install -y -q vsftpd >/tmp/server-panel-vsftpd.log 2>&1 || fail install yum

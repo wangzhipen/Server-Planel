@@ -22,7 +22,7 @@ type SystemUser = { name: string; uid: number; gid: number; group: string; home:
 type SystemGroup = { name: string; gid: number; members: string[]; system: boolean };
 type Accounts = { users: SystemUser[]; groups: SystemGroup[]; sudoGroup: string; shells: string[]; sudoReady: boolean };
 type FTPAccount = { name: string; directory: string; readOnly: boolean; enabled: boolean };
-type FTPStatus = { installed: boolean; running: boolean; managed: boolean; config: string; tls: boolean; forceTls: boolean; ports: string; accounts: FTPAccount[]; acl: boolean };
+type FTPStatus = { installed: boolean; running: boolean; managed: boolean; config: string; tls: boolean; forceTls: boolean; ports: string; accounts: FTPAccount[]; acl: boolean; other?: string };
 
 type UserDraft = { name: string; password: string; again: string; shell: string; comment: string; groups: string; sudo: SudoMode; locked: boolean; editing: boolean };
 type FTPDraft = { name: string; password: string; directory: string; readOnly: boolean; editing: boolean };
@@ -283,7 +283,7 @@ function FTPAccounts({ hostId }: { hostId: string }) {
             {status.managed && <span className="text-muted-foreground">{t("hostAccounts.port21DataPorts",  { p: status.ports || "39000-39100" })}</span>}
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5"><Checkbox checked={forceTls} onChange={(event) => setForceTls(event.target.checked)} />{t("hostAccounts.requireEncryptionRecommended")}</label>
-              <Button size="sm" variant={status.managed ? "outline" : "default"} disabled={Boolean(busy)} onClick={async () => {
+              <Button size="sm" variant={status.managed ? "outline" : "default"} disabled={Boolean(busy) || Boolean(status.other)} onClick={async () => {
                 const text = status.managed
                   ? t("hostAccounts.rewriteVsftpdSettingsOptions")
                   : t("hostAccounts.installsVsftpdCreatesSelf");
@@ -292,6 +292,7 @@ function FTPAccounts({ hostId }: { hostId: string }) {
             </span>
           </div>
         )}
+        {status?.other && <p className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">{t("hostAccounts.otherFtpServer", { name: status.other })}</p>}
         {status?.managed && !status.acl && <p className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">{t("hostAccounts.hostHasNoSetfacl")}</p>}
 
         {draft && (

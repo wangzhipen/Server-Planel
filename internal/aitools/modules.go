@@ -82,10 +82,14 @@ func (d *Deps) moduleCall(ctx context.Context, call ai.LocalCall, name string, p
 	}
 	result := map[string]any{"status": status, "ok": true, "result": maskAPIValue(decoded)}
 	if data, _ := json.Marshal(result); len(data) > apiResponseLimit {
-		return map[string]any{"status": status, "ok": true, "truncated": true, "result": truncate(string(data), apiResponseLimit), "hint": "结果过大已截断；请缩小范围"}, nil
+		return map[string]any{"status": status, "ok": true, "truncated": true, "complete": false, "result": truncate(string(data), apiResponseLimit), "hint": "结果过大已截断，内容不完整，不能据此判断某项不存在；请缩小范围"}, nil
 	}
 	return result, nil
 }
+
+// apiResponseLimit bounds what a dedicated module tool keeps of one route's
+// answer before it picks out what it shows.
+const apiResponseLimit = 48 << 10
 
 func idempotencyKey() string {
 	buffer := make([]byte, 12)

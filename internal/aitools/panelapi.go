@@ -139,7 +139,7 @@ var destructiveOperation = regexp.MustCompile(`(?i)(delete|remove|uninstall|rest
 // operationRisk grades a call: reads are L1, changes L2, and anything that
 // deletes, restores over or tears down state L3.
 func operationRisk(operation apiOperation, body map[string]any) string {
-	if operation.Method == "GET" {
+	if readOperation(operation) {
 		return "L1"
 	}
 	if operation.Method == "DELETE" || destructiveOperation.MatchString(operation.Name) {
@@ -163,16 +163,17 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 			Description: "查询面板全部功能接口目录。不带参数时列出所有模块（文件、数据库、网站/SSL、计划任务、安全/防火墙、Docker/Compose、备份、软件、部署、应用、监控、探针、端口映射、远程桌面、虚拟机等）；" +
 				"带 module 或 query 时返回操作名、方法、路径参数和请求字段。网站、数据库、计划任务、防火墙、存储、证书、备份恢复、虚拟机和用户已有专用工具（site_*、db_*、cron_*、fw_*、storage_*、cert_*、backup_restore*、vm_*、user_list，用 find_tools 加载），优先用它们；没有专用工具的功能先用它找到操作，再用 panel_api_read 读取或 panel_api_call 执行。",
 			Parameters: object(map[string]any{
-				"module": str("可选，模块名，例如 hosts（文件、服务、进程、防火墙等主机功能）、database、sitessl、cron、docker、backup、software、security"),
-				"query":  str("可选，按操作名或路径关键字过滤，例如 firewall、cron、ssl、file"),
+				"module": str("可选，模块名，例如 hosts（文件、终端、服务、进程等主机功能）、database、sitessl（网站与证书）、cron、docker、backup、software、security、workflows（审计与任务）、monitoring（监控与告警）。也接受 panel_module_map 的板块名（websites、files_terminal、audit、alerts_users 等）、常用别名（terminal、files、audit、alerts、网站、终端）和操作名前缀（terminal、files、audit）"),
+				"query":  str("可选，按操作名、路径或字段关键字过滤，例如 firewall、cron、ssl、snippet；中文关键词（终端、收藏、审计等）会自动换成英文"),
 			}),
 			Run: d.apiCatalog,
 		},
 		{
-			Name:        "panel_api_read",
-			ReadOnly:    true,
-			Description: "以当前用户身份调用一个只读（GET）面板接口并返回结果，例如列出文件、数据库、网站、计划任务、防火墙规则、备份记录。操作名来自 panel_api_catalog。",
-			Parameters:  apiCallParameters(),
+			Name:     "panel_api_read",
+			ReadOnly: true,
+			Description: "以当前用户身份调用一个只读面板接口并返回结果，例如列出文件、数据库、网站、计划任务、防火墙规则、备份记录。操作名来自 panel_api_catalog（readOnly 为 true 的操作；少数经审查无副作用的 POST 查询也在其中）。" +
+				"列表较大时用 page/pageSize 分页；结果带 page.hasMore 时继续读下一页，带 truncated=true 时说明内容不完整，不能据此判断某项不存在。",
+			Parameters: apiReadParameters(),
 			Run: func(ctx context.Context, call ai.LocalCall) (any, error) {
 				return d.apiCall(ctx, call, true)
 			},
@@ -203,18 +204,31 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 }
 
 func apiCallParameters() map[string]any {
-	return object(map[string]any{
+	return object(apiCallProperties(), "operation")
+}
+
+func apiCallProperties() map[string]any {
+	return map[string]any{
 		"operation":  str("操作名，例如 database.databases（来自 panel_api_catalog）"),
 		"pathParams": map[string]any{"type": "object", "description": "路径参数，例如 {\"hostId\":\"host-…\",\"database\":\"app\"}；已在界面选择主机时 hostId 可省略", "additionalProperties": map[string]any{"type": "string"}},
-		"query":      map[string]any{"type": "object", "description": "可选，URL 查询参数", "additionalProperties": map[string]any{"type": "string"}},
+		"query":      map[string]any{"type": "object", "description": "可选，URL 查询参数；接口认识哪些参数见 panel_api_catalog 的 query 字段，不认识的参数不会生效", "additionalProperties": map[string]any{"type": "string"}},
 		"body":       map[string]any{"type": "object", "description": "可选，请求体（JSON 对象），字段见 panel_api_catalog"},
 		"reason":     str("为什么要做这个操作（显示在确认卡片上）"),
-	}, "operation")
+	}
+}
+
+func apiReadParameters() map[string]any {
+	properties := apiCallProperties()
+	delete(properties, "reason")
+	properties["page"] = integer("可选，第几页（从 1 开始）；结果里的列表按页返回，配合 pageSize")
+	properties["pageSize"] = integer("可选，每页条数，默认 50，最大 200")
+	properties["listField"] = str("可选，要分页的列表字段名，例如 checks、users；默认取结果里最长的列表")
+	return object(properties, "operation")
 }
 
 func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 	catalog := panelCatalog()
-	module := strings.ToLower(arg(call.Arguments, "module"))
+	module := strings.ToLower(strings.TrimSpace(arg(call.Arguments, "module")))
 	query := strings.ToLower(arg(call.Arguments, "query"))
 	if module == "" && query == "" {
 		names := make([]string, 0, len(catalog.modules))
@@ -231,14 +245,29 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 				}
 				sample = append(sample, operation.Name)
 			}
-			modules = append(modules, map[string]any{"module": name, "operations": len(catalog.modules[name]), "examples": sample})
+			entry := map[string]any{"module": name, "operations": len(catalog.modules[name]), "examples": sample}
+			if aliases := moduleAliasesOf(name); len(aliases) > 0 {
+				entry["aliases"] = aliases
+			}
+			if prefixes := modulePrefixes(catalog.modules[name]); len(prefixes) > 0 {
+				entry["prefixes"] = prefixes
+			}
+			modules = append(modules, entry)
 		}
-		return map[string]any{"modules": modules, "next": "用 module 或 query 参数查看具体操作"}, nil
+		return map[string]any{"modules": modules, "next": "用 module 或 query 参数查看具体操作；module 也接受别名和操作名前缀（例如 terminal、files、audit）"}, nil
 	}
 	// Models name modules loosely ("database" for "databases", "host" for
-	// "hosts") and search in several words or in Chinese; every word that
-	// matches an operation's name, path or fields counts, and the best
-	// matches come first.
+	// "hosts", the module map's "websites" for "sitessl", "terminal" for the
+	// terminal.* operations under hosts) and search in several words or in
+	// Chinese; every word that matches an operation's name, path or fields
+	// counts, and the best matches come first.
+	resolved := resolveCatalogModules(module)
+	// Operations whose name starts with the module word (terminal.* for
+	// module=terminal or 终端) come first inside a large module like hosts.
+	prefixWords := []string{}
+	if module != "" {
+		prefixWords = append([]string{module}, catalogWords(module)...)
+	}
 	words := catalogWords(query)
 	type scored struct {
 		entry map[string]any
@@ -246,17 +275,26 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 	}
 	matches := []scored{}
 	for name, operations := range catalog.modules {
-		if module != "" && !moduleMatches(name, module) {
-			continue
-		}
 		for _, operation := range operations {
+			prefixed := false
+			for _, word := range prefixWords {
+				if operationPrefixMatches(operation.Name, word) {
+					prefixed = true
+				}
+			}
+			if module != "" && !resolved[name] && !prefixed {
+				continue
+			}
 			score := 1
 			if len(words) > 0 {
 				fields := make([]string, 0, len(operation.Fields))
 				for field := range operation.Fields {
 					fields = append(fields, field)
 				}
-				haystack := strings.ToLower(name + " " + operation.Name + " " + operation.Path + " " + strings.Join(fields, " "))
+				for _, param := range routeQueryParams[operation.Name] {
+					fields = append(fields, param.Name)
+				}
+				haystack := strings.ToLower(name + " " + strings.Join(moduleAliasesOf(name), " ") + " " + operation.Name + " " + operation.Path + " " + strings.Join(fields, " "))
 				score = 0
 				for _, word := range words {
 					if strings.Contains(haystack, word) {
@@ -267,14 +305,10 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 					continue
 				}
 			}
-			entry := map[string]any{"operation": operation.Name, "method": operation.Method, "path": operation.Path, "risk": operationRisk(operation, nil)}
-			if len(operation.Params) > 0 {
-				entry["pathParams"] = operation.Params
+			if prefixed {
+				score += 2
 			}
-			if len(operation.Fields) > 0 {
-				entry["body"] = operation.Fields
-			}
-			matches = append(matches, scored{entry, score})
+			matches = append(matches, scored{catalogEntry(operation), score})
 		}
 	}
 	if len(matches) == 0 {
@@ -284,7 +318,7 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		return map[string]any{"operations": []any{}, "modules": names, "hint": "没有匹配的操作。可用的 module 见 modules；query 用英文关键词（如 backup、user、firewall），多个词用空格分隔"}, nil
+		return map[string]any{"operations": []any{}, "modules": names, "aliases": catalogModuleAliases, "hint": "没有匹配的操作。可用的 module 见 modules，别名见 aliases；query 用英文关键词（如 backup、user、firewall），多个词用空格分隔"}, nil
 	}
 	sort.SliceStable(matches, func(i, j int) bool {
 		if matches[i].score != matches[j].score {
@@ -296,19 +330,194 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 	for i := range matches {
 		entries[i] = matches[i].entry
 	}
-	return catalogPage(entries), nil
+	page := catalogPage(entries)
+	if module != "" && len(resolved) > 0 {
+		names := make([]string, 0, len(resolved))
+		for name := range resolved {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		if len(names) > 1 || names[0] != module {
+			page["resolvedModules"] = names
+		}
+	}
+	return page, nil
+}
+
+// catalogEntry is how one operation is shown: which module holds it, how to
+// call it, the query parameters its handler reads and the request fields.
+func catalogEntry(operation apiOperation) map[string]any {
+	entry := map[string]any{"operation": operation.Name, "module": operation.Module, "method": operation.Method, "path": operation.Path, "risk": operationRisk(operation, nil)}
+	if readOperation(operation) {
+		entry["readOnly"], entry["tool"] = true, "panel_api_read"
+		if operation.Method != "GET" {
+			entry["note"] = reviewedReadPosts[operation.Name]
+		}
+	} else {
+		entry["readOnly"], entry["tool"] = false, "panel_api_call"
+	}
+	if len(operation.Params) > 0 {
+		entry["pathParams"] = operation.Params
+	}
+	if query := queryContract(operation.Name); query != nil {
+		entry["query"] = query
+	}
+	if len(operation.Fields) > 0 {
+		entry["body"] = operation.Fields
+	}
+	if meaning := responseNotes[operation.Name]; meaning != "" {
+		entry["responseNote"] = meaning
+	}
+	return entry
+}
+
+// responseNotes explain response fields whose meaning is easy to misread.
+var responseNotes = map[string]string{
+	"hostgroups.list": "groups 是分组定义，tags 是标签定义；hosts 只列出至少绑定了一个分组或标签的可见主机（每项是主机 ID 和它的分组、标签），不是全量主机，也不是某个分组里的主机。hosts 为空只说明还没有主机绑定分组或标签，全量主机用 hosts.list 读取",
+	"backups.drills":  "带 policyId 时列出该策略的演练记录；不带时列出所有可见策略最近的演练（最多 200 条，新的在前）",
+}
+
+// queryContract describes the URL query parameters of an operation: the
+// names its handler reads, their defaults and, where it matters, what they
+// accept. An empty object means the handler reads none, so a "limit" or
+// "page" sent to it does nothing. nil means the route could not be scanned.
+func queryContract(name string) map[string]string {
+	params, scanned := routeQueryParams[name]
+	if !scanned {
+		return nil
+	}
+	out := map[string]string{}
+	for _, param := range params {
+		text := "string?"
+		if note := queryNotes[name+"."+param.Name]; note != "" {
+			text = note
+		} else if param.Default != "" {
+			text = "string?，默认 " + param.Default
+		}
+		out[param.Name] = text
+	}
+	return out
+}
+
+// queryNotes spell out the query parameters a call cannot be built without.
+var queryNotes = map[string]string{
+	"database.connection.engine": "string，必填：mysql 或 postgresql",
+	"dbpitr.settings.engine":     "string，必填：mysql 或 postgresql",
 }
 
 func catalogPage(matches []map[string]any) map[string]any {
-	if len(matches) > 80 {
-		return map[string]any{"operations": matches[:80], "total": len(matches), "hint": "结果太多，请加 query 缩小范围"}
+	const note = "字段类型后的 ? 表示可选；query 列出接口认识的查询参数，空对象表示不接受查询参数；readOnly 为 true 的用 panel_api_read"
+	shown, size := 0, 0
+	for _, entry := range matches {
+		data, _ := json.Marshal(entry)
+		if shown == 80 || size+len(data) > apiResponseBudget-2048 {
+			break
+		}
+		size += len(data)
+		shown++
 	}
-	return map[string]any{"operations": matches, "note": "字段类型后的 ? 表示可选"}
+	if shown < len(matches) {
+		return map[string]any{"operations": matches[:shown], "total": len(matches), "returned": shown, "truncated": true, "complete": false, "note": note, "hint": fmt.Sprintf("结果太多，只列出最相关的 %d 个（共 %d 个）；请加 query 或 module 缩小范围，没列出的操作不代表不存在", shown, len(matches))}
+	}
+	return map[string]any{"operations": matches, "total": len(matches), "complete": true, "note": note}
 }
 
 func moduleMatches(name, module string) bool {
 	trim := func(value string) string { return strings.TrimSuffix(strings.TrimSpace(value), "s") }
 	return name == module || trim(name) == trim(module) || strings.Contains(name, module) || strings.Contains(module, name)
+}
+
+// catalogModuleAliases map the names people and the module map use to the
+// catalog modules that hold those operations (audit F-01, F-02).
+var catalogModuleAliases = map[string][]string{
+	"websites": {"sitessl"}, "website": {"sitessl"}, "site": {"sitessl"}, "sites": {"sitessl"}, "ssl": {"sitessl"}, "cert": {"sitessl"}, "certs": {"sitessl"}, "certificates": {"sitessl"}, "网站": {"sitessl"}, "证书": {"sitessl"},
+	"files": {"hosts"}, "file": {"hosts"}, "terminal": {"hosts"}, "term": {"hosts"}, "files_terminal": {"hosts"}, "文件": {"hosts"}, "终端": {"hosts"}, "命令": {"hosts"},
+	"audit": {"workflows"}, "audits": {"workflows"}, "logs": {"workflows"}, "tasks": {"workflows"}, "审计": {"workflows"}, "日志": {"workflows"}, "任务": {"workflows"},
+	"alerts": {"monitoring"}, "alert": {"monitoring"}, "告警": {"monitoring"}, "监控": {"monitoring"},
+	"alerts_users": {"monitoring", "users", "hostgroups", "settings"},
+	"network":      {"probe", "portmap"}, "probes": {"probe"}, "拨测": {"probe"}, "端口映射": {"portmap"},
+	"databases": {"database", "dbreplica"}, "db": {"database", "dbreplica"}, "数据库": {"database", "dbreplica"},
+	"backups": {"backup"}, "备份": {"backup"},
+	"vm": {"vmlab"}, "vms": {"vmlab"}, "虚拟机": {"vmlab"},
+	"desktop": {"remote_desktop"}, "远程桌面": {"remote_desktop"},
+	"vm_desktop": {"vmlab", "remote_desktop"},
+	"apps":       {"appcenter", "hostapps"}, "应用": {"appcenter", "hostapps"},
+	"firewall": {"security"}, "防火墙": {"security"}, "安全": {"security"},
+	"cluster": {"k8s"}, "kubernetes": {"k8s"}, "集群": {"k8s"},
+	"容器": {"docker"}, "compose": {"docker"},
+	"计划任务": {"cron"}, "定时": {"cron"},
+	"accounts": {"host_accounts", "users"}, "用户": {"users", "host_accounts"},
+	"groups": {"hostgroups"}, "分组": {"hostgroups"},
+	"plugins": {"plugin"}, "插件": {"plugin"},
+	"软件": {"software", "market"}, "市场": {"market"}, "存储": {"storage"}, "磁盘": {"storage"},
+	"deploy": {"deployment"}, "deployments": {"deployment"}, "部署": {"deployment"},
+	"operations": {"sitessl", "database", "cron"},
+}
+
+// resolveCatalogModules turns a module argument into the catalog modules it
+// names: the module itself, a loose spelling of it, or an alias.
+func resolveCatalogModules(module string) map[string]bool {
+	out := map[string]bool{}
+	if module == "" {
+		return out
+	}
+	for name := range panelCatalog().modules {
+		if moduleMatches(name, module) {
+			out[name] = true
+		}
+	}
+	for _, name := range catalogModuleAliases[module] {
+		out[name] = true
+	}
+	// The module map's own board names resolve to the modules it points at.
+	for _, board := range allPanelModules() {
+		if board.Module == module {
+			for _, name := range board.APIModules() {
+				out[name] = true
+			}
+		}
+	}
+	return out
+}
+
+func moduleAliasesOf(module string) []string {
+	out := []string{}
+	for alias, targets := range catalogModuleAliases {
+		for _, target := range targets {
+			if target == module && alias != module {
+				out = append(out, alias)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// modulePrefixes are the operation-name prefixes inside a module that are
+// not the module's own name (terminal.*, files.* under hosts), so the
+// overview shows where they live.
+func modulePrefixes(operations []apiOperation) []string {
+	seen := map[string]bool{}
+	for _, operation := range operations {
+		prefix, _, _ := strings.Cut(operation.Name, ".")
+		if prefix != "" && prefix != operation.Module && !moduleMatches(operation.Module, prefix) {
+			seen[prefix] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for prefix := range seen {
+		out = append(out, prefix)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// operationPrefixMatches lets module=terminal find terminal.snippets.* in
+// the hosts module.
+func operationPrefixMatches(operation, module string) bool {
+	prefix, _, _ := strings.Cut(strings.ToLower(operation), ".")
+	trim := func(value string) string { return strings.TrimSuffix(value, "s") }
+	return prefix != "" && (prefix == module || trim(prefix) == trim(module))
 }
 
 // Chinese words models search with, mapped to the English the contracts use.
@@ -320,6 +529,9 @@ var catalogSynonyms = map[string][]string{
 	"安全": {"security"}, "端口": {"port"}, "主机": {"host"}, "权限": {"permission"}, "密码": {"password"},
 	"重启": {"restart"}, "启动": {"start"}, "停止": {"stop"}, "删除": {"delete"}, "创建": {"create"},
 	"列表": {"list"}, "状态": {"status"}, "网络": {"network"}, "配置": {"config"}, "插件": {"plugin"},
+	"终端": {"terminal"}, "收藏": {"snippet"}, "命令": {"terminal", "snippet", "script"}, "脚本": {"script"},
+	"审计": {"audit"}, "虚拟机": {"vmlab"}, "远程桌面": {"desktop"}, "拨测": {"probe"}, "映射": {"portmap"},
+	"分组": {"hostgroup"}, "集群": {"k8s"}, "部署": {"deploy"}, "录像": {"recording"}, "回收站": {"trash"},
 }
 
 func catalogWords(query string) []string {
@@ -341,6 +553,29 @@ func catalogWords(query string) []string {
 	return words
 }
 
+// reviewedReadPosts are POST routes whose handlers were read and found to
+// only read (audit F-05): their request carries the host and filters in a
+// body, nothing is written, so they go through panel_api_read without a
+// change confirmation. Anything not listed keeps its POST grading.
+var reviewedReadPosts = map[string]string{
+	"cron.status":           "POST 只因参数在请求体里；只读取主机上的计划任务运行记录（已审查无副作用）",
+	"cron.log":              "POST 只因参数在请求体里；只读取一个任务日志的末尾若干行（已审查无副作用）",
+	"cron.history":          "POST 只因参数在请求体里；只读取一个任务的运行历史（已审查无副作用）",
+	"docker.stats":          "POST 只因参数在请求体里；只采样容器的资源占用（已审查无副作用）",
+	"desktop.accounts":      "POST 只因参数在请求体里；只列出主机上的桌面登录账号（已审查无副作用）",
+	"services.unit.preview": "POST 只因参数在请求体里；只在面板内生成 systemd 单元文件预览，不碰主机（已审查无副作用）",
+	"database.sql.inspect":  "POST 只因参数在请求体里；只在面板内分析 SQL 的风险，不执行（已审查无副作用）",
+}
+
+// readOperation is true for GET routes and the reviewed read-only POSTs.
+func readOperation(operation apiOperation) bool {
+	if operation.Method == "GET" {
+		return true
+	}
+	_, reviewed := reviewedReadPosts[operation.Name]
+	return reviewed && operation.Method == "POST"
+}
+
 type resolvedCall struct {
 	operation apiOperation
 	path      string
@@ -355,10 +590,10 @@ func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly b
 	if !ok {
 		return resolvedCall{}, fmt.Errorf("未知操作 %q；用 panel_api_catalog 查找正确的操作名", name)
 	}
-	if readOnly && operation.Method != "GET" {
+	if readOnly && !readOperation(operation) {
 		return resolvedCall{}, fmt.Errorf("%s 是 %s 操作，会修改状态，请改用 panel_api_call", name, operation.Method)
 	}
-	if !readOnly && operation.Method == "GET" {
+	if !readOnly && readOperation(operation) {
 		return resolvedCall{}, fmt.Errorf("%s 是只读操作，请改用 panel_api_read", name)
 	}
 	params := stringMapArg(call.Arguments, "pathParams")
@@ -392,7 +627,7 @@ func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly b
 		case ai.HostAIOff:
 			return resolvedCall{}, errors.New("这台主机已关闭 AI 访问")
 		case ai.HostAIReadOnly:
-			if operation.Method != "GET" {
+			if !readOperation(operation) {
 				return resolvedCall{}, errors.New("这台主机的 AI 访问为只读，不能执行修改操作")
 			}
 		}
@@ -422,7 +657,10 @@ func (d *Deps) prepareAPICall(ctx context.Context, call ai.LocalCall) (string, m
 	return summary, nil, nil
 }
 
-const apiResponseLimit = 48 << 10
+// apiResponseBudget keeps one panel_api result inside what the assistant is
+// shown of a tool result (see toolEvidenceLimit in internal/ai), so the
+// tool pages a list itself instead of the result being cut blindly.
+const apiResponseBudget = 14 << 10
 
 func (d *Deps) apiCall(ctx context.Context, call ai.LocalCall, readOnly bool) (any, error) {
 	if d.PanelAPI == nil {
@@ -448,10 +686,152 @@ func (d *Deps) apiCall(ctx context.Context, call ai.LocalCall, readOnly bool) (a
 	if status >= 400 {
 		result["hint"] = "接口返回错误；根据 message 调整参数，或用 panel_api_catalog 核对字段"
 	}
-	if data, _ := json.Marshal(result); len(data) > apiResponseLimit {
-		return map[string]any{"status": status, "ok": status < 400, "truncated": true, "result": truncate(string(data), apiResponseLimit), "hint": "结果过大已截断；请用 query 参数分页或过滤"}, nil
+	if ignored := unknownQuery(resolved.operation.Name, resolved.query); len(ignored) > 0 {
+		result["ignoredQuery"] = ignored
+		result["queryNote"] = "接口不读取这些查询参数，结果没有按它们过滤或限制数量；分页请用 page/pageSize"
 	}
-	return result, nil
+	return pageAPIResult(result, call.Arguments, apiResponseBudget), nil
+}
+
+// unknownQuery lists the query parameters sent to a route whose handler does
+// not read them (audit F-03). A route that could not be scanned reports none.
+func unknownQuery(operation string, query url.Values) []string {
+	params, scanned := routeQueryParams[operation]
+	if !scanned || len(query) == 0 {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, param := range params {
+		known[param.Name] = true
+	}
+	out := []string{}
+	for key := range query {
+		if !known[key] {
+			out = append(out, key)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// pageAPIResult returns one page of the longest list in a result (or of the
+// field asked for), sized to fit the budget, and marks the result complete
+// or not in a way a program can read (audit F-04): page.hasMore says there
+// is more to read, truncated says the content itself was cut.
+func pageAPIResult(result map[string]any, arguments map[string]any, budget int) map[string]any {
+	encoded, _ := json.Marshal(result)
+	requested := arguments["page"] != nil || arguments["pageSize"] != nil || arg(arguments, "listField") != ""
+	if !requested && len(encoded) <= budget {
+		result["complete"] = true
+		return result
+	}
+	field := arg(arguments, "listField")
+	container, key, list := findPageList(result["result"], field)
+	if list == nil {
+		if field != "" {
+			result["pageNote"] = fmt.Sprintf("结果里没有名为 %s 的列表", field)
+		}
+		return cutAPIResult(result, len(encoded), budget)
+	}
+	pageNumber := intArg(arguments, "page", 1, 1, 1<<20)
+	size := intArg(arguments, "pageSize", 50, 1, 200)
+	total := len(list)
+	for {
+		offset := min((pageNumber-1)*size, total)
+		end := min(offset+size, total)
+		shown := list[offset:end]
+		setPageList(result, container, key, shown)
+		path := "result"
+		if key != "" {
+			path = "result." + key
+		}
+		info := map[string]any{"field": path, "page": pageNumber, "pageSize": size, "total": total, "returned": len(shown), "hasMore": end < total}
+		if end < total {
+			info["next"] = map[string]any{"page": pageNumber + 1, "pageSize": size}
+		}
+		result["page"] = info
+		encoded, _ = json.Marshal(result)
+		if len(encoded) <= budget || size == 1 {
+			break
+		}
+		// Shrink the page until it fits; keep the first item of this page.
+		first := (pageNumber - 1) * size
+		size = max(size/2, 1)
+		pageNumber = first/size + 1
+	}
+	if len(encoded) > budget {
+		return cutAPIResult(result, len(encoded), budget)
+	}
+	hasMore, _ := result["page"].(map[string]any)["hasMore"].(bool)
+	result["complete"] = !hasMore && pageNumber == 1
+	if hasMore {
+		result["hint"] = "列表还有更多，按 page.next 继续读取；没读完之前不能断定某项不存在"
+	}
+	return result
+}
+
+// cutAPIResult is the last resort when no list can be paged: the text is cut
+// and the result says so.
+func cutAPIResult(result map[string]any, size, budget int) map[string]any {
+	data, _ := json.Marshal(result["result"])
+	return map[string]any{"status": result["status"], "ok": result["ok"], "truncated": true, "complete": false, "originalBytes": size, "result": truncate(string(data), budget-1024), "hint": "结果过大已截断，内容不完整，不能据此判断某项不存在；用 listField/page/pageSize 分页读取，或用 query 过滤"}
+}
+
+// findPageList finds the list to page: the named field, else the longest
+// list at the top of the response or one object below it.
+func findPageList(value any, field string) (map[string]any, string, []any) {
+	if list, ok := value.([]any); ok && field == "" {
+		return nil, "", list
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil, "", nil
+	}
+	var bestContainer map[string]any
+	bestKey, bestLen := "", -1
+	var best []any
+	consider := func(container map[string]any, prefix string) {
+		for key, item := range container {
+			list, ok := item.([]any)
+			if !ok {
+				continue
+			}
+			name := prefix + key
+			if field != "" {
+				if field == key || field == name {
+					bestContainer, bestKey, best, bestLen = container, name, list, len(list)
+				}
+				continue
+			}
+			if size := len(list); size > bestLen || size == bestLen && name < bestKey {
+				bestContainer, bestKey, best, bestLen = container, name, list, size
+			}
+		}
+	}
+	consider(object, "")
+	if field == "" || best == nil {
+		for key, item := range object {
+			if inner, ok := item.(map[string]any); ok {
+				consider(inner, key+".")
+			}
+		}
+	}
+	if best == nil || field == "" && bestLen <= 1 {
+		return nil, "", nil
+	}
+	return bestContainer, bestKey, best
+}
+
+func setPageList(result map[string]any, container map[string]any, key string, list []any) {
+	if container == nil {
+		result["result"] = list
+		return
+	}
+	name := key
+	if index := strings.LastIndex(key, "."); index >= 0 {
+		name = key[index+1:]
+	}
+	container[name] = list
 }
 
 var secretKeys = map[string]bool{"password": true, "passwd": true, "newpassword": true, "oldpassword": true, "secret": true, "clientsecret": true, "secretkey": true, "token": true, "accesstoken": true, "refreshtoken": true, "sessiontoken": true, "privatekey": true, "keypem": true, "apikey": true, "authorization": true, "cookie": true, "passphrase": true}

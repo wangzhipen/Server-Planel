@@ -18,4 +18,12 @@ describe("website list", () => {
     expect(byDomain["blog.example.com"].k8s).toBeUndefined();
     expect(byDomain["old.example.com"].k8s).toBeUndefined();
   });
+
+  it("reports Apache serving the host instead of only nginx missing", () => {
+    const { sites, nginx, apache } = parseWebsiteList(["nginx\tmissing\tunknown\t", "apache\tapache2\tactive\t3"].join("\n"));
+    expect(sites).toHaveLength(0);
+    expect(nginx?.installed).toBe(false);
+    expect(apache).toEqual({ unit: "apache2", vhosts: 3 });
+    expect(parseWebsiteList("nginx\tinstalled\tactive\t").apache).toBeUndefined();
+  });
 });

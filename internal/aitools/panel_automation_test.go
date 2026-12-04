@@ -2,6 +2,10 @@ package aitools
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
@@ -50,6 +54,74 @@ func TestPanelModuleMapAndAutomationPlan(t *testing.T) {
 		routes := out.(map[string]any)["matchedRoutes"].([]matchedAPIRoute)
 		if len(routes) == 0 {
 			t.Fatalf("goal %q: expected matched V8 catalog routes, got 0", tc.goal)
+		}
+	}
+}
+
+// Audit F-01: every module and tool the map names must exist, and every
+// catalog module must be reachable from some board.
+func TestPanelModuleMapMatchesCatalogAndTools(t *testing.T) {
+	catalog := panelCatalog()
+	// Some tool groups (K8s, projects, alert tuning) are offered only when
+	// their service is wired, so the names are also read from the source.
+	tools := map[string]bool{}
+	for _, tool := range Definitions("admin", "") {
+		tools[tool.Name] = true
+	}
+	sources, _ := filepath.Glob("*.go")
+	toolName := regexp.MustCompile(`Name:\s+"([a-z0-9_]+)"`)
+	for _, source := range sources {
+		if strings.HasSuffix(source, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range toolName.FindAllStringSubmatch(string(data), -1) {
+			tools[match[1]] = true
+		}
+	}
+	covered := map[string]bool{}
+	for _, board := range allPanelModules() {
+		if board.PanelAPIModule == "" || catalog.modules[board.PanelAPIModule] == nil {
+			t.Errorf("%s: panelApiModule %q is not a catalog module", board.Module, board.PanelAPIModule)
+		}
+		for _, module := range board.APIModules() {
+			if catalog.modules[module] == nil {
+				t.Errorf("%s: %q is not a catalog module", board.Module, module)
+			}
+			covered[module] = true
+		}
+		for _, name := range board.PrimaryTools {
+			if !tools[name] {
+				t.Errorf("%s: tool %q does not exist", board.Module, name)
+			}
+		}
+		for _, prefix := range board.OperationPrefixes {
+			found := false
+			for _, operation := range catalog.operations {
+				if operationPrefixMatches(operation.Name, prefix) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("%s: no operation starts with %q", board.Module, prefix)
+			}
+		}
+		// Looking a board up by its own name in the catalog finds operations.
+		result, err := (&Deps{}).apiCatalog(context.Background(), ai.LocalCall{Arguments: map[string]any{"module": board.Module}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if operations, _ := result.(map[string]any)["operations"].([]map[string]any); len(operations) == 0 {
+			t.Errorf("module=%s finds nothing in the catalog", board.Module)
+		}
+	}
+	for module := range catalog.modules {
+		if !covered[module] {
+			t.Errorf("catalog module %q is on no board of the module map", module)
 		}
 	}
 }

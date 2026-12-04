@@ -15,13 +15,31 @@ import (
 // Kubernetes, monitoring, and audit.
 
 type moduleCapability struct {
-	Module         string   `json:"module"`
-	TitleZh        string   `json:"titleZh"`
-	TitleEn        string   `json:"titleEn"`
-	UIPath         string   `json:"uiPath"`
-	PrimaryTools   []string `json:"primaryTools"`
-	PanelAPIModule string   `json:"panelApiModule,omitempty"`
-	Capabilities   string   `json:"capabilities"`
+	Module       string   `json:"module"`
+	TitleZh      string   `json:"titleZh"`
+	TitleEn      string   `json:"titleEn"`
+	UIPath       string   `json:"uiPath"`
+	PrimaryTools []string `json:"primaryTools"`
+	// PanelAPIModule is the main panel_api_catalog module of the board and
+	// PanelAPIModules every catalog module its operations live in; both name
+	// real catalog modules (audit F-01, checked by a test).
+	PanelAPIModule  string   `json:"panelApiModule,omitempty"`
+	PanelAPIModules []string `json:"panelApiModules,omitempty"`
+	// OperationPrefixes are operation-name prefixes of the board that live
+	// in a module of another name (terminal.* and files.* under hosts).
+	OperationPrefixes []string `json:"operationPrefixes,omitempty"`
+	Capabilities      string   `json:"capabilities"`
+}
+
+// APIModules is every catalog module of the board.
+func (m moduleCapability) APIModules() []string {
+	if len(m.PanelAPIModules) > 0 {
+		return m.PanelAPIModules
+	}
+	if m.PanelAPIModule != "" {
+		return []string{m.PanelAPIModule}
+	}
+	return nil
 }
 
 type automationStage struct {
@@ -43,21 +61,22 @@ type matchedAPIRoute struct {
 
 func allPanelModules() []moduleCapability {
 	return []moduleCapability{
-		{Module: "dashboard", TitleZh: "总览与值班", TitleEn: "Dashboard & Duty", UIPath: "/", PrimaryTools: []string{"panel_overview", "list_hosts", "list_alerts", "list_tasks"}, PanelAPIModule: "dashboard", Capabilities: "全局健康、待决策值班项、告警汇总、任务进度"},
-		{Module: "hosts", TitleZh: "主机与监控", TitleEn: "Hosts & Monitoring", UIPath: "/hosts", PrimaryTools: []string{"list_hosts", "host_metrics", "host_metrics_history", "host_diagnose", "host_profile", "host_service_logs", "host_service_action"}, PanelAPIModule: "hosts", Capabilities: "主机状态、实时/历史指标、服务启停、故障诊断、系统日志"},
-		{Module: "websites", TitleZh: "网站与 SSL 证书", TitleEn: "Websites & SSL", UIPath: "/operations/websites", PrimaryTools: []string{"site_list", "site_logs", "site_config_diff", "site_proxy", "cert_list", "site_cert_issue", "cert_renew"}, PanelAPIModule: "operations", Capabilities: "Nginx/反代建站、HTTPS 证书申请续期、访问与错误日志"},
-		{Module: "databases", TitleZh: "数据库管理", TitleEn: "Databases", UIPath: "/operations/databases", PrimaryTools: []string{"db_list", "db_query", "db_explain", "db_slow_queries", "db_backup_now", "db_replication_status"}, PanelAPIModule: "database", Capabilities: "MySQL/PostgreSQL/Redis 实例管理、只读查询、慢查询、主从、备份"},
-		{Module: "security", TitleZh: "防火墙与安全中心", TitleEn: "Firewall & Security", UIPath: "/security", PrimaryTools: []string{"fw_rules", "fw_change", "port_reach", "security_overview", "security_events", "security_scan"}, PanelAPIModule: "security", Capabilities: "端口放行/封禁、入侵事件、安全基线扫描"},
-		{Module: "backups", TitleZh: "备份与容灾演练", TitleEn: "Backups & Recovery", UIPath: "/backups", PrimaryTools: []string{"backup_status", "backup_run_policy", "backup_restore_plan", "backup_restore", "backup_drill_status", "backup_drill_run", "recovery_list"}, PanelAPIModule: "backup", Capabilities: "定时备份策略、立即备份、恢复预演、沙箱还原验证、回收站"},
-		{Module: "k8s", TitleZh: "Kubernetes 全流程", TitleEn: "Kubernetes", UIPath: "/k8s", PrimaryTools: []string{"k8s_clusters", "k8s_list", "k8s_diagnose", "k8s_logs", "k8s_delivery", "k8s_release", "k8s_blueprint_apply", "k8s_ops_audit", "k8s_promote_compare", "k8s_apply_yaml"}, PanelAPIModule: "k8s", Capabilities: "就绪度、代码构建、蓝图、灰度/蓝绿发布、规格优化、高可用加固、漏洞扫描、网络策略、端口转发、跨环境晋级、托管数据库、历史日志、交接手册"},
-		{Module: "docker", TitleZh: "Docker 与 Compose", TitleEn: "Docker & Compose", UIPath: "/docker", PrimaryTools: []string{"host_docker", "project_write", "project_deploy"}, PanelAPIModule: "docker", Capabilities: "容器/镜像/卷管理、Compose 项目编排与部署"},
-		{Module: "files_terminal", TitleZh: "文件与命令执行", TitleEn: "Files & Terminal", UIPath: "/files", PrimaryTools: []string{"file_browse", "file_manage", "config_read", "config_edit", "config_restore", "host_exec", "term_open"}, PanelAPIModule: "files", Capabilities: "目录浏览、配置文件安全修改（带试用期回滚）、终端会话"},
-		{Module: "cron", TitleZh: "计划任务与自动化", TitleEn: "Cron & Automation", UIPath: "/operations/cron", PrimaryTools: []string{"cron_list", "cron_next_runs", "cron_history", "cron_save", "scheduled_tasks", "schedule_task"}, PanelAPIModule: "operations", Capabilities: "主机 Cron 任务、AI 周期巡检任务"},
-		{Module: "network", TitleZh: "端口映射与拨测", TitleEn: "Port Map & Probes", UIPath: "/probe", PrimaryTools: []string{"port_mappings_list", "port_mapping_test", "port_mapping_create", "probe_checks", "probe_test", "probe_block_check"}, PanelAPIModule: "probe", Capabilities: "TCP/HTTP 端口映射、站点可用性与连通性拨测"},
-		{Module: "storage", TitleZh: "存储与磁盘", TitleEn: "Storage", UIPath: "/storage", PrimaryTools: []string{"storage_overview", "storage_grow", "storage_mount"}, PanelAPIModule: "storage", Capabilities: "磁盘/分区查看、在线扩容、挂载"},
-		{Module: "audit", TitleZh: "审计、日志与黑匣子", TitleEn: "Audit & Logs", UIPath: "/audit", PrimaryTools: []string{"list_audit", "audit_search", "audit_trace", "log_search", "recent_changes"}, PanelAPIModule: "audit", Capabilities: "全站操作审计、跨主机统一日志检索、链路追踪、面板外改动"},
-		{Module: "market", TitleZh: "软件与应用市场", TitleEn: "Software & Market", UIPath: "/market", PrimaryTools: []string{"market_search", "market_check", "market_installed", "market_install", "blueprint_list", "blueprint_plan", "blueprint_run"}, PanelAPIModule: "market", Capabilities: "一键应用安装、服务器蓝图编排"},
-		{Module: "alerts_users", TitleZh: "告警规则、用户与设置", TitleEn: "Alerts, Users & Settings", UIPath: "/alerts", PrimaryTools: []string{"list_alerts", "alert_rule_save", "alert_tuning", "user_list", "panel_api_catalog", "panel_api_read", "panel_api_call"}, PanelAPIModule: "alerts", Capabilities: "告警规则增改、告警降噪、主机分组、用户与安全策略"},
+		{Module: "dashboard", TitleZh: "总览与值班", TitleEn: "Dashboard & Duty", UIPath: "/", PrimaryTools: []string{"panel_overview", "list_hosts", "list_alerts", "list_tasks"}, PanelAPIModule: "dashboard", PanelAPIModules: []string{"dashboard"}, Capabilities: "全局健康、待决策值班项、告警汇总、任务进度"},
+		{Module: "hosts", TitleZh: "主机与监控", TitleEn: "Hosts & Monitoring", UIPath: "/hosts", PrimaryTools: []string{"list_hosts", "host_metrics", "host_metrics_history", "host_diagnose", "host_profile", "host_service_logs", "host_service_action"}, PanelAPIModule: "hosts", PanelAPIModules: []string{"hosts", "monitoring", "host_accounts", "hostapps", "storage"}, Capabilities: "主机状态、实时/历史指标、服务启停、故障诊断、系统日志"},
+		{Module: "websites", TitleZh: "网站与 SSL 证书", TitleEn: "Websites & SSL", UIPath: "/operations/websites", PrimaryTools: []string{"site_list", "site_logs", "site_config_diff", "site_proxy", "cert_list", "site_cert_issue", "cert_renew"}, PanelAPIModule: "sitessl", PanelAPIModules: []string{"sitessl"}, Capabilities: "Nginx/反代建站、HTTPS 证书申请续期、访问与错误日志"},
+		{Module: "databases", TitleZh: "数据库管理", TitleEn: "Databases", UIPath: "/operations/databases", PrimaryTools: []string{"db_list", "db_query", "db_explain", "db_slow_queries", "db_backup_now", "db_replication_status"}, PanelAPIModule: "database", PanelAPIModules: []string{"database", "dbreplica"}, Capabilities: "MySQL/PostgreSQL/Redis 实例管理、只读查询、慢查询、主从、备份"},
+		{Module: "security", TitleZh: "防火墙与安全中心", TitleEn: "Firewall & Security", UIPath: "/security", PrimaryTools: []string{"fw_rules", "fw_change", "port_reach", "security_overview", "security_events", "security_scan"}, PanelAPIModule: "security", PanelAPIModules: []string{"security"}, Capabilities: "端口放行/封禁、入侵事件、安全基线扫描"},
+		{Module: "backups", TitleZh: "备份与容灾演练", TitleEn: "Backups & Recovery", UIPath: "/backups", PrimaryTools: []string{"backup_status", "backup_run_policy", "backup_restore_plan", "backup_restore", "backup_drill_status", "backup_drill_run", "recovery_list"}, PanelAPIModule: "backup", PanelAPIModules: []string{"backup"}, Capabilities: "定时备份策略、立即备份、恢复预演、沙箱还原验证、回收站"},
+		{Module: "k8s", TitleZh: "Kubernetes 全流程", TitleEn: "Kubernetes", UIPath: "/k8s", PrimaryTools: []string{"k8s_clusters", "k8s_list", "k8s_diagnose", "k8s_logs", "k8s_delivery", "k8s_release", "k8s_blueprint_apply", "k8s_ops_audit", "k8s_promote_compare", "k8s_apply_yaml"}, PanelAPIModule: "k8s", PanelAPIModules: []string{"k8s"}, Capabilities: "就绪度、代码构建、蓝图、灰度/蓝绿发布、规格优化、高可用加固、漏洞扫描、网络策略、端口转发、跨环境晋级、托管数据库、历史日志、交接手册"},
+		{Module: "docker", TitleZh: "Docker 与 Compose", TitleEn: "Docker & Compose", UIPath: "/docker", PrimaryTools: []string{"host_docker", "project_write", "project_deploy"}, PanelAPIModule: "docker", PanelAPIModules: []string{"docker", "deployment", "appcenter"}, Capabilities: "容器/镜像/卷管理、Compose 项目编排与部署"},
+		{Module: "files_terminal", TitleZh: "文件与命令执行", TitleEn: "Files & Terminal", UIPath: "/files", PrimaryTools: []string{"file_browse", "file_manage", "config_read", "config_edit", "config_restore", "host_exec", "term_open"}, PanelAPIModule: "hosts", PanelAPIModules: []string{"hosts"}, OperationPrefixes: []string{"files", "terminal", "guard"}, Capabilities: "目录浏览、配置文件安全修改（带试用期回滚）、终端会话"},
+		{Module: "cron", TitleZh: "计划任务与自动化", TitleEn: "Cron & Automation", UIPath: "/operations/cron", PrimaryTools: []string{"cron_list", "cron_next_runs", "cron_history", "cron_save", "scheduled_tasks", "schedule_task"}, PanelAPIModule: "cron", PanelAPIModules: []string{"cron"}, Capabilities: "主机 Cron 任务、AI 周期巡检任务"},
+		{Module: "network", TitleZh: "端口映射与拨测", TitleEn: "Port Map & Probes", UIPath: "/probe", PrimaryTools: []string{"port_mappings_list", "port_mapping_test", "port_mapping_create", "probe_checks", "probe_test", "probe_block_check"}, PanelAPIModule: "probe", PanelAPIModules: []string{"probe", "portmap"}, Capabilities: "TCP/HTTP 端口映射、站点可用性与连通性拨测"},
+		{Module: "storage", TitleZh: "存储与磁盘", TitleEn: "Storage", UIPath: "/storage", PrimaryTools: []string{"storage_overview", "storage_grow", "storage_mount"}, PanelAPIModule: "storage", PanelAPIModules: []string{"storage"}, Capabilities: "磁盘/分区查看、在线扩容、挂载"},
+		{Module: "audit", TitleZh: "审计、日志与黑匣子", TitleEn: "Audit & Logs", UIPath: "/audit", PrimaryTools: []string{"list_audit", "audit_search", "audit_trace", "log_search", "recent_changes"}, PanelAPIModule: "workflows", PanelAPIModules: []string{"workflows"}, OperationPrefixes: []string{"audit", "logsearch", "tasks"}, Capabilities: "全站操作审计、跨主机统一日志检索、链路追踪、面板外改动"},
+		{Module: "market", TitleZh: "软件与应用市场", TitleEn: "Software & Market", UIPath: "/market", PrimaryTools: []string{"market_search", "market_check", "market_installed", "market_install", "blueprint_list", "blueprint_plan", "blueprint_run"}, PanelAPIModule: "market", PanelAPIModules: []string{"market", "software", "plugin"}, Capabilities: "一键应用安装、服务器蓝图编排"},
+		{Module: "vm_desktop", TitleZh: "虚拟机与远程桌面", TitleEn: "VM Lab & Remote Desktop", UIPath: "/vmlab", PrimaryTools: []string{"vm_list", "vm_power", "panel_api_catalog", "panel_api_read", "panel_api_call"}, PanelAPIModule: "vmlab", PanelAPIModules: []string{"vmlab", "remote_desktop"}, OperationPrefixes: []string{"vmlab", "desktop"}, Capabilities: "虚拟机实验室（需要 KVM）、Windows/Linux 远程桌面会话与桌面账号"},
+		{Module: "alerts_users", TitleZh: "告警规则、用户与设置", TitleEn: "Alerts, Users & Settings", UIPath: "/alerts", PrimaryTools: []string{"list_alerts", "alert_rule_save", "alert_tuning", "user_list", "panel_api_catalog", "panel_api_read", "panel_api_call"}, PanelAPIModule: "monitoring", PanelAPIModules: []string{"monitoring", "users", "hostgroups", "settings", "system"}, OperationPrefixes: []string{"alerts", "users", "hostgroups", "settings"}, Capabilities: "告警规则增改、告警降噪、主机分组、用户与安全策略"},
 	}
 }
 
@@ -66,10 +85,10 @@ func (d *Deps) panelAutomationTools() []ai.LocalTool {
 		{
 			Name:     "panel_module_map",
 			ReadOnly: true,
-			Description: "获取整个服务器面板 15 大功能板块的完整能力地图（每个板块的首选专用工具、panel_api 模块名与前端页面路径）。" +
+			Description: "获取整个服务器面板全部功能板块的完整能力地图（每个板块的首选专用工具、panel_api_catalog 里对应的模块名 panelApiModules 与前端页面路径）。" +
 				"当用户提出跨模块或任意面板操作需求时，先查此地图或调用 panel_automation_plan 确定最短自动化路径。",
 			Parameters: object(map[string]any{
-				"keyword": str("可选：按关键词过滤板块，留空返回全部 15 个板块"),
+				"keyword": str("可选：按关键词过滤板块，留空返回全部板块"),
 			}),
 			Run: d.runPanelModuleMap,
 		},
@@ -95,7 +114,7 @@ func (d *Deps) runPanelModuleMap(_ context.Context, call ai.LocalCall) (any, err
 	out := make([]moduleCapability, 0, len(all))
 	for _, m := range all {
 		if kw != "" {
-			hay := strings.ToLower(m.Module + " " + m.TitleZh + " " + m.TitleEn + " " + m.Capabilities + " " + strings.Join(m.PrimaryTools, " "))
+			hay := strings.ToLower(m.Module + " " + m.TitleZh + " " + m.TitleEn + " " + m.Capabilities + " " + strings.Join(m.PrimaryTools, " ") + " " + strings.Join(m.APIModules(), " ") + " " + strings.Join(m.OperationPrefixes, " "))
 			if !strings.Contains(hay, kw) {
 				continue
 			}
@@ -105,7 +124,7 @@ func (d *Deps) runPanelModuleMap(_ context.Context, call ai.LocalCall) (any, err
 	return map[string]any{
 		"total":   len(out),
 		"modules": out,
-		"tip":     "任何未在专用工具中直接列出的面板功能，均可先用 panel_api_catalog 查询对应 module，再用 panel_api_read / panel_api_call（自动带权限校验与确认卡片）操作。",
+		"tip":     "任何未在专用工具中直接列出的面板功能，均可用 panel_api_catalog 按 panelApiModules 里的模块名（或板块名、operationPrefixes 里的前缀）查询，再用 panel_api_read / panel_api_call（自动带权限校验与确认卡片）操作。",
 	}, nil
 }
 

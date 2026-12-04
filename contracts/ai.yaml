@@ -66,6 +66,12 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}/compression
     response: V8AICompression
     permission: authenticated
+  - name: ai.reasoning.translate
+    method: POST
+    path: /api/v8/ai/reasoning/translate
+    request: V8AIReasoningTranslateInput
+    response: V8AIReasoningTranslation
+    permission: authenticated
   - name: ai.conversation.ratings
     method: GET
     path: /api/v8/ai/conversations/{conversationId}/ratings
@@ -912,6 +918,15 @@ schema:
     fields:
       success: boolean
       compression: object
+  V8AIReasoningTranslateInput:
+    fields:
+      text: string
+      providerId: string?
+      model: string?
+  V8AIReasoningTranslation:
+    fields:
+      success: boolean
+      text: string
   V8AIMemoryList:
     fields:
       success: boolean
