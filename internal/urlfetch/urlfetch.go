@@ -90,10 +90,13 @@ func StatusScript(id string) string {
 	return lines(
 		"L="+quote("/var/tmp/sp-fetch-"+id),
 		`[ -f "$L.log" ] || { echo __GONE__; exit 0; }`,
+		// The log is read first: the worker writes __EXIT__ only after the
+		// file is in place, so sizes measured after an ended log are final.
+		`O=$(tail -c 2000 "$L.log")`,
 		`T=$(cat "$L.target" 2>/dev/null)`,
 		`echo "__TOTAL__ $(cat "$L.total" 2>/dev/null || echo 0)"`,
 		`if [ -f "$T.part" ]; then echo "__DONE__ $(stat -c %s "$T.part" 2>/dev/null || echo 0)"; elif [ -f "$T" ]; then echo "__DONE__ $(stat -c %s "$T" 2>/dev/null || echo 0)"; fi`,
-		`O=$(tail -c 2000 "$L.log"); printf '%s\n' "$O"`,
+		`printf '%s\n' "$O"`,
 		// Decide on the copy just printed: the job may finish between two reads.
 		`case "$(printf '%s\n' "$O" | tail -n 1)" in '__EXIT__ '*) rm -f "$L.log" "$L.total" "$L.target";; esac`,
 		`exit 0`,
