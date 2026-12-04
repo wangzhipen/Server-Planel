@@ -144,6 +144,12 @@ func (s *Server) authenticateAgentAdmin(request *http.Request) (hosts.User, int,
 			if token.ReadOnly {
 				return hosts.User{}, http.StatusForbidden, "admin access required"
 			}
+			// A token limited to some hosts or modules reaches only
+			// /api/v8 pages it can be checked against; these agent admin
+			// routes are outside them.
+			if len(token.Hosts) > 0 || len(token.Modules) > 0 {
+				return hosts.User{}, http.StatusForbidden, "this API token is limited to some hosts or modules"
+			}
 			user, userErr := s.services.Auth.User(request.Context(), token.UserID)
 			if userErr == nil {
 				if user.Role != "admin" {

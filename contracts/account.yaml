@@ -530,6 +530,8 @@ schema:
       name: string
       readOnly: boolean?
       days: integer?
+      hosts: string[]?
+      modules: string[]?
   V8APITokenCreated:
     fields:
       success: boolean

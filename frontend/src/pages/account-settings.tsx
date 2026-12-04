@@ -377,7 +377,11 @@ function OwnLoginsCard() {
   );
 }
 
-type APIToken = { id: string; name: string; userId?: string; username: string; readOnly: boolean; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
+type APIToken = { id: string; name: string; userId?: string; username: string; readOnly: boolean; hosts?: string[]; modules?: string[]; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
+
+// The modules a token can be limited to: the part of a host page's address
+// after the host (operations/cron counts as cron), or a top-level area.
+const TOKEN_MODULES = ["docker", "files", "database", "websites", "services", "cron", "software", "processes", "monitor", "storage", "network", "backups", "monitoring", "alert-center"];
 
 // APITokensCard: personal tokens for scripts ("Authorization: Bearer spk_…"),
 // acting as this account, optionally read-only. Admins can also audit all users' tokens.
@@ -391,6 +395,9 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
   const [name, setName] = useState("");
   const [readOnly, setReadOnly] = useState(true);
   const [days, setDays] = useState(90);
+  const [scopeHosts, setScopeHosts] = useState<string[]>([]);
+  const [scopeModules, setScopeModules] = useState<string[]>([]);
+  const [hostChoices, setHostChoices] = useState<{ id: string; name: string }[] | null>(null);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -403,14 +410,25 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
       .finally(() => setLoading(false));
   };
   useEffect(() => { reload(showAll); }, [showAll]);
+  function loadHostChoices() {
+    if (hostChoices) return;
+    v8Api
+      .call<{ hosts?: { id: string; name?: string }[] }>("GET", "/api/v8/hosts")
+      .then((r) => setHostChoices((r.hosts ?? []).map((h) => ({ id: h.id, name: h.name || h.id }))))
+      .catch(() => setHostChoices([]));
+  }
+  const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
+  const hostName = (id: string) => hostChoices?.find((h) => h.id === id)?.name ?? id;
   async function create(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setMessage("");
     try {
-      const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/account/api-tokens", { name: name.trim(), readOnly, days });
+      const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/account/api-tokens", { name: name.trim(), readOnly, days, hosts: scopeHosts, modules: scopeModules });
       setSecret(response.secret);
       setName("");
+      setScopeHosts([]);
+      setScopeModules([]);
       reload(showAll);
     } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
   }
@@ -453,6 +471,28 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
           </Select>
           <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />{tx("只读", "Read-only")}</label>
           <Button type="submit" disabled={busy || !name.trim()}>{tx("创建令牌", "Create token")}</Button>
+          <details className="basis-full rounded-md border px-3 py-2 text-sm" onToggle={(event) => { if ((event.target as HTMLDetailsElement).open) loadHostChoices(); }}>
+            <summary className="cursor-pointer select-none">{t("usersExtra.tokenScope")}{scopeHosts.length + scopeModules.length > 0 ? ` · ${scopeHosts.length + scopeModules.length}` : ""}</summary>
+            <p className="mt-1 text-xs text-muted-foreground">{t("usersExtra.tokenScopeHint")}</p>
+            <p className="mt-2 text-xs font-medium">{t("usersExtra.tokenScopeHosts")}</p>
+            {hostChoices === null ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : hostChoices.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t("usersExtra.tokenScopeNoHosts")}</p>
+            ) : (
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {hostChoices.map((host) => (
+                  <label key={host.id} className="flex items-center gap-1.5"><Checkbox checked={scopeHosts.includes(host.id)} onChange={() => setScopeHosts((list) => toggle(list, host.id))} />{host.name}</label>
+                ))}
+              </div>
+            )}
+            <p className="mt-2 text-xs font-medium">{t("usersExtra.tokenScopeModules")}</p>
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {TOKEN_MODULES.map((module) => (
+                <label key={module} className="flex items-center gap-1.5 font-mono text-xs"><Checkbox checked={scopeModules.includes(module)} onChange={() => setScopeModules((list) => toggle(list, module))} />{module}</label>
+              ))}
+            </div>
+          </details>
         </form>
         {loading ? (
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -466,6 +506,8 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
                   {showAll && token.username && <Badge variant="outline">{token.username}</Badge>}
                   <code className="text-xs text-muted-foreground">{token.hint}…</code>
                   {token.readOnly ? <Badge variant="secondary">{tx("只读", "Read-only")}</Badge> : <Badge variant="warning">{tx("读写", "Read-write")}</Badge>}
+                  {(token.hosts?.length ?? 0) > 0 && <Badge variant="outline" title={t("usersExtra.tokenScopeTitle", { hosts: (token.hosts ?? []).map(hostName).join(", ") })}>{t("usersExtra.tokenScopeHostsBadge", { n: token.hosts?.length ?? 0 })}</Badge>}
+                  {(token.modules?.length ?? 0) > 0 && <Badge variant="outline">{t("usersExtra.tokenScopeModulesBadge", { list: (token.modules ?? []).join(", ") })}</Badge>}
                   {expired && <Badge variant="danger">{t("usersExtra.tokenExpired")}</Badge>}
                   <span className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("创建于", "created")} {formatDateTime(token.createdAt)}{token.expiresAt ? ` · ${tx("到期", "expires")} ${formatDateTime(token.expiresAt)}` : ""}{token.lastUsedAt ? ` · ${tx("最近使用", "last used")} ${formatDateTime(token.lastUsedAt)}` : ` · ${tx("未使用", "never used")}`}</span>
                   <Button size="sm" variant="ghost" disabled={busy} aria-label={tx("吊销", "Revoke")} onClick={() => void revoke(token)}><Trash2 className="h-3.5 w-3.5" /></Button>

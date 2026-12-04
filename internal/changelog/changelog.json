@@ -1,5 +1,12 @@
 [
   {
+    "release": 484,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "API 令牌可以只限定几台主机或几个模块（如 docker、files、cron）：限定后调用别的主机、别的模块或用户管理等全局接口都会被拒绝，令牌列表里显示它的范围", "en": "An API token can be limited to some hosts or modules (such as docker, files, cron): calls to other hosts, other modules or panel-wide pages like user management are refused, and the token list shows its scope"}
+    ]
+  },
+  {
     "release": 483,
     "date": "2026-12-04",
     "items": [
