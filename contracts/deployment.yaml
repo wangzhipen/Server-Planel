@@ -119,6 +119,22 @@ routes:
     path: /api/v8/git-deploy/recent
     response: V8GitDeployRuns
     permission: admin
+  - name: gitdeploy.previews
+    method: GET
+    path: /api/v8/git-deploy/apps/{appId}/previews
+    response: V8GitDeployPreviews
+    permission: admin
+  - name: gitdeploy.previewStart
+    method: POST
+    path: /api/v8/git-deploy/apps/{appId}/previews
+    request: V8GitDeployPreviewStart
+    response: V8GitDeployPreviewResult
+    permission: admin
+  - name: gitdeploy.previewRemove
+    method: DELETE
+    path: /api/v8/git-deploy/apps/{appId}/previews/{pr}
+    response: V8GitDeployPreviewResult
+    permission: admin
 schema:
   V8DeploymentRequirement:
     fields:
@@ -308,6 +324,12 @@ schema:
       healthUrl: string?
       healthSeconds: integer?
       keep: integer?
+      preDeploy: string?
+      previews: boolean?
+      previewDeploy: string?
+      previewStop: string?
+      previewPort: integer?
+      previewUrl: string?
   V8GitDeployCreated:
     fields:
       success: boolean
@@ -328,6 +350,19 @@ schema:
     fields:
       success: boolean
       runs: object[]
+  V8GitDeployPreviews:
+    fields:
+      success: boolean
+      previews: object[]
+  V8GitDeployPreviewStart:
+    fields:
+      pr: integer
+      branch: string
+      title: string?
+  V8GitDeployPreviewResult:
+    fields:
+      success: boolean
+      preview: object
   V8GitDeployStart:
     fields:
       release: string?

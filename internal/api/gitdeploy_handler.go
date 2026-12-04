@@ -40,6 +40,9 @@ func RegisterGitDeployRoutes(group *gin.RouterGroup, handler *GitDeployHandler) 
 	group.PUT(generated.GinPath("gitdeploy.envSave"), handler.SaveEnv)
 	group.POST(generated.GinPath("gitdeploy.envRestore"), handler.RestoreEnv)
 	group.GET(generated.GinPath("gitdeploy.recent"), handler.Recent)
+	group.GET(generated.GinPath("gitdeploy.previews"), handler.Previews)
+	group.POST(generated.GinPath("gitdeploy.previewStart"), handler.StartPreview)
+	group.DELETE(generated.GinPath("gitdeploy.previewRemove"), handler.RemovePreview)
 }
 
 func (h *GitDeployHandler) ready(c *gin.Context) (server.Principal, hosts.User, bool) {
@@ -92,7 +95,7 @@ func appView(app gitdeploy.App) gin.H {
 	if count := len(app.EnvVersions); count > 0 {
 		version = app.EnvVersions[count-1].Version
 	}
-	return gin.H{"id": app.ID, "name": app.Name, "hostId": app.HostID, "repo": app.Repo, "branch": app.Branch, "dir": app.Dir, "build": app.Build, "preDeploy": app.PreDeploy, "deploy": app.Deploy, "healthUrl": app.HealthURL, "healthSeconds": app.HealthSeconds, "keep": app.Keep, "owner": app.Owner, "createdAt": app.CreatedAt, "updatedAt": app.UpdatedAt, "envVersion": version, "webhookPath": "/hooks/deploy/" + app.ID}
+	return gin.H{"id": app.ID, "name": app.Name, "hostId": app.HostID, "repo": app.Repo, "branch": app.Branch, "dir": app.Dir, "build": app.Build, "preDeploy": app.PreDeploy, "deploy": app.Deploy, "healthUrl": app.HealthURL, "healthSeconds": app.HealthSeconds, "keep": app.Keep, "previews": app.Previews, "previewDeploy": app.PreviewDeploy, "previewStop": app.PreviewStop, "previewPort": app.PreviewPort, "previewUrl": app.PreviewURL, "owner": app.Owner, "createdAt": app.CreatedAt, "updatedAt": app.UpdatedAt, "envVersion": version, "webhookPath": "/hooks/deploy/" + app.ID}
 }
 
 func (h *GitDeployHandler) Apps(c *gin.Context) {
@@ -343,4 +346,92 @@ func (h *GitDeployHandler) Recent(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "runs": runs})
+}
+
+// writePreviewError is writeGitDeployError with the preview's own words for
+// a busy or missing preview.
+func writePreviewError(c *gin.Context, err error, appFound bool) {
+	switch {
+	case errors.Is(err, gitdeploy.ErrBusy):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这个 PR 的预览正在部署或删除，请等它结束"})
+	case errors.Is(err, gitdeploy.ErrNotFound) && appFound:
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "预览不存在"})
+	default:
+		writeGitDeployError(c, err)
+	}
+}
+
+func (h *GitDeployHandler) Previews(c *gin.Context) {
+	if _, _, ok := h.ready(c); !ok {
+		return
+	}
+	previews, err := h.service.Previews(c.Request.Context(), c.Param("appId"))
+	if err != nil {
+		writeGitDeployError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "previews": previews})
+}
+
+// previewApp loads the app and checks the caller may work on its host.
+func (h *GitDeployHandler) previewApp(c *gin.Context, user hosts.User) (gitdeploy.App, bool) {
+	app, err := h.service.Get(c.Request.Context(), c.Param("appId"))
+	if err == nil && h.checkHost != nil {
+		err = h.checkHost(user, app.HostID)
+	}
+	if err != nil {
+		writeGitDeployError(c, err)
+		return app, false
+	}
+	return app, true
+}
+
+func (h *GitDeployHandler) StartPreview(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		PR     int    `json:"pr"`
+		Branch string `json:"branch"`
+		Title  string `json:"title"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	app, ok := h.previewApp(c, user)
+	if !ok {
+		return
+	}
+	preview, err := h.service.StartPreview(c.Request.Context(), app.ID, input.PR, input.Branch, input.Title, "manual", user, principal.Username)
+	h.record(c, principal, "gitdeploy.preview", app.HostID, app.Name+" #"+strconv.Itoa(input.PR), err)
+	if err != nil {
+		writePreviewError(c, err, true)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "preview": preview})
+}
+
+func (h *GitDeployHandler) RemovePreview(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	pr, err := strconv.Atoi(c.Param("pr"))
+	if err != nil || pr <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "PR 编号无效"})
+		return
+	}
+	app, ok := h.previewApp(c, user)
+	if !ok {
+		return
+	}
+	preview, err := h.service.RemovePreview(c.Request.Context(), app.ID, pr, "manual", user, principal.Username)
+	h.record(c, principal, "gitdeploy.previewRemove", app.HostID, app.Name+" #"+strconv.Itoa(pr), err)
+	if err != nil {
+		writePreviewError(c, err, true)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "preview": preview})
 }

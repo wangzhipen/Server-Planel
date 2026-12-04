@@ -1,5 +1,13 @@
 [
   {
+    "release": 495,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "Git 部署支持 PR 预览环境：开启后，同仓库合入部署分支的 PR 会自动在主机上部署一份独立副本（独立目录和端口，最多 10 个），PR 有新推送会重新部署，关闭或合并后自动停止并删除；来自 fork 的 PR 不会部署。应用里新增“预览”列表，可打开链接、看日志、手动部署或删除", "en": "Git deploy PR previews: when turned on, a pull request from the same repository into the deploy branch gets its own copy on the host (own directory and port, up to 10). A new push deploys it again; closing or merging stops and removes it. Pull requests from forks are not deployed. Each app has a Previews list with links, logs, and deploy or delete by hand"},
+      {"area": "panel", "zh": "修复：在页面里编辑 Git 部署应用时，“发布前备份 / 前置脚本”没有保存，保存后会被清空", "en": "Fix: editing a Git deploy app in the panel did not save the pre-deploy backup or hook, and saving cleared it"}
+    ]
+  },
+  {
     "release": 494,
     "date": "2026-12-04",
     "items": [

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -480,6 +481,16 @@ func NewServer(services Services) *Server {
 	}
 	if services.GitDeploy != nil && services.Credentials != nil && services.GitDeploy.Sealer.Seal == nil {
 		services.GitDeploy.Sealer = gitdeploy.Sealer{Seal: services.Credentials.EncryptSecret, Open: services.Credentials.DecryptSecret}
+	}
+	if services.GitDeploy != nil && services.GitDeploy.PreviewFinished == nil {
+		auditService := services.Audit
+		services.GitDeploy.PreviewFinished = func(ctx context.Context, app gitdeploy.App, preview gitdeploy.Preview) {
+			outcome := "success"
+			if preview.Status == "failed" {
+				outcome = "failure"
+			}
+			audit.RecordBestEffort(ctx, auditService, audit.Event{UserID: app.Owner, Username: preview.User, Role: "admin", Action: "gitdeploy.preview", HostID: app.HostID, Target: app.Name + " #" + strconv.Itoa(preview.PR) + " " + preview.Status, Outcome: outcome, Message: preview.Error})
+		}
 	}
 	if services.GitDeploy != nil && services.GitDeploy.Finished == nil {
 		auditService := services.Audit
