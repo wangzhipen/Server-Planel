@@ -12,13 +12,18 @@ import { Select } from "@/components/ui/select";
 import { useState } from "react";
 import { Play } from "lucide-react";
 import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { errorMessage } from "@/errors";
 import { Card, CardContent } from "@/components/ui/card";
 import "@/i18n/pages/usability-fixes";
 
 export function DockerOverview({ fm }: { fm: DockerController }) {
-  const { activeHostId, availabilityState, canMutateAny, confirm, confirmDialog, dockerTools, effectiveHostReady, effectiveHostReadyMessage, host, hosts, locked, selectedHost, setCleanupOpen, setSelectedHostId, snapshot, t, toast } = fm;
+  const { activeHostId, availabilityState, confirm, confirmDialog, dockerTools, effectiveHostReady, effectiveHostReadyMessage, host, hosts, locked, selectedHost, setCleanupOpen, setSelectedHostId, snapshot, t, toast } = fm;
   const [starting, setStarting] = useState(false);
+  // Container changes need Docker running; starting it needs only the
+  // service permission an administrator has.
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
   // Installed but stopped: the page could only say so. Start the service
   // here instead of sending the user to the services page.
   const stopped = Boolean(host && /stop|inactive|exit|dead/i.test(String(host.status || "")));
@@ -104,7 +109,7 @@ export function DockerOverview({ fm }: { fm: DockerController }) {
       {stopped && (
         <Card><CardContent className="flex flex-wrap items-center gap-3 pt-5 text-sm">
           <span className="text-muted-foreground">{t("usabilityFixes.dockerStopped")}</span>
-          {canMutateAny && <Button className="ml-auto" disabled={starting} onClick={() => void startDocker()}><Play className="h-4 w-4" />{starting ? t("core.loading") : t("usabilityFixes.dockerStart")}</Button>}
+          {isAdmin && <Button className="ml-auto" disabled={starting} onClick={() => void startDocker()}><Play className="h-4 w-4" />{starting ? t("core.loading") : t("usabilityFixes.dockerStart")}</Button>}
         </CardContent></Card>
       )}
     </>
