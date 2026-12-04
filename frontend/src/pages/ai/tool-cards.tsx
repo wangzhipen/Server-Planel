@@ -4,9 +4,9 @@ import "@/i18n/pages/ai-changes";
 import "@/i18n/pages/ai-tool-card";
 import "@/i18n/pages/ai-permissions";
 import "@/i18n/pages/ai-phone";
-import { toolCardView } from "@/pages/ai/tool-card-view";
+import { type ChangeStep, type ChangeSteps, toolCardView } from "@/pages/ai/tool-card-view";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Brain, Check, CheckCheck, ChevronDown, Circle, CircleCheck, ListChecks, ChevronRight, Loader2, ShieldAlert, Wrench, Undo2, X } from "lucide-react";
+import { Brain, Check, CheckCheck, ChevronDown, Circle, CircleCheck, CircleDashed, CircleX, ListChecks, ChevronRight, Loader2, ShieldAlert, Wrench, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProjectActions } from "@/components/ai-project";
@@ -86,6 +86,7 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onAllowAlways, on
           {!pending && !running && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
       </PlainButton>
+      {view.steps && <StepStrip steps={view.steps} autoApproved={view.autoApproved} />}
       {!pending && firstLine && (running || tool.resolution || view.autoApproved) && <p className="truncate border-t border-border/50 px-3 py-1.5 text-muted-foreground" title={firstLine}>{firstLine}</p>}
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
@@ -122,6 +123,33 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onAllowAlways, on
       )}
       {undo.length === 0 && view.notUndoable && <p className="truncate border-t border-border/60 px-3 py-1.5 text-muted-foreground" title={serverText(view.notUndoable)}>{t("aiChanges.notUndoable", { reason: serverText(view.notUndoable) })}</p>}
     </div>
+  );
+}
+
+/** Plan → preview → run → read-back, each with its state, on every change card. */
+function StepStrip({ steps, autoApproved }: { steps: ChangeSteps; autoApproved: boolean }) {
+  const { t } = useI18n();
+  const items: Array<{ key: keyof ChangeSteps; label: string; note?: string }> = [
+    { key: "plan", label: t("aiToolCard.stepPlan") },
+    { key: "preview", label: t("aiToolCard.stepPreview"), note: autoApproved && steps.preview === "skipped" ? t("aiToolCard.previewSkipped") : undefined },
+    { key: "run", label: t("aiToolCard.stepRun") },
+    { key: "readBack", label: t("aiToolCard.stepReadBack"), note: steps.readBack === "skipped" && steps.run === "done" ? t("aiToolCard.readBackSkipped") : undefined },
+  ];
+  const stateText: Record<ChangeStep, string> = { done: t("aiToolCard.stepDone"), current: t("aiToolCard.stepCurrent"), failed: t("aiToolCard.stepFailed"), skipped: t("aiToolCard.stepSkipped"), waiting: t("aiToolCard.stepWaiting") };
+  return (
+    <ol className="flex flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border/50 px-3 py-1.5 text-micro" aria-label={t("aiToolCard.stepsLabel")} data-testid="change-steps">
+      {items.map((item, index) => {
+        const state = steps[item.key];
+        return (
+          <li key={item.key} className="flex items-center gap-1" title={`${item.label}: ${stateText[state]}${item.note ? ` · ${item.note}` : ""}`} data-state={state}>
+            {index > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground/50" aria-hidden />}
+            {state === "done" ? <CircleCheck className="h-3 w-3 text-success" /> : state === "current" ? <Loader2 className="h-3 w-3 animate-spin text-primary" /> : state === "failed" ? <CircleX className="h-3 w-3 text-destructive" /> : state === "skipped" ? <CircleDashed className="h-3 w-3 text-muted-foreground/60" /> : <Circle className="h-3 w-3 text-muted-foreground/40" />}
+            <span className={cn(state === "current" ? "font-medium text-foreground" : state === "failed" ? "text-destructive" : state === "done" ? "text-foreground/80" : "text-muted-foreground")}>{item.label}</span>
+            <span className="sr-only">{stateText[state]}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

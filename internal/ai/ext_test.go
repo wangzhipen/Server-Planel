@@ -57,6 +57,23 @@ func TestStreamRecordsReportedUsageAndEnforcesBudget(t *testing.T) {
 	if want := (120*2.0 + 30*8.0) / 1e6; report.Currency != "USD" || report.UnpricedModels != 0 || report.MonthCost != want || report.Models[0].MonthCost == nil || *report.Models[0].MonthCost != want {
 		t.Fatalf("priced report = %+v", report)
 	}
+	// The month list ends with this month, priced the same way; an older
+	// month keeps its own total.
+	old := monthStart(time.Now().UTC()).AddDate(0, -2, 0).Add(time.Hour)
+	if _, err := service.db.Exec(`INSERT INTO ai_usage_records (id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at) VALUES ('old','test','m',1000,0,1000,0,0,1,'','u1',?)`, formatTime(old)); err != nil {
+		t.Fatal(err)
+	}
+	report, _ = service.UsageReport(context.Background(), 7)
+	if len(report.Months) != usageMonths {
+		t.Fatalf("months = %+v", report.Months)
+	}
+	last, earlier := report.Months[usageMonths-1], report.Months[usageMonths-3]
+	if last.Month != time.Now().UTC().Format("2006-01") || last.Tokens != 150 || last.Cost != (120*2.0+30*8.0)/1e6 || last.Unpriced != 0 {
+		t.Fatalf("this month = %+v", last)
+	}
+	if earlier.Tokens != 1000 || earlier.Requests != 1 || earlier.Cost != 1000*2.0/1e6 {
+		t.Fatalf("older month = %+v", earlier)
+	}
 	// A budget save without prices or currency keeps them.
 	if _, err := service.SetBudget(context.Background(), Budget{MonthlyTokens: 100}); err != nil {
 		t.Fatal(err)

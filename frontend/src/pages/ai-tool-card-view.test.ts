@@ -42,4 +42,14 @@ describe("one tool card for every tool", () => {
     const view = toolCardView({ toolName: "host_service_action", status: "success", result: { autoApproved: true, summary: "restart nginx", changeId: id, verified: true, verification: "active", undo: { available: false, reason: "重启无法撤销" } } });
     expect(view).toMatchObject({ autoApproved: true, check: { ok: true, detail: "active" }, notUndoable: "重启无法撤销", changeId: id });
   });
+  it("a change shows plan, preview, run and read-back; a plain read shows none", () => {
+    expect(toolCardView({ toolName: "config_edit", status: "confirmation_required", result: { summary: diff } }).steps).toEqual({ plan: "done", preview: "current", run: "waiting", readBack: "waiting" });
+    expect(toolCardView({ toolName: "config_edit", status: "confirmation_required", resolution: "running", result: { summary: diff } }).steps).toMatchObject({ preview: "done", run: "current", readBack: "waiting" });
+    expect(toolCardView({ toolName: "config_edit", status: "confirmation_required", resolution: "confirmed", result: { status: "success", change: { changeId: id, verified: true } } }).steps).toEqual({ plan: "done", preview: "done", run: "done", readBack: "done" });
+    expect(toolCardView({ toolName: "host_exec", status: "confirmation_required", resolution: "confirmed", result: { status: "success", change: { changeId: id, verified: false } } }).steps?.readBack).toBe("failed");
+    expect(toolCardView({ toolName: "host_exec", status: "success", result: { autoApproved: true, change: { changeId: id } } }).steps).toEqual({ plan: "done", preview: "skipped", run: "done", readBack: "skipped" });
+    expect(toolCardView({ toolName: "host_exec", status: "confirmation_required", resolution: "rejected", result: { summary: "rm" } }).steps).toMatchObject({ run: "skipped", readBack: "skipped" });
+    expect(toolCardView({ toolName: "host_service_action", status: "confirmation_required", resolution: "failed", result: { error: "x" } }).steps).toMatchObject({ run: "failed", readBack: "skipped" });
+    expect(toolCardView({ toolName: "host_list", status: "success", result: { items: [] } }).steps).toBeUndefined();
+  });
 });
