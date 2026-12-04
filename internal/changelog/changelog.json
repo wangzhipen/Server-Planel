@@ -1,5 +1,12 @@
 [
   {
+    "release": 494,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "冷备恢复：在新服务器上一条命令 bash install.sh --restore 备份文件 就能装好面板并从面板备份恢复（账号、主机、设置和数据都来自备份），面板备份页的说明也改成这一步；CI 每次都演练一遍：装好、放数据、备份、清空服务器、从备份重装，检查账号、设置和数据都回来、本机 Agent 上线", "en": "Cold standby: on a new server, bash install.sh --restore BACKUP installs the panel and restores it from a panel backup in one command (accounts, hosts, settings and data come from the backup), and the panel backup page now says so; CI rehearses it every time: install, add data, back up, wipe the server, reinstall from the backup, and check the accounts, settings and data are back and this server's Agent is online"}
+    ]
+  },
+  {
     "release": 493,
     "date": "2026-12-04",
     "items": [

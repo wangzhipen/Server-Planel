@@ -28507,17 +28507,6 @@
    ]
   },
   {
-   "zh": "在新服务器上按正常方式安装同版本或更新版本的面板。",
-   "en": [
-    {
-     "en": "Install the same or a newer panel version on the new server as usual.",
-     "files": [
-      "pages/system/panel-backup.tsx"
-     ]
-    }
-   ]
-  },
-  {
    "zh": "在新标签页打开 Agent 接入指南",
    "en": [
     {
@@ -38302,6 +38291,17 @@
    ]
   },
   {
+   "zh": "已经装好面板的服务器：把 .enc 备份文件复制过去，以 root 运行（会提示输入口令）：",
+   "en": [
+    {
+     "en": "A server that already runs the panel: copy the .enc file there and run as root (asks for the passphrase):",
+     "files": [
+      "pages/system/panel-backup.tsx"
+     ]
+    }
+   ]
+  },
+  {
    "zh": "已经通过软件市场安装过的组件会直接复用，不会重复安装。",
    "en": [
     {
@@ -44285,17 +44285,6 @@
    ]
   },
   {
-   "zh": "把下载的 .enc 备份文件复制到新服务器，以 root 运行（会提示输入口令）：",
-   "en": [
-    {
-     "en": "Copy the downloaded .enc file to the new server and run as root (asks for the passphrase):",
-     "files": [
-      "pages/system/panel-backup.tsx"
-     ]
-    }
-   ]
-  },
-  {
    "zh": "把下载的 .enc 文件复制过去，以 root 运行（会提示输入口令）：",
    "en": [
     {
@@ -49698,6 +49687,17 @@
      "en": "New data disk",
      "files": [
       "pages/vmlab/desktop-more/disks-files.tsx"
+     ]
+    }
+   ]
+  },
+  {
+   "zh": "新服务器：把下载的 .enc 备份文件和同版本或更新版本的安装包复制过去，在安装包目录以 root 运行，一步装好并恢复（会提示输入口令）：",
+   "en": [
+    {
+     "en": "A new server: copy the downloaded .enc file and the same or a newer panel package there, and in the package folder run as root to install and restore in one go (asks for the passphrase):",
+     "files": [
+      "pages/system/panel-backup.tsx"
      ]
     }
    ]
