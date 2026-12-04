@@ -16,3 +16,9 @@ it("accepts versioned and custom process-backed database units", () => {
  expect(parseDatabaseEngines("service mysql unknown\nservice mysql active\n").mysql.state).toBe("running");
  expect(parseDatabaseEngines("service postgresql@16-main inactive\n").postgresql.state).toBe("stopped");
 });
+
+it("reads MongoDB like the other engines", () => {
+  const data = parseDatabaseEngines("service mongod active\nversion mongodb db version v7.0.14\n");
+  expect(data.mongodb).toEqual({ state: "running", version: "7.0.14" });
+  expect(parseDatabaseEngines("service mongod unknown\n").mongodb.state).toBe("missing");
+});

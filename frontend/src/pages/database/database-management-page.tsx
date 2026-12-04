@@ -33,6 +33,7 @@ import { ensureDatabaseBackup, removeDatabaseBackups } from "@/pages/backup-defa
 import { DatabaseCreateWizard, type DatabaseDraft } from "@/pages/database-create-wizard";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/usability-fixes";
 import { Select } from "@/components/ui/select";
 import { DatabaseImportDialog } from "@/pages/database-tools";
 import { credentialKey, databaseErrorMessage, type Engine, EngineCard, engineDefaults, inputClass, parseDatabaseEngines, type Pending, readSaved, requireSuccess, rows, systemDatabases } from "@/pages/database/parts";
@@ -88,6 +89,7 @@ export function DatabaseManagementPage({
   }, [status.data]);
 
   const [engine, setEngine] = useState<Engine>("mysql");
+  const [mongoAnyway, setMongoAnyway] = useState(false);
   const [saved, setSaved] = useState(() => (hostId ? readSaved(hostId) : undefined));
   useEffect(() => { setSaved(hostId ? readSaved(hostId, engine) : undefined); setSwitchingAccount(false); setLogin({ username: engineDefaults[engine].username, password: "", port: engineDefaults[engine].port }); setTab("databases"); }, [hostId, engine]);
   // The admin credential is stored on the panel server; the browser only
@@ -338,6 +340,7 @@ export function DatabaseManagementPage({
         <EngineCard name="MySQL / MariaDB" engine={connected && engine === "mysql" ? { state: "running", version: engines?.mysql.version || "" } : engines?.mysql} loading={status.loading} />
         <EngineCard name="PostgreSQL" engine={connected && engine === "postgresql" ? { state: "running", version: engines?.postgresql.version || "" } : engines?.postgresql} loading={status.loading} />
         <EngineCard name="Redis" engine={engines?.redis} loading={status.loading} />
+        <EngineCard name="MongoDB" engine={engines?.mongodb} loading={status.loading} />
       </section>
 
       <Card>
@@ -492,7 +495,10 @@ export function DatabaseManagementPage({
       </Card>
 
       {hostId && ready && !/windows/i.test(String((host as { os?: string } | undefined)?.os || "")) && <RedisManager hostId={hostId} />}
-      {hostId && ready && !/windows/i.test(String((host as { os?: string } | undefined)?.os || "")) && <MongoManager hostId={hostId} />}
+      {/* Only where MongoDB runs, or on request: one in a container is not seen as a service. */}
+      {hostId && ready && !/windows/i.test(String((host as { os?: string } | undefined)?.os || "")) && (engines?.mongodb.state !== "missing" || mongoAnyway ? <MongoManager hostId={hostId} /> : engines && (
+        <p className="text-sm text-muted-foreground">{t("usabilityFixes.mongoMissing")} <PlainButton type="button" className="text-primary hover:underline" onClick={() => setMongoAnyway(true)}>{t("usabilityFixes.mongoConnect")}</PlainButton></p>
+      ))}
 
       <Dialog open={creatingDatabase} onOpenChange={(open) => !open && !acting && setCreatingDatabase(false)}>
         <DialogContent className="max-w-xl">

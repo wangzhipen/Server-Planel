@@ -159,7 +159,29 @@ export function publishedContainerPorts(containers: Array<{ name: string; ports:
   return published;
 }
 
-export type PortUse = { kind: "container" | "site" | "panel"; name: string };
+export type PortUse = { kind: "container" | "site" | "panel" | "service"; name: string };
+
+// Well-known programs, by process name: what a person would call them.
+const knownServices: Array<[RegExp, string]> = [
+  [/^(mysqld|mariadbd|mariadb)$/, "MySQL / MariaDB"],
+  [/^(postgres|postmaster)$/, "PostgreSQL"],
+  [/^redis-server$/, "Redis"],
+  [/^mongod$/, "MongoDB"],
+  [/^(sshd|dropbear)$/, "SSH"],
+  [/^(master|postfix|smtpd|exim4?|sendmail)$/, "Mail (SMTP)"],
+  [/^(chronyd|ntpd)$/, "NTP"],
+  [/^(k3s-server|k3s-agent|kube-apiserver|kubelet|kube-proxy)$/, "Kubernetes"],
+  [/^(containerd|dockerd)$/, "Container runtime"],
+  [/^(systemd-resolve|systemd-resolved|dnsmasq|named|unbound)$/, "DNS"],
+  [/^php-fpm/, "PHP-FPM"],
+  [/^(vsftpd|proftpd|pure-ftpd)$/, "FTP"],
+  [/^(memcached)$/, "Memcached"],
+  [/^(rpcbind)$/, "RPC"],
+  [/^(cupsd)$/, "Printing"],
+  [/^(xrdp|xrdp-sesman)$/, "Remote desktop"],
+  [/^(minio)$/, "MinIO"],
+  [/^(etcd)$/, "etcd"],
+];
 
 /** What a listening port is for, as far as the panel can tell. */
 export function portUse(row: Pick<PortRow, "protocol" | "port" | "process">, published: Map<string, string>): PortUse | undefined {
@@ -169,6 +191,8 @@ export function portUse(row: Pick<PortRow, "protocol" | "port" | "process">, pub
   if (/^docker-proxy$/.test(process)) return { kind: "container", name: "" };
   if (/^(nginx|openresty|caddy|httpd|apache2|lighttpd|traefik|haproxy)$/.test(process)) return { kind: "site", name: row.process };
   if (/^server-panel/.test(process)) return { kind: "panel", name: row.process };
+  const known = knownServices.find(([pattern]) => pattern.test(process));
+  if (known) return { kind: "service", name: known[1] };
   return undefined;
 }
 

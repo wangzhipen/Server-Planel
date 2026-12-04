@@ -5,7 +5,7 @@ import { PageBarActions } from "@/components/page-bar-actions";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bell, Check, CheckCircle2, Loader2, RotateCcw, Trash2, RefreshCw, Server, XCircle } from "lucide-react";
+import { AlertTriangle, Bell, Check, CheckCircle2, Loader2, RotateCcw, Trash2, RefreshCw, Send, Server, XCircle } from "lucide-react";
 
 const OpsDigestCard = lazy(() => import("@/components/ops-digest-card").then((m) => ({ default: m.OpsDigestCard })));
 import { v8Api } from "@/api/v8";
@@ -20,6 +20,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PlainButton } from "@/components/ui/plain-button";
 import { loadNotificationFeed, requireSuccess } from "@/pages/notifications/feed";
 import { bilingualText } from "@/pages/task-format";
+import { openAppPath } from "@/lib/app-navigate";
+import "@/i18n/pages/usability-fixes";
 
 export function NotificationsPage({
   onNavigate,
@@ -124,6 +126,11 @@ export function NotificationsPage({
           </p>
         </div>
         <PageBarActions>
+          {/* Where messages go (email, DingTalk, SMS, phone, Telegram…) is set in Settings. */}
+          <Button variant="outline" onClick={() => openAppPath("/settings/notifications")}>
+            <Send className="h-4 w-4" />
+            {t("usabilityFixes.channels")}
+          </Button>
           <Button variant="outline" onClick={snapshot.reload}>
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}

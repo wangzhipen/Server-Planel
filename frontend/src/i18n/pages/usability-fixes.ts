@@ -1,0 +1,47 @@
+// Fixes from the client usability pass of 2026-12-04
+// (ops-review/usability-pass-2026-12-04.md).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "usabilityFixes",
+  {
+    svcMail: "邮件 (SMTP)",
+    svcNtp: "时间同步 (NTP)",
+    svcRuntime: "容器运行时",
+    svcPrinting: "打印服务",
+    svcRemoteDesktop: "远程桌面",
+    channels: "通知渠道",
+    online: "在线",
+    load: "CPU · 内存 · 磁盘",
+    loadHint: "最近一次采集的 CPU、内存、磁盘使用率；85% 以上标黄",
+    showVirtual: "显示 {n} 个容器和集群的虚拟网卡（veth、cni、flannel 等）",
+    dockerStopped: "Docker 已安装但没有运行，容器、镜像、构建和导入都要在 Docker 运行后才能用。",
+    dockerStart: "启动 Docker",
+    dockerStartConfirm: "在这台主机上启动 Docker 服务（systemctl start docker）？",
+    dockerStarted: "Docker 已启动",
+    dockerStartFailed: "Docker 没有启动",
+    installIt: "去软件页安装",
+    mongoMissing: "这台主机上没有检测到 MongoDB 服务。",
+    mongoConnect: "它在容器里？手动连接",
+  },
+  {
+    svcMail: "Mail (SMTP)",
+    svcNtp: "Time sync (NTP)",
+    svcRuntime: "Container runtime",
+    svcPrinting: "Printing",
+    svcRemoteDesktop: "Remote desktop",
+    channels: "Channels",
+    online: "Online",
+    load: "CPU · Memory · Disk",
+    loadHint: "CPU, memory and disk use at the last collection; 85% and above in amber",
+    showVirtual: "Show {n} virtual interfaces of containers and clusters (veth, cni, flannel…)",
+    dockerStopped: "Docker is installed but not running; containers, images, builds and imports need it running.",
+    dockerStart: "Start Docker",
+    dockerStartConfirm: "Start the Docker service on this host (systemctl start docker)?",
+    dockerStarted: "Docker started",
+    dockerStartFailed: "Docker did not start",
+    installIt: "Install from Software",
+    mongoMissing: "No MongoDB service was found on this host.",
+    mongoConnect: "Running in a container? Connect by hand",
+  },
+);

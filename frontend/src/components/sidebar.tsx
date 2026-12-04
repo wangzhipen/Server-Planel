@@ -14,7 +14,7 @@ import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
  * diagnostics, AI capabilities) still answer their URLs and the AI assistant
  * floats on every page. */
 export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; folded?: boolean }> = [
-  { title: "", en: "", keys: ["ai", "dashboard", "hosts", "security", "apps", "k8s", "files", "terminal", "settings"] },
+  { title: "", en: "", keys: ["ai", "dashboard", "hosts", "security", "apps", "websites", "database", "k8s", "files", "terminal", "settings"] },
   { title: "更多", en: "More", keys: ["alerts", "penetration", "backups", "monitor", "probe", "vmlab", "tasks", "notifications", "users", "audit"], folded: true },
 ];
 

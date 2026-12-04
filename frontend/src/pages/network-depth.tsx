@@ -232,9 +232,10 @@ export function SpeedTest({ hostId }: { hostId: string }) {
         </div>
         {history.error && !history.data ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : !results.length ? <p className="text-sm text-muted-foreground">{history.data ? tx("还没有测速记录", "No tests yet") : t("common.loading")}</p> : (
           <>
-            <div className="flex h-28 items-end gap-1 rounded-lg border bg-muted/20 p-2" role="img" aria-label={tx("历次测速的下载速度", "Download speed of past tests")}>
-              {recent.map((item, index) => <div key={index} className={cn("min-w-[6px] flex-1 rounded-t-sm", item.error && !item.bytes ? "bg-destructive" : "bg-primary")} style={{ height: `${Math.max(4, (mbps(item.bytesPerSecond) / top) * 100)}%` }} title={`${formatTimestamp(new Date(item.at * 1000).toISOString())} · ${label(item.url)} · ${mbps(item.bytesPerSecond).toFixed(1)} Mbps`} />)}
-            </div>
+            {/* A single test would be one bar filling the box: it is only listed. */}
+            {recent.length > 1 && <div className="flex h-28 items-end gap-1 rounded-lg border bg-muted/20 p-2" role="img" aria-label={tx("历次测速的下载速度", "Download speed of past tests")}>
+              {recent.map((item, index) => <div key={index} className={cn("min-w-[6px] max-w-8 flex-1 rounded-t-sm", item.error && !item.bytes ? "bg-destructive" : "bg-primary")} style={{ height: `${Math.max(4, (mbps(item.bytesPerSecond) / top) * 100)}%` }} title={`${formatTimestamp(new Date(item.at * 1000).toISOString())} · ${label(item.url)} · ${mbps(item.bytesPerSecond).toFixed(1)} Mbps`} />)}
+            </div>}
             <div className="max-h-56 overflow-auto rounded-lg border text-xs">
               {[...results].reverse().slice(0, 30).map((item, index) => (
                 <div key={index} className="flex flex-wrap items-center gap-x-3 border-b px-2 py-1">

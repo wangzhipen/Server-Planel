@@ -1,4 +1,7 @@
 // A host's network: interfaces, routes and the network actions.
+import { useState } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
+import "@/i18n/pages/usability-fixes";
 import { PageActions } from "@/components/page-shell";
 import { parseNetworkStatus, primaryAddress } from "@/lib/host-network";
 import { RefreshCw } from "lucide-react";
@@ -24,10 +27,16 @@ const interfaceKindLabels: Record<string, [string, string]> = {
   other: ["其他", "Other"],
 };
 
+// Per-container and overlay interfaces: dozens on a Docker or Kubernetes host.
+const virtualInterface = /^(veth|cali|cni|flannel|docker\d|br-|virbr|vnet|tap|tun|kube-|cilium|vxlan|weave|lxc)/;
+
 function NetworkOverview({ output }: { output: string }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
+  const [showVirtual, setShowVirtual] = useState(false);
   const status = parseNetworkStatus(output);
   const primary = primaryAddress(status);
+  const virtualCount = status.interfaces.filter((item) => virtualInterface.test(item.name) && item.name !== status.gateway?.dev).length;
+  const shown = showVirtual ? status.interfaces : status.interfaces.filter((item) => !virtualInterface.test(item.name) || item.name === status.gateway?.dev);
   if (!status.interfaces.length) return <Output value={output} busy={false} placeholder={tx("暂无数据", "No data")} />;
   return (
     <div className="space-y-4">
@@ -37,11 +46,17 @@ function NetworkOverview({ output }: { output: string }) {
         <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("DNS 服务器", "DNS servers")}</p><p className="mt-1 font-mono text-sm font-semibold">{status.dns.join(listSep()) || "—"}</p></div>
         <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("网卡", "Interfaces")}</p><p className="mt-1 text-sm font-semibold">{tx("{up} 个已连接 / 共 {total} 个", "{up} up of {total}", { up: status.interfaces.filter((item) => item.state === "up").length, total: status.interfaces.length })}</p></div>
       </div>
+      {virtualCount > 0 && (
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Checkbox checked={showVirtual} onChange={(event) => setShowVirtual(event.target.checked)} />
+          {t("usabilityFixes.showVirtual", { n: virtualCount })}
+        </label>
+      )}
       <DataTable
         id="network-interfaces"
-        rows={status.interfaces}
+        rows={shown}
         rowKey={(item) => item.name}
-        searchable={status.interfaces.length > 8}
+        searchable={shown.length > 8}
         columns={[
           { key: "name", header: tx("网卡名称", "Interface"), required: true, width: 190, value: (item) => item.name, cell: (item) => <span className="font-mono text-body-sm font-semibold">{item.name}{item.name === status.gateway?.dev && <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 font-sans text-micro font-normal text-primary">{tx("默认出口", "Default route")}</span>}</span> },
           { key: "type", header: tx("类型", "Type"), width: 130, value: (item) => item.kind, cell: (item) => tx(...interfaceKindLabels[item.kind]) },

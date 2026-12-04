@@ -6,7 +6,7 @@ definePageMessages(
   {
     title: "WireGuard",
     description: "在这台主机上建 WireGuard VPN：创建接口，添加客户端后用手机扫码或导入配置文件即可连接。",
-    notInstalled: "主机上还没有安装 WireGuard，可在应用商店安装 WireGuard 后再来这里。",
+    notInstalled: "主机上还没有安装 WireGuard。",
     empty: "还没有 WireGuard 接口。",
     newInterface: "新建接口",
     refresh: "刷新",
@@ -51,7 +51,7 @@ definePageMessages(
   {
     title: "WireGuard",
     description: "Run a WireGuard VPN on this host: create an interface, add clients, then scan the code on a phone or import the configuration file to connect.",
-    notInstalled: "WireGuard is not installed on this host. Install WireGuard from the App Store, then come back here.",
+    notInstalled: "WireGuard is not installed on this host.",
     empty: "No WireGuard interfaces yet.",
     newInterface: "New interface",
     refresh: "Refresh",

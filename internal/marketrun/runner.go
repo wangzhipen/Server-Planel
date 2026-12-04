@@ -308,8 +308,10 @@ func (s *Service) facts(ctx context.Context, user hosts.User, host hosts.Host, r
 		return cached.facts, cached.at, nil
 	}
 	// An older answer is shown at once and refreshed behind it: the probe
-	// waits for every download source to answer, which takes seconds.
-	if ok && !refresh && time.Since(cached.at) < 30*time.Minute {
+	// waits for every download source to answer, which takes seconds. Facts
+	// change rarely and the card shows when they were taken, so a result up
+	// to six hours old still opens the page at once.
+	if ok && !refresh && time.Since(cached.at) < 6*time.Hour {
 		s.refreshFacts(ctx, user, host)
 		return cached.facts, cached.at, nil
 	}

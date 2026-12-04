@@ -153,7 +153,7 @@ export function DnsManagerDialog({ open, onOpenChange }: { open: boolean; onOpen
             <TabBar>{(["records", "ddns"] as const).map((value) => <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>{t(`dnsManage.${value}`)}</TabBarItem>)}</TabBar>
             <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setAccountsOpen(true)}>{t("dnsManage.manageAccounts")}</Button>
           </div>
-          {noAccounts && <p className="rounded-lg bg-muted/50 p-3 text-muted-foreground">{t("dnsManage.noAccounts")}</p>}
+          {noAccounts && <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/50 p-3 text-muted-foreground"><span>{t("dnsManage.noAccounts")}</span><Button size="sm" className="ml-auto" onClick={() => setAccountsOpen(true)}><Plus className="h-3.5 w-3.5" />{t("dnsManage.addAccount")}</Button></div>}
 
           {tab === "records" && !noAccounts && <>
             <div className="flex flex-wrap items-center gap-2">

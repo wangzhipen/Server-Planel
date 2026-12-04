@@ -274,6 +274,9 @@ func (s *Service) Evaluate(ctx context.Context, user hosts.User, hostID string, 
 		if len(values) == 0 {
 			continue
 		}
+		if rule.Metric == "disk_percent" || rule.Metric == "inode_percent" {
+			values = namedMounts(values, host.OS)
+		}
 		for mount, value := range values {
 			if err := s.evaluateRule(ctx, rule, host, mount, value); err != nil {
 				return err
@@ -325,6 +328,30 @@ func (s *Service) resolveWithoutRule(ctx context.Context) {
 	}
 }
 
+// namedMounts files a disk value reported without a mount under the
+// system disk ("/", or "C:" on Windows): samples that name no mount and
+// samples that do must not open two alerts for one disk.
+func namedMounts(values map[string]float64, osName string) map[string]float64 {
+	value, unnamed := values[""]
+	if !unnamed {
+		return values
+	}
+	root := "/"
+	if strings.Contains(strings.ToLower(osName), "windows") {
+		root = "C:"
+	}
+	out := make(map[string]float64, len(values))
+	for mount, v := range values {
+		if mount != "" {
+			out[mount] = v
+		}
+	}
+	if _, named := out[root]; !named {
+		out[root] = value
+	}
+	return out
+}
+
 // resolveVanishedMounts closes a rule's alerts on mounts the host no longer
 // reports (an unmounted disk, a removed container's overlay): with no new
 // value they could never recover.
@@ -339,7 +366,9 @@ func (s *Service) resolveVanishedMounts(ctx context.Context, rule Rule, hostID s
 	}
 	now := s.now()
 	for _, item := range open {
-		if item.RuleID != rule.ID || item.MountPoint == "" || item.State == Resolved {
+		// An alert without a mount came from a sample that named none; the
+		// same disk now reports under its mount (see namedMounts).
+		if item.RuleID != rule.ID || item.State == Resolved {
 			continue
 		}
 		if _, present := current[item.MountPoint]; present {
@@ -347,6 +376,9 @@ func (s *Service) resolveVanishedMounts(ctx context.Context, rule Rule, hostID s
 		}
 		wasFiring := item.State == Firing
 		item.State, item.ResolvedAt, item.ResolvedReason = Resolved, now, "挂载点已不存在 / mount point is gone"
+		if item.MountPoint == "" {
+			item.ResolvedReason = "已并入系统盘的告警 / merged into the system disk's alert"
+		}
 		updated, err := s.Store.UpdateInstance(ctx, item)
 		if err != nil {
 			return err

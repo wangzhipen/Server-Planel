@@ -1109,8 +1109,8 @@ const databaseSearchPath = `for d in /usr/local/mysql/bin /usr/local/mysql-*/bin
 
 // Discover loaded versioned units and real database processes. A missing
 // conventional unit is not evidence that a custom installation is stopped.
-const databaseServiceStatusScript = `units="mysqld mysql mariadb postgresql redis redis-server"
-extra=$(systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null | awk '$1 ~ /^(postgresql|mysql|mysqld|mariadb|redis)[@.-]/ {print $1}')
+const databaseServiceStatusScript = `units="mysqld mysql mariadb postgresql redis redis-server mongod"
+extra=$(systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null | awk '$1 ~ /^(postgresql|mysql|mysqld|mariadb|redis|mongod)[@.-]/ {print $1}')
 for service in $units $extra; do
  load=$(systemctl show "$service" -p LoadState --value 2>/dev/null)
  if [ "$load" = loaded ]; then state=$(systemctl is-active "$service" 2>/dev/null || true); else state=unknown; fi
@@ -1120,4 +1120,6 @@ done
 pgrep -x 'mysqld|mariadbd' >/dev/null 2>&1 && printf 'service mysql active\n'
 pgrep -x postgres >/dev/null 2>&1 && printf 'service postgresql active\n'
 pgrep -x redis-server >/dev/null 2>&1 && printf 'service redis active\n'
+pgrep -x mongod >/dev/null 2>&1 && printf 'service mongod active\n'
+v=$(mongod --version 2>/dev/null | head -n 1) && [ -n "$v" ] && printf 'version mongodb %s\n' "$v"
 true; `

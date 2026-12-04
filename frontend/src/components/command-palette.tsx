@@ -68,6 +68,13 @@ const PAGE_KEYWORD_PAIRS: Partial<Record<string, [string, string]>> = {
   backups: ["备份 还原 演练 容灾", "backup restore drill"],
   security: ["安全 防火墙 漏洞 扫描", "security firewall scan"],
   audit: ["审计 日志 黑匣子 追踪", "audit logs blackbox trace"],
+  // Features that live inside another page: DNS records and DDNS open from
+  // Websites, MongoDB and imports sit on Databases, WireGuard on Network.
+  websites: ["网站 域名 域名解析 解析记录 DNS DDNS 动态域名 证书 SSL Nginx", "dns records ddns domain certificate ssl cloudflare aliyun tencent"],
+  database: ["数据库 MySQL PostgreSQL Redis MongoDB Mongo 导入 CSV 建表 表结构", "mysql postgres redis mongodb mongo import csv table schema"],
+  network: ["网络 网卡 路由 WireGuard VPN 测速 带宽 DNS 对比 防火墙", "wireguard vpn wg speed test bandwidth interfaces routes"],
+  files: ["文件 分享 分享链接 从网址下载 URL 下载 回收站", "share link url download fetch recycle"],
+  notifications: ["通知 提醒 渠道 短信 电话 Telegram", "notification sms phone call telegram channels"],
 };
 const PAGE_KEYWORDS: Partial<Record<string, string>> = Object.fromEntries(Object.entries(PAGE_KEYWORD_PAIRS).map(([key, pair]) => [key, (pair || []).join(" ")]));
 
@@ -78,7 +85,7 @@ const SETTINGS_SECTIONS: Array<[string, string]> = [
   ["members", "成员 用户 权限 members users"],
   ["credentials", "凭据 密钥 credentials"],
   // "通知渠道" found nothing: the channel words people type are listed too (found in acceptance, r390).
-  ["notifications", "通知 渠道 通知渠道 外部通知渠道 邮件 邮箱 email smtp qq 钉钉 企业微信 飞书 telegram webhook notifications channels"],
+  ["notifications", "通知 渠道 通知渠道 外部通知渠道 邮件 邮箱 email smtp qq 钉钉 企业微信 飞书 telegram webhook 短信 电话 语音 sms phone voice call notifications channels"],
   ["security", "安全 登录 密码 security login"],
   ["ai", "AI 设置 模型 轻量模型 用量 预算 模型评测 评测 model light usage budget evaluation"],
   ["advanced", "高级 advanced 模块 modules kubernetes k8s 虚拟机 vmlab mcp 插件 plugins"],

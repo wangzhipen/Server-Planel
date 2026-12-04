@@ -163,7 +163,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={total ? tx("通知（{n} 条待处理）", "Notifications ({n} to look at)", { n: total }) : t("header.notifications")}
-        title={total ? t("inspectionFixes.scopeBell", { n: total, alerts: unacked.length, waiting: waitingItems.length + waitingApprovals }) : undefined}
+        title={total ? t("inspectionFixes.scopeBell", { n: total, alerts: unacked.length, waiting: waitingItems.length + waitingApprovals, unread: feed.data ? unread.length : lastUnreadCount(userId) }) : undefined}
         onClick={toggle}
       >
         {unacked.length ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}

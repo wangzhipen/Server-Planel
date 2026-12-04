@@ -179,3 +179,39 @@ func TestDiskAlertOnAVanishedMountResolves(t *testing.T) {
 		t.Fatalf("vanished mount=%#v err=%v", item, err)
 	}
 }
+
+// A sample that names no mount and one that does must not open two alerts
+// for one disk (found in production, 2026-12-04).
+func TestDiskAlertWithoutAMountIsTheSystemDisk(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", Address: "192.0.2.10", Enabled: true})
+	access := hosts.NewAccessResolver(repository, map[string][]string{"member": {"linux"}})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "alerts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteRepository(migrations.Database()))
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	service.Now = func() time.Time { return now }
+	user := hosts.User{ID: "member", Role: "member"}
+	rule, err := service.CreateRule(context.Background(), user, RuleInput{Name: "Disk", HostID: "linux", Metric: "disk_percent", Operator: ">=", Threshold: 85, Severity: "warning", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mount := range []string{"", "/", ""} {
+		if err := service.Evaluate(context.Background(), user, "linux", monitoring.Sample{Disk: []monitoring.DiskSample{{Mount: mount, Usage: 90}}}); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+	}
+	open, _, err := service.Store.ListInstances(context.Background(), Filter{HostID: "linux", State: string(Firing), Limit: 10})
+	if err != nil || len(open) != 1 || open[0].MountPoint != "/" || open[0].RuleID != rule.ID {
+		t.Fatalf("open=%#v err=%v", open, err)
+	}
+	if got := namedMounts(map[string]float64{"": 1}, "Windows 10 Home China"); got["C:"] != 1 || len(got) != 1 {
+		t.Fatal(got)
+	}
+	if got := namedMounts(map[string]float64{"": 1, "/": 2}, "Ubuntu"); got["/"] != 2 || len(got) != 1 {
+		t.Fatal(got)
+	}
+}

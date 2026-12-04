@@ -1,5 +1,19 @@
 [
   {
+    "release": 478,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "磁盘告警：没有挂载点的采样算作系统盘，同一块盘不再出现两条告警；告警铃铛和监控页的数字写明各自统计什么", "en": "Disk alerts: samples without a mount count as the system disk, so one disk no longer raises two alerts; the bell and the monitoring tile say what they count"},
+      {"area": "panel", "zh": "主机列表：新增在线状态和 CPU、内存、磁盘使用率列，85% 以上标黄", "en": "Host list: online status and CPU, memory and disk use columns, amber at 85% and above"},
+      {"area": "panel", "zh": "Docker：已安装但没运行时可以直接启动；没有 Docker 时不再重复提示", "en": "Docker: start it from the page when it is installed but stopped; no repeated notice when Docker is missing"},
+      {"area": "panel", "zh": "数据库：检测 MongoDB 服务并显示状态卡；没检测到时可手动连接容器里的 MongoDB", "en": "Databases: MongoDB is detected and gets a status card; when none is found you can still connect to one in a container"},
+      {"area": "panel", "zh": "端口页能认出 MySQL、Redis、SSH 等常见服务；网络页默认隐藏容器和集群的虚拟网卡", "en": "Ports name common services such as MySQL, Redis and SSH; the network page hides container and cluster virtual interfaces by default"},
+      {"area": "panel", "zh": "导航和搜索：数据库进了主导航，搜索能找到 DNS、WireGuard、分享、测速、短信电话等功能；通知页可直接打开通知渠道", "en": "Navigation and search: Databases in the main menu; search finds DNS, WireGuard, sharing, speed tests, SMS and phone; the notifications page opens the channels"},
+      {"area": "panel", "zh": "空状态和提示：DNS 无账号可直接添加，分享链接、WireGuard 未安装都说明下一步；测速只有一次结果时不画图；中英混排的消息只显示一种语言", "en": "Empty states: add a DNS account in place; share links and a missing WireGuard say what to do next; a single speed test draws no chart; mixed-language messages show one language"},
+      {"area": "panel", "zh": "应用与软件：主机安装条件 6 小时内直接显示上次结果，后台再刷新", "en": "Apps: host readiness shows the last result from the past six hours at once and refreshes behind it"}
+    ]
+  },
+  {
     "release": 477,
     "date": "2026-12-03",
     "items": [

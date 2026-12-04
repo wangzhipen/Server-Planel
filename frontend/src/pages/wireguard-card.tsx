@@ -14,6 +14,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { openAppPath } from "@/lib/app-navigate";
+import "@/i18n/pages/usability-fixes";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -72,7 +74,7 @@ export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAdd
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {status.error && <p className="text-destructive">{errorMessage(status.error, t)}</p>}
-        {data && !data.installed && <p className="text-muted-foreground">{t("wireguard.notInstalled")}</p>}
+        {data && !data.installed && <div className="flex flex-wrap items-center gap-3"><p className="text-muted-foreground">{t("wireguard.notInstalled")}</p><Button className="ml-auto" variant="outline" size="sm" onClick={() => openAppPath(`/hosts/${encodeURIComponent(hostId)}/software`)}>{t("usabilityFixes.installIt")}</Button></div>}
         {data?.installed && data.interfaces.length === 0 && <p className="text-muted-foreground">{t("wireguard.empty")}</p>}
         {data?.interfaces.map((item) => (
           <div key={item.name} className="space-y-2 rounded-lg border p-3">

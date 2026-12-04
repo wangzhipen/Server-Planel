@@ -7,7 +7,7 @@ type Row = Record<string, unknown>;
 
 type EngineState = { state: "running" | "stopped" | "missing" | "unknown"; version: string };
 
-export type DatabaseEngines = { mysql: EngineState; postgresql: EngineState; redis: EngineState };
+export type DatabaseEngines = { mysql: EngineState; postgresql: EngineState; redis: EngineState; mongodb: EngineState };
 
 export const systemDatabases = new Set(["information_schema", "mysql", "performance_schema", "sys", "postgres", "template0", "template1"]);
 
@@ -52,6 +52,7 @@ export function parseDatabaseEngines(output: string): DatabaseEngines {
     mysql: engine(["mysqld", "mysql", "mariadb"], shortVersion(versions.mysql)),
     postgresql: engine(["postgresql"], shortVersion(versions.postgresql)),
     redis: engine(["redis", "redis-server"], (/v=(\d+\.\d+\.\d+)/.exec(versions.redis || "")?.[1]) || ""),
+    mongodb: engine(["mongod", "mongodb"], (/v(\d+\.\d+\.\d+)/.exec(versions.mongodb || "")?.[1]) || ""),
   };
 }
 

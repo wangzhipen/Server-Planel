@@ -73,7 +73,10 @@ function mixedPhrases(text: string) {
 // runbook in "回滚：重启失败的服务 / Restart failed services · 面板主机":
 // the Chinese half starts with a Chinese character after a separator, the
 // English half is plain words up to the next separator.
-const embeddedPair = /([一-鿿][^·：:「」（）()/，。\n]*?) \/ ([A-Za-z][A-Za-z0-9 '-]*[A-Za-z0-9])/g;
+// The Chinese half may span a "，" and the English half a ";" or ",": a
+// whole sentence in each language ("…，已自动恢复旧版本 / The new … starting;
+// the old version was restored").
+const embeddedPair = /([一-鿿][^·：:「」（）()/。\n]*?) \/ ([A-Za-z][A-Za-z0-9 ',;-]*[A-Za-z0-9])/g;
 
 /** Keeps one language of every "中文 / English" pair in a sentence. */
 export function embeddedBilingual(text: string) {

@@ -29,6 +29,7 @@ describe("bilingual names and English errors in data", () => {
     const { embeddedBilingual } = await import("./task-format");
     expect(embeddedBilingual("自动处置「重启失败的服务 / Restart failed services」（面板主机）")).toBe("自动处置「重启失败的服务」（面板主机）");
     expect(embeddedBilingual("回滚：检查并重载 Nginx / Check and reload Nginx · web02")).toBe("回滚：检查并重载 Nginx · web02");
+    expect(embeddedBilingual("web02：新版本启动后没有连上面板，已自动恢复旧版本 / The new version did not reach the panel after starting; the old version was restored · 12:00")).toBe("web02：新版本启动后没有连上面板，已自动恢复旧版本 · 12:00");
     // Paths and commands with a slash are left alone.
     expect(embeddedBilingual("删除 /tmp/a / 已完成")).toBe("删除 /tmp/a / 已完成");
   });

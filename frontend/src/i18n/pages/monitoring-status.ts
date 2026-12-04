@@ -11,7 +11,7 @@ const zh = {
   degraded: "异常",
   pending: "准备中",
   staleHint: "很久没有收到这台主机的数据，Agent 可能已离线",
-  firingTile: "监控告警",
+  firingTile: "主机监控告警",
 };
 
 const en = {
@@ -23,7 +23,7 @@ const en = {
   degraded: "Degraded",
   pending: "Preparing",
   staleHint: "No data from this host for a while; its Agent may be offline",
-  firingTile: "Monitoring alerts",
+  firingTile: "Host monitoring alerts",
 };
 
 definePageMessages("monitoringStatus", zh, en);

@@ -1,7 +1,14 @@
 // The host list: sorted, searched and filtered by group, tag and management
 // state like every list; a row opens the host's details in a drawer. Rows can
 // still be dragged onto the drop bar and right-clicked for the host menu.
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useTaskPolling } from "@/hooks/use-task-polling";
+import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { connectionLabel } from "@/pages/monitoring-status";
+import "@/i18n/pages/usability-fixes";
 import { FolderTree, KeyRound, Pencil, PlugZap, Server } from "lucide-react";
 import { DataTable, type DataColumn, type DataFilter } from "@/components/data-table";
 import { DetailDrawer } from "@/components/detail-drawer";
@@ -32,6 +39,22 @@ export function HostList({ fm }: { fm: HostsController }) {
   // What opens a dialog leaves the drawer first, so only one layer is open.
   const leave = (run: () => void) => () => { setOpen(false); run(); };
   const workspace = (host: HostRow) => onNavigate(`/hosts/${encodeURIComponent(host.id)}/overview`);
+  // Whether each host is up and how loaded it is, from the same overview the
+  // monitoring page reads: the list alone showed only static facts.
+  const { t: tr } = useI18n();
+  const overview = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "monitoring-overview", cacheTtlMs: 5000 });
+  useTaskPolling({ enabled: true, intervalMs: 30000, onPoll: overview.reload });
+  const live = useMemo(() => {
+    const out = new Map<string, { status: string; cpu?: number; memory?: number; disk?: number }>();
+    const items = (overview.data as { overview?: { hosts?: { items?: Array<Record<string, unknown>> } } } | undefined)?.overview?.hosts?.items || [];
+    const metric = (item: Record<string, unknown>, key: string) => {
+      const value = ((item.metrics as Record<string, { value?: unknown }> | undefined)?.[key])?.value;
+      return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    };
+    for (const item of items) out.set(String(item.hostId || ""), { status: String(item.status || ""), cpu: metric(item, "cpu"), memory: metric(item, "memory"), disk: metric(item, "disk") });
+    return out;
+  }, [overview.data]);
+  const percent = (value?: number) => (value === undefined ? "—" : `${Math.round(value)}%`);
   const disabledReason = localize("主机已停用，请在主机管理重新启用", "Host is disabled; re-enable it in Hosts");
   const columns: DataColumn<HostRow>[] = [
     {
@@ -45,6 +68,21 @@ export function HostList({ fm }: { fm: HostsController }) {
           </span>
         </span>
       ),
+    },
+    {
+      key: "online", header: tr("usabilityFixes.online"), value: (host) => live.get(host.id)?.status || "", cell: (host) => {
+        const status = live.get(host.id)?.status || "";
+        const tone = status.toLowerCase() === "online" ? "bg-emerald-500" : status.toLowerCase() === "offline" ? "bg-destructive" : "bg-muted-foreground/50";
+        return <span className="flex items-center gap-1.5 text-xs"><span className={cn("h-2 w-2 rounded-full", tone)} />{status ? connectionLabel(status, tr) : "—"}</span>;
+      },
+    },
+    {
+      key: "load", header: tr("usabilityFixes.load"), value: (host) => live.get(host.id)?.cpu ?? -1, csv: (host) => { const row = live.get(host.id); return row ? `CPU ${percent(row.cpu)} / ${percent(row.memory)} / ${percent(row.disk)}` : ""; }, cell: (host) => {
+        const row = live.get(host.id);
+        if (!row) return <span className="text-muted-foreground">—</span>;
+        const tone = (value?: number) => (value !== undefined && value >= 85 ? "text-amber-600 dark:text-amber-400" : "");
+        return <span className="font-mono text-xs tabular-nums" title={tr("usabilityFixes.loadHint")}><span className={tone(row.cpu)}>{percent(row.cpu)}</span> · <span className={tone(row.memory)}>{percent(row.memory)}</span> · <span className={tone(row.disk)}>{percent(row.disk)}</span></span>;
+      },
     },
     { key: "address", header: t("core.address"), value: (host) => host.address, cell: (host) => <span className="font-mono text-xs text-muted-foreground">{host.address}</span> },
     { key: "os", header: localize("系统", "System"), value: (host) => (host.os && host.os.toLowerCase() !== "unknown" ? host.os : ""), cell: (host) => <span className="text-muted-foreground">{host.os && host.os.toLowerCase() !== "unknown" ? host.os : t("hosts.systemUnknown")}</span> },

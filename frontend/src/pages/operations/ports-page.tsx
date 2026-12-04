@@ -18,6 +18,7 @@ import { PortReach } from "@/pages/port-reach";
 import { Busy, Output, type ReadyProps, Shell, structuredRows } from "@/pages/operations/shared";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/usability-fixes";
 
 const portStateLabels: Record<string, [string, string]> = {
   LISTEN: ["监听中", "Listening"],
@@ -61,8 +62,10 @@ type PortRow = ReturnType<typeof normalizePortRow>;
 
 /** Listening ports or connections as a table; shared by the ports and network pages. */
 export function PortTable({ rows, connections, published, onProcess, toolbar }: { rows: PortRow[]; connections: boolean; toolbar?: ReactNode; published?: Map<string, string>; onProcess?: (pid: number) => void }) {
-  const { tx } = useI18n();
-  const useLabel = (use: PortUse) => use.kind === "container" ? <PlainButton type="button" onClick={() => openAppPath("/docker")} className="text-primary hover:underline">{tx("容器", "Container")}{use.name ? ` ${use.name}` : ""}</PlainButton> : use.kind === "site" ? <PlainButton type="button" onClick={() => openAppPath("/websites")} className="text-primary hover:underline">{tx("网站服务", "Web server")}</PlainButton> : <span>{tx("面板组件", "Panel component")}</span>;
+  const { t, tx } = useI18n();
+  const serviceKeys: Record<string, string> = { "Mail (SMTP)": "svcMail", NTP: "svcNtp", "Container runtime": "svcRuntime", Printing: "svcPrinting", "Remote desktop": "svcRemoteDesktop" };
+  const serviceLabel = (name: string) => serviceKeys[name] ? t(`usabilityFixes.${serviceKeys[name]}`) : name;
+  const useLabel = (use: PortUse) => use.kind === "container" ? <PlainButton type="button" onClick={() => openAppPath("/docker")} className="text-primary hover:underline">{tx("容器", "Container")}{use.name ? ` ${use.name}` : ""}</PlainButton> : use.kind === "site" ? <PlainButton type="button" onClick={() => openAppPath("/websites")} className="text-primary hover:underline">{tx("网站服务", "Web server")}</PlainButton> : use.kind === "service" ? <span>{serviceLabel(use.name)}</span> : <span>{tx("面板组件", "Panel component")}</span>;
   // Rows have no name of their own; the same socket can be listed twice.
   const keys = useMemo(() => {
     const seen = new Map<string, number>();
