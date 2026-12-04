@@ -114,8 +114,8 @@ export function PanelBackupCard() {
           <details className="rounded-lg border p-3 text-sm">
             <summary className="cursor-pointer font-medium">{tx("如何在新服务器上恢复", "How to restore on a new server")}</summary>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-              <li>{tx("在新服务器上按正常方式安装同版本或更新版本的面板。", "Install the same or a newer panel version on the new server as usual.")}</li>
-              <li>{tx("把下载的 .enc 备份文件复制到新服务器，以 root 运行（会提示输入口令）：", "Copy the downloaded .enc file to the new server and run as root (asks for the passphrase):")}<code className="mt-1 block break-all rounded bg-muted px-2 py-1 font-mono text-xs">/opt/server-panel/current/deploy/panel-restore.sh panel-backup-….tar.gz.enc</code></li>
+              <li>{tx("新服务器：把下载的 .enc 备份文件和同版本或更新版本的安装包复制过去，在安装包目录以 root 运行，一步装好并恢复（会提示输入口令）：", "A new server: copy the downloaded .enc file and the same or a newer panel package there, and in the package folder run as root to install and restore in one go (asks for the passphrase):")}<code className="mt-1 block break-all rounded bg-muted px-2 py-1 font-mono text-xs">bash install.sh --restore panel-backup-….tar.gz.enc</code></li>
+              <li>{tx("已经装好面板的服务器：把 .enc 备份文件复制过去，以 root 运行（会提示输入口令）：", "A server that already runs the panel: copy the .enc file there and run as root (asks for the passphrase):")}<code className="mt-1 block break-all rounded bg-muted px-2 py-1 font-mono text-xs">/opt/server-panel/current/deploy/panel-restore.sh panel-backup-….tar.gz.enc</code></li>
               <li>{tx("把面板的域名或 IP 指向新服务器，Agent 会自动重新连上。", "Point the panel's domain or IP at the new server; Agents reconnect on their own.")}</li>
             </ol>
             <p className="mt-2 text-muted-foreground">{t("panelFiles.restore")}</p>

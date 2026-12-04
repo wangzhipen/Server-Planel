@@ -93,3 +93,64 @@ jobs:
           sudo tail -n 120 /var/log/server-panel-install.log || true
           sudo sh -c 'tail -n 150 /var/log/server-panel/upgrade-*.log' || true
           sudo journalctl -u 'server-panel*' -n 200 --no-pager || true
+
+  # Cold standby (plan P-21): this commit is installed, given data, backed up
+  # with panel-backup.sh, the server wiped (uninstall --purge), and the panel
+  # installed fresh from the backup with install.sh --restore. Accounts,
+  # settings and data must come back and this server's Agent must come online.
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: This commit's release package
+        id: version
+        run: |
+          out=$(bash deploy/ci/release-version.sh)
+          echo "$out" >> "$GITHUB_OUTPUT"
+          version=$(echo "$out" | sed -n 's/^version=//p')
+          VERSION="$version" OUT="build/release-$version" PACKAGE="build/pkg/$version.tar.gz" bash deploy/build-release.sh
+          mkdir -p "$RUNNER_TEMP/rel"
+          tar -xzf "build/pkg/$version.tar.gz" -C "$RUNNER_TEMP/rel"
+          dir=$(dirname "$(find "$RUNNER_TEMP/rel" -maxdepth 3 -name install.sh ! -path '*/deploy/*' | head -n 1)")
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - name: Install and give it data
+        env:
+          DIR: ${{ steps.version.outputs.dir }}
+        run: |
+          openssl rand -hex 12 | sed 's/^/ci1/' > "$RUNNER_TEMP/password"
+          (cd "$DIR" && sudo bash install.sh -y --admin-password-file "$RUNNER_TEMP/password")
+          sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py seed --state "$RUNNER_TEMP/drill.json"
+      - name: Back up the panel, then wipe the server
+        env:
+          DIR: ${{ steps.version.outputs.dir }}
+        run: |
+          sudo bash /opt/server-panel/current/deploy/panel-backup.sh --reason manual
+          bundle=$(sudo sh -c 'ls -t /var/lib/server-panel/panel-backups/panel-backup-*.tar.gz' | head -n 1)
+          [ -n "$bundle" ] || { echo "::error::no backup was written"; exit 1; }
+          sudo cp "$bundle" "$RUNNER_TEMP/panel-backup.tar.gz"
+          (cd "$DIR" && sudo bash install.sh -y --uninstall --purge)
+          ! sudo test -e /opt/server-panel/current
+      - name: Install fresh from the backup
+        env:
+          DIR: ${{ steps.version.outputs.dir }}
+        run: |
+          # A different password at install: the backup's must be the one that works.
+          openssl rand -hex 12 | sed 's/^/ci2/' > "$RUNNER_TEMP/password-new"
+          (cd "$DIR" && sudo bash install.sh -y --admin-password-file "$RUNNER_TEMP/password-new" --restore "$RUNNER_TEMP/panel-backup.tar.gz")
+          curl -ksSf https://127.0.0.1:8443/health
+      - name: Accounts, settings and data back, the Agent online
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py after-restore --state "$RUNNER_TEMP/drill.json"
+      - name: What went wrong
+        if: failure()
+        run: |
+          sudo tail -n 150 /var/log/server-panel-install.log || true
+          sudo journalctl -u 'server-panel*' -n 200 --no-pager || true

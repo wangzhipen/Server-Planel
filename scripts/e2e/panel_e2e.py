@@ -17,6 +17,9 @@ runs a local registry and creates and removes containers.
                    database and configuration, saved to --state
     after-upgrade  (upgrade drill) the same after the upgrade: nothing lost,
                    the configuration kept, the Agent back and answering
+    after-restore  (restore drill) after wiping the server and installing
+                   from the backup: accounts, settings and data back, this
+                   server's Agent online
     scenarios      write paths end to end, each created, checked, removed
                    and checked again for leftovers: a cron job, a port
                    mapping, alert delivery to a webhook, and a read-only
@@ -679,6 +682,41 @@ def after_upgrade(args):
         panel.docker(host, "remove", containerId=keep, confirm=True)
 
 
+def after_restore(args):
+    """Cold standby (plan P-21): the panel was backed up, the server wiped
+    (uninstall with PURGE=all) and the panel installed fresh from the backup
+    (install.sh --restore). The accounts, settings and data come back; the
+    new install's own Agent comes online; the old panel host stays listed."""
+    state = json.load(open(args.state))
+    version = open("/opt/server-panel/current/VERSION").read().strip()
+    check("the restored panel runs the same release", version == state["version"], f"{state['version']} -> {version}")
+    panel = signed_in()
+    check("the admin signs in with the password from before the backup", True)
+    member = Panel(state["member"], state["memberPassword"])
+    check("the member signs in with the password from before the backup", wait("the member's sign-in", member.login, 60, 5))
+    _, listed = panel.get("/api/v8/hosts")
+    ids = [item.get("id") for item in listed.get("hosts") or []]
+    check("the hosts from the backup are listed", state["host"] in ids, ids)
+    _, watch = panel.get(f"/api/v8/hosts/{state['host']}/docker/image-watch")
+    check("the setting from before the backup is kept", watch.get("enabled") is True, watch)
+    host = panel_host(panel)
+    check("this server's Agent comes online on the restored panel", host)
+    if host:
+        check("the Agent answers through its tunnel", agent_answers(panel, host["id"]))
+    counts = database_counts()
+    if state.get("counts") is None or counts is None:
+        print("SKIP database row counts: psql is not available")
+    else:
+        gone = sorted(table for table in state["counts"] if table not in counts)
+        check("database: every table is back", not gone, gone)
+        shrank = {table: (state["counts"][table], counts.get(table, 0)) for table in state["counts"]
+                  if table not in VOLATILE_TABLES and table in counts and counts[table] < state["counts"][table]}
+        check("database: no table lost rows", not shrank, shrank)
+    _, audit = panel.get("/api/v8/audit/verify")
+    check("audit: the chain from before the backup is intact", audit.get("intact") is True, audit)
+    check("audit: nothing before the backup went missing", (audit.get("lastSeq") or 0) >= state["auditLastSeq"], audit)
+
+
 def ready(_args):
     panel = signed_in()
     host = panel_host(panel)
@@ -689,14 +727,14 @@ def ready(_args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade", "scenarios"])
+    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade", "after-restore", "scenarios"])
     parser.add_argument("--state", default="/root/panel-e2e-state.json")
     parser.add_argument("--label")
     parser.add_argument("--no-restart", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("run as root")
-    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade, "scenarios": scenarios}[args.command.replace("_", "-")](args)
+    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade, "after-restore": after_restore, "scenarios": scenarios}[args.command.replace("_", "-")](args)
     print(f"passed {passed} failed {failed}")
     sys.exit(1 if failed or not passed else 0)
 

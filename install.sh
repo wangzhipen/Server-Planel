@@ -19,6 +19,9 @@
 #   --check                    only check the package and this server / 只检测环境
 #   --no-verify                do not check the package's files (after changing them
 #                              yourself) / 不校验安装包（自己改过文件时用）
+#   --restore FILE             a new server only: install, then restore the panel
+#                              from a panel-backup file (cold standby, see
+#                              deploy/panel-restore.sh) / 新服务器上从面板备份恢复
 #   --uninstall [--purge]      remove the panel (--purge: and all data) / 卸载
 #   --lang zh|en
 #
@@ -41,6 +44,8 @@ TUNE=""
 FIREWALL=1
 YES=0
 ACTION=install
+RESTORE=""
+RESTORE_PASSPHRASE=${PANEL_BACKUP_PASSPHRASE:-}
 PURGE=0
 KEEP_BUILD=0
 VERIFY=1
@@ -82,6 +87,7 @@ while [ $# -gt 0 ]; do
     --check) ACTION=check ;;
     --no-verify) VERIFY=0 ;;
     --uninstall) ACTION=uninstall ;;
+    --restore) need "$@"; RESTORE=$(readlink -f "$2"); shift ;;
     --purge) PURGE=1 ;;
     --lang) need "$@"; LANGUAGE=$2; shift ;;
     -h|--help) sed -n '2,26p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -752,6 +758,14 @@ choose_mirror() {
   if has curl && ! curl -fsS -m 6 -o /dev/null https://proxy.golang.org/golang.org/x/text/@v/list 2>/dev/null; then MIRROR=cn; fi
 }
 
+# restore_backup puts the panel of the backup on this new server: the
+# database, the credential key and settings, and the certificates Agents
+# trust. This server keeps its own addresses and ports.
+restore_backup() {
+  PANEL_BACKUP_PASSPHRASE="$RESTORE_PASSPHRASE" bash "$BASE/current/deploy/panel-restore.sh" --yes "$RESTORE"
+  echo "$(m '已从备份恢复' 'restored from the backup')" >&3
+}
+
 show_result() {
   local state secret address public fingerprint
   read -r state secret < "$RESULT" || true
@@ -766,6 +780,8 @@ show_result() {
     chosen) printf '  %s %s\n  %s\n' "$(m '账号：    ' 'User:    ')" "$ADMIN" "$(m '密码：     你刚才设置的密码' 'Password: the one you chose')" ;;
     once) printf '  %s %s\n  %s %s%s%s\n' "$(m '账号：    ' 'User:    ')" "$ADMIN" "$(m '一次性密码：' 'One-time password:')" "$B" "$secret" "$N"
       printf '  %s\n' "$(m '（只显示这一次，24 小时内有效，登录后会要求修改）' '(shown only now, valid for 24 hours, changed at the first sign-in)')" ;;
+    restored) printf '  %s\n' "$(m '账号：     备份里的账号和密码（不是安装时设置的）' 'User:     the accounts and passwords from the backup (not the one set during installation)')"
+      printf '  %s\n' "$(m 'Agent 连接的是旧面板的地址：把旧地址（IP 或域名）指向这台服务器，各主机的 Agent 会自己连回来' 'Agents connect to the old panel address: point that address (IP or domain) at this server and they reconnect by themselves')" ;;
     *) printf '  %s\n' "$(m '账号：     沿用数据库里已有的管理员（忘记密码：server-panel-admin reset-password 账号）' 'User:     the administrator already in the database (forgotten: server-panel-admin reset-password NAME)')" ;;
   esac
   if [ -n "$fingerprint" ]; then
@@ -798,6 +814,16 @@ if [ -n "$(conf INSTALL_DIR)" ]; then
 fi
 interactive() { [ "$YES" = 0 ]; }
 if interactive && ! { : < /dev/tty; } 2>/dev/null; then die "$(m '没有终端可以提问：加 -y 使用默认值（其余参数见 --help）' 'no terminal to ask in: add -y to take the defaults (see --help)')"; fi
+
+if [ -n "$RESTORE" ]; then
+  [ -f "$RESTORE" ] && [ -r "$RESTORE" ] || die "$(m "读不到备份文件 $RESTORE" "cannot read the backup file $RESTORE")"
+  if [ "$INSTALLED" = 1 ]; then die "$(m "这台服务器已经装了面板：恢复到已有面板请用 $BASE/current/deploy/panel-restore.sh" "a panel is already installed here: to restore over it use $BASE/current/deploy/panel-restore.sh")"; fi
+  if [ "$(head -c 5 "$RESTORE" | tr -d '\0')" = SPBK1 ] && [ -z "$RESTORE_PASSPHRASE" ]; then
+    interactive || { : < /dev/tty; } 2>/dev/null || die "$(m '备份已加密：设置 PANEL_BACKUP_PASSPHRASE 或在终端里运行' 'the backup is encrypted: set PANEL_BACKUP_PASSPHRASE or run in a terminal')"
+    read -r -s -p "$(m '备份口令：' 'Backup passphrase: ')" RESTORE_PASSPHRASE < /dev/tty; echo
+    [ -n "$RESTORE_PASSPHRASE" ] || die "$(m '没有输入口令' 'no passphrase given')"
+  fi
+fi
 
 if [ "$INSTALLED" = 0 ]; then
   # A kept or half-finished installation offers its own values.
@@ -855,6 +881,7 @@ else
   echo "  $(m '面板端口：' 'Port: ')$PORT"
   echo "  $(m '管理员：' 'Administrator: ')$ADMIN（$([ -n "$PASSWORD" ] && m '使用你设置的密码' 'with your password' || m '随机一次性密码' 'random one-time password')）"
   echo "  $(m '组件：' 'Components: ')PostgreSQL$([ "$LITE" = 1 ] || printf ' + guacd + Prometheus')"
+  if [ -n "$RESTORE" ]; then echo "  $(m '安装后从备份恢复：' 'Then restore from: ')$RESTORE$(m '（账号、主机、设置和数据都来自备份）' ' (accounts, hosts, settings and data come from the backup)')"; fi
 fi
 if interactive; then yes_no "$(m '开始？' 'Start?')" y || exit 0; fi
 
@@ -894,6 +921,7 @@ STEPS=4
 [ "$TUNE" = 1 ] && STEPS=$((STEPS + 1))
 [ "$DIR" != "$BASE" ] && STEPS=$((STEPS + 1))
 [ "$FIREWALL" = 1 ] && STEPS=$((STEPS + 1))
+[ -n "$RESTORE" ] && STEPS=$((STEPS + 1))
 install -d -m 750 "$STATE_DIR"
 step "$(m '安装所需软件' 'Install required packages')" install_packages
 choose_mirror
@@ -910,4 +938,9 @@ step "$(m '创建管理员' 'Create the administrator')" create_admin
 if [ "$FIREWALL" = 1 ]; then step "$(m '放行防火墙端口' 'Open the firewall port')" open_firewall; fi
 rm -f "$INCOMPLETE"
 PASSWORD=""
+if [ -n "$RESTORE" ]; then
+  step "$(m '从备份恢复面板' 'Restore the panel from the backup')" restore_backup
+  echo restored > "$RESULT"
+fi
+RESTORE_PASSPHRASE=""
 show_result
