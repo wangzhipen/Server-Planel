@@ -1,5 +1,12 @@
 [
   {
+    "release": 497,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "client", "zh": "客户端支持单点登录：面板开启 OIDC 单点登录后，客户端登录页多一个「单点登录」选项，点后在电脑的浏览器里打开公司的登录页，登录后在浏览器里选出客户端上显示的两位数字即可进入，面板的两步验证照常生效；选错数字会拒绝并记入审计和安全提醒，防止别人发来的登录链接让你替他登录。需要面板设置公开访问地址并在身份提供方登记回调地址", "en": "The client supports single sign-on: when the panel has OIDC single sign-on on, the client's sign-in has a Single sign-on option that opens your organization's sign-in page in the computer's browser; after signing in you pick the two-digit number the client shows and the client is in, with the panel's two-factor step still applying. A wrong number refuses the sign-in and is logged and alerted, so a link someone sends you cannot sign them in. Needs the panel's public address set and its callback registered with the identity provider"}
+    ]
+  },
+  {
     "release": 496,
     "date": "2026-12-04",
     "items": [

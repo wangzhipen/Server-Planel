@@ -1,0 +1,42 @@
+// Single sign-on in the desktop client (plan C-13, desktop/sso-pane.tsx).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "desktopSso",
+  {
+    tab: "单点登录",
+    title: "用 {name} 登录",
+    titlePlain: "单点登录",
+    hint: "点下面的按钮，会在电脑的浏览器里打开公司的登录页。登录后，浏览器会让你选一个数字，请选这里显示的数字。",
+    reopen: "重新打开浏览器",
+    starting: "正在准备…",
+    waiting: "等待浏览器里完成登录…",
+    pick: "请在浏览器里选择这个数字",
+    identified: "已在浏览器登录，请在浏览器里选择数字 {number} 确认",
+    approved: "已确认，正在进入面板…",
+    denied: "浏览器里拒绝了这次登录，或选的数字不对",
+    expired: "登录请求已过期，请重新开始",
+    failed: "登录失败",
+    retry: "重新开始",
+    startFailed: "无法开始单点登录，请稍后重试",
+    noPublic: "需要面板管理员先设置面板的公开访问地址（域名），并在身份提供方登记回调地址。",
+  },
+  {
+    tab: "Single sign-on",
+    title: "Sign in with {name}",
+    titlePlain: "Single sign-on",
+    hint: "The button opens your organization's sign-in page in this computer's browser. After you sign in, the browser asks you to pick a number: pick the one shown here.",
+    reopen: "Open the browser again",
+    starting: "Getting ready…",
+    waiting: "Waiting for the sign-in in the browser…",
+    pick: "Pick this number in the browser",
+    identified: "Signed in in the browser. Pick {number} there to confirm",
+    approved: "Confirmed, opening the panel…",
+    denied: "The browser refused this sign-in, or the number picked was wrong",
+    expired: "The sign-in request expired; start again",
+    failed: "Sign-in failed",
+    retry: "Start again",
+    startFailed: "Could not start single sign-on; try again shortly",
+    noPublic: "A panel administrator must first set the panel's public address (a domain) and register its callback with the identity provider.",
+  },
+);

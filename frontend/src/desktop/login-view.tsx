@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ChevronsUpDown, Languages, Loader2, Moon, QrCode, RefreshCw, Sun, WifiOff } from "lucide-react";
+import { ArrowLeft, ChevronsUpDown, KeyRound, Languages, Loader2, Moon, QrCode, RefreshCw, Sun, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { useTheme } from "@/themes/theme-provider";
@@ -13,18 +13,21 @@ import { CertificateChangeDialog, PlainHttpNotice } from "@/desktop/panel-addres
 import { PanelIdentityDialog } from "@/desktop/panel-identity";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SsoPane, ssoProviderName } from "@/desktop/sso-pane";
+import "@/i18n/pages/desktop-sso";
 import { PlainButton } from "@/components/ui/plain-button";
 
 // The client's own sign-in. The account checks stay the panel's: this posts the
 // same form its login page does and reads the answer from the page it renders,
 // so two-factor, lockouts and sign-in policy all behave exactly as in a browser.
 
-type PanelInfo = { name: string; notice: string; noticeWarn: boolean; contact: string; icp: string; qr: boolean; remember: boolean };
+type PanelInfo = { name: string; notice: string; noticeWarn: boolean; contact: string; icp: string; qr: boolean; remember: boolean; sso: string | null };
 type Stage =
   | { kind: "loading" }
   | { kind: "offline"; certificate: boolean }
   | { kind: "password" }
   | { kind: "qr" }
+  | { kind: "sso" }
   | { kind: "mfa"; token: string; username: string; remember: boolean };
 
 const STORED_USER = "server-panel-last-username";
@@ -68,11 +71,12 @@ function parsePanelInfo(page: Document, fallbackName: string): PanelInfo {
     icp: page.querySelector(".page-footer a")?.textContent?.trim() || "",
     qr: Boolean(page.querySelector("#tab-qr")),
     remember: Boolean(page.querySelector("#remember-me")),
+    sso: ssoProviderName(page),
   };
 }
 
 export function LoginView({ panel }: { panel: { name: string; url: string } }) {
-  const { tx, language, setLanguage } = useI18n();
+  const { t, tx, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const { panels, lastKnown } = useNativeState();
   const otherPanels = panels.length > 1;
@@ -88,8 +92,9 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   // The client still holds a login the panel no longer accepts: it expired.
   const expired = Boolean(window.__SP_DESKTOP__?.session);
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
-  const [info, setInfo] = useState<PanelInfo>({ name: panel.name || address, notice: "", noticeWarn: false, contact: "", icp: "", qr: false, remember: true });
+  const [info, setInfo] = useState<PanelInfo>({ name: panel.name || address, notice: "", noticeWarn: false, contact: "", icp: "", qr: false, remember: true, sso: null });
   const [error, setError] = useState("");
+  const signingIn = stage.kind === "password" || stage.kind === "qr" || stage.kind === "sso";
 
   useEffect(() => { desktopPost({ t: "lang", lang: language }); }, [language]);
   const down = stage.kind === "offline";
@@ -174,18 +179,20 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
               )}
             </div>
           )}
-          {foreignApi && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className="dt-notice dt-notice-warn">{tx("这个面板的接口版本是 {api}，这个客户端需要 v8，很多功能可能用不了。请把面板和客户端升级到同一版本。", "This panel's API is {api} and this client needs v8, so much of it may not work. Upgrade both to the same version.", { api: foreignApi })}</p>}
-          {expired && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className="dt-notice">{tx("上次的登录已过期：面板设置了一段时间没有操作就自动退出，电脑睡眠也算在内。管理员可以在「设置 → 安全」里调整会话有效期。", "Your last sign-in expired: the panel signs you out after a while without activity, and sleep counts too. An administrator can change the session lifetime under Settings → Security.")}</p>}
-          {(stage.kind === "password" || stage.kind === "qr") && <PlainHttpNotice url={panelUrl} />}
-          {info.notice && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className={cn("dt-notice", info.noticeWarn && "dt-notice-warn")}>{info.notice}</p>}
-          {(stage.kind === "password" || stage.kind === "qr") && info.qr && (
+          {foreignApi && signingIn && <p role="note" className="dt-notice dt-notice-warn">{tx("这个面板的接口版本是 {api}，这个客户端需要 v8，很多功能可能用不了。请把面板和客户端升级到同一版本。", "This panel's API is {api} and this client needs v8, so much of it may not work. Upgrade both to the same version.", { api: foreignApi })}</p>}
+          {expired && signingIn && <p role="note" className="dt-notice">{tx("上次的登录已过期：面板设置了一段时间没有操作就自动退出，电脑睡眠也算在内。管理员可以在「设置 → 安全」里调整会话有效期。", "Your last sign-in expired: the panel signs you out after a while without activity, and sleep counts too. An administrator can change the session lifetime under Settings → Security.")}</p>}
+          {signingIn && <PlainHttpNotice url={panelUrl} />}
+          {info.notice && signingIn && <p role="note" className={cn("dt-notice", info.noticeWarn && "dt-notice-warn")}>{info.notice}</p>}
+          {signingIn && (info.qr || info.sso !== null) && (
             <div className="dt-segments mb-4 w-full" role="tablist">
               <PlainButton type="button" role="tab" aria-selected={stage.kind === "password"} className={cn("flex-1", stage.kind === "password" && "dt-segment-on")} onClick={() => setStage({ kind: "password" })}>{tx("账号登录", "Password")}</PlainButton>
-              <PlainButton type="button" role="tab" aria-selected={stage.kind === "qr"} className={cn("flex-1", stage.kind === "qr" && "dt-segment-on")} onClick={() => { setError(""); setStage({ kind: "qr" }); }}><QrCode className="mr-1 inline h-3.5 w-3.5" />{tx("扫码登录", "QR code")}</PlainButton>
+              {info.qr && <PlainButton type="button" role="tab" aria-selected={stage.kind === "qr"} className={cn("flex-1", stage.kind === "qr" && "dt-segment-on")} onClick={() => { setError(""); setStage({ kind: "qr" }); }}><QrCode className="mr-1 inline h-3.5 w-3.5" />{tx("扫码登录", "QR code")}</PlainButton>}
+              {info.sso !== null && <PlainButton type="button" role="tab" aria-selected={stage.kind === "sso"} className={cn("flex-1", stage.kind === "sso" && "dt-segment-on")} onClick={() => { setError(""); setStage({ kind: "sso" }); }}><KeyRound className="mr-1 inline h-3.5 w-3.5" />{t("desktopSso.tab")}</PlainButton>}
             </div>
           )}
           {stage.kind === "password" && <PasswordForm info={info} error={error} setError={setError} onSubmit={submit} />}
           {stage.kind === "qr" && <QrPane remember={store.get(STORED_KEEP) !== "0" && info.remember} />}
+          {stage.kind === "sso" && <SsoPane name={info.sso || ""} remember={store.get(STORED_KEEP) !== "0" && info.remember} device={deviceHash} onDone={(outcome) => { if (outcome.kind === "approved") enter(); else setStage({ kind: "mfa", token: outcome.token, username: outcome.username, remember: store.get(STORED_KEEP) !== "0" && info.remember }); }} />}
           {stage.kind === "mfa" && <MfaForm stage={stage} error={error} setError={setError} onSubmit={submit} onBack={() => { setError(""); setStage({ kind: "password" }); }} />}
         </div>
         <footer className="dt-login-footer">

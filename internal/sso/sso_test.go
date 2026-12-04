@@ -474,3 +474,31 @@ func TestOIDCDisabledAndUsernameFromEmail(t *testing.T) {
 		t.Fatalf("verified address: %+v", identity)
 	}
 }
+
+func TestOIDCCarriesTheDesktopClient(t *testing.T) {
+	ctx := context.Background()
+	idp := newFakeIdP(t)
+	idp.claims = map[string]any{"sub": "u-2", "preferred_username": "dave"}
+	s := oidcService(t, idp)
+	start, err := s.BeginOIDC(ctx, "https://panel.example.com/login/sso/oidc/callback", Options{Client: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, code := idp.authorize(start.URL)
+	result, err := s.FinishOIDC(ctx, Callback{State: state, Code: code, Binding: start.Binding})
+	if err != nil || result.Client != "c1" || result.Identity.Username != "dave" {
+		t.Fatalf("result = %+v, %v", result, err)
+	}
+	// A refusal at the provider still names the client, so it can stop
+	// waiting; another browser's callback names nothing.
+	start, _ = s.BeginOIDC(ctx, "https://panel.example.com/login/sso/oidc/callback", Options{Client: "c2"})
+	state, _ = idp.authorize(start.URL)
+	if result, err := s.FinishOIDC(ctx, Callback{State: state, Error: "access_denied", Binding: start.Binding}); !errors.Is(err, ErrProviderRefused) || result.Client != "c2" {
+		t.Fatalf("refused finish = %+v, %v", result, err)
+	}
+	start, _ = s.BeginOIDC(ctx, "https://panel.example.com/login/sso/oidc/callback", Options{Client: "c3"})
+	state, code = idp.authorize(start.URL)
+	if result, err := s.FinishOIDC(ctx, Callback{State: state, Code: code, Binding: "other"}); err == nil || result.Client != "" {
+		t.Fatalf("failed finish = %+v, %v", result, err)
+	}
+}
