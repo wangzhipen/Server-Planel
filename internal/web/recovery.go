@@ -490,7 +490,21 @@ func suffixStamp(at time.Time) string { return at.UTC().Format("20060102-1504") 
 
 type containerRestorer struct{ docker *dockerv8service.Service }
 
+// exists says whether a container with this name is on the host. It reads
+// the host's container list: an Agent host refuses inspect by name (only a
+// listed container ID is accepted), so asking by name answered "missing"
+// there every time and a restore could collide with a container of the
+// same name. inspect stays as the fallback when the list cannot be read.
 func (h containerRestorer) exists(ctx context.Context, user hosts.User, hostID, name string) bool {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
+	if snapshot, err := h.docker.Snapshot(ctx, user, hostID); err == nil {
+		for _, item := range snapshot.Containers {
+			if strings.TrimPrefix(item.Name, "/") == name {
+				return true
+			}
+		}
+		return false
+	}
 	response, err := h.docker.Action(ctx, user, hostID, protocol.DockerRequest{Action: "inspect", ContainerID: name})
 	return err == nil && response.Success
 }

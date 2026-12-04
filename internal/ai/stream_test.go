@@ -296,7 +296,10 @@ func TestMCPStreamEmitsSSEDeltaBeforeProviderCompletes(t *testing.T) {
 			Messages: []ChatMessage{{Role: "user", Content: "status?"}},
 		}, writer)
 	}()
-	deadline := time.After(time.Second)
+	// The provider holds the rest of its answer until released, so a buffered
+	// stream never shows a delta however long this waits; the generous limits
+	// only keep a slow CI runner from failing a working stream.
+	deadline := time.After(10 * time.Second)
 	for !strings.Contains(writer.String(), `"type":"delta"`) {
 		select {
 		case <-writer.events:
@@ -310,7 +313,7 @@ func TestMCPStreamEmitsSSEDeltaBeforeProviderCompletes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("MCP stream did not complete")
 	}
 }

@@ -156,7 +156,7 @@ func (s *Service) ProjectApply(ctx context.Context, userID, name, title string, 
 	}
 	var pruned []string
 	if created {
-		pruned = s.pruneProjects(ctx, userID)
+		pruned = s.pruneProjects(ctx, userID, id)
 	}
 	project, err := s.Project(ctx, userID, id, false)
 	project.Pruned = pruned
@@ -205,19 +205,27 @@ func applyProjectChange(ctx context.Context, tx *sql.Tx, id string, change Proje
 	return err
 }
 
-// pruneProjects keeps a user's most recent projects.
-func (s *Service) pruneProjects(ctx context.Context, userID string) []string {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM ai_projects WHERE user_id=? ORDER BY updated_at DESC, id`, userID)
+// pruneProjects keeps a user's most recent projects, always including keep:
+// the project just written. Times are stored to the second, so several
+// projects written in the same second tie, and the order among them must not
+// decide that the newest one goes.
+func (s *Service) pruneProjects(ctx context.Context, userID, keep string) []string {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM ai_projects WHERE user_id=? ORDER BY updated_at DESC, created_at DESC, id`, userID)
 	if err != nil {
 		return nil
 	}
 	var old, names []string
-	for seen := 0; rows.Next(); seen++ {
+	seen := 1 // keep is always one of the projects kept
+	for rows.Next() {
 		var id, name string
-		if rows.Scan(&id, &name) == nil && seen >= maxProjectsPerUser {
+		if rows.Scan(&id, &name) != nil || id == keep {
+			continue
+		}
+		if seen >= maxProjectsPerUser {
 			old = append(old, id)
 			names = append(names, name)
 		}
+		seen++
 	}
 	rows.Close()
 	for _, id := range old {
