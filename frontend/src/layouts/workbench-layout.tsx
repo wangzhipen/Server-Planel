@@ -367,13 +367,17 @@ export function WorkbenchLayout({
     // when the panel has some, else the page it belongs to.
     const mobilePath = appRelativePath(activePath).split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
     const mobileRoot = ["/", "/dashboard", "/hosts", "/apps", "/terminal"].includes(mobilePath);
+    // A global page carrying ?hostId (settings, apps, ...) keeps the chosen
+    // host for its own use but is not inside that host's workspace: on a phone
+    // it gets no host strip, no "hosts" tab highlight and its own title.
+    const mobileHostScoped = /^\/hosts\/[^/]+/.test(mobilePath);
     const mobileBack = mobileRoot ? undefined : () => {
       const position = Number((window.history.state as { panelPosition?: number } | null)?.panelPosition || 0);
       if (position > 0) window.history.back();
-      else onNavigate(hostScoped ? "/hosts" : /^\/apps\//.test(mobilePath) ? "/apps" : "/dashboard");
+      else onNavigate(mobileHostScoped ? "/hosts" : /^\/apps\//.test(mobilePath) ? "/apps" : "/dashboard");
     };
     return <Suspense fallback={null}><MobileShell
-      header={<Header title={hostScoped ? activeTab?.title || title : activeLabel} description="" onNavigate={onNavigate} onBack={mobileBack} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} />}
+      header={<Header title={activeTab?.title || title} description="" onNavigate={onNavigate} onBack={mobileBack} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} />}
       tabs={tabs}
       activePath={activePath}
       activeRoute={activeRoute}
@@ -381,7 +385,7 @@ export function WorkbenchLayout({
       hostStatuses={hostStatuses}
       activeHostId={activeHostId}
       activeHostStatus={activeHostStatus}
-      hostScoped={hostScoped}
+      hostScoped={mobileHostScoped}
       modules={workspaceModules}
       onNavigate={onNavigate}
       floating={<><Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense><ContextMenuHost /><Suspense fallback={null}><SlowRequestIndicator /><UnsentNotice /><TaskTray onNavigate={onNavigate} className={activeRoute === "ai" ? "max-md:hidden" : undefined} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</Suspense></>}

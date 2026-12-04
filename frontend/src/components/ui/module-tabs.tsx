@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "@/i18n/pages/module-tabs";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { useNarrowScreen } from "@/lib/use-narrow-screen";
 import { DropdownMenu } from "./dropdown-menu";
 import { NavTab, NavTabs } from "./nav-tabs";
 
@@ -29,7 +30,10 @@ export function ModuleTabs<T extends string>({ label, value, onValueChange, item
   className?: string;
 }) {
   const { t } = useI18n();
-  const [row, rest] = splitTabs(items, value, max);
+  // A phone row fits about four tabs before "More"; past that the row
+  // scrolls and cuts the last label in half.
+  const narrow = useNarrowScreen();
+  const [row, rest] = splitTabs(items, value, narrow ? Math.min(max, 4) : max);
   return (
     <div className={cn("flex min-w-0 items-center border-b", className)}>
       <NavTabs label={label} className="gap-1">

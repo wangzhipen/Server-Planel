@@ -248,7 +248,7 @@ export function MobileShell({
           </div>;
         })}
       </main>
-      <nav aria-label={tx("主导航", "Main navigation")} data-hidden={barHidden} className={cn("mobile-tabbar fixed inset-x-0 bottom-0 z-50 grid border-t border-border/70 bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-card/80", auditor ? "grid-cols-2" : "grid-cols-5")}>
+      <nav aria-label={tx("主导航", "Main navigation")} data-hidden={barHidden} className={cn("mobile-tabbar fixed inset-x-0 bottom-0 z-50 grid border-t border-border/70 bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_8px_rgba(0,0,0,0.04)]", auditor ? "grid-cols-2" : "grid-cols-5")}>
         {barTabs.map((tab) => {
           const Icon = tab.icon;
           const active = tab.key === current || (tab.key === "more" && moreOpen);

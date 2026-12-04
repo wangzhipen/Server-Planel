@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n";
 import { usePageTable } from "@/lib/page-context";
 import { onPanelNavigate, tableLink } from "@/lib/panel-links";
 import { cn } from "@/lib/utils";
+import { useNarrowScreen } from "@/lib/use-narrow-screen";
 import {
   PAGE_SIZES,
   VIRTUAL_THRESHOLD,
@@ -103,6 +104,8 @@ export type DataTableProps<T> = {
   /** Rows per page; false shows every row in one scrolling list, drawn as a
    * window when there are more than VIRTUAL_THRESHOLD rows. */
   paged?: boolean;
+  /** On phones rows show as cards (title, then label/value pairs); false keeps the table. */
+  phoneCards?: boolean;
   /** Row height in pixels for the windowed list (rows must not wrap). */
   rowHeight?: number;
   className?: string;
@@ -139,7 +142,8 @@ export function DataTable<T>({
   rowClassName,
   exportName,
   initialSort = null,
-  paged = true,
+  paged: pagedProp = true,
+  phoneCards = true,
   rowHeight = 41,
   className,
 }: DataTableProps<T>) {
@@ -210,6 +214,10 @@ export function DataTable<T>({
     return sortRows(filtered, prefs.sort, (row) => sortColumn.value?.(row));
   }, [filtered, prefs.sort, columnByKey]);
 
+  // Phones: a table wider than the screen cuts its columns off, so rows
+  // become cards, and a long unpaged list is paged instead of windowed.
+  const narrow = useNarrowScreen() && phoneCards;
+  const paged = pagedProp || (narrow && sorted.length > VIRTUAL_THRESHOLD);
   // Back to the first page when the search changes; stay in range when rows go away.
   useEffect(() => setOffset(0), [query, filterState]);
   const pageSize = paged ? prefs.pageSize : Math.max(1, sorted.length);
@@ -330,7 +338,7 @@ export function DataTable<T>({
               aria-label={filter.label}
               value={chosen}
               onChange={(event) => setFilterState((current) => ({ ...current, [filter.key]: event.target.value ? [event.target.value] : [] }))}
-              className={cn("h-9 w-auto max-w-[12rem] bg-card", chosen && "border-primary/50")}
+              className={cn("h-9 w-auto max-w-[12rem] bg-card max-md:min-w-0 max-md:max-w-none max-md:flex-1 max-md:basis-[calc(50%-0.25rem)]", chosen && "border-primary/50")}
             >
               <option value="">{tx("全部{label}", "All {label}", { label: filter.label })}</option>
               {options.map((option) => <option key={option.value} value={option.value}>{option.label} ({counts.get(option.value) ?? 0})</option>)}
@@ -339,7 +347,7 @@ export function DataTable<T>({
         })}
         {toolbar}
         {searchable && (
-          <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+          <label className="relative min-w-[12rem] flex-1 max-md:order-first max-md:basis-full sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
@@ -414,6 +422,55 @@ export function DataTable<T>({
             {tx("没有符合条件的结果", "No matching rows")}
             {(query || filtering) && <PlainButton type="button" className="ml-2 text-primary hover:underline" onClick={clearFilters}>{tx("清除筛选和搜索", "Clear filters and search")}</PlainButton>}
           </div>
+        ) : narrow ? (
+          <ul className="space-y-2" aria-label={id}>
+            {page.map((row) => {
+              const key = rowKey(row);
+              const checked = selected.has(key);
+              const [title, ...rest] = visible;
+              // Row actions (the "actions" column, or one without a header) get
+              // their own row under the fields instead of a cramped cell.
+              const isAction = (column: DataColumn<T>) => column.key === "actions" || !column.header.trim();
+              const actionsColumns = rest.filter(isAction);
+              const fields = rest.filter((column) => !isAction(column));
+              return (
+                <li
+                  key={key}
+                  data-row=""
+                  tabIndex={onRowClick ? 0 : undefined}
+                  aria-selected={selectable ? checked : undefined}
+                  data-active={activeKey === key || undefined}
+                  className={cn("rounded-lg border border-border/70 bg-card p-3 text-sm", onRowClick && "cursor-pointer active:bg-accent/60", (activeKey === key || checked) && "border-primary/40 bg-primary/5", rowClassName?.(row))}
+                  onClick={onRowClick ? (event) => {
+                    if ((event.target as HTMLElement).closest("a,button,input,select,textarea,label,[role=menuitem]")) return;
+                    onRowClick(row);
+                  } : undefined}
+                  onKeyDown={(event) => { if (event.target === event.currentTarget && event.key === "Enter" && onRowClick) { event.preventDefault(); onRowClick(row); } }}
+                  onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(event, row) : undefined}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {selectable && <Checkbox aria-label={tx("选择", "Select")} checked={checked} onChange={() => toggle(key)} />}
+                    <div className="min-w-0 flex-1 truncate font-medium">{title?.cell(row)}</div>
+                  </div>
+                  {fields.length > 0 && (
+                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                      {fields.map((column) => (
+                        <div key={column.key} className="min-w-0">
+                          <dt className="truncate text-muted-foreground">{column.header}</dt>
+                          <dd className="mt-0.5 min-w-0 truncate text-foreground [&>*]:max-w-full">{column.cell(row)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {actionsColumns.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-2 [&_button]:whitespace-nowrap">
+                      {actionsColumns.map((column) => <div key={column.key} className="flex min-w-0 flex-wrap items-center justify-end gap-2">{column.cell(row)}</div>)}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           <Table wrapper={windowed ? {
             ref: scroller,

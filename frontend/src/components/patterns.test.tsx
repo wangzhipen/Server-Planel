@@ -72,4 +72,24 @@ describe("DataTable", () => {
     expect(html).toContain('data-host-record="1"');
     expect(html.match(/data-row=""/g)).toHaveLength(2);
   });
+  it("shows rows as cards on a phone, actions in their own row", () => {
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} }) });
+    try {
+      const withActions = [...columns, { key: "actions", header: "Actions", cell: (row: Row) => <button type="button">open {row.id}</button> }];
+      const html = renderToStaticMarkup(<DataTable id="t-phone" columns={withActions} rows={rows.slice(0, 3)} rowKey={(row) => row.id} />);
+      expect(html).not.toContain("<table");
+      expect(html.match(/<li /g)).toHaveLength(3);
+      expect(html).toContain("<dt");
+      expect(html).toContain(">State</dt>");
+      // The actions column is a footer, not a label/value pair.
+      expect(html).not.toContain(">Actions</dt>");
+      expect(html).toContain("open 1");
+      // A long unpaged list is paged on a phone instead of windowed.
+      const long = renderToStaticMarkup(<DataTable id="t-phone-long" columns={columns} rows={rows} rowKey={(row) => row.id} paged={false} />);
+      expect(long).not.toContain("<table");
+      expect((long.match(/<li /g) || []).length).toBeLessThan(100);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

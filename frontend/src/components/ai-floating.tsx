@@ -54,7 +54,7 @@ function snap(point: Point): Point {
   return clamp({ x, y: point.y }, LAUNCHER, LAUNCHER);
 }
 
-const CONTROLS = "button, a[href], input, select, textarea, [role=button], [role=tab]";
+const CONTROLS = "button, a[href], input, select, textarea, [role=button], [role=tab], [role=switch], [role=checkbox], [role=radio], label";
 // Whether the launcher at point would cover a control of the page.
 function coversControl(point: Point, own: (node: Element) => boolean) {
   return [[0.5, 0.5], [0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].some(([fx, fy]) =>

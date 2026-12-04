@@ -16,7 +16,7 @@ export const TabsList = forwardRef<ElementRef<typeof TabsPrimitive.List>, Compon
   }, [ref]);
   const slider = useSlidingIndicator(own, '[role="tab"][data-state="active"]', null);
   return (
-    <TabsPrimitive.List ref={setRef} data-sliding="" className={cn("tabs-sliding relative inline-flex h-10 items-center justify-center gap-0.5 rounded-xl border border-border/60 bg-muted/70 p-1 text-muted-foreground", className)} {...props}>
+    <TabsPrimitive.List ref={setRef} data-sliding="" className={cn("tabs-sliding relative inline-flex h-10 max-w-full items-center justify-center gap-0.5 rounded-xl border border-border/60 bg-muted/70 p-1 text-muted-foreground max-md:justify-start max-md:overflow-x-auto max-md:[scrollbar-width:none]", className)} {...props}>
       <span aria-hidden="true" className="tabs-slider" style={slider} />
       {children}
     </TabsPrimitive.List>
@@ -25,7 +25,7 @@ export const TabsList = forwardRef<ElementRef<typeof TabsPrimitive.List>, Compon
 TabsList.displayName = TabsPrimitive.List.displayName;
 
 export const TabsTrigger = forwardRef<ElementRef<typeof TabsPrimitive.Trigger>, ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>>(({ className, ...props }, ref) => (
-  <TabsPrimitive.Trigger ref={ref} className={cn("relative z-[1] inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200 hover:text-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-elev1", className)} {...props} />
+  <TabsPrimitive.Trigger ref={ref} className={cn("relative z-[1] inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200 hover:text-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-elev1", className)} {...props} />
 ));
 TabsTrigger.displayName = TabsPrimitive.Trigger.displayName;
 
