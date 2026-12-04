@@ -124,6 +124,9 @@ type Message struct {
 	// and button.
 	Source string
 	Link   string
+	// Path is the panel path the message is about ("/ai?waiting=…"); push
+	// opens it when Link is empty because no public address is set.
+	Path string
 	// EventID is the alert centre event, for channels that can
 	// acknowledge it (Telegram's button).
 	EventID string
@@ -147,6 +150,7 @@ type Channels struct {
 	Client     *http.Client
 	mu         sync.Mutex
 	logMu      sync.Mutex
+	vapidMu    sync.Mutex
 	wake       chan struct{}
 	startOnce  sync.Once
 	active     map[string]bool
@@ -375,6 +379,12 @@ func (c *Channels) validate(item Channel) error {
 			}
 		}
 		return validatePhoneChannel(item)
+	case "webpush":
+		if err := validatePushEndpoint(c.open(item.URL)); err != nil {
+			return err
+		}
+		_, _, err := pushKeys(c.open(item.Secret))
+		return err
 	case "email":
 		if strings.TrimSpace(item.SMTPHost) == "" || item.SMTPPort <= 0 || item.SMTPPort > 65535 {
 			return fmt.Errorf("%w: %s needs an SMTP host and port", ErrInvalid, item.Name)
@@ -635,6 +645,8 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 			}
 			return nil
 		})
+	case "webpush":
+		return c.sendWebPush(ctx, item, title, message)
 	case "bark":
 		body := map[string]any{"title": title, "body": truncate(message.Text, 3000), "group": "Server Panel"}
 		if message.Level == "critical" || message.Level == "error" || message.Level == "failed" {

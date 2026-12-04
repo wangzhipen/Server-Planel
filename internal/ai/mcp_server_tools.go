@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"sort"
 	"strings"
@@ -141,6 +142,7 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		if err != nil {
 			return nil, err
 		}
+		s.announceMCPApproval(approval)
 		message := "这个修改已提交到面板，等管理员在「AI 与扩展 → 待批准」中批准后才会执行。用 mcp_approval_status 查询结果。"
 		if risk == "L3" {
 			message = "这是高危（L3）操作，已提交到面板等待管理员授权（「AI 与扩展 → 待批准」），批准后才会执行。用 mcp_approval_status 查询结果。"
@@ -194,6 +196,20 @@ func (s *Service) queueMCPApproval(ctx context.Context, approval MCPApproval) (M
 	approval.Status = "pending"
 	approval.CreatedAt = s.cfg.Now().UTC()
 	return approval, s.saveMCPApproval(ctx, approval)
+}
+
+// announceMCPApproval tells the notification channels (a phone with push
+// on included) that a change waits for an administrator. Like the
+// assistant's own waiting changes, the message only links to the panel's
+// list; it carries no way to approve.
+func (s *Service) announceMCPApproval(approval MCPApproval) {
+	notify := s.confirmHooks.Notify
+	if notify == nil {
+		return
+	}
+	title := "MCP 修改等待批准 / An MCP change waits for approval"
+	text := fmt.Sprintf("%s\n风险 %s · %s · 令牌 %s\n请在面板「AI 与扩展 → 待批准」中批准或拒绝，30 分钟内不处理会过期。\nApprove or reject it in the panel; it expires in 30 minutes.", clipRunes(firstNonEmpty(strings.TrimSpace(approval.Summary), approval.Tool), 300), approval.Risk, approval.Tool, approval.TokenName)
+	notify(approval.UserID, title, text, "/mcp?tab=approvals")
 }
 
 // expire marks a pending approval past its window as expired.

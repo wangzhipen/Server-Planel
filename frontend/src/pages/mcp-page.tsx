@@ -124,7 +124,8 @@ export function MCPPage() {
     { passSignal: true, dedupKey: "mcp-contract" },
   );
   const error = tools.error || connectors.error || contract.error;
-  const [tab, setTab] = useState("access");
+  // A notification about a waiting change links to ?tab=approvals.
+  const [tab, setTab] = useState(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "approvals" ? "approvals" : "access"));
   const [callsFor, setCallsFor] = useState<{ id: string; name: string } | null>(null);
   const [toolSearch, setToolSearch] = useState("");
   const approvals = useV8Query("mcp-approvals-count", () => v8Api.call<{ approvals?: Array<{ status?: string }> }>("GET", "/api/v8/mcp/approvals"), [tab], { retry: 0, enabled: isAdmin });

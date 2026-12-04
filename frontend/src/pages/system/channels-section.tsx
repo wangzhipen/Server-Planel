@@ -18,6 +18,8 @@ import { field, text } from "@/pages/system/shared";
 import { bilingualText } from "@/pages/task-format";
 import { Field } from "@/components/ui/field";
 import { SystemMailCard } from "@/pages/system/system-mail-card";
+import { WebPushCard } from "@/pages/system/web-push-card";
+import "@/i18n/pages/web-push";
 import { PhoneChannelFields, TelegramAckField, phoneChannelTypes, usePhoneTypeLabels, type PhoneChannel } from "@/pages/system/phone-channel-fields";
 
 /* ---------------- Notification channels ---------------- */
@@ -60,7 +62,7 @@ export function secretField(type: string): { zh: string; en: string; placeholder
 }
 
 export function ChannelsSection() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const phoneLabels = usePhoneTypeLabels();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -109,9 +111,11 @@ export function ChannelsSection() {
         <div key={item.id || index} className="space-y-3 rounded-md border p-3">
           <div className="flex flex-wrap items-center gap-2">
             <Input className={`${field} max-w-[14rem]`} value={item.name} maxLength={64} onChange={(e) => update(index, { name: e.target.value })} placeholder={tx("渠道名称", "Channel name")} aria-label={tx("渠道名称", "Channel name")} />
-            <Select className={`${field} max-w-[12rem]`} value={item.type} onChange={(e) => update(index, { type: e.target.value })} aria-label={tx("类型", "Type")}>
-              {Object.keys(typeLabel).map((key) => <option key={key} value={key}>{typeLabel[key]}</option>)}
-            </Select>
+            {item.type === "webpush" ? <Badge variant="secondary">{t("webPush.channelType")}</Badge> : (
+              <Select className={`${field} max-w-[12rem]`} value={item.type} onChange={(e) => update(index, { type: e.target.value })} aria-label={tx("类型", "Type")}>
+                {Object.keys(typeLabel).map((key) => <option key={key} value={key}>{typeLabel[key]}</option>)}
+              </Select>
+            )}
             <label className="flex items-center gap-1 text-sm"><Checkbox checked={item.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />{tx("启用", "Enabled")}</label>
             {item.lastStatus ? <Badge variant={item.lastStatus === "success" ? "success" : "danger"} title={item.lastError}>{item.lastStatus === "success" ? tx("最近发送成功", "Last send OK") : (item.failStreak || 0) > 1 ? tx("连续 {n} 次发送失败", "{n} sends failed in a row", { n: item.failStreak || 0 }) : tx("最近发送失败", "Last send failed")} · {formatTimestamp(item.lastAt)}</Badge> : item.id ? <Badge variant="warning">{tx("未测试", "Untested")}</Badge> : null}
             {item.fallback && <Badge variant="secondary">{tx("备用渠道", "Backup channel")}</Badge>}
@@ -124,7 +128,7 @@ export function ChannelsSection() {
             </div>
           </div>
           {item.lastStatus === "failed" && item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
-          {phoneChannelTypes.includes(item.type) ? <PhoneChannelFields item={item} update={(patch) => update(index, patch)} /> : item.type !== "email" ? (
+          {item.type === "webpush" ? <p className="text-sm text-muted-foreground">{t("webPush.channelHint")}</p> : phoneChannelTypes.includes(item.type) ? <PhoneChannelFields item={item} update={(patch) => update(index, patch)} /> : item.type !== "email" ? (
             <div className="grid gap-2 md:grid-cols-2">
               <Field label={<>{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : item.type === "serverchan" ? tx("服务器地址（可选，默认官方）", "Server URL (optional; official by default)") : item.type === "gotify" ? tx("Gotify 服务器地址", "Gotify server URL") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</>}><Input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></Field>
               {(() => {
@@ -193,6 +197,7 @@ export function ChannelsSection() {
         <Button variant="outline" onClick={() => setChannels((items) => [...(items || []), { id: "", type: "dingtalk", name: "", enabled: true, events: ["task.failed", "alert.firing", "alert.resolved", "security", "probe"], smtpPort: 587, smtpSecurity: "starttls", to: [] }])}><Plus className="h-4 w-4" />{tx("添加渠道", "Add channel")}</Button>
         <Button onClick={() => void save()} disabled={busy !== ""}>{busy === "save" || busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{busy === "test" ? tx("正在发送测试消息", "Sending test messages") : tx("保存并测试", "Save and test")}</Button>
       </div>
+      <WebPushCard onChanged={() => void reload()} />
       <SystemMailCard channels={channels} />
       <DeliveryLog />
     </div>

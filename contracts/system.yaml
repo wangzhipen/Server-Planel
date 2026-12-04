@@ -81,6 +81,23 @@ routes:
     request: V8NotifyChannelTest
     response: V8Result
     permission: admin
+  - name: notifications.push.key
+    method: GET
+    path: /api/v8/notifications/push/key
+    response: V8NotifyPushKey
+    permission: admin
+  - name: notifications.push.devices.add
+    method: POST
+    path: /api/v8/notifications/push/devices
+    request: V8NotifyPushDeviceInput
+    response: V8NotifyPushDevice
+    permission: admin
+  - name: notifications.push.devices.remove
+    method: POST
+    path: /api/v8/notifications/push/devices/remove
+    request: V8NotifyPushDeviceRemove
+    response: V8Result
+    permission: admin
   - name: notifications.deliveries
     method: GET
     path: /api/v8/notifications/deliveries
@@ -317,6 +334,24 @@ schema:
   V8NotifyChannelTest:
     fields:
       channelId: string
+  V8NotifyPushKey:
+    fields:
+      success: boolean
+      publicKey: string
+  V8NotifyPushDeviceInput:
+    fields:
+      name: string?
+      endpoint: string
+      p256dh: string
+      auth: string
+      events: string[]?
+  V8NotifyPushDevice:
+    fields:
+      success: boolean
+      channel: object
+  V8NotifyPushDeviceRemove:
+    fields:
+      endpoint: string
   V8NotifyDeliveries:
     fields:
       success: boolean

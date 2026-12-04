@@ -256,7 +256,7 @@ func wireAIConfirmations(services *Services) {
 			} else {
 				text += "\n面板 → 顶栏通知 → 待我确认 / Panel → bell → Waiting for me"
 			}
-			channels.Notify(notification.Message{Kind: notification.EventAI, Level: "warning", Title: title, Text: text, Link: link})
+			channels.Notify(notification.Message{Kind: notification.EventAI, Level: "warning", Title: title, Text: text, Link: link, Path: path})
 		}
 	}
 	if recorder := services.Audit; recorder != nil {

@@ -75,6 +75,9 @@ func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
 	group.GET(generated.GinPath("notifications.channels"), h.Channels)
 	group.PUT(generated.GinPath("notifications.channels.update"), h.SaveChannels)
 	group.POST(generated.GinPath("notifications.channels.test"), h.TestChannel)
+	group.GET(generated.GinPath("notifications.push.key"), h.PushKey)
+	group.POST(generated.GinPath("notifications.push.devices.add"), h.AddPushDevice)
+	group.POST(generated.GinPath("notifications.push.devices.remove"), h.RemovePushDevice)
 	group.GET(generated.GinPath("notifications.deliveries"), h.Deliveries)
 	group.POST(generated.GinPath("notifications.deliveries.resend"), h.ResendDelivery)
 	group.GET(generated.GinPath("notifications.digest"), h.GetDigest)
@@ -461,6 +464,59 @@ func (h *SystemHandler) TestChannel(c *gin.Context) {
 		return
 	}
 	h.record(c, p, "notifications.channels.test", input.ChannelId)
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// PushKey is the key a browser subscribes to push messages with.
+func (h *SystemHandler) PushKey(c *gin.Context) {
+	if _, ok := h.principal(c); !ok || !h.channelsReady(c) {
+		return
+	}
+	key, err := h.channels.PushPublicKey(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "publicKey": key})
+}
+
+// AddPushDevice keeps this browser's push subscription as a channel.
+func (h *SystemHandler) AddPushDevice(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.channelsReady(c) {
+		return
+	}
+	var input generated.V8NotifyPushDeviceInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid push subscription"})
+		return
+	}
+	device := notification.PushDevice{Name: input.Name, Endpoint: input.Endpoint, P256DH: input.P256dh, Auth: input.Auth, Events: input.Events}
+	channel, err := h.channels.AddPushDevice(c.Request.Context(), device)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "notifications.push.add", channel.Name)
+	c.JSON(http.StatusOK, gin.H{"success": true, "channel": channel})
+}
+
+// RemovePushDevice drops the channel of a browser that turned push off.
+func (h *SystemHandler) RemovePushDevice(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.channelsReady(c) {
+		return
+	}
+	var input generated.V8NotifyPushDeviceRemove
+	if err := c.ShouldBindJSON(&input); err != nil || input.Endpoint == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "endpoint required"})
+		return
+	}
+	if err := h.channels.RemovePushDevice(c.Request.Context(), input.Endpoint); err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "notifications.push.remove", "push device removed")
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 

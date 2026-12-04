@@ -1,5 +1,13 @@
 [
   {
+    "release": 489,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "通知渠道新增「本机推送」：在手机或电脑浏览器上一键开启，告警、任务失败、等你确认的 AI / MCP 修改直接推到这台设备，点开消息就到面板里对应页面去确认。需要面板有域名和受信任证书", "en": "Notification channels gain push on this device: turn it on in a phone or computer browser and alerts, failed tasks and AI or MCP changes waiting for you arrive there; tapping one opens the page to approve it. Needs the panel on a domain with a trusted certificate"},
+      {"area": "panel", "zh": "MCP 令牌发起需要审批的操作时，立刻通知管理员（含本机推送），消息直达 MCP 审批页", "en": "When an MCP token asks for an operation that needs approval, the admin is told at once (push included), with a link to the MCP approvals page"}
+    ]
+  },
+  {
     "release": 488,
     "date": "2026-12-04",
     "items": [
