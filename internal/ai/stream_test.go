@@ -68,8 +68,14 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	w.buffer.Write(p)
 	w.mu.Unlock()
+	// events only wakes a waiting test, which reads String(); a full
+	// channel already holds a wake-up, and blocking here would stall the
+	// stream once the test stops reading.
 	if w.events != nil {
-		w.events <- string(p)
+		select {
+		case w.events <- string(p):
+		default:
+		}
 	}
 	return len(p), nil
 }
