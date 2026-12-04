@@ -180,7 +180,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     });
     // DNS lives in a dialog on the websites page; its own entry finds it
     // before the network page, which only mentions DNS servers.
-    if (routeShown("websites", modules)) pages.push({ id: "page:dns", group: pagesGroup, label: t("usabilityFixes.dnsEntry"), hint: t("usabilityFixes.dnsEntryHint"), keywords: "dns ddns 域名 解析 domain records", icon: <Globe />, path: "/websites?dns=1" });
+    if (routeShown("websites", modules)) pages.push({ id: "page:dns", group: pagesGroup, label: t("usabilityFixes.dnsEntry"), hint: t("usabilityFixes.dnsEntryHint"), keywords: "dns ddns domain records", icon: <Globe />, path: "/websites?dns=1" });
     const SettingsIcon = APP_ROUTES.find((route) => route.key === "settings")?.icon || Search;
     const settingsLabel = t("nav.settings.label");
     const settingsItems: Item[] = SETTINGS_SECTIONS.map(([section, keywords]) => ({ id: `settings:${section}`, group: pagesGroup, label: `${settingsLabel} · ${t(`settings.sections.${section}`)}`, keywords: `settings ${section} ${keywords}`, icon: <SettingsIcon />, path: `/settings/${section}` }));
