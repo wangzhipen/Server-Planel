@@ -6,6 +6,7 @@
 #
 # account, API tokens, MFA, sessions, client settings sync: the caller's own account only
 # AI conversations, memory, prompts, runs, actions, ops plans: owner-scoped in internal/ai and internal/aiops; host tools re-check host access and L2/L3 confirmation
+# AI reasoning translation: the caller's own text through the light model, usage recorded under the caller (internal/ai TranslateReasoning); names no host and returns text only
 # AI host access and drafts: the handler authorizes the named host for the caller (AIExtraHandler.HostAIAccess, Draft); drafts return text only
 # AI workspaces: owner-scoped in internal/ai (Workspace, ForgetWorkspace); reading re-checks host access, AI access and operate level in aitools
 # AI permission rules and hooks: owner-scoped by user id in internal/ai (AddPermissionRule, AddUserHook, ApproveWorkspaceConfig); a hook runs only where the owner has manage level (aitools.RunHook); read-only accounts cannot add hooks
@@ -68,6 +69,7 @@ POST /api/v8/ai/actions/{actionToken}/confirm
 POST /api/v8/ai/actions/{actionToken}/reject
 POST /api/v8/ai/chat
 POST /api/v8/ai/draft
+POST /api/v8/ai/reasoning/translate
 POST /api/v8/ai/waiting/{actionId}/confirm
 POST /api/v8/ai/waiting/{actionId}/reject
 POST /api/v8/ai/conversations
