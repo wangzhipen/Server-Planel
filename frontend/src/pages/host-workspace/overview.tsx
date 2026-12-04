@@ -6,6 +6,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n, localize, listSep } from "@/i18n";
+import "@/i18n/pages/usability-fixes";
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { interfaceKind } from "@/lib/host-network";
 import { type JsonRecord, record, stringValue } from "@/pages/host-workspace/shared";
@@ -77,6 +78,7 @@ export function WorkspaceOverview({
   const memoryUsage = liveValue("memory") ?? finiteNumber(memory.usedPercent ?? memory.percent) ?? percentOf(memoryUsed, memoryTotal);
   const diskTotal = rootDisk ? rootDisk.totalBytes ?? rootDisk.total_bytes : detail.diskTotalBytes;
   const diskUsed = rootDisk ? rootDisk.usedBytes ?? rootDisk.used_bytes : detail.diskUsedBytes;
+  const diskFree = rootDisk ? finiteNumber(rootDisk.freeBytes ?? rootDisk.free_bytes) : undefined;
   const diskMount = String(rootDisk?.mount || rootDisk?.mountpoint || detail.diskMount || (windows ? "C:" : "/"));
   const diskUsage = liveValue("disk") ?? finiteNumber(rootDisk?.usagePercent ?? rootDisk?.percent) ?? percentOf(diskUsed, diskTotal);
   const cores = /\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1] ?? (finiteNumber(detail.cpuCores) ? String(detail.cpuCores) : undefined);
@@ -119,7 +121,10 @@ export function WorkspaceOverview({
         <RingMetric
           label={t("dashboard.disk")}
           value={percentText(diskUsage)}
-          detail={finiteNumber(diskUsed) !== undefined && finiteNumber(diskTotal) ? `${formatBytes(finiteNumber(diskUsed)!)} / ${formatBytes(finiteNumber(diskTotal)!)}` : ""}
+          // The percentage is used ÷ (used + free), as df and the disk alerts
+          // count it; the root-reserved blocks are in neither, so "used / total"
+          // would not add up to it.
+          detail={finiteNumber(diskUsed) !== undefined && diskFree !== undefined ? t("usabilityFixes.diskUsedFree", { used: formatBytes(finiteNumber(diskUsed)!), free: formatBytes(diskFree) }) : finiteNumber(diskUsed) !== undefined && finiteNumber(diskTotal) ? `${formatBytes(finiteNumber(diskUsed)!)} / ${formatBytes(finiteNumber(diskTotal)!)}` : ""}
           color="stroke-success"
         />
         <Metric

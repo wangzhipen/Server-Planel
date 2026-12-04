@@ -58,7 +58,17 @@ export function ProductWebsitePage({
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
   const [certOverview, setCertOverview] = useState(false);
-  const [dnsOpen, setDnsOpen] = useState(false);
+  // Global search opens DNS management straight away with ?dns=1.
+  const [dnsOpen, setDnsOpen] = useState(() => new URLSearchParams(window.location.search).get("dns") === "1");
+  // Closing drops ?dns=1, so a reload does not open it again.
+  const closeOrOpenDns = (open: boolean) => {
+    setDnsOpen(open);
+    const url = new URL(window.location.href);
+    if (!open && url.searchParams.has("dns")) {
+      url.searchParams.delete("dns");
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+  };
   const session = useSession();
   const isAdmin = (session.data as { user?: { role?: string } } | undefined)?.user?.role === "admin";
   const [saving, setSaving] = useState(false);
@@ -213,7 +223,7 @@ export function ProductWebsitePage({
         return (
           <>
             {!windowsHost && <SiteCertsSync hostId={state.hostId} tick={certTick} listed={state.output} onCerts={setCerts} />}
-            {dnsOpen && <DnsManagerDialog open={dnsOpen} onOpenChange={setDnsOpen} />}
+            {dnsOpen && <DnsManagerDialog open={dnsOpen} onOpenChange={closeOrOpenDns} />}
             <CertOverviewDialog open={certOverview} onOpenChange={(open) => { setCertOverview(open); if (!open) setCertTick((value) => value + 1); }} />
             {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机已有另一套 Nginx 在运行（{path}），通常由宝塔等其他面板管理。为避免端口冲突和改坏现有网站，本面板不会接管它，也请不要再安装第二个 Nginx；请继续在原管理工具中维护这些网站。", "Another nginx is already running on this host ({path}), usually managed by another panel such as BaoTa. To avoid port conflicts and breaking existing sites, this panel will not take it over; don't install a second nginx, and keep managing these sites in the original tool.", { path: nginxForeign })}</div>
               : nginxMissing && (windowsHost

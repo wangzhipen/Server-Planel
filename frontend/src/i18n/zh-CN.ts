@@ -11,7 +11,7 @@ export const zhCN = {
   nav: {
     dashboard: { label: "总览", description: "运行状态与风险" },
     hosts: { label: "主机", description: "主机连接与资源" },
-    desktop: { label: "远程连接", description: "安全连接 Windows / Linux 设备" },
+    desktop: { label: "远程桌面", description: "安全连接 Windows / Linux 设备" },
     search: { label: "全局搜索", description: "搜索主机、任务与资源" },
     notifications: { label: "通知中心", description: "任务、主机与备份提醒" },
     docker: { label: "Docker", description: "容器与镜像" },

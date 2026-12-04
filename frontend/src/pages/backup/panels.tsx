@@ -23,7 +23,7 @@ export const inputClass = "h-10 w-full rounded-md border bg-background px-3 text
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
-export type HostOption = { id: string; name?: string; address?: string; connectionMode?: string; enabled?: boolean };
+export type HostOption = { id: string; name?: string; address?: string; connectionMode?: string; enabled?: boolean; os?: string };
 
 /** Splits a comma/newline separated rule list into trimmed, non-empty rules. */
 export function parseRules(value: string) {

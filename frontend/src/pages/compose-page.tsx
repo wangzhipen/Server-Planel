@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AIFillButton } from "@/components/ai-entry/lazy";
+import { DockerStoppedCard } from "@/pages/docker/start-docker";
 
 function requireSuccess<T extends { success?: boolean }>(
   response: T,
@@ -353,12 +354,14 @@ export function ComposePage({
       </section>
       {activeHostId && (
         snapshot.data && !snapshot.data.host.running ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">{t("compose.runtimeUnavailable")}</CardTitle>
-              <CardDescription>{t("docker.notRunning")}</CardDescription>
-            </CardHeader>
-          </Card>
+          snapshot.data.host.installed ? <DockerStoppedCard hostId={activeHostId} onStarted={snapshot.reload} /> : (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">{t("compose.runtimeUnavailable")}</CardTitle>
+                <CardDescription>{t("docker.notRunning")}</CardDescription>
+              </CardHeader>
+            </Card>
+          )
         ) : (
           <ExistingComposeProjects hostId={activeHostId} ready={hostReady && Boolean(snapshot.data?.host.running)} />
         )

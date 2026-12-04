@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { markGuideStep } from "@/lib/guide";
-import { AppWindow, BellOff, BellRing, CornerDownLeft, Download, FolderOpen, Gauge, Layers, Lock, MonitorCog, Play, Plus, RotateCw, Search, Server, Sparkles, Square, Star, TerminalSquare } from "lucide-react";
+import { AppWindow, BellOff, BellRing, CornerDownLeft, Download, FolderOpen, Gauge, Globe, Layers, Lock, MonitorCog, Play, Plus, RotateCw, Search, Server, Sparkles, Square, Star, TerminalSquare } from "lucide-react";
+import "@/i18n/pages/usability-fixes";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { desktopPost, isDesktop } from "@/lib/desktop";
@@ -177,6 +178,9 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
       const Icon = route.icon;
       return { id: `page:${route.key}`, group: pagesGroup, label: t(route.labelKey), hint: t(route.descriptionKey), keywords: `${route.key} ${route.path} ${PAGE_KEYWORDS[route.key] || ""}`, icon: <Icon />, path: route.path };
     });
+    // DNS lives in a dialog on the websites page; its own entry finds it
+    // before the network page, which only mentions DNS servers.
+    if (routeShown("websites", modules)) pages.push({ id: "page:dns", group: pagesGroup, label: t("usabilityFixes.dnsEntry"), hint: t("usabilityFixes.dnsEntryHint"), keywords: "dns ddns 域名 解析 domain records", icon: <Globe />, path: "/websites?dns=1" });
     const SettingsIcon = APP_ROUTES.find((route) => route.key === "settings")?.icon || Search;
     const settingsLabel = t("nav.settings.label");
     const settingsItems: Item[] = SETTINGS_SECTIONS.map(([section, keywords]) => ({ id: `settings:${section}`, group: pagesGroup, label: `${settingsLabel} · ${t(`settings.sections.${section}`)}`, keywords: `settings ${section} ${keywords}`, icon: <SettingsIcon />, path: `/settings/${section}` }));

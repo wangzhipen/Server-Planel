@@ -13,7 +13,7 @@ export const enUS: TranslationTree = {
   nav: {
     dashboard: { label: "Overview", description: "System status and risks" },
     hosts: { label: "Hosts", description: "Host connections and resources" },
-    desktop: { label: "Remote connections", description: "Secure Windows / Linux devices" },
+    desktop: { label: "Remote desktop", description: "Secure Windows / Linux devices" },
     search: {
       label: "Global search",
       description: "Search hosts, tasks and resources",

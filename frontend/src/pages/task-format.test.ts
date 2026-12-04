@@ -33,6 +33,10 @@ describe("bilingual names and English errors in data", () => {
     // Paths and commands with a slash are left alone.
     expect(embeddedBilingual("删除 /tmp/a / 已完成")).toBe("删除 /tmp/a / 已完成");
   });
+  it("keeps one language of a title whose English half follows a quoted name", async () => {
+    const { bilingualText } = await import("./task-format");
+    expect(bilingualText("处置失败：「校准系统时间 / Sync the clock」/ Fix failed")).toBe("处置失败：「校准系统时间」");
+  });
   it("reads known English errors in Chinese and leaves unknown text as is", async () => {
     const { chineseErrorPhrases } = await import("@/errors/english-phrases");
     expect(chineseErrorPhrases("所有节点都无法执行检测：web03: 无法在该节点执行：agent is offline")).toBe("所有节点都无法执行检测：web03: 无法在该节点执行：Agent 离线");

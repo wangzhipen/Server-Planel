@@ -15,6 +15,7 @@ import { listSep, useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { Textarea } from "@/components/ui/textarea";
 import { field, text } from "@/pages/system/shared";
+import { bilingualText } from "@/pages/task-format";
 import { Field } from "@/components/ui/field";
 import { SystemMailCard } from "@/pages/system/system-mail-card";
 import { PhoneChannelFields, TelegramAckField, phoneChannelTypes, usePhoneTypeLabels, type PhoneChannel } from "@/pages/system/phone-channel-fields";
@@ -269,7 +270,7 @@ function DeliveryLog() {
                 <TableRow key={item.id} className="align-top">
                   <TableCell className="whitespace-nowrap text-muted-foreground">{formatTimestamp(item.at)}</TableCell>
                   <TableCell>{item.channelName || item.channelId}</TableCell>
-                  <TableCell className="max-w-[22rem]"><span className="break-words">{item.title || "—"}</span>{item.error && <span className="block break-words text-destructive">{item.error === "quiet hours" ? tx("免打扰时段", "Quiet hours") : item.error}</span>}</TableCell>
+                  <TableCell className="max-w-[22rem]"><span className="break-words">{item.title ? bilingualText(item.title) : "—"}</span>{item.error && <span className="block break-words text-destructive">{item.error === "quiet hours" ? tx("免打扰时段", "Quiet hours") : item.error}</span>}</TableCell>
                   <TableCell className="whitespace-nowrap"><Badge variant={status.variant}>{tx(status.zh, status.en)}</Badge>{item.attempt > 1 && <span className="ml-1 text-muted-foreground">×{item.attempt}</span>}</TableCell>
                   <TableCell className="text-right">{item.status === "failed" && <Button size="sm" variant="outline" disabled={busy !== ""} onClick={async () => {
                     setBusy(item.id);

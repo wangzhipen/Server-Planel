@@ -100,6 +100,8 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
     }
   }, [feed.data, unread.length, userId]);
   const total = waitingItems.length + unacked.length + waitingApprovals + (feed.data ? unread.length : lastUnreadCount(userId));
+  // What the number counts; shown as the tooltip and at the top of the list.
+  const scope = total ? t("inspectionFixes.scopeBell", { n: total, alerts: unacked.length, waiting: waitingItems.length + waitingApprovals, unread: feed.data ? unread.length : lastUnreadCount(userId) }) : undefined;
 
   // Close on a click outside or Escape; open again loads the latest.
   useEffect(() => {
@@ -163,7 +165,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={total ? tx("通知（{n} 条待处理）", "Notifications ({n} to look at)", { n: total }) : t("header.notifications")}
-        title={total ? t("inspectionFixes.scopeBell", { n: total, alerts: unacked.length, waiting: waitingItems.length + waitingApprovals, unread: feed.data ? unread.length : lastUnreadCount(userId) }) : undefined}
+        title={scope}
         onClick={toggle}
       >
         {unacked.length ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
@@ -175,6 +177,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
             <p className="flex-1 text-sm font-semibold">{tx("通知", "Notifications")}{total > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{tx("{n} 条待处理", "{n} to look at", { n: total })}</span>}</p>
             <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={!total || clearing} onClick={() => void clearAll()}>{clearing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck className="h-3.5 w-3.5" />}{tx("全部清除", "Clear all")}</Button>
           </div>
+          {scope && <p className="border-b px-4 py-2 text-xs text-muted-foreground">{scope}</p>}
           <div className="max-h-[min(70vh,28rem)] overflow-y-auto">
             {loading ? (
               <div className="space-y-2 p-4">{Array.from({ length: 3 }, (_, index) => <div key={index} className="h-10 animate-pulse rounded-lg bg-muted/60" />)}</div>
@@ -216,7 +219,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
                         <li key={item.id} className="flex items-start gap-1 hover:bg-muted/40">
                           <PlainButton type="button" className="flex min-w-0 flex-1 items-start gap-3 px-4 py-2.5 text-left" onClick={() => void openNotification(item)}>
                             <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", item.severity === "danger" ? "bg-destructive" : item.severity === "warning" ? "bg-warning" : "bg-muted-foreground/50")} aria-hidden />
-                            <span className="min-w-0 flex-1"><span className="block truncate text-sm">{item.title}</span><span className="block truncate text-xs text-muted-foreground">{item.detail}</span></span>
+                            <span className="min-w-0 flex-1"><span className="block truncate text-sm">{bilingualText(item.title)}</span><span className="block truncate text-xs text-muted-foreground">{bilingualText(item.detail)}</span></span>
                             <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
                           </PlainButton>
                           <PlainButton type="button" className="mr-1 mt-1.5 px-2 py-1 text-sm text-muted-foreground hover:text-destructive" title={tx("删除", "Delete")} onClick={() => dismissNotification(item.id)}>×</PlainButton>

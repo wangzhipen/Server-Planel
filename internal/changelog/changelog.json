@@ -1,5 +1,16 @@
 [
   {
+    "release": 479,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "磁盘使用率各处一致：存储页也按已用 ÷（已用 + 可用）计算，和概览、告警相同；主机概览显示剩余空间", "en": "Disk use reads the same everywhere: the storage page counts used ÷ (used + free) like the overview and alerts; the host overview shows the free space"},
+      {"area": "panel", "zh": "铃铛的数字说明在列表顶部也显示（桌面客户端看不到悬停提示）；设置里的说明同步更新；铃铛和通知渠道记录里的中英混排只显示一种语言", "en": "The bell's count is explained at the top of its list too (the desktop client shows no tooltip), and in settings; mixed-language text in the bell and the channel log shows one language"},
+      {"area": "panel", "zh": "Compose 页在 Docker 停止时也能直接启动 Docker", "en": "The Compose page can start a stopped Docker too"},
+      {"area": "panel", "zh": "服务管理每次打开不再带上次的搜索词", "en": "Services no longer reopen with the last search term"},
+      {"area": "panel", "zh": "搜索「DNS」直接打开域名解析；「远程连接」统一叫「远程桌面」；备份目录示例按主机系统显示", "en": "Searching DNS opens DNS management directly; Remote connections is now Remote desktop everywhere; the backup path example follows the host's system"}
+    ]
+  },
+  {
     "release": 478,
     "date": "2026-12-04",
     "items": [

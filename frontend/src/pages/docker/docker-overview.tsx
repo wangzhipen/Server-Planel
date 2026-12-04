@@ -9,38 +9,13 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { Summary } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
 import { Select } from "@/components/ui/select";
-import { useState } from "react";
-import { Play } from "lucide-react";
-import { v8Api } from "@/api/v8";
-import { useV8Query } from "@/hooks/use-v8-query";
-import { errorMessage } from "@/errors";
-import { Card, CardContent } from "@/components/ui/card";
-import "@/i18n/pages/usability-fixes";
+import { DockerStoppedCard } from "@/pages/docker/start-docker";
 
 export function DockerOverview({ fm }: { fm: DockerController }) {
-  const { activeHostId, availabilityState, confirm, confirmDialog, dockerTools, effectiveHostReady, effectiveHostReadyMessage, host, hosts, locked, selectedHost, setCleanupOpen, setSelectedHostId, snapshot, t, toast } = fm;
-  const [starting, setStarting] = useState(false);
-  // Container changes need Docker running; starting it needs only the
-  // service permission an administrator has.
-  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
-  const isAdmin = session.data?.user?.role === "admin";
+  const { activeHostId, availabilityState, confirmDialog, dockerTools, effectiveHostReady, effectiveHostReadyMessage, host, hosts, locked, selectedHost, setCleanupOpen, setSelectedHostId, snapshot, t } = fm;
   // Installed but stopped: the page could only say so. Start the service
   // here instead of sending the user to the services page.
   const stopped = Boolean(host && /stop|inactive|exit|dead/i.test(String(host.status || "")));
-  const startDocker = async () => {
-    if (!activeHostId || !(await confirm(t("usabilityFixes.dockerStartConfirm"), { title: t("usabilityFixes.dockerStart"), confirmLabel: t("usabilityFixes.dockerStart") }))) return;
-    setStarting(true);
-    try {
-      const response = await v8Api.serviceAction(activeHostId, "docker", { hostId: activeHostId, serviceName: "docker", action: "start", confirm: true });
-      if (response.success !== true) throw new Error(String((response as { error?: { message?: string } }).error?.message || t("core.operationFailed")));
-      toast(t("usabilityFixes.dockerStarted"));
-      snapshot.reload();
-    } catch (error) {
-      toast(t("usabilityFixes.dockerStartFailed"), errorMessage(error, t));
-    } finally {
-      setStarting(false);
-    }
-  };
   return (
     <>
       {confirmDialog}
@@ -106,12 +81,7 @@ export function DockerOverview({ fm }: { fm: DockerController }) {
           value={snapshot.data ? String(snapshot.data.images.length) : "—"}
         />
       </section>
-      {stopped && (
-        <Card><CardContent className="flex flex-wrap items-center gap-3 pt-5 text-sm">
-          <span className="text-muted-foreground">{t("usabilityFixes.dockerStopped")}</span>
-          {isAdmin && <Button className="ml-auto" disabled={starting} onClick={() => void startDocker()}><Play className="h-4 w-4" />{starting ? t("core.loading") : t("usabilityFixes.dockerStart")}</Button>}
-        </CardContent></Card>
-      )}
+      {stopped && activeHostId && <DockerStoppedCard hostId={activeHostId} onStarted={snapshot.reload} />}
     </>
   );
 }

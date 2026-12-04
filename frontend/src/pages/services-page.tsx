@@ -277,7 +277,9 @@ export function ServicesPage({
   }
   // One action at a time: confirm, running, then its result in the same dialog.
   const [pending, setPending] = useState<ServiceActionRun | null>(null);
-  const [serviceQuery, setServiceQuery] = useRemembered("services.query", "");
+  // The search starts empty each visit: a remembered term silently hid most
+  // services. The status filter is still remembered, and shows in its tabs.
+  const [serviceQuery, setServiceQuery] = useState("");
   // A link such as the software market's next steps can name a service.
   useEffect(() => {
     const named = new URLSearchParams(window.location.search).get("q");

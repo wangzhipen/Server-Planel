@@ -47,6 +47,14 @@ export function deviceTree(devices: StorageDevice[]): DeviceRow[] {
   return rows;
 }
 
+/** Share in use as df counts it: used ÷ (used + available), leaving out the
+ * blocks reserved for root, so it matches the overview and the disk alerts. */
+export function usedShare(row: { used: number; available: number; size: number }) {
+  const base = row.used + row.available;
+  if (base > 0) return row.used / base;
+  return row.size ? row.used / row.size : 0;
+}
+
 const unusable = new Set(["swap", "LVM2_member", "linux_raid_member", "crypto_LUKS"]);
 
 const systemMounts = new Set(["/", "/boot", "/boot/efi", "/usr", "/var", "/etc", "/home", "/root", "/tmp", "/bin", "/sbin", "/lib", "/lib64", "[SWAP]"]);
@@ -132,9 +140,9 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
     { key: "source", header: t("storage.filesystems.device"), value: (row) => row.source, cell: (row) => <span className="font-mono text-xs">{row.source}</span> },
     { key: "type", header: t("storage.filesystems.type"), value: (row) => row.type, cell: (row) => row.type },
     {
-      key: "usage", header: t("storage.filesystems.usage"), value: (row) => (row.size ? row.used / row.size : 0), csv: (row) => row.used,
+      key: "usage", header: t("storage.filesystems.usage"), value: (row) => usedShare(row), csv: (row) => row.used,
       cell: (row) => {
-        const percent = row.size ? Math.round((row.used / row.size) * 100) : 0;
+        const percent = Math.round(usedShare(row) * 100);
         return (
           <div className="min-w-36 space-y-1">
             <div className="flex justify-between gap-2 text-xs"><span>{formatBytes(row.used)} / {formatBytes(row.size)}</span><span className={percent >= 90 ? "font-semibold text-destructive" : "text-muted-foreground"}>{percent}%</span></div>

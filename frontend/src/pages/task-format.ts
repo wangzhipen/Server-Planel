@@ -49,6 +49,9 @@ export function bilingualText(text: string) {
   const whole = /^(.+?) \/ ([\x20-\x7e]+)$/.exec(value);
   if (whole) return pickLanguage(whole[1], whole[2]);
   const picked = embeddedBilingual(mixedPhrases(value));
+  // "处置失败：「名称」/ Fix failed": the English half names the same thing.
+  const quoted = /^(.*「(.+?)」)\s?\/ ([A-Za-z][\x20-\x7e]*)$/.exec(picked);
+  if (quoted) return pickLanguage(quoted[1], `${quoted[3]}: ${quoted[2]}`);
   // Chinese-only server text (probe and security alert titles, U-04) reads
   // in English when the panel knows the message.
   return pickLanguage(chineseErrorPhrases(picked), (/[一-鿿]/.test(picked) && englishServerMessage(picked)) || picked);

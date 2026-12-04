@@ -23,6 +23,10 @@ definePageMessages(
     installIt: "去软件页安装",
     mongoMissing: "这台主机上没有检测到 MongoDB 服务。",
     mongoConnect: "它在容器里？手动连接",
+    diskUsedFree: "可用 {free}",
+    dnsEntry: "域名解析 / DDNS",
+    dnsEntryHint: "解析记录和动态域名",
+    desktopAlertHint: "面板打开期间，有新告警触发时弹出系统通知（每分钟检查一次）。顶栏铃铛上的数字是要你处理的事项：未确认的告警、等你确认的操作和未读通知。",
   },
   {
     svcMail: "Mail (SMTP)",
@@ -43,5 +47,9 @@ definePageMessages(
     installIt: "Install from Software",
     mongoMissing: "No MongoDB service was found on this host.",
     mongoConnect: "Running in a container? Connect by hand",
+    diskUsedFree: "{free} free",
+    dnsEntry: "DNS / DDNS",
+    dnsEntryHint: "Records and dynamic DNS",
+    desktopAlertHint: "While the panel is open, a system notification pops up when a new alert fires (checked every minute). The number on the bell counts what needs you: unacknowledged alerts, actions waiting for you and unread notifications.",
   },
 );

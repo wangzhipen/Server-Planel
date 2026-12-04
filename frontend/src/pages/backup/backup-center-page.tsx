@@ -491,7 +491,7 @@ export function BackupCenterPage({
                 <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setSourcePath(""); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</Select></label>
                 <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("要备份的目录", "Directory to back up")}</span>
                   <span className="flex gap-2">
-                    <Input className={`w-auto ${inputClass} font-mono`} value={sourcePath} placeholder="/var/www/site · Windows: C:/www/site" onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
+                    <Input className={`w-auto ${inputClass} font-mono`} value={sourcePath} placeholder={/windows/i.test(String(selectedHost?.os || "")) ? "C:/www/site" : "/var/www/site"} onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
                     {sourceHostId && <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setPickerOpen(true)}><FolderOpen className="h-4 w-4" />{tx("浏览", "Browse")}</Button>}
                   </span>
                 </label>

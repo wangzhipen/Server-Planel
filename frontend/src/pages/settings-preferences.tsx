@@ -21,6 +21,7 @@ import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/ui/field";
 import { pathShown, usePanelModules } from "@/lib/panel-modules";
+import "@/i18n/pages/usability-fixes";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -287,7 +288,7 @@ export function TerminalPreferences() {
 
 /** Settings → Notifications: desktop alerts in this browser. */
 export function NotificationPreferences() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
   const supported = typeof Notification !== "undefined";
@@ -312,7 +313,7 @@ export function NotificationPreferences() {
     <div className="space-y-4 rounded-lg border p-4">
       <div>
         <h3 className="flex items-center gap-2 font-medium"><Bell className="h-4 w-4" />{tx("桌面告警提醒", "Desktop alerts")}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">{tx("面板打开期间，有新告警触发时弹出系统通知（每分钟检查一次）。顶栏铃铛上的数字是正在触发的告警数。", "While the panel is open, a system notification pops up when a new alert fires (checked every minute). The number on the bell is how many alerts are firing.")} {browserOnly(tx)}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("usabilityFixes.desktopAlertHint")} {browserOnly(tx)}</p>
         <p className="mt-1 text-xs text-muted-foreground">{tx("浏览器通知权限：", "Browser permission: ")}{permissionText}{!window.isSecureContext && supported && <> · {tx("通过 HTTP 访问时部分浏览器不允许通知，启用 HTTPS 后可正常使用。", "Some browsers allow notifications only over HTTPS.")}</>}</p>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
