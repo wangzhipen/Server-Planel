@@ -594,6 +594,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	registerHostWatchRoutes(gateway.API(), watches)
 	registerSiteMoveRoutes(gateway.API(), s.newSiteMove(), s.services.Audit)
+	fileDist := s.newFileDist()
+	if fileDist != nil && s.services.Database != nil {
+		go runFileDist(fileDist, s.runtimeShutdown)
+	}
+	registerFileDistRoutes(gateway.API(), fileDist, s.services.Audit)
 	registerDatabaseImportRoutes(gateway.API(), s.services.HostExec, s.services.Credentials, s.services.Audit)
 	var mongo *mongoadmin.Service
 	if s.services.HostExec != nil {

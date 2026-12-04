@@ -4,6 +4,21 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["来源文件夹是空的", "The source folder is empty"],
+  ["来源超过 2 GB，请分成几个分发", "The source is over 2 GB; split it into several distributions"],
+  ["读取来源失败：%s", "Reading the source failed: $1"],
+  ["来源路径不存在", "The source path does not exist"],
+  ["来源文件夹超过 %d 个文件，请分成几个分发", "The source folder has more than $1 files; split it into several distributions"],
+  ["这个分发不存在", "This distribution does not exist"],
+  ["这个分发正在运行", "This distribution is already running"],
+  ["名称要填，最多 80 个字", "Enter a name of up to 80 characters"],
+  ["来源要选主机并填完整路径", "Pick a source host and enter a full path"],
+  ["目标文件夹要填完整路径，不能是 /", "Enter a full path for the destination folder; it cannot be /"],
+  ["目标主机选 1 到 %d 台", "Pick 1 to $1 target hosts"],
+  ["目标和来源是同一个位置", "The destination is the same place as the source"],
+  ["定时同步的间隔在 %d 分钟到 7 天之间", "The sync interval must be between $1 minutes and 7 days"],
+  ["没有主机 %s 的权限", "You do not have access to host $1"],
+  ["最多保存 200 个分发", "You can keep at most 200 distributions"],
   ["这个镜像正在扫描", "This image is already being scanned"],
   ["网站未启用，或不是由面板创建的网站", "The site is not enabled, or was not created by the panel"],
   ["这台主机没有安装 Nginx", "Nginx is not installed on this host"],

@@ -29,7 +29,8 @@ func adminInput(c *gin.Context, available bool, input any) (server.Principal, bo
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "this function is unavailable"})
 		return principal, false
 	}
-	if c.ShouldBindJSON(input) != nil {
+	// A read or a delete has no body.
+	if input != nil && c.ShouldBindJSON(input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return principal, false
 	}

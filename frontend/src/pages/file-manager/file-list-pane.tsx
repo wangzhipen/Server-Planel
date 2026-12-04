@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { virtualWindow } from "@/lib/data-table";
 // The listing of a folder, beside the local pane when it is open.
 import { MAX_TEXT_BYTES } from "@/lib/file-experience";
-import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle, MoreHorizontal, Link2 } from "lucide-react";
+import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle, MoreHorizontal, Link2, Share2 } from "lucide-react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { openContextMenu } from "@/lib/context-menu";
 import { handFilesToAgent } from "@/pages/file-manager/hand-off";
@@ -25,6 +25,8 @@ import type { FileManagerController } from "@/pages/file-manager-page";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { FetchDialog, ShareDialog, SharesDialog } from "@/pages/file-manager/share-fetch";
+import { FileDistDialog } from "@/pages/file-manager/file-dist";
+import "@/i18n/pages/file-dist";
 import { useSession } from "@/pages/k8s/k8s-data";
 import "@/i18n/pages/file-share";
 
@@ -40,6 +42,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
   const [shareEntry, setShareEntry] = useState<{ path: string; name: string } | null>(null);
   const [sharesOpen, setSharesOpen] = useState(false);
   const [fetchOpen, setFetchOpen] = useState(false);
+  const [distSource, setDistSource] = useState("");
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
   const [rowHeight, setRowHeight] = useState(44);
   const windowed = visibleEntries.length > FILE_WINDOW_THRESHOLD;
@@ -168,7 +171,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                 ...(fileCapabilities.dirSize === true ? [{ label: localize("计算文件夹大小", "Folder sizes"), icon: <HardDrive className="h-4 w-4" />, onSelect: () => void measureFolders(visibleEntries), disabled: !socket || busy || listing || !visibleEntries.some((entry) => entry.directory) }] : []),
                 ...(linuxTools ? [{ label: localize("权限/所有者", "Mode/owner"), icon: <KeyRound className="h-4 w-4" />, onSelect: () => setBulkPermissions([...selected]), disabled: !selected.length || busy }] : []),
                 ...((host.hosts.data?.hosts.length || 0) > 1 ? [{ label: localize("发送到其他主机", "Send to host"), icon: <Send className="h-4 w-4" />, onSelect: () => setSendPaths(visibleEntries.filter((entry) => entry.path && !entry.directory && selected.includes(entry.path)).map((entry) => entry.path as string)), disabled: busy || !visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path)), hint: busy || visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path)) ? undefined : t("inspectionFixes.selectFilesFirst") }] : []),
-                ...(linuxTools && isAdmin ? [{ label: t("fileShare.fetchMenu"), icon: <Download className="h-4 w-4" />, onSelect: () => setFetchOpen(true), disabled: !path }, { label: t("fileShare.manage"), icon: <Link2 className="h-4 w-4" />, onSelect: () => setSharesOpen(true) }] : []),
+                ...(linuxTools && isAdmin ? [{ label: t("fileShare.fetchMenu"), icon: <Download className="h-4 w-4" />, onSelect: () => setFetchOpen(true), disabled: !path }, { label: t("fileShare.manage"), icon: <Link2 className="h-4 w-4" />, onSelect: () => setSharesOpen(true) }, ...((host.hosts.data?.hosts.length || 0) > 1 ? [{ label: t("fileDist.menu"), icon: <Share2 className="h-4 w-4" />, onSelect: () => setDistSource(selected.length === 1 ? selected[0] : path), disabled: !path }] : [])] : []),
                 ...(linuxTools ? [{ label: localize("搜索内容", "Search contents"), icon: <TextSearch className="h-4 w-4" />, onSelect: () => setGrepOpen(true), disabled: !socket }] : []),
                 ...(host.hostId && isLinuxHost(host.host?.os) ? [{ label: localize("回收站", "Recycle bin"), icon: <Recycle className="h-4 w-4" />, onSelect: () => setTrashOpen(true) }] : []),
               ]}
@@ -359,6 +362,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
       </div>
       {shareEntry && host.hostId && <ShareDialog hostId={host.hostId} path={shareEntry.path} name={shareEntry.name} onClose={() => setShareEntry(null)} />}
       {sharesOpen && <SharesDialog hostName={(id) => host.hosts.data?.hosts.find((item) => item.id === id)?.name || id} onClose={() => setSharesOpen(false)} />}
+      {distSource && host.hostId && <FileDistDialog hostId={host.hostId} path={distSource} onClose={() => setDistSource("")} />}
       {fetchOpen && host.hostId && path && <FetchDialog hostId={host.hostId} directory={path} onClose={() => setFetchOpen(false)} onDone={() => void loadPath(path)} />}
     </>
   );

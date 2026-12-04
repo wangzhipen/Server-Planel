@@ -1,5 +1,12 @@
 [
   {
+    "release": 492,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "文件管理新增「分发到多台主机」：把一个文件或文件夹复制到多台 Linux 主机，可以手动运行或定时同步（15 分钟到 7 天），只复制新的和改过的文件，目标上的文件不会被删除，每台主机的结果分别显示，并记录在审计日志里", "en": "The file manager can Distribute to hosts: copy a file or folder to several Linux hosts, by hand or on a schedule (15 minutes to 7 days); only new and changed files are copied, nothing on the targets is deleted, each host's result is shown, and runs are in the audit log"}
+    ]
+  },
+  {
     "release": 491,
     "date": "2026-12-04",
     "items": [
