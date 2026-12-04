@@ -66,3 +66,40 @@ func TestAPITokensAuthenticateAsTheirOwner(t *testing.T) {
 		t.Fatalf("unknown token: %d", record.Code)
 	}
 }
+
+func TestScopedAPITokenReachesOnlyItsHostsAndModules(t *testing.T) {
+	services := NewTestServices()
+	services.APITokens = &apitoken.Service{Store: &tokenSettings{values: map[string]string{}}}
+	server := NewServer(services)
+	ctx := context.Background()
+	_, otherHost, err := services.APITokens.Create(ctx, "admin-1", "admin", "elsewhere", true, 0, apitoken.Scope{Hosts: []string{"host-2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ownHost, err := services.APITokens.Create(ctx, "admin-1", "admin", "here", true, 0, apitoken.Scope{Hosts: []string{"host-1"}, Modules: []string{"docker"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(path, token string) int {
+		record := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		server.ServeHTTP(record, request)
+		return record.Code
+	}
+	if code := call("/api/v8/hosts", ownHost); code != http.StatusOK {
+		t.Fatalf("scoped token could not list hosts: %d", code)
+	}
+	if code := call("/api/v8/hosts/host-1", otherHost); code != http.StatusUnauthorized {
+		t.Fatalf("token for host-2 read host-1: %d", code)
+	}
+	if code := call("/api/v8/hosts/host-1/files/download?path=/etc/hostname", ownHost); code != http.StatusUnauthorized {
+		t.Fatalf("docker-only token read files: %d", code)
+	}
+	if code := call("/api/v8/users", ownHost); code != http.StatusUnauthorized {
+		t.Fatalf("host-limited token read the user list: %d", code)
+	}
+	if code := call("/api/v8/hosts/host-1", ownHost); code == http.StatusUnauthorized {
+		t.Fatalf("token for host-1 was refused its own host: %d", code)
+	}
+}

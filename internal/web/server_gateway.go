@@ -84,6 +84,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				if token.ReadOnly && request.Method != http.MethodGet && request.Method != http.MethodHead && request.Method != http.MethodOptions {
 					return v8server.Principal{}, errors.New("read-only API token")
 				}
+				if err := token.Allows(request.URL.Path); err != nil {
+					return v8server.Principal{}, err
+				}
 				user, err := s.services.Auth.User(ctx, token.UserID)
 				if err != nil {
 					return v8server.Principal{}, err

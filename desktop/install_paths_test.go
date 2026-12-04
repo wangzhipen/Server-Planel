@@ -3,10 +3,13 @@
 package main
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestUninstallKeepsTheLabUnlessAsked(t *testing.T) {
@@ -75,5 +78,29 @@ func TestFindBundledWebView2Installer(t *testing.T) {
 	}
 	if got := findBundledWebView2Installer(dir); got != installer {
 		t.Fatalf("got = %q, want %q", got, installer)
+	}
+}
+
+func TestUninstallCommandWaitsAndRetries(t *testing.T) {
+	encoded, err := encodeUninstallCommand([]string{`C:\Program Files\Server Panel`, `C:\Users\a b\AppData\Local\ServerPanel`}, 4242)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(raw)%2 != 0 {
+		t.Fatalf("not UTF-16 base64: %v", err)
+	}
+	units := make([]uint16, len(raw)/2)
+	for index := range units {
+		units[index] = uint16(raw[index*2]) | uint16(raw[index*2+1])<<8
+	}
+	script := string(utf16.Decode(units))
+	for _, want := range []string{"Wait-Process -Id 4242", "foreach ($try in 1..30)", "Test-Path -LiteralPath $p", "Remove-Item -LiteralPath $p -Recurse -Force"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("script lacks %q:\n%s", want, script)
+		}
+	}
+	if strings.Contains(script, "Server Panel") {
+		t.Fatal("paths must travel encoded, not as script text")
 	}
 }

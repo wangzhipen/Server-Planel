@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -33,11 +35,15 @@ var (
 
 // Token is one issued token; Hash never leaves the server.
 type Token struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	UserID     string     `json:"userId"`
-	Username   string     `json:"username"`
-	ReadOnly   bool       `json:"readOnly"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	UserID   string `json:"userId"`
+	Username string `json:"username"`
+	ReadOnly bool   `json:"readOnly"`
+	// Hosts and Modules narrow what the token reaches; empty means every
+	// host or module its owner can reach. See Allows.
+	Hosts      []string   `json:"hosts,omitempty"`
+	Modules    []string   `json:"modules,omitempty"`
 	Hint       string     `json:"hint"` // first characters, to recognise it
 	Hash       string     `json:"hash,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
@@ -97,11 +103,29 @@ func public(item Token) Token {
 	return item
 }
 
+// Scope narrows a new token to some hosts and modules.
+type Scope struct {
+	Hosts   []string
+	Modules []string
+}
+
 // Create issues a token for the user; the secret is returned once.
-func (s *Service) Create(ctx context.Context, userID, username, name string, readOnly bool, days int) (Token, string, error) {
+func (s *Service) Create(ctx context.Context, userID, username, name string, readOnly bool, days int, scopes ...Scope) (Token, string, error) {
 	name = strings.TrimSpace(name)
 	if userID == "" || name == "" || len([]rune(name)) > 64 || days < 0 || days > 3650 {
 		return Token{}, "", ErrInvalid
+	}
+	var scope Scope
+	if len(scopes) > 0 {
+		scope = scopes[0]
+	}
+	hosts, err := cleanList(scope.Hosts, hostIDShape, 100)
+	if err != nil {
+		return Token{}, "", fmt.Errorf("%w: hosts", ErrInvalid)
+	}
+	modules, err := cleanList(scope.Modules, moduleShape, 40)
+	if err != nil {
+		return Token{}, "", fmt.Errorf("%w: modules", ErrInvalid)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,7 +150,7 @@ func (s *Service) Create(ctx context.Context, userID, username, name string, rea
 	id := make([]byte, 6)
 	_, _ = rand.Read(id)
 	now := s.now().UTC()
-	token := Token{ID: "tok-" + hex.EncodeToString(id), Name: name, UserID: userID, Username: username, ReadOnly: readOnly, Hint: secret[:len(Prefix)+6], Hash: digest(secret), CreatedAt: now}
+	token := Token{ID: "tok-" + hex.EncodeToString(id), Name: name, UserID: userID, Username: username, ReadOnly: readOnly, Hosts: hosts, Modules: modules, Hint: secret[:len(Prefix)+6], Hash: digest(secret), CreatedAt: now}
 	if days > 0 {
 		expires := now.Add(time.Duration(days) * 24 * time.Hour)
 		token.ExpiresAt = &expires
@@ -226,4 +250,102 @@ func (s *Service) Verify(ctx context.Context, secret string) (Token, error) {
 		return public(items[index]), nil
 	}
 	return Token{}, ErrDenied
+}
+
+var (
+	hostIDShape = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	moduleShape = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+)
+
+func cleanList(values []string, shape *regexp.Regexp, limit int) ([]string, error) {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		if !shape.MatchString(value) {
+			return nil, ErrInvalid
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	if len(out) > limit {
+		return nil, ErrInvalid
+	}
+	sort.Strings(out)
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// Allows says whether the token may call path (an /api/v8 path), and why
+// not. Allows is checked on every request, read-only tokens too. A host-limited token reaches its hosts' own pages
+// (/api/v8/hosts/{id}/…) and the host list, and nothing that is not about
+// one host: a route that names its host in the body could not be checked.
+// A module-limited token reaches only the modules named: for a host page the
+// part after the host (docker, files, operations/cron counts as cron), for
+// anything else the first part after /api/v8/.
+func (t Token) Allows(path string) error {
+	if len(t.Hosts) == 0 && len(t.Modules) == 0 {
+		return nil
+	}
+	rest, ok := strings.CutPrefix(path, "/api/v8/")
+	if !ok {
+		return errors.New("this API token only reaches /api/v8")
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return errors.New("this API token cannot call an unclean path")
+		}
+	}
+	module := parts[0]
+	hostID := ""
+	if parts[0] == "hosts" && len(parts) >= 2 {
+		hostID = parts[1]
+		module = "host"
+		if len(parts) >= 3 {
+			module = parts[2]
+			if module == "operations" && len(parts) >= 4 {
+				module = parts[3]
+			}
+		}
+	}
+	if len(t.Hosts) > 0 {
+		switch {
+		case parts[0] == "hosts" && len(parts) == 1:
+			// the host list
+		case hostID == "":
+			return errors.New("this API token is limited to some hosts and cannot call " + path)
+		case !contains(t.Hosts, hostID):
+			return errors.New("this API token is not allowed on this host")
+		}
+	}
+	if len(t.Modules) > 0 && !(parts[0] == "hosts" && len(parts) <= 2) && !coversModule(t.Modules, module) {
+		return errors.New("this API token is not allowed to use " + module)
+	}
+	return nil
+}
+
+func contains(list []string, value string) bool {
+	for _, item := range list {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+
+// coversModule: "database" also covers database-pitr and
+// database-replication, the pages that belong to it.
+func coversModule(modules []string, module string) bool {
+	for _, item := range modules {
+		if item == module || strings.HasPrefix(module, item+"-") {
+			return true
+		}
+	}
+	return false
 }

@@ -75,15 +75,17 @@ func (h *APITokenHandler) Create(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Name     string `json:"name"`
-		ReadOnly bool   `json:"readOnly"`
-		Days     int    `json:"days"`
+		Name     string   `json:"name"`
+		ReadOnly bool     `json:"readOnly"`
+		Days     int      `json:"days"`
+		Hosts    []string `json:"hosts"`
+		Modules  []string `json:"modules"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid token request"})
 		return
 	}
-	token, secret, err := h.Tokens.Create(c.Request.Context(), principal.ID, principal.Username, input.Name, input.ReadOnly, input.Days)
+	token, secret, err := h.Tokens.Create(c.Request.Context(), principal.ID, principal.Username, input.Name, input.ReadOnly, input.Days, apitoken.Scope{Hosts: input.Hosts, Modules: input.Modules})
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
