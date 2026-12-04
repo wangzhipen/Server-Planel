@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { WizardAssist } from "@/components/ai-entry/wizard-assist";
 import { fillDeploy } from "@/lib/wizard-fill";
 import "@/i18n/pages/git-deploy-extra";
+import "@/i18n/pages/secret-stores";
 import { PreviewSettings, PreviewsDialog, type PreviewSettingsFields } from "./git-deploy-preview";
 
 /* Deploy from Git: clone → build → switch "current" → deploy → health
@@ -400,6 +401,7 @@ function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
           <DialogTitle>{tx("环境变量", "Variables")} · {app.name}</DialogTitle>
           <DialogDescription>{tx("加密保存在面板里，部署时写入版本目录的 .env（权限 600），构建和部署命令都能读到。每次保存都是一个新版本。", "Stored encrypted in the panel and written to the release's .env (mode 600) on deploy, where the build and deploy commands read them. Every save is a new version.")}</DialogDescription>
         </DialogHeader>
+        <p className="text-xs text-muted-foreground">{t("secretStores.envHint")}</p>
         {env.loading && !env.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
         {env.error && <ErrorNotice error={env.error} onRetry={env.reload} compact />}
         <div className="space-y-1.5">

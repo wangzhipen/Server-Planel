@@ -1,5 +1,12 @@
 [
   {
+    "release": 496,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "部署密钥可以放在外部密钥库：在部署页添加 HashiCorp Vault（KV v2，令牌或 AppRole 登录）或 Infisical（机器身份）后，Git 部署的变量值写成 secret://库名/路径#键，部署和 PR 预览开始时才去读取，面板只保存引用；读到的密钥在运行日志里会被隐藏，读取失败时这次部署直接失败并说明是哪个变量。密钥库的凭据加密保存、页面上不再显示，可一键测试连接，增删改都记入审计日志", "en": "Deploy secrets can live in an outside secret store: add HashiCorp Vault (KV v2, token or AppRole sign-in) or Infisical (machine identity) on the deployments page, then write a Git deploy variable as secret://store/path#key. It is read when a deploy or PR preview starts and the panel keeps only the reference; the secrets read are hidden in run logs, and a failed read fails the deploy and names the variable. Store credentials are stored encrypted and never shown again, connections can be tested in one click, and changes are in the audit log"}
+    ]
+  },
+  {
     "release": 495,
     "date": "2026-12-04",
     "items": [

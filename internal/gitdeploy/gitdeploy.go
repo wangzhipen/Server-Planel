@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/secretstore"
 )
 
 var (
@@ -149,6 +150,10 @@ type Service struct {
 	ResolveOwner func(ctx context.Context, userID string) (hosts.User, error)
 	// PreviewFinished is told about every finished preview deploy or removal.
 	PreviewFinished func(ctx context.Context, app App, preview Preview)
+	// ResolveSecrets swaps secret://store/path#key values for the secrets in
+	// an outside secret manager just before a run (plan P-23). It returns
+	// the secrets it read so they stay out of the run log.
+	ResolveSecrets func(ctx context.Context, vars []EnvVar) ([]EnvVar, []string, error)
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -423,7 +428,8 @@ func Mask(vars []EnvVar) []MaskedVar {
 	out := []MaskedVar{}
 	for _, item := range vars {
 		entry := MaskedVar{Key: item.Key, Value: item.Value}
-		if secretKey.MatchString(item.Key) && item.Value != "" {
+		// A reference names where the secret lives, not the secret itself.
+		if secretKey.MatchString(item.Key) && item.Value != "" && !secretstore.IsReference(item.Value) {
 			entry.Secret, entry.Value = true, masked
 		}
 		out = append(out, entry)
@@ -480,6 +486,11 @@ func (s *Service) SaveEnv(ctx context.Context, id, user, note string, input []En
 			}
 			if strings.ContainsAny(value, "\r\n\x00") || len(value) > 8000 {
 				return 0, invalid("变量 %s 的值不能换行", item.Key)
+			}
+			if secretstore.IsReference(value) {
+				if _, err := secretstore.ParseReference(value); err != nil {
+					return 0, invalid("变量 %s：密钥引用格式应为 secret://库名/路径#键", item.Key)
+				}
 			}
 			vars = append(vars, EnvVar{Key: item.Key, Value: value})
 		}
@@ -647,9 +658,15 @@ func (s *Service) Recent(ctx context.Context, hostID string, since int64) ([]Run
 
 // redact keeps variable values out of the run log: a host shell that echoes
 // the script would show the encoded file, and builds may print values.
-func redact(output, envB64 string, vars []EnvVar) string {
+func redact(output, envB64 string, vars []EnvVar, secrets ...string) string {
 	if envB64 != "" {
 		output = strings.ReplaceAll(output, envB64, "<redacted>")
+	}
+	// Secrets from an outside manager are hidden whatever their name.
+	for _, secret := range secrets {
+		if len(secret) >= 4 {
+			output = strings.ReplaceAll(output, secret, masked)
+		}
 	}
 	for _, item := range vars {
 		if secretKey.MatchString(item.Key) && len(item.Value) >= 6 {
@@ -657,6 +674,29 @@ func redact(output, envB64 string, vars []EnvVar) string {
 		}
 	}
 	return output
+}
+
+// resolveSecrets reads the secret references in vars from their secret
+// managers. Without references it changes nothing.
+func (s *Service) resolveSecrets(ctx context.Context, vars []EnvVar) ([]EnvVar, []string, error) {
+	found := false
+	for _, item := range vars {
+		if secretstore.IsReference(item.Value) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return vars, nil, nil
+	}
+	if s.ResolveSecrets == nil {
+		return nil, nil, errors.New("读取外部密钥失败：面板没有配置密钥库")
+	}
+	resolved, secrets, err := s.ResolveSecrets(ctx, vars)
+	if err != nil {
+		return nil, nil, fmt.Errorf("读取外部密钥失败：%s", err.Error())
+	}
+	return resolved, secrets, nil
 }
 
 func clip(value string, limit int) string {
@@ -836,11 +876,17 @@ func (s *Service) Start(ctx context.Context, appID, trigger string, actor hosts.
 				}
 			}
 		}
-		envB64 := base64.StdEncoding.EncodeToString([]byte(envFile(vars)))
-		output, _, runErr := s.Run(runCtx, owner, app.HostID, deployScript(app, envB64, release), 10*time.Minute)
-		readResult(&run, redact(output, envB64, vars))
-		if runErr != nil && run.Status != "success" {
-			run.Status, run.Error = "failed", clip(runErr.Error(), 300)
+		resolved, secrets, resolveErr := s.resolveSecrets(runCtx, vars)
+		if resolveErr != nil {
+			run.Status, run.Error = "failed", clip(resolveErr.Error(), 300)
+			run.Log = run.Error
+		} else {
+			envB64 := base64.StdEncoding.EncodeToString([]byte(envFile(resolved)))
+			output, _, runErr := s.Run(runCtx, owner, app.HostID, deployScript(app, envB64, release), 10*time.Minute)
+			readResult(&run, redact(output, envB64, resolved, secrets...))
+			if runErr != nil && run.Status != "success" {
+				run.Status, run.Error = "failed", clip(runErr.Error(), 300)
+			}
 		}
 		if release != "" && run.Status == "success" {
 			run.Release = release
