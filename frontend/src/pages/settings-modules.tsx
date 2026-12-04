@@ -8,14 +8,14 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/panel-modules";
-import { OPTIONAL_MODULES, savePanelModules, usePanelModules, type OptionalModule } from "@/lib/panel-modules";
+import { ADVANCED_FEATURES, OPTIONAL_MODULES, savePanelModules, usePanelModules, type AdvancedFeature, type OptionalModule } from "@/lib/panel-modules";
 
 export function ModuleSettings() {
   const { t } = useI18n();
   const { toast } = useToast();
   const { modules, ready } = usePanelModules();
-  const [saving, setSaving] = useState<OptionalModule | "">("");
-  const toggle = async (module: OptionalModule, on: boolean) => {
+  const [saving, setSaving] = useState<OptionalModule | AdvancedFeature | "">("");
+  const toggle = async (module: OptionalModule | AdvancedFeature, on: boolean) => {
     setSaving(module);
     try {
       await savePanelModules({ ...modules, [module]: on });
@@ -33,7 +33,7 @@ export function ModuleSettings() {
         <CardDescription>{t("panelModules.settingsDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="divide-y">
-        {OPTIONAL_MODULES.map((module) => {
+        {[...OPTIONAL_MODULES, ...ADVANCED_FEATURES].map((module) => {
           const label = t(`panelModules.name.${module}`);
           return (
             <div key={module} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">

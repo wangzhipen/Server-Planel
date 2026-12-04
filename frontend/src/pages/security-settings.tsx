@@ -12,6 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import "@/i18n/pages/security-settings";
 import "@/i18n/pages/users-extra";
 import { SSOSettingsSection } from "@/pages/sso-settings";
+import { FeatureOffCard } from "@/components/feature-off-card";
+import { usePanelModules } from "@/lib/panel-modules";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -29,6 +31,7 @@ function NumberField({ label, hint, value, min, max, onChange }: { label: string
 export function SecuritySection() {
   const { t, tx } = useI18n();
   const { toast } = useToast();
+  const panelModules = usePanelModules();
   const [policy, setPolicy] = useState<SecurityPolicy | null>(null);
   const [networks, setNetworks] = useState("");
   const [clientAddress, setClientAddress] = useState("");
@@ -113,7 +116,7 @@ export function SecuritySection() {
         </CardContent>
       </Card>
       <div className="flex justify-end"><Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存安全策略", "Save security policy")}</Button></div>
-      <SSOSettingsSection />
+      {panelModules.ready && (panelModules.modules.sso ? <SSOSettingsSection /> : <FeatureOffCard feature="sso" />)}
     </div>
   );
 }

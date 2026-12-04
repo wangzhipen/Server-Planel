@@ -15,12 +15,18 @@ import { appRelativePath, routeFromPath, type RouteKey } from "@/app/routes";
 
 export const OPTIONAL_MODULES = ["k8s", "vmlab", "mcp", "plugins"] as const satisfies readonly RouteKey[];
 export type OptionalModule = (typeof OPTIONAL_MODULES)[number];
-export type ModuleSwitches = Record<OptionalModule, boolean>;
+/** Advanced features that are sections of a page rather than pages: single
+ * sign-on (Settings → Security) and audit keeping (the audit page's archive
+ * and seals view). Off, their screens are left out; audit records and seals
+ * are still made. */
+export const ADVANCED_FEATURES = ["sso", "auditKeep"] as const;
+export type AdvancedFeature = (typeof ADVANCED_FEATURES)[number];
+export type ModuleSwitches = Record<OptionalModule | AdvancedFeature, boolean>;
 
 /** A fresh panel shows none of them. */
-export const DEFAULT_MODULES: ModuleSwitches = Object.freeze({ k8s: false, vmlab: false, mcp: false, plugins: false });
+export const DEFAULT_MODULES: ModuleSwitches = Object.freeze({ k8s: false, vmlab: false, mcp: false, plugins: false, sso: false, auditKeep: false });
 /** A panel that predates the switch shows everything, as it always did. */
-export const ALL_MODULES: ModuleSwitches = Object.freeze({ k8s: true, vmlab: true, mcp: true, plugins: true });
+export const ALL_MODULES: ModuleSwitches = Object.freeze({ k8s: true, vmlab: true, mcp: true, plugins: true, sso: true, auditKeep: true });
 
 // Names and copy: i18n/pages/panel-modules.ts (panelModules.name.<module>).
 export const MODULE_SETTINGS_PATH = "/settings/advanced";
@@ -49,7 +55,7 @@ export function filterNavGroups<T extends { keys: readonly RouteKey[] }>(groups:
 
 /** The switches as the server sent them; anything missing is off. */
 export function normalizeModules(value: Partial<V8PanelModules> | undefined | null): ModuleSwitches {
-  return { k8s: value?.k8s === true, vmlab: value?.vmlab === true, mcp: value?.mcp === true, plugins: value?.plugins === true };
+  return { k8s: value?.k8s === true, vmlab: value?.vmlab === true, mcp: value?.mcp === true, plugins: value?.plugins === true, sso: value?.sso === true, auditKeep: value?.auditKeep === true };
 }
 
 // One copy for the whole app, kept in sync by subscription.

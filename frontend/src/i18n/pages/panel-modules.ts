@@ -3,13 +3,18 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
-  name: { k8s: "Kubernetes", vmlab: "虚拟机实验室", mcp: "AI 与扩展（MCP）", plugins: "插件中心" },
+  name: { k8s: "Kubernetes", vmlab: "虚拟机实验室", mcp: "AI 与扩展（MCP）", plugins: "插件中心", sso: "单点登录（OIDC / LDAP）", auditKeep: "审计保全" },
   about: {
     k8s: "集群、负载、存储与监控。",
     vmlab: "在这台电脑或服务器上开虚拟机，自动接入面板。",
     mcp: "AI 能力、MCP 连接器和外部 AI 的访问。",
     plugins: "插件的安装、运行和签名信任。",
+    sso: "用公司的身份系统登录面板，在「设置 → 安全」里配置。",
+    auditKeep: "审计日志的异地归档、每日封存和证据包。关闭只是不显示这一页，审计记录和封存照常进行。",
   },
+  sectionOffTitle: "「{name}」已收进高级功能",
+  sectionOffAdmin: "个人使用一般用不到。需要时一键打开，以后可在「设置 → 高级 → 模块」里关掉。",
+  sectionOffMember: "需要时请管理员在「设置 → 高级 → 模块」中打开。",
   offTitle: "「{name}」模块已关闭",
   offAdmin: "关闭的模块不在导航、搜索和快捷操作里显示，数据和接口都还在。可以在这里打开，或到「设置 → 高级 → 模块」管理。",
   offMember: "关闭的模块不在导航里显示。需要时请管理员在「设置 → 高级 → 模块」中打开。",
@@ -22,13 +27,18 @@ const zh = {
 };
 
 const en: typeof zh = {
-  name: { k8s: "Kubernetes", vmlab: "VM lab", mcp: "AI & extensions (MCP)", plugins: "Plugins" },
+  name: { k8s: "Kubernetes", vmlab: "VM lab", mcp: "AI & extensions (MCP)", plugins: "Plugins", sso: "Single sign-on (OIDC / LDAP)", auditKeep: "Audit keeping" },
   about: {
     k8s: "Clusters, workloads, storage and monitoring.",
     vmlab: "Virtual machines on this computer or a server, joined to the panel.",
     mcp: "AI capabilities, MCP connectors and access for outside AI tools.",
     plugins: "Installing and running plugins, and plugin signature trust.",
+    sso: "Sign in to the panel with your company's identity system, set up under Settings → Security.",
+    auditKeep: "Off-panel archive, daily seals and evidence packs for the audit log. Off only hides this view; audit records and seals are still made.",
   },
+  sectionOffTitle: "{name} is under advanced features",
+  sectionOffAdmin: "A personal panel rarely needs it. Turn it on here; you can turn it off again under Settings → Advanced → Modules.",
+  sectionOffMember: "Ask an administrator to turn it on under Settings → Advanced → Modules.",
   offTitle: "The {name} module is turned off",
   offAdmin: "Modules that are off stay out of navigation, search and quick actions; their data and APIs are kept. Turn it on here, or manage modules under Settings → Advanced → Modules.",
   offMember: "Modules that are off are left out of navigation. Ask an administrator to turn it on under Settings → Advanced → Modules.",

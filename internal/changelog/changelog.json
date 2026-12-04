@@ -1,5 +1,13 @@
 [
   {
+    "release": 485,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "个人模式：导航主区只放日常用的网站、Docker、数据库、文件、备份、监控、安全和 AI；单点登录和审计保全也收进「高级功能」，新面板默认不显示，需要时一键打开", "en": "Personal mode: the main navigation keeps the everyday sites, Docker, databases, files, backups, monitoring, security and AI; single sign-on and audit keeping join the advanced features, hidden on a new panel and one click to turn on"},
+      {"area": "panel", "zh": "升级后已经配置了单点登录或审计异地归档的面板会自动保持显示，不会被收起来", "en": "After the upgrade, a panel that already set up single sign-on or off-panel audit archiving keeps showing them"}
+    ]
+  },
+  {
     "release": 484,
     "date": "2026-12-04",
     "items": [

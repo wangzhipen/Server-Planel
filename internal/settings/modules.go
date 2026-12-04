@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 // modulesKey stores which heavy modules the panel's interface shows.
@@ -23,6 +24,47 @@ type Modules struct {
 	VMLab   bool `json:"vmlab"`
 	MCP     bool `json:"mcp"`
 	Plugins bool `json:"plugins"`
+	// SSO and AuditKeep are settings sections rather than pages: single
+	// sign-on (Settings → Security) and audit keeping (the audit page's
+	// archive, seals and evidence view). Audit records and seals are made
+	// either way; the switch only shows or hides their screens.
+	SSO       bool `json:"sso"`
+	AuditKeep bool `json:"auditKeep"`
+}
+
+// laterSwitches are the switches added after the first ones. A panel that
+// saved its switches before they existed gets them from use, once.
+var laterSwitches = []struct {
+	key    string
+	inUse  func(ctx context.Context, s *Service, db *sql.DB) bool
+	turnOn func(*Modules)
+}{
+	{"sso", ssoInUse, func(m *Modules) { m.SSO = true }},
+	{"auditKeep", auditKeepInUse, func(m *Modules) { m.AuditKeep = true }},
+}
+
+// ssoInUse: an OIDC provider or an LDAP directory is turned on.
+func ssoInUse(ctx context.Context, s *Service, _ *sql.DB) bool {
+	var config struct {
+		OIDC struct {
+			Enabled bool `json:"enabled"`
+		} `json:"oidc"`
+		LDAP struct {
+			Enabled bool `json:"enabled"`
+		} `json:"ldap"`
+	}
+	found, err := s.getJSON(ctx, "auth.sso", &config)
+	return err == nil && found && (config.OIDC.Enabled || config.LDAP.Enabled)
+}
+
+// auditKeepInUse: audit segments were archived to an off-panel target (the
+// daily seals are made on every panel, so they are no sign).
+func auditKeepInUse(ctx context.Context, _ *Service, db *sql.DB) bool {
+	if db == nil {
+		return false
+	}
+	var one int
+	return db.QueryRowContext(ctx, "SELECT 1 FROM audit_archive LIMIT 1").Scan(&one) == nil
 }
 
 // Modules returns the saved module switches; never saved means all off
@@ -44,7 +86,7 @@ func (s *Service) SaveModules(ctx context.Context, value Modules) (Modules, erro
 // do not count). MCP has no such sign (its connectors are seeded), so it
 // stays off.
 var moduleUseQueries = []struct {
-	query string
+	query  string
 	turnOn func(*Modules)
 }{
 	{"SELECT 1 FROM k8s_clusters LIMIT 1", func(m *Modules) { m.K8s = true }},
@@ -59,8 +101,33 @@ var moduleUseQueries = []struct {
 func (s *Service) SeedModulesFromUse(ctx context.Context, db *sql.DB) (Modules, bool, error) {
 	value := Modules{}
 	found, err := s.getJSON(ctx, modulesKey, &value)
-	if err != nil || found {
+	if err != nil {
 		return value, false, err
+	}
+	if found {
+		// Saved before the later switches existed: settle those from use.
+		var present map[string]json.RawMessage
+		if _, err := s.getJSON(ctx, modulesKey, &present); err != nil {
+			return value, false, err
+		}
+		missing := false
+		for _, item := range laterSwitches {
+			if _, ok := present[item.key]; !ok {
+				missing = true
+				if item.inUse(ctx, s, db) {
+					item.turnOn(&value)
+				}
+			}
+		}
+		if !missing {
+			return value, false, nil
+		}
+		return value, true, s.setJSON(ctx, modulesKey, value)
+	}
+	for _, item := range laterSwitches {
+		if item.inUse(ctx, s, db) {
+			item.turnOn(&value)
+		}
 	}
 	if db != nil {
 		for _, item := range moduleUseQueries {
