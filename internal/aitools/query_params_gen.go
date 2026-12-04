@@ -865,6 +865,7 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"siteSsl.settingsSave":                   {},
 	"siteSsl.upload":                         {},
 	"siteSsl.upstreamCheck":                  {},
+	"siteSsl.wafReport":                      {},
 	"siteStage.action":                       {},
 	"siteStage.status":                       {},
 	"software.catalog":                       {{Name: "architecture"}, {Name: "availability"}, {Name: "category"}, {Name: "page"}, {Name: "pageSize"}, {Name: "platform"}, {Name: "q"}, {Name: "tag"}},

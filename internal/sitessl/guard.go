@@ -21,18 +21,6 @@ import (
 // WafRules are the filters a site can switch on, in the order they apply.
 var WafRules = []string{"sqli", "xss", "traversal", "scanners", "methods"}
 
-var wafBlocks = map[string]string{
-	// Query strings with the usual injection shapes.
-	"sqli": `if ($query_string ~* "(union(\s|%20|\+|/\*.*\*/)+(all(\s|%20|\+)+)?select|select.+from.+information_schema|(sleep|benchmark|pg_sleep)(\s|%20)*\(|load_file\(|into(\s|%20|\+)+(out|dump)file|'(\s|%20)*or(\s|%20)*'?1'?(\s|%20)*=(\s|%20)*'?1)") { return 403; }`,
-	"xss":  `if ($query_string ~* "((<|%3c)(\s|%20)*(script|iframe|object|embed|svg)|javascript(:|%3a)|on(error|load|mouseover)(\s|%20)*(=|%3d))") { return 403; }`,
-	// Climbing out of the root, and files that should never be served.
-	"traversal": `if ($request_uri ~* "(\.\./|\.\.%2f|%2e%2e/|/etc/passwd|/proc/self/)") { return 403; }
-location ~* /\.(git|svn|hg|env|htpasswd|DS_Store)(/|$) { deny all; }
-location ~* \.(bak|old|orig|swp|sql|sql\.gz|tar\.gz)$ { deny all; }`,
-	"scanners": `if ($http_user_agent ~* "(sqlmap|nikto|nmap|masscan|zgrab|acunetix|nessus|dirbuster|gobuster|wpscan|nuclei|havij|fimap)") { return 403; }`,
-	"methods":  `if ($request_method !~ ^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$) { return 405; }`,
-}
-
 func normalizeWaf(rules []string) ([]string, error) {
 	chosen := map[string]bool{}
 	for _, rule := range rules {
@@ -40,7 +28,7 @@ func normalizeWaf(rules []string) ([]string, error) {
 		if rule == "" {
 			continue
 		}
-		if _, ok := wafBlocks[rule]; !ok {
+		if _, ok := wafTests[rule]; !ok {
 			return nil, invalid("未知的防护规则 %s", rule)
 		}
 		chosen[rule] = true
@@ -52,18 +40,6 @@ func normalizeWaf(rules []string) ([]string, error) {
 		}
 	}
 	return out, nil
-}
-
-func renderWaf(rules []string) string {
-	if len(rules) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(markLine(rules))
-	for _, rule := range rules {
-		b.WriteString("# " + rule + "\n" + wafBlocks[rule] + "\n")
-	}
-	return b.String()
 }
 
 // Upstream spreads a proxy site over several backends.
