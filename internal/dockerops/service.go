@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -23,6 +24,11 @@ type Service struct {
 	// Record audits each change; it may be nil.
 	Record func(user hosts.User, hostID, action, target string, err error)
 	Now    func() time.Time
+	// ScanStore keeps image scan results; it may be nil.
+	ScanStore ScanStore
+
+	scanOnce  sync.Once
+	scanState *scanState
 }
 
 func (s *Service) now() time.Time {

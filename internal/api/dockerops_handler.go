@@ -28,6 +28,8 @@ func RegisterDockerOpsRoutes(group *gin.RouterGroup, handler *DockerOpsHandler) 
 	group.PUT(generated.GinPath("docker.limits.update"), handler.UpdateLimits)
 	group.GET(generated.GinPath("docker.cleanup"), handler.Cleanup)
 	group.POST(generated.GinPath("docker.cleanup.run"), handler.Prune)
+	group.GET(generated.GinPath("docker.image.scans"), handler.ImageScans)
+	group.POST(generated.GinPath("docker.image.scan"), handler.StartImageScan)
 	group.GET(generated.GinPath("docker.events"), handler.Events)
 	group.GET(generated.GinPath("docker.files"), handler.Files)
 	group.GET(generated.GinPath("docker.files.read"), handler.ReadFile)
@@ -256,4 +258,41 @@ func (h *DockerOpsHandler) CopyOut(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostPath": target})
+}
+
+func (h *DockerOpsHandler) ImageScans(c *gin.Context) {
+	user, ok := h.user(c)
+	if !ok {
+		return
+	}
+	scans, err := h.Docker.ImageScans(c.Request.Context(), user, c.Param("hostId"))
+	if err != nil {
+		dockerOpsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "scans": scans, "trivyImage": dockerops.TrivyImage})
+}
+
+func (h *DockerOpsHandler) StartImageScan(c *gin.Context) {
+	user, ok := h.user(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Image string `json:"image"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || input.Image == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "pick an image to scan"})
+		return
+	}
+	scan, err := h.Docker.StartImageScan(c.Request.Context(), user, c.Param("hostId"), input.Image)
+	if errors.Is(err, dockerops.ErrScanRunning) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这个镜像正在扫描", "scan": scan})
+		return
+	}
+	if err != nil {
+		dockerOpsError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "scan": scan})
 }

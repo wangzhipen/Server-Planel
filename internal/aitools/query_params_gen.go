@@ -421,6 +421,8 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"docker.files":                           {{Name: "path"}},
 	"docker.files.copy":                      {},
 	"docker.files.read":                      {{Name: "path"}},
+	"docker.image.scan":                      {},
+	"docker.image.scans":                     {},
 	"docker.limits":                          {},
 	"docker.limits.update":                   {},
 	"docker.logs":                            {{Name: "containerId"}, {Name: "tail"}},

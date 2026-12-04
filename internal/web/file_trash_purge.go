@@ -38,11 +38,19 @@ func runTrashPurge(files *fileops.Service, resolver *hosts.AccessResolver) {
 
 // newDockerOps runs the docker CLI on Linux hosts; each change is audited.
 func newDockerOps(services Services) *dockerops.Service {
-	return &dockerops.Service{Exec: services.HostExec.RunRoot, Hosts: services.Hosts, Record: func(user hosts.User, hostID, action, target string, err error) {
+	return &dockerops.Service{Exec: services.HostExec.RunRoot, Hosts: services.Hosts, ScanStore: dockerScanStore(services), Record: func(user hosts.User, hostID, action, target string, err error) {
 		outcome, message := "success", ""
 		if err != nil {
 			outcome, message = "failed", err.Error()
 		}
 		audit.RecordBestEffort(context.Background(), services.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: action, HostID: hostID, Target: target, Outcome: outcome, Message: message})
 	}}
+}
+
+// dockerScanStore keeps image scan results in the panel settings.
+func dockerScanStore(services Services) dockerops.ScanStore {
+	if services.Settings == nil || services.Settings.Store == nil {
+		return nil
+	}
+	return services.Settings.Store
 }

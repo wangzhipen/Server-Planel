@@ -4,6 +4,7 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["这个镜像正在扫描", "This image is already being scanned"],
   ["网站未启用，或不是由面板创建的网站", "The site is not enabled, or was not created by the panel"],
   ["这台主机没有安装 Nginx", "Nginx is not installed on this host"],
   ["Nginx 打不开这个端口，没有改动。开启 SELinux 的主机请用 8008、8009 或 9000", "Nginx cannot open this port; nothing was changed. On hosts with SELinux use 8008, 8009 or 9000"],

@@ -1,6 +1,6 @@
 // Images, image maintenance, volumes, networks, events and Compose.
 import { useState } from "react";
-import { Download, Hammer, Loader2, RefreshCw, Upload } from "lucide-react";
+import { Download, Hammer, Loader2, RefreshCw, ShieldAlert, Upload } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { useSession } from "@/pages/k8s/k8s-data";
 import { DockerJobDialog, type DockerJobKind } from "@/pages/docker/docker-jobs";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { localize } from "@/i18n";
 import { ImageWatchLine, imageNames } from "@/pages/docker/image-watch";
+import { ImageScanBadge, ImageScanDialog, scanName, useImageScans, type ImageScan } from "@/pages/docker/image-scan";
 import { type DockerImageRow, NetworkCard, Output, sizeBytes } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
 import { Input } from "@/components/ui/input";
@@ -24,8 +25,13 @@ export function DockerResources({ fm }: { fm: DockerController }) {
   const [job, setJob] = useState<DockerJobKind | null>(null);
   const jobs = Boolean(isAdmin && dockerTools && activeHostId && effectiveHostReady && host?.running);
   const chosen = snapshot.data?.images.find((image) => image.imageId === selectedImage);
+  const scanReady = Boolean(dockerTools && activeHostId && effectiveHostReady && host?.running);
+  const imageScans = useImageScans(activeHostId || "", scanReady);
+  const [openScan, setOpenScan] = useState<ImageScan | null>(null);
+  const chosenScan = chosen ? imageScans.byImage(scanName(chosen)) : undefined;
   return (
     <>
+      {openScan ? <ImageScanDialog scan={imageScans.byImage(openScan.image) || openScan} trivyImage={imageScans.trivyImage} onClose={() => setOpenScan(null)} onRescan={canMutateAny ? () => { void imageScans.start(openScan.image); setOpenScan(null); } : undefined} /> : null}
       {job && activeHostId ? <DockerJobDialog hostId={activeHostId} job={job} onClose={() => setJob(null)} onDone={() => snapshot.reload()} /> : null}
       <Card>
         <CardHeader>
@@ -54,6 +60,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
               { key: "repository", header: t("docker.repository"), required: true, value: (image: DockerImageRow) => image.repository, cell: (image: DockerImageRow) => <span className="font-medium">{image.repository}{imageNames(image).some((name) => updateFor(name)?.update) ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}</span> },
               { key: "tag", header: t("docker.tag"), width: 140, value: (image: DockerImageRow) => image.tag, cell: (image: DockerImageRow) => image.tag },
               { key: "id", header: t("docker.id"), width: 150, value: (image: DockerImageRow) => image.imageId, cell: (image: DockerImageRow) => <span className="font-mono text-xs text-muted-foreground">{image.imageId}</span> },
+              ...(scanReady ? [{ key: "vulns", header: tm("dockerImageScan.column"), width: 150, value: (image: DockerImageRow) => { const scan = imageScans.byImage(scanName(image)); return scan?.status === "done" ? scan.critical * 1000 + scan.high : -1; }, csv: (image: DockerImageRow) => { const scan = imageScans.byImage(scanName(image)); return scan?.status === "done" ? `${scan.critical}/${scan.high}/${scan.medium}/${scan.low}` : ""; }, cell: (image: DockerImageRow) => <ImageScanBadge scan={imageScans.byImage(scanName(image))} onOpen={setOpenScan} /> }] : []),
               { key: "size", header: t("docker.size"), width: 110, value: (image: DockerImageRow) => sizeBytes(image.size), csv: (image: DockerImageRow) => image.size, cell: (image: DockerImageRow) => <span className="text-muted-foreground">{image.size || "—"}</span> },
             ]}
             rows={snapshot.data?.images}
@@ -98,6 +105,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
           >
             {t("docker.deleteImage")}
           </Button>
+          {scanReady && canMutateAny ? <Button variant="outline" disabled={!chosen || chosenScan?.status === "running"} onClick={() => chosen && void imageScans.start(scanName(chosen))}>{chosenScan?.status === "running" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4" />}{chosenScan?.status === "running" ? tm("dockerImageScan.scanning") : chosenScan ? tm("dockerImageScan.rescan") : tm("dockerImageScan.scan")}</Button> : null}
           {jobs ? <Button variant="outline" disabled={!chosen} onClick={() => chosen && setJob({ kind: "save", image: chosen.tag && chosen.tag !== "<none>" ? `${chosen.repository}:${chosen.tag}` : chosen.imageId })}><Download className="h-4 w-4" />{tm("dockerJobs.save")}</Button> : null}
         </CardContent>
       </Card>
