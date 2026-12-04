@@ -67,6 +67,7 @@ var capabilities = map[string]Capability{
 	"files":         {ID: "files", Remembered: true, Zh: "读取你授权给客户端的本机文件夹", En: "read the folders on this computer you gave the client"},
 	"launch":        {ID: "launch", Remembered: true, Zh: "在这台电脑上启动程序（远程桌面、本机编辑器）", En: "start programs on this computer (Remote Desktop, a local editor)"},
 	"lab":           {ID: "lab", Remembered: true, Zh: "管理本机虚拟机实验室（创建、删除虚拟机，在虚拟机里运行命令）", En: "manage this computer's VM lab (create and delete machines, run commands in them)"},
+	"emergencySsh":  {ID: "emergencySsh", Zh: "在这台电脑上保存或删除应急 SSH 主机和密钥（密钥只存在本机，只有当前 Windows 账户能解开）", En: "save or remove emergency SSH hosts and keys on this computer (keys stay on this computer and only this Windows account can open them)"},
 	"forward":       {ID: "forward", Zh: "在这台电脑上打开一个端口转发", En: "open a port forward on this computer"},
 	"address":       {ID: "address", Zh: "改变客户端连接这个面板所用的地址", En: "change the address the client reaches this panel at"},
 	"proxy":         {ID: "proxy", Zh: "改变客户端连接面板所用的代理", En: "change the proxy the client reaches panels through"},
