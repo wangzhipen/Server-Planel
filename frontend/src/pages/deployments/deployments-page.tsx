@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { GitDeploySection } from "@/pages/git-deploy";
+import { SecretStoresSection } from "@/pages/secret-stores";
 import { Select } from "@/components/ui/select";
 import { normalizePlan, normalizeTaskList, normalizeTaskResult, statusValue } from "@/pages/deployments/normalize";
 import { CatalogCard, LogCard, PlanCard, TaskCard } from "@/pages/deployments/cards";
@@ -379,6 +380,7 @@ export function DeploymentsPage() {
         />
       </section>
       <GitDeploySection hosts={hosts.data?.hosts ?? []} />
+      <SecretStoresSection />
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>

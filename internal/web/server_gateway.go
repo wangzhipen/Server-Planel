@@ -529,6 +529,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		prompts.Store = s.services.Settings.Store
 	}
 	v8api.RegisterAIPromptRoutes(gateway.API(), v8api.NewAIPromptsHandler(prompts, s.services.Audit))
+	v8api.RegisterSecretStoreRoutes(gateway.API(), &v8api.SecretStoreHandler{Stores: s.services.SecretStores, Audit: s.services.Audit})
 	v8api.RegisterGitDeployRoutes(gateway.API(), v8api.NewGitDeployHandler(s.services.GitDeploy, s.services.Audit, func(user hosts.User, hostID string) error {
 		if s.services.Hosts == nil {
 			return errors.New("hosts are unavailable")

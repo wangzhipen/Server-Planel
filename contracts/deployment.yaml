@@ -135,6 +135,33 @@ routes:
     path: /api/v8/git-deploy/apps/{appId}/previews/{pr}
     response: V8GitDeployPreviewResult
     permission: admin
+  - name: secretstores.list
+    method: GET
+    path: /api/v8/secret-stores
+    response: V8SecretStores
+    permission: admin
+  - name: secretstores.create
+    method: POST
+    path: /api/v8/secret-stores
+    request: V8SecretStoreInput
+    response: V8SecretStoreResult
+    permission: admin
+  - name: secretstores.update
+    method: PUT
+    path: /api/v8/secret-stores/{storeId}
+    request: V8SecretStoreInput
+    response: V8SecretStoreResult
+    permission: admin
+  - name: secretstores.delete
+    method: DELETE
+    path: /api/v8/secret-stores/{storeId}
+    response: V8SecretStoreResult
+    permission: admin
+  - name: secretstores.test
+    method: POST
+    path: /api/v8/secret-stores/{storeId}/test
+    response: V8SecretStoreResult
+    permission: admin
 schema:
   V8DeploymentRequirement:
     fields:
@@ -350,6 +377,26 @@ schema:
     fields:
       success: boolean
       runs: object[]
+  V8SecretStores:
+    fields:
+      success: boolean
+      stores: object[]
+  V8SecretStoreInput:
+    fields:
+      name: string
+      kind: string
+      address: string
+      mount: string?
+      namespace: string?
+      projectId: string?
+      environment: string?
+      authMethod: string?
+      auth: object?
+  V8SecretStoreResult:
+    fields:
+      success: boolean
+      store: object
+      message: string?
   V8GitDeployPreviews:
     fields:
       success: boolean

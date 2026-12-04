@@ -62,6 +62,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
+	"github.com/dapenginfo/server-panel-v4/internal/secretstore"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostcompare"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
@@ -170,6 +171,8 @@ type Services struct {
 	SiteSSL         *sitessl.Service
 	CronLogs        *cronlog.Service
 	GitDeploy       *gitdeploy.Service
+	// SecretStores reads deploy secrets from Vault or Infisical (plan P-23).
+	SecretStores    *secretstore.Service
 	DockerStats     *dockerstats.Service
 	TopHistory      *monitoring.TopHistory
 	Rollup          *monitoring.Rollup
@@ -481,6 +484,27 @@ func NewServer(services Services) *Server {
 	}
 	if services.GitDeploy != nil && services.Credentials != nil && services.GitDeploy.Sealer.Seal == nil {
 		services.GitDeploy.Sealer = gitdeploy.Sealer{Seal: services.Credentials.EncryptSecret, Open: services.Credentials.DecryptSecret}
+	}
+	if services.SecretStores == nil && services.Settings != nil && services.Settings.Store != nil && services.Credentials != nil {
+		services.SecretStores = &secretstore.Service{Store: services.Settings.Store, Secrets: secretstore.Secrets{Seal: services.Credentials.EncryptSecret, Open: services.Credentials.DecryptSecret}}
+	}
+	if services.GitDeploy != nil && services.SecretStores != nil && services.GitDeploy.ResolveSecrets == nil {
+		stores := services.SecretStores
+		services.GitDeploy.ResolveSecrets = func(ctx context.Context, vars []gitdeploy.EnvVar) ([]gitdeploy.EnvVar, []string, error) {
+			plain := make([]secretstore.Var, len(vars))
+			for index, item := range vars {
+				plain[index] = secretstore.Var{Key: item.Key, Value: item.Value}
+			}
+			resolved, secrets, err := stores.Resolve(ctx, plain)
+			if err != nil {
+				return nil, nil, err
+			}
+			out := make([]gitdeploy.EnvVar, len(resolved))
+			for index, item := range resolved {
+				out[index] = gitdeploy.EnvVar{Key: item.Key, Value: item.Value}
+			}
+			return out, secrets, nil
+		}
 	}
 	if services.GitDeploy != nil && services.GitDeploy.PreviewFinished == nil {
 		auditService := services.Audit

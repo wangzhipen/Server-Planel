@@ -125,6 +125,10 @@ export const namedActions: Record<string, Pair> = {
   "gitdeploy.env": ["修改部署环境变量", "Update deployment variables"],
   "gitdeploy.rollback": ["回滚 Git 部署", "Roll back Git deployment"],
   "gitdeploy.preview": ["PR 预览环境", "Pull request preview"],
+  "secretstore.create": ["添加密钥库", "Add secret store"],
+  "secretstore.update": ["修改密钥库", "Update secret store"],
+  "secretstore.delete": ["删除密钥库", "Delete secret store"],
+  "secretstore.test": ["测试密钥库连接", "Test secret store"],
   // Host operations
   "host_operation.market.cancel": ["取消软件安装", "Cancel software install"],
   "host_operation.website.access": ["修改网站访问设置", "Change website access"],

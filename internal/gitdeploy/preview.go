@@ -220,7 +220,17 @@ func (s *Service) StartPreview(ctx context.Context, appID string, pr int, branch
 		defer s.release(key)
 		runCtx, cancel := context.WithTimeout(background, 10*time.Minute)
 		defer cancel()
-		env := envFile(append(append([]EnvVar{}, vars...),
+		resolved, secrets, resolveErr := s.resolveSecrets(runCtx, vars)
+		if resolveErr != nil {
+			preview.Status, preview.Error, preview.Log = "failed", clip(resolveErr.Error(), 300), clip(resolveErr.Error(), 300)
+			preview.Finished = time.Now().Unix()
+			s.changePreview(background, app.ID, pr, &preview)
+			if s.PreviewFinished != nil {
+				s.PreviewFinished(background, app, preview)
+			}
+			return
+		}
+		env := envFile(append(append([]EnvVar{}, resolved...),
 			EnvVar{Key: "PORT", Value: strconv.Itoa(port)},
 			EnvVar{Key: "PREVIEW", Value: "1"},
 			EnvVar{Key: "PREVIEW_PR", Value: strconv.Itoa(pr)},
@@ -228,7 +238,7 @@ func (s *Service) StartPreview(ctx context.Context, appID string, pr int, branch
 		))
 		envB64 := base64.StdEncoding.EncodeToString([]byte(env))
 		output, _, runErr := s.Run(runCtx, s.owner(runCtx, app, actor), app.HostID, previewScript(app, pr, branch, envB64), 10*time.Minute)
-		readPreview(&preview, redact(output, envB64, vars))
+		readPreview(&preview, redact(output, envB64, resolved, secrets...))
 		if runErr != nil && preview.Status != "ready" {
 			preview.Status, preview.Error = "failed", clip(runErr.Error(), 300)
 		}
