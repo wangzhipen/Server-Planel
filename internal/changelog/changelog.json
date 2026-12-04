@@ -1,5 +1,12 @@
 [
   {
+    "release": 482,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "每个 PR 的安装测试新增端到端场景：通过面板建计划任务、开端口映射、向 Webhook 发告警、只读用户尝试写操作，每个都创建、验证、删除并复查无残留", "en": "Every pull request's install test runs new end-to-end scenarios through the panel: a cron job, a port mapping, alert delivery to a webhook and a read-only user trying writes, each created, checked, removed and checked for leftovers"}
+    ]
+  },
+  {
     "release": 481,
     "date": "2026-12-04",
     "items": [
