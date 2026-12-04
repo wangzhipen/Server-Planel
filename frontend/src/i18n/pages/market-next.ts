@@ -21,6 +21,8 @@ const zh = {
   runtime: "在「服务」页把项目托管成系统服务",
   docker: "在「Docker」页管理容器",
   matrix: "兼容矩阵",
+  unreachable: "{count} 个下载源无法访问：{hosts}",
+  showAll: "全部显示",
 };
 
 const en: typeof zh = {
@@ -43,6 +45,8 @@ const en: typeof zh = {
   runtime: "Run your project as a service on the Services page",
   docker: "Manage the containers on the Docker page",
   matrix: "Compatibility matrix",
+  unreachable: "{count} unreachable sources: {hosts}",
+  showAll: "Show all",
 };
 
 definePageMessages("marketNext", zh, en);

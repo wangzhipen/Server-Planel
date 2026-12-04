@@ -1,4 +1,5 @@
 import { useContext, useState } from "react";
+import { useNarrowScreen } from "@/lib/use-narrow-screen";
 import { MoreHorizontal } from "lucide-react";
 import "@/i18n/pages/module-tabs";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,10 @@ export function PageActions({ primary, children, className }: {
   // toArray already drops null, undefined and booleans.
   const secondary = Children.toArray(children).filter((child) => isValidElement(child) || typeof child === "string");
   if (!secondary.length && !primary) return null;
-  const shown = inBar && secondary.length > 3 ? secondary.slice(0, 2) : secondary;
+  // A phone has no title bar to hold them: past two secondary actions the
+  // rest fold into "More", so the row stays one line instead of 3 + 2.
+  const narrow = useNarrowScreen();
+  const shown = inBar && secondary.length > 3 ? secondary.slice(0, 2) : !inBar && narrow && secondary.length > 2 ? secondary.slice(0, 1) : secondary;
   const rest = secondary.slice(shown.length);
   return (
     <PageBarActions className={cn("flex flex-wrap items-center gap-2", className)}>

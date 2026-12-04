@@ -115,7 +115,7 @@ function NetworkOutputPage({
                     {tx("网卡、地址、路由与 DNS", "Interfaces, addresses, routes and DNS")}
                   </CardDescription>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 max-md:order-last max-md:-mx-1 max-md:w-full max-md:flex-nowrap max-md:overflow-x-auto max-md:px-1 max-md:pb-1 max-md:[&>button]:shrink-0">
                   {actions.map((action) => (
                     <Button
                       key={action}
@@ -131,7 +131,8 @@ function NetworkOutputPage({
                     {networkActionLabel(action, tx) || (action === "connections" ? t("core.connections") : t("core.list"))}
                     </Button>
                   ))}
-                  <PageActions><Button
+                </div>
+                <PageActions><Button
                     variant="outline"
                     onClick={() => void state.run(actions[0])}
                     disabled={!state.ready || state.busy}
@@ -139,7 +140,6 @@ function NetworkOutputPage({
                     <RefreshCw className="h-4 w-4" />
                     {t("core.refreshData")}
                   </Button></PageActions>
-                </div>
               </div>
             </CardHeader>
             <CardContent>

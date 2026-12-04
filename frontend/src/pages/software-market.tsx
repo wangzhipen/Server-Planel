@@ -130,7 +130,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchHint} aria-label={tx("搜索", "Search")} className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
             </div>
-            <label className="flex items-center gap-2 text-sm"><Checkbox checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
+            <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm"><Checkbox checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
             {scope !== "docker" && <ManualChapterButton doc="software-compat" label={t("marketNext.matrix")} />}
           </div>
           {categories.length > 1 && <TabBar aria-label={tx("分类", "Categories")} className="sm:flex-wrap">
@@ -179,6 +179,20 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
   );
 }
 
+// A host behind a firewall can fail to reach dozens of mirrors; the count
+// and the first few say enough, the rest open on demand.
+function UnreachableSources({ hosts }: { hosts: string[] }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const shown = open ? hosts : hosts.slice(0, 3);
+  return (
+    <p className="text-xs text-warning">
+      {t("marketNext.unreachable", { count: String(hosts.length), hosts: shown.join(", ") })}
+      {hosts.length > shown.length && <>{"… "}<PlainButton type="button" className="font-medium underline-offset-2 hover:underline" onClick={() => setOpen(true)}>{t("marketNext.showAll")}</PlainButton></>}
+    </p>
+  );
+}
+
 function HostFactsCard({ check, loading, error, onRefresh, statusCounts, scope }: { check?: Check; loading: boolean; error?: unknown; onRefresh: () => void; statusCounts: { ok: number; warn: number; deps: number; blocked: number }; scope: MarketScope }) {
   const { t, tx } = useI18n();
   const f = check?.facts;
@@ -218,7 +232,7 @@ function HostFactsCard({ check, loading, error, onRefresh, statusCounts, scope }
           {items.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="truncate font-medium" title={value}>{value}</dd></div>)}
         </dl>}
         {check?.mode === "agent" && f && (f.probe || 0) < 2 && <p className="rounded-md border border-warning/40 bg-warning/5 p-2 text-xs">{tx("这台主机的 Agent 版本较旧，Docker 应用、一键部署环境和 Kubernetes 需要先升级 Agent（主机详情 → Agent → 升级）。", "This host's Agent is old: Docker apps, stacks and Kubernetes need an Agent upgrade first (host → Agent → Upgrade).")}</p>}
-        {unreachable.length > 0 && <p className="text-xs text-warning">{tx("无法访问的下载源：{hosts}", "Unreachable sources: {hosts}", { hosts: unreachable.join(", ") })}</p>}
+        {unreachable.length > 0 && <UnreachableSources hosts={unreachable} />}
       </CardContent>
     </Card>
   );
