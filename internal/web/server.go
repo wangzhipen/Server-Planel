@@ -314,6 +314,7 @@ type Server struct {
 	agentCapabilities *agentv8service.Service
 	notificationSlots chan struct{}
 	qrLogins          qrLoginStore
+	ssoClients        ssoClientStore
 }
 
 func NewServer(services Services) *Server {
@@ -1353,6 +1354,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc(ssoStartPath, s.signInGate(s.ssoStart))
 	s.mux.HandleFunc(ssoCallbackPath, s.signInGate(s.ssoCallback))
 	s.mux.HandleFunc(ssoConfirmPath, s.signInGate(s.ssoConfirm))
+	s.mux.HandleFunc(ssoClientStartPath, s.signInGate(s.ssoClientStart))
+	s.mux.HandleFunc(ssoClientStatusPath, s.signInGate(s.ssoClientStatus))
+	s.mux.HandleFunc(ssoClientApprovePath, s.ssoClientApprove)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)

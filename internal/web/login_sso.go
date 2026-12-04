@@ -80,6 +80,14 @@ func (s *Server) ssoStart(writer http.ResponseWriter, request *http.Request) {
 	if options.Reauth {
 		options.ReturnTo = ssoReturnPath(query.Get("return"))
 	}
+	if client := query.Get("client"); client != "" && !options.Reauth {
+		// A desktop client waits for this sign-in (login_sso_client.go).
+		if !s.pendingClient(client) {
+			s.renderLoginPage(writer, request, http.StatusBadRequest, "", "客户端登录请求已过期，请在客户端上重新点「单点登录」。")
+			return
+		}
+		options.Client = client
+	}
 	start, err := s.services.SSO.BeginOIDC(request.Context(), s.ssoCallbackURL(request), options)
 	if err != nil {
 		s.renderLoginPage(writer, request, http.StatusBadGateway, "", "单点登录暂时不可用，请稍后再试或使用面板账号登录。")
@@ -152,6 +160,18 @@ func (s *Server) ssoCallback(writer http.ResponseWriter, request *http.Request) 
 			observe("", false, "sso")
 		}
 		s.renderLoginPage(writer, request, status, "", message)
+	}
+	if result.Client != "" {
+		// The sign-in belongs to a waiting desktop client: no session here,
+		// only the number check that hands it over.
+		if err != nil {
+			_, message, _ := ssoFailureMessage(err)
+			s.ssoClientFailed(result.Client, message)
+			fail(err)
+			return
+		}
+		s.ssoClientIdentified(writer, request, result.Client, result.Identity, result.Policy)
+		return
 	}
 	if err != nil {
 		fail(err)

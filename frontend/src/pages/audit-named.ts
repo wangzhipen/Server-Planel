@@ -53,6 +53,7 @@ export const namedActions: Record<string, Pair> = {
   "desktop.diagnostics.download": ["下载客户端诊断", "Download client diagnostics"],
   "desktop.diagnostics.delete": ["删除客户端诊断", "Delete client diagnostics"],
   "auth.qr.approve": ["扫码批准登录", "Approve QR sign-in"],
+  "auth.sso.client": ["确认客户端单点登录", "Confirm desktop client single sign-on"],
   "user.password.change": ["修改用户密码", "Change user password"],
   "user.profile.update": ["修改个人资料", "Update profile"],
   "user.batch.delete": ["批量删除用户", "Delete users"],

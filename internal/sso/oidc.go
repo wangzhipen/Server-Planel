@@ -44,6 +44,7 @@ type flow struct {
 	reauth      bool
 	remember    bool
 	returnTo    string
+	client      string
 	started     time.Time
 }
 
@@ -65,6 +66,8 @@ type Result struct {
 	// Remember and ReturnTo are carried through the flow for the caller.
 	Remember bool
 	ReturnTo string
+	// Client is the desktop client hand-off this sign-in finishes (C-13).
+	Client string
 }
 
 // Options are carried through a sign-in unchanged.
@@ -74,6 +77,9 @@ type Options struct {
 	Reauth   bool
 	Remember bool
 	ReturnTo string
+	// Client names a desktop client waiting for this sign-in: the browser
+	// only proves who the person is and the client receives the session.
+	Client string
 }
 
 func randomToken() (string, error) {
@@ -147,12 +153,12 @@ func (s *Service) BeginOIDC(ctx context.Context, redirectURL string, flowOptions
 	if s.flows == nil {
 		s.flows = map[string]flow{}
 	}
-	s.flows[state] = flow{binding: sha256.Sum256([]byte(binding)), verifier: verifier, nonce: nonce, redirectURL: redirectURL, reauth: flowOptions.Reauth, remember: flowOptions.Remember, returnTo: flowOptions.ReturnTo, started: s.now()}
+	s.flows[state] = flow{binding: sha256.Sum256([]byte(binding)), verifier: verifier, nonce: nonce, redirectURL: redirectURL, reauth: flowOptions.Reauth, remember: flowOptions.Remember, returnTo: flowOptions.ReturnTo, client: flowOptions.Client, started: s.now()}
 	return Start{URL: authURL, Binding: binding}, nil
 }
 
 func (f flow) result() Result {
-	return Result{Reauth: f.reauth, Remember: f.remember, ReturnTo: f.returnTo}
+	return Result{Reauth: f.reauth, Remember: f.remember, ReturnTo: f.returnTo, Client: f.client}
 }
 
 func (s *Service) pruneFlows() {
