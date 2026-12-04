@@ -452,7 +452,7 @@ def scenario_port_mapping(panel, host, listener):
         "hostId": host, "name": name, "targetHost": "127.0.0.1", "targetPort": listener.port,
         "allowFrom": ["127.0.0.1/32"], "ttlMinutes": 30})
     mapping = reply.get("mapping") or {}
-    if not check("port mapping: created through the panel", status == 200 and mapping.get("id") and mapping.get("listenPort"), (status, reply)):
+    if not check("port mapping: created through the panel", status in (200, 201) and mapping.get("id") and mapping.get("listenPort"), (status, reply)):
         return
     port = mapping["listenPort"]
     got = wait("the port mapping to forward", lambda: listener.body in (http_get(f"http://127.0.0.1:{port}/")[1] or ""), 60, 2)
@@ -497,7 +497,7 @@ def scenario_read_only(panel, host):
     secret = "Ro-" + secrets.token_urlsafe(18)
     status, reply = panel.call("POST", "/api/v8/users", {"username": username, "password": secret, "role": "readonly", "mustChangePassword": False})
     user = reply.get("user") or {}
-    if not check("read-only user: created", status == 200 and user.get("id"), (status, reply)):
+    if not check("read-only user: created", status in (200, 201) and user.get("id"), (status, reply)):
         return
     try:
         status, reply = panel.call("POST", f"/api/v8/users/{user['id']}/hosts", {"hostId": host, "level": "view"})
