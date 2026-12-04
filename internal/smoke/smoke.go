@@ -55,6 +55,21 @@ type Report struct {
 	Hosts    []HostResult `json:"hosts"`
 	Failed   int          `json:"failedHosts"`
 	Summary  string       `json:"summary"`
+	// Offline lists the hosts that were registered but already offline
+	// before the upgrade. They are not checked and never fail the gate, but
+	// a report that only counted the hosts it checked made "3 of 3 passed"
+	// look like every host was fine.
+	Offline []OfflineHost `json:"offlineHosts,omitempty"`
+}
+
+// OfflineHost is a registered Agent host that was not online before the
+// upgrade.
+type OfflineHost struct {
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	LastHeartbeatAt *time.Time `json:"lastHeartbeatAt,omitempty"`
+	OfflineSeconds  int64      `json:"offlineSeconds,omitempty"`
+	OS              string     `json:"os"`
 }
 
 type Runner struct {
@@ -122,27 +137,42 @@ func (r *Runner) Last() (Report, bool) {
 
 type expected struct{ id, name, os string }
 
-func (r *Runner) expectedHosts(ctx context.Context) ([]expected, error) {
-	rows, err := r.DB.QueryContext(ctx, "SELECT h.id, h.name, h.os, a.last_heartbeat_at FROM agents a JOIN hosts h ON h.id = a.host_id WHERE h.enabled AND h.connection_mode = 'agent' AND a.last_heartbeat_at IS NOT NULL")
+// expectedHosts splits the enabled Agent hosts that have ever connected into
+// those online just before the upgrade, which must come back, and those that
+// were already offline, which are only reported.
+func (r *Runner) expectedHosts(ctx context.Context, now time.Time) ([]expected, []OfflineHost, error) {
+	rows, err := r.DB.QueryContext(ctx, "SELECT h.id, h.name, h.os, a.last_heartbeat_at FROM agents a JOIN hosts h ON h.id = a.host_id WHERE h.enabled AND h.connection_mode = 'agent' AND a.last_heartbeat_at IS NOT NULL ORDER BY h.name, h.id")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	var list []expected
+	var offline []OfflineHost
 	for rows.Next() {
 		var item expected
 		var heartbeat any
 		if err := rows.Scan(&item.id, &item.name, &item.os, &heartbeat); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if r.excluded(item.id) {
 			continue
 		}
-		if seen, ok := asTime(heartbeat); ok && seen.After(r.Started.Add(-2*time.Minute)) {
+		seen, ok := asTime(heartbeat)
+		if ok && seen.After(r.Started.Add(-2*time.Minute)) {
 			list = append(list, item)
+			continue
 		}
+		host := OfflineHost{ID: item.id, Name: item.name, OS: item.os}
+		if ok {
+			seen = seen.UTC()
+			host.LastHeartbeatAt = &seen
+			if since := now.Sub(seen); since > 0 {
+				host.OfflineSeconds = int64(since / time.Second)
+			}
+		}
+		offline = append(offline, host)
 	}
-	return list, rows.Err()
+	return list, offline, rows.Err()
 }
 
 func (r *Runner) heartbeatSince(ctx context.Context, hostID string) bool {
@@ -192,7 +222,7 @@ func (r *Runner) Run(ctx context.Context) Report {
 	}))
 	var list []expected
 	report.Panel = append(report.Panel, timed("hosts", func() (err error) {
-		list, err = r.expectedHosts(ctx)
+		list, report.Offline, err = r.expectedHosts(ctx, report.Started)
 		return err
 	}))
 	panelOK := true
@@ -217,6 +247,13 @@ func (r *Runner) Run(ctx context.Context) Report {
 	}
 	report.OK = panelOK && (report.Failed == 0 || report.Failed*2 < len(results))
 	report.Summary = fmt.Sprintf("panel %s; %d of %d hosts passed", map[bool]string{true: "ok", false: "FAILED"}[panelOK], len(results)-report.Failed, len(results))
+	if len(report.Offline) > 0 {
+		names := make([]string, 0, len(report.Offline))
+		for _, host := range report.Offline {
+			names = append(names, host.Name)
+		}
+		report.Summary += fmt.Sprintf("; %d already offline before the upgrade (not checked): %s", len(report.Offline), strings.Join(names, ", "))
+	}
 	report.Finished = time.Now().UTC()
 	if raw, err := json.MarshalIndent(report, "", "  "); err == nil {
 		_ = os.WriteFile(r.lastPath(), raw, 0o640)

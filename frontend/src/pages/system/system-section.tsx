@@ -13,8 +13,9 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/usability-fixes";
 import { HeartbeatCard } from "@/pages/system/heartbeat-card";
-import { formatTimestamp } from "@/lib/formatters";
+import { formatDuration, formatTimestamp } from "@/lib/formatters";
 import { takePanelLogQuery } from "@/lib/panel-log-link";
 import { PanelMigrationCard } from "@/pages/panel-migration";
 import { PanelSelfCheckCard } from "@/pages/panel-selfcheck";
@@ -294,10 +295,10 @@ export function PanelReleaseCard() {
 
 interface SmokeCheck { name: string; ok: boolean; ms: number; error?: string }
 
-interface SmokeReport { ok: boolean; version: string; finishedAt: string; summary: string; failedHosts: number; panel: SmokeCheck[]; hosts: { id: string; name: string; os: string; ok: boolean; checks: SmokeCheck[] }[] }
+interface SmokeReport { ok: boolean; version: string; finishedAt: string; summary: string; failedHosts: number; panel: SmokeCheck[]; hosts: { id: string; name: string; os: string; ok: boolean; checks: SmokeCheck[] }[]; offlineHosts?: { id: string; name: string; os: string; lastHeartbeatAt?: string; offlineSeconds?: number }[] }
 
 export function UpgradeCheckCard() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [report, setReport] = useState<SmokeReport | null | undefined>(undefined);
   useEffect(() => { v8Api.call<{ success: boolean; report?: SmokeReport }>("GET", "/api/v8/settings/upgrade-check").then((r) => setReport(r.report || null)).catch(() => setReport(null)); }, []);
   if (report === undefined) return null;
@@ -317,6 +318,14 @@ export function UpgradeCheckCard() {
             <span className="text-xs text-muted-foreground">{host.checks.map((check) => `${checkLabel(check.name)} ${check.ok ? `${check.ms}ms` : "✗"}`).join(" · ")}</span>
             {host.checks.filter((check) => !check.ok).map((check) => <span key={check.name} className="w-full text-xs text-destructive">{checkLabel(check.name)}：{check.error}</span>)}
           </div>)}</div>
+          {report.offlineHosts?.length ? <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">{t("usabilityFixes.upgradeOfflineTitle")}</p>
+            {report.offlineHosts.map((host) => <div key={host.id} className="flex flex-wrap items-center gap-2">
+              <Badge variant="warning">{t("usabilityFixes.upgradeOffline")}</Badge>
+              <span className="font-medium">{host.name}</span><span className="text-xs text-muted-foreground">{host.os}</span>
+              <span className="text-xs text-muted-foreground">{host.lastHeartbeatAt ? t("usabilityFixes.upgradeOfflineDetail", { time: formatTimestamp(host.lastHeartbeatAt), for: formatDuration(host.offlineSeconds) }) : t("usabilityFixes.upgradeOfflineNoHeartbeat")}</span>
+            </div>)}
+          </div> : null}
         </>}
       </CardContent>
     </Card>

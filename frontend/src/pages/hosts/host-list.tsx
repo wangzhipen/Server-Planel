@@ -7,6 +7,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { formatAgo, formatTimestamp } from "@/lib/formatters";
 import { connectionLabel } from "@/pages/monitoring-status";
 import "@/i18n/pages/usability-fixes";
 import { FolderTree, KeyRound, Pencil, PlugZap, Server } from "lucide-react";
@@ -45,13 +46,13 @@ export function HostList({ fm }: { fm: HostsController }) {
   const overview = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "monitoring-overview", cacheTtlMs: 5000 });
   useTaskPolling({ enabled: true, intervalMs: 30000, onPoll: overview.reload });
   const live = useMemo(() => {
-    const out = new Map<string, { status: string; cpu?: number; memory?: number; disk?: number }>();
+    const out = new Map<string, { status: string; cpu?: number; memory?: number; disk?: number; lastSampleAt?: string; reason?: string }>();
     const items = (overview.data as { overview?: { hosts?: { items?: Array<Record<string, unknown>> } } } | undefined)?.overview?.hosts?.items || [];
     const metric = (item: Record<string, unknown>, key: string) => {
       const value = ((item.metrics as Record<string, { value?: unknown }> | undefined)?.[key])?.value;
       return typeof value === "number" && Number.isFinite(value) ? value : undefined;
     };
-    for (const item of items) out.set(String(item.hostId || ""), { status: String(item.status || ""), cpu: metric(item, "cpu"), memory: metric(item, "memory"), disk: metric(item, "disk") });
+    for (const item of items) out.set(String(item.hostId || ""), { status: String(item.status || ""), cpu: metric(item, "cpu"), memory: metric(item, "memory"), disk: metric(item, "disk"), lastSampleAt: typeof item.lastSampleAt === "string" ? item.lastSampleAt : undefined, reason: typeof item.reason === "string" ? item.reason : undefined });
     return out;
   }, [overview.data]);
   const percent = (value?: number) => (value === undefined ? "—" : `${Math.round(value)}%`);
@@ -71,9 +72,15 @@ export function HostList({ fm }: { fm: HostsController }) {
     },
     {
       key: "online", header: tr("usabilityFixes.online"), value: (host) => live.get(host.id)?.status || "", cell: (host) => {
-        const status = live.get(host.id)?.status || "";
-        const tone = status.toLowerCase() === "online" ? "bg-emerald-500" : status.toLowerCase() === "offline" ? "bg-destructive" : "bg-muted-foreground/50";
-        return <span className="flex items-center gap-1.5 text-xs"><span className={cn("h-2 w-2 rounded-full", tone)} />{status ? connectionLabel(status, tr) : "—"}</span>;
+        const row = live.get(host.id);
+        const status = row?.status || "";
+        const offline = status.toLowerCase() === "offline";
+        const tone = status.toLowerCase() === "online" ? "bg-emerald-500" : offline ? "bg-destructive" : "bg-muted-foreground/50";
+        // An offline host says since when, so a host that went away hours
+        // ago does not look like one that blinked a minute ago.
+        const since = offline && row?.lastSampleAt ? formatAgo(row.lastSampleAt) : "";
+        const title = offline ? [row?.lastSampleAt ? tr("usabilityFixes.offlineLastData", { time: formatTimestamp(row.lastSampleAt) }) : tr("usabilityFixes.offlineNoData"), row?.reason].filter(Boolean).join(" · ") : undefined;
+        return <span className="flex items-center gap-1.5 text-xs" title={title}><span className={cn("h-2 w-2 rounded-full", tone)} />{status ? connectionLabel(status, tr) : "—"}{since && since !== "—" ? <span className="text-muted-foreground">· {since}</span> : null}</span>;
       },
     },
     {
