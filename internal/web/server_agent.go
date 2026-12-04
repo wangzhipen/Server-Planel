@@ -606,6 +606,9 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
 		return
 	}
+	if payload.Tunnel != nil {
+		rememberTunnelReport(payload.HostID, payload.Tunnel.Status, payload.Tunnel.LastError, time.Now())
+	}
 	// The probe map places hosts behind NAT where their heartbeats come from.
 	clientAddress := s.services.ProxyPolicy.ClientAddress(request)
 	probe.ObserveNodeAddress(payload.HostID, clientAddress)

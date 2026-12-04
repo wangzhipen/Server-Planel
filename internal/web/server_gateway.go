@@ -764,6 +764,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	gateway.API().POST("/hosts/:hostId/agent/enrollment-token", func(c *gin.Context) { s.agentRegistrationToken(c.Writer, c.Request, c.Param("hostId")) })
 	gateway.API().POST("/hosts/:hostId/agent/ssh-install", func(c *gin.Context) { s.agentSSHInstall(c.Writer, c.Request, c.Param("hostId")) })
 	gateway.API().GET("/hosts/:hostId/agent/ssh-install", func(c *gin.Context) { s.agentSSHInstall(c.Writer, c.Request, c.Param("hostId")) })
+	gateway.API().POST("/hosts/:hostId/agent/ssh-repair", func(c *gin.Context) { s.agentSSHRepair(c.Writer, c.Request, c.Param("hostId")) })
+	gateway.API().GET("/hosts/:hostId/agent/ssh-repair", func(c *gin.Context) { s.agentSSHRepair(c.Writer, c.Request, c.Param("hostId")) })
 	gateway.API().GET("/agent/windows/bootstrap.ps1", func(c *gin.Context) { s.windowsBootstrapScript(c.Writer, c.Request) })
 	return gateway
 }
