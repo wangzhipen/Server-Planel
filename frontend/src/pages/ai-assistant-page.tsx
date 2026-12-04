@@ -2,7 +2,8 @@
 // actions are a chain of hooks under pages/ai/use-*.ts; the page lays them out.
 import { EmptyState } from "@/components/ui/states";
 import { useEffect } from "react";
-import { ArrowDown, Brain, FileDown, FileText, PanelLeftOpen, PanelRightOpen, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowDown, Brain, FileDown, FileText, MoreHorizontal, PanelLeftOpen, PanelRightOpen, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { DropdownMenu, type DropdownItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AIModelConfigDialog } from "@/components/ai-model-config";
@@ -25,6 +26,7 @@ import { useAIParts } from "@/pages/ai/use-ai-parts";
 import { SidePanel, useSidePanel } from "@/pages/ai/side-panel";
 import { ConversationTabs, useConversationTabs } from "@/pages/ai/conversation-tabs";
 import "@/i18n/pages/ai-side-panel";
+import "@/i18n/pages/ai-phone";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
 import { CostDialog } from "@/pages/ai/cost-dialog";
 import { ExtensionsDialog } from "@/pages/ai/extensions-dialog";
@@ -72,6 +74,22 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
     if (show) void openConversation({ id: show });
     else newConversation();
   }
+  // A phone or a narrow window: the header keeps the buttons that are
+  // used all the time and moves the rest into a menu, so every button keeps
+  // its full tap area instead of being squeezed under its neighbours.
+  const compact = width > 0 && width < 640;
+  const canWriteUp = isAdmin && Boolean(conversationId) && !empty;
+  const writeUp = () => { if (conversationId) setCaseState({ conversationId, status: "ask" }); };
+  const meters = conversationId ? <>
+    <CompressionControl conversationId={conversationId} version={compressionVersion} busy={sending} tx={tx} onCompressed={(stats) => setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已压缩上下文：前 {n} 条消息改用摘要发送，≈{before} → ≈{after} tokens", "Context compressed: the first {n} messages are now sent as a summary, ≈{before} → ≈{after} tokens", { n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }])} />
+    {contextUsage && <ContextMeter usage={contextUsage} />}
+    {conversationTokens > 0 && <ConversationUsageChip conversationId={conversationId} tokens={conversationTokens} />}
+  </> : null;
+  const moreItems: DropdownItem[] = [
+    ...(canWriteUp ? [{ label: t("aiPhone.writeUp"), icon: <FileText />, disabled: sending || caseState?.status === "running", onSelect: writeUp }] : []),
+    ...(!empty ? [{ label: t("aiPhone.exportMarkdown"), icon: <FileDown />, disabled: sending, onSelect: exportConversation }] : []),
+    ...(isAdmin ? [{ label: t("aiPhone.modelSettings"), icon: <SlidersHorizontal />, onSelect: () => setConfigOpen(true) }] : []),
+  ];
   return (
     <div ref={rootRef} data-slot="ai-root" className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
@@ -80,21 +98,23 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
       {sidebarShown && sidebar}
       {overlay && sidebarShown && <PlainButton type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-1 px-2">
+        <header className="flex h-12 shrink-0 items-center gap-1 px-2 [&>button]:shrink-0">
           {!sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={toggleSidebar} aria-label={tx("显示会话列表", "Show chats")} title={tx("会话列表", "Chats")}><PanelLeftOpen className="h-4 w-4" /></Button>}
           {!sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={newConversation} aria-label={tx("新对话", "New chat")} title={tx("新对话", "New chat")}><Plus className="h-4 w-4" /></Button>}
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/80">
             {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
           </p>
-          {isAdmin && conversationId && !empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setCaseState({ conversationId, status: "ask" })} disabled={sending || caseState?.status === "running"} aria-label={tx("整理成处理记录", "Write up as a process record")} title={tx("整理成处理记录（报告 / 知识库）", "Write up as a process record (reports / knowledge)")}><FileText className="h-4 w-4" /></Button>}
-          {!empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={exportConversation} disabled={sending} aria-label={tx("导出对话", "Export chat")} title={tx("导出为 Markdown", "Export as Markdown")}><FileDown className="h-4 w-4" /></Button>}
-          {conversationId && <CompressionControl conversationId={conversationId} version={compressionVersion} busy={sending} tx={tx} onCompressed={(stats) => setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已压缩上下文：前 {n} 条消息改用摘要发送，≈{before} → ≈{after} tokens", "Context compressed: the first {n} messages are now sent as a summary, ≈{before} → ≈{after} tokens", { n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }])} />}
-          {contextUsage && <ContextMeter usage={contextUsage} />}
-          {conversationId && conversationTokens > 0 && <ConversationUsageChip conversationId={conversationId} tokens={conversationTokens} />}
-          {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
-          {side.available && !side.open && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => side.setOpen(true)} aria-label={t("aiSidePanel.open")} title={t("aiSidePanel.open")} data-testid="side-panel-toggle"><PanelRightOpen className="h-4 w-4" /></Button>}
+          {!compact && canWriteUp && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={writeUp} disabled={sending || caseState?.status === "running"} aria-label={tx("整理成处理记录", "Write up as a process record")} title={tx("整理成处理记录（报告 / 知识库）", "Write up as a process record (reports / knowledge)")}><FileText className="h-4 w-4" /></Button>}
+          {!compact && !empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={exportConversation} disabled={sending} aria-label={tx("导出对话", "Export chat")} title={tx("导出为 Markdown", "Export as Markdown")}><FileDown className="h-4 w-4" /></Button>}
+          {!compact && meters}
+          {!compact && isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
+          {side.available && !side.open && <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => side.setOpen(true)} aria-label={t("aiSidePanel.open")} title={t("aiSidePanel.open")} data-testid="side-panel-toggle"><PanelRightOpen className="h-4 w-4" /></Button>}
+          {compact && moreItems.length > 0 && <DropdownMenu label={t("aiPhone.more")} className="w-56" trigger={<span className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted"><MoreHorizontal className="h-4 w-4" /></span>} items={moreItems} />}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>
+        {/* A phone has no room for the meters beside the title: they get a
+            line of their own that scrolls sideways rather than wrapping. */}
+        {compact && meters && <div className="no-scrollbar -mt-1 flex shrink-0 items-center gap-1.5 overflow-x-auto px-2 pb-1" data-testid="ai-header-meters">{meters}</div>}
         {tabbed && tabs.tabs.length > 1 && <ConversationTabs tabs={tabs.tabs} active={conversationId} titles={titles} states={sessionStates} onOpen={(id) => { if (id !== conversationId) void openConversation({ id }); }} onClose={closeConversationTab} onNew={newConversation} />}
         {!docked && <AIWorkflowBar conversationId={conversationId || undefined} />}
         {/* The jump-to-bottom button lives in the transcript area, so it always
@@ -104,7 +124,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
             {empty ? emptyState : transcript}
           </div>
           {!atBottom && !empty && (
-            <PlainButton type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} title={tx("回到底部", "Scroll to bottom")} className="absolute bottom-3 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 max-md:left-auto max-md:right-3 max-md:translate-x-0 place-items-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-elev2 transition-colors hover:bg-muted hover:text-foreground"><ArrowDown className="h-4 w-4" /></PlainButton>
+            <PlainButton type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} title={tx("回到底部", "Scroll to bottom")} className="absolute bottom-3 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-elev2 transition-colors hover:bg-muted hover:text-foreground"><ArrowDown className="h-4 w-4" /></PlainButton>
           )}
         </div>
         {(!empty || docked) && composer}

@@ -33,14 +33,14 @@ import type { useAIActions } from "@/pages/ai/use-ai-actions";
 
 /** A thin rule between the composer's groups of controls. */
 function ToolbarDivider() {
-  return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />;
+  return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80 max-md:hidden" />;
 }
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
   const { t } = useI18n();
   const { atMenu, references, setReferences, pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setExtensionsTab, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, rewindTo, actionBusy, interject, withdrawInterjection, queued, permissionMode, pickPermissionMode, reviewEdits, toggleReviewEdits, setPermissionsOpen } = ctx;
   const composer = (
-    <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
+    <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4 max-md:px-2 max-md:pb-2")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
       <div className="relative rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
         {promptMenuOpen && <PromptMenu below={empty} prompts={promptMatches} active={Math.min(promptIndex, Math.max(0, promptMatches.length - 1))} onPick={applyPrompt} onManage={() => { setInput(""); setLibraryOpen(true); }} />}
         {!promptMenuOpen && atMenu.menu}
@@ -80,7 +80,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
             send is always on the right. A switch that is off its usual state
             shows as a chip so it is never hidden. */}
         <div className="flex items-center gap-1 px-2 pb-2 pt-1">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:gap-y-1.5">
           <Input className="hidden" ref={fileRef} type="file" accept=".png,.jpg,.jpeg,.webp,.gif" multiple onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
           <DropdownMenu
             label={t("ai.composer.tools")}
@@ -185,10 +185,10 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
     </div>
   );
   const emptyState = (
-    <div className={cn("mx-auto flex w-full max-w-3xl flex-col items-center text-center", docked ? "gap-4 px-3 py-8" : "gap-6 px-4 pb-6 pt-[12vh]")}>
+    <div className={cn("mx-auto flex w-full max-w-3xl flex-col items-center text-center", docked ? "gap-4 px-3 py-8" : "gap-6 px-4 pb-6 pt-[12vh] max-md:gap-4 max-md:px-0 max-md:pt-6")}>
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 place-items-center rounded-2xl bg-primary/10 text-primary"><Sparkles className="h-5 w-5" /></span>
-        <p className={cn("font-semibold tracking-tight", docked ? "text-lg" : "text-3xl")}>{scopeHost ? tx("一起看看 {name}", "Let's look at {name}", { name: hostName(scopeHost) }) : tx("{greeting}，有什么可以帮你？", "{greeting}, how can I help?", { greeting })}</p>
+        <p className={cn("font-semibold tracking-tight", docked ? "text-lg" : "text-3xl max-md:text-xl")}>{scopeHost ? tx("一起看看 {name}", "Let's look at {name}", { name: hostName(scopeHost) }) : tx("{greeting}，有什么可以帮你？", "{greeting}, how can I help?", { greeting })}</p>
       </div>
       {noProvider ? (
         <div className="w-full max-w-xl rounded-2xl border border-warning/40 bg-warning/5 p-4 text-left text-sm">
@@ -199,7 +199,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
       ) : null}
       {!docked && composer}
       {!noProvider && (
-        <div className={cn("grid w-full gap-2", docked ? "" : "sm:grid-cols-2")}>
+        <div className={cn("grid w-full auto-rows-min content-start gap-2", docked ? "" : "sm:grid-cols-2 max-md:px-2")}>
           {suggestions.map((value) => <PlainButton key={value} type="button" onClick={() => void send(value)} className="rounded-xl border border-border/70 bg-card/60 px-3.5 py-2.5 text-left text-body-sm text-foreground/80 transition hover:border-primary/40 hover:bg-primary/5 hover:text-foreground">{value}</PlainButton>)}
         </div>
       )}

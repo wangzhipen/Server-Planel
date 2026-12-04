@@ -20,7 +20,7 @@ export function ContextMeter({ usage }: { usage: ContextUsage }) {
   const extra = [usage.compactions > 0 ? t("aiContext.compactions", { n: usage.compactions }) : "", usage.notes > 0 ? t("aiContext.notes", { n: usage.notes }) : ""].filter(Boolean).join(" · ");
   const title = t("aiContext.title", { tokens: tokenLabel(usage.tokens), working: tokenLabel(usage.working), window: tokenLabel(usage.window) }) + (extra ? `\n${extra}` : "");
   return (
-    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-micro tabular-nums text-muted-foreground" title={title} data-testid="context-meter">
+    <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-micro tabular-nums text-muted-foreground" title={title} data-testid="context-meter">
       <span className="h-1.5 w-10 overflow-hidden rounded-full bg-foreground/10" aria-hidden>
         <span className={cn("block h-full rounded-full", percent >= 75 ? "bg-warning" : "bg-primary/70")} style={{ width: `${percent}%` }} />
       </span>

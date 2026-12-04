@@ -47,6 +47,9 @@ type Project struct {
 	Files     []ProjectFile `json:"files"`
 	CreatedAt string        `json:"createdAt"`
 	UpdatedAt string        `json:"updatedAt"`
+	// Pruned names the user's oldest projects that this write removed to
+	// stay within maxProjectsPerUser, so the removal is never silent.
+	Pruned []string `json:"pruned,omitempty"`
 }
 
 // ProjectChange is one edit of one file: whole content, an addition to the end
@@ -151,10 +154,13 @@ func (s *Service) ProjectApply(ctx context.Context, userID, name, title string, 
 	if err := tx.Commit(); err != nil {
 		return Project{}, err
 	}
+	var pruned []string
 	if created {
-		s.pruneProjects(ctx, userID)
+		pruned = s.pruneProjects(ctx, userID)
 	}
-	return s.Project(ctx, userID, id, false)
+	project, err := s.Project(ctx, userID, id, false)
+	project.Pruned = pruned
+	return project, err
 }
 
 func applyProjectChange(ctx context.Context, tx *sql.Tx, id string, change ProjectChange) error {
@@ -200,16 +206,17 @@ func applyProjectChange(ctx context.Context, tx *sql.Tx, id string, change Proje
 }
 
 // pruneProjects keeps a user's most recent projects.
-func (s *Service) pruneProjects(ctx context.Context, userID string) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM ai_projects WHERE user_id=? ORDER BY updated_at DESC, id`, userID)
+func (s *Service) pruneProjects(ctx context.Context, userID string) []string {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM ai_projects WHERE user_id=? ORDER BY updated_at DESC, id`, userID)
 	if err != nil {
-		return
+		return nil
 	}
-	var old []string
+	var old, names []string
 	for seen := 0; rows.Next(); seen++ {
-		var id string
-		if rows.Scan(&id) == nil && seen >= maxProjectsPerUser {
+		var id, name string
+		if rows.Scan(&id, &name) == nil && seen >= maxProjectsPerUser {
 			old = append(old, id)
+			names = append(names, name)
 		}
 	}
 	rows.Close()
@@ -217,6 +224,32 @@ func (s *Service) pruneProjects(ctx context.Context, userID string) {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_project_files WHERE project_id=?`, id)
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_projects WHERE id=?`, id)
 	}
+	return names
+}
+
+// ProjectSummaries lists the user's projects, newest first, without files:
+// what a "project not found" answer offers instead.
+func (s *Service) ProjectSummaries(ctx context.Context, userID string, limit int) ([]Project, error) {
+	if !s.extensions() {
+		return nil, ErrUnavailable
+	}
+	if limit <= 0 || limit > maxProjectsPerUser {
+		limit = maxProjectsPerUser
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, title, created_at, updated_at FROM ai_projects WHERE user_id=? ORDER BY updated_at DESC, id LIMIT ?`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Project{}
+	for rows.Next() {
+		var project Project
+		if err := rows.Scan(&project.ID, &project.Name, &project.Title, &project.CreatedAt, &project.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, project)
+	}
+	return out, rows.Err()
 }
 
 // Project returns one of the user's projects, by id or by name.
@@ -227,6 +260,12 @@ func (s *Service) Project(ctx context.Context, userID, idOrName string, withCont
 	var project Project
 	err := s.db.QueryRowContext(ctx, `SELECT id, name, title, created_at, updated_at FROM ai_projects WHERE user_id=? AND (id=? OR name=?)`, userID, idOrName, cleanProjectName(idOrName)).
 		Scan(&project.ID, &project.Name, &project.Title, &project.CreatedAt, &project.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) && strings.TrimSpace(idOrName) != "" {
+		// The title is what the user saw, and what a later conversation
+		// remembers; the newest project with that title is the one meant.
+		err = s.db.QueryRowContext(ctx, `SELECT id, name, title, created_at, updated_at FROM ai_projects WHERE user_id=? AND title=? ORDER BY updated_at DESC, id LIMIT 1`, userID, strings.TrimSpace(idOrName)).
+			Scan(&project.ID, &project.Name, &project.Title, &project.CreatedAt, &project.UpdatedAt)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, ErrProjectNotFound
 	}

@@ -63,6 +63,10 @@ func toolEvidenceLimit(name string) int {
 		return 48000
 	case "host_exec", "host_query", "host_service_logs", "host_job_status", "file_browse", "term_open", "term_send", "term_read":
 		return 16000
+	// panel_api_read pages a list to fit 14 KiB itself and says whether more
+	// is left; cutting it again here would hide that (audit F-04).
+	case "panel_api_read", "panel_api_call", "panel_api_catalog":
+		return 16000
 	}
 	return maxToolEvidence
 }
@@ -83,7 +87,7 @@ func boundedToolResult(value any, limit int) any {
 	// Keep the marker machine-readable and make it explicit to the model that
 	// the evidence is incomplete; never silently present a prefix as a full
 	// command/log result.
-	return map[string]any{"truncated": true, "output": truncate(string(encoded), limit), "originalBytes": len(encoded)}
+	return map[string]any{"truncated": true, "complete": false, "output": truncate(string(encoded), limit), "originalBytes": len(encoded), "note": "结果过大，只显示了开头，内容不完整；不能据此判断某项不存在。能分页的工具请分页读取。"}
 }
 
 // invokeTool keeps AI writes in the human-confirmed plan path. A provider can

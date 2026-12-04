@@ -226,7 +226,11 @@ export function useAIState(props: AIAssistantPageProps) {
   // Follow the stream unless the reader scrolled up.
   useEffect(() => {
     const node = scrollRef.current;
-    if (node && stickRef.current) node.scrollTop = node.scrollHeight;
+    if (!node) return;
+    // An empty chat shows the composer at the top of the greeting: following
+    // the "stream" there scrolled the composer half out of view on a phone.
+    if (items.length === 0) node.scrollTop = 0;
+    else if (stickRef.current) node.scrollTop = node.scrollHeight;
   }, [items]);
   useEffect(() => () => abortRef.current?.abort(), []);
   useEffect(() => {

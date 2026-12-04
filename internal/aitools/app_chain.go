@@ -318,8 +318,16 @@ func (d *Deps) websiteState(ctx context.Context, user hosts.User, hostID, domain
 	if err != nil {
 		return false, false, fmt.Errorf("could not read the host's websites: %w", err)
 	}
-	for _, line := range strings.Split(listing.Output, "\n") {
-		fields := strings.Split(line, "\t")
+	return readWebsiteListing(listing.Output, domain)
+}
+
+// readWebsiteListing reads the website list: whether the site is there and
+// whether nginx has to be installed first. It refuses a host whose web ports
+// belong to another server: a foreign nginx, or Apache when nginx is missing.
+func readWebsiteListing(output, domain string) (exists, install bool, err error) {
+	apache := ""
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		switch {
 		case len(fields) > 1 && fields[0] == "site" && fields[1] == domain:
 			exists = true
@@ -327,9 +335,21 @@ func (d *Deps) websiteState(ctx context.Context, user hosts.User, hostID, domain
 			return false, false, errors.New("this host runs an nginx the panel does not manage (BaoTa or a source build), so the panel can't add a site to it")
 		case len(fields) > 1 && fields[0] == "nginx" && fields[1] == "missing":
 			install = true
+		case len(fields) > 1 && fields[0] == "apache":
+			apache = fields[1]
 		}
 	}
+	if install && apache != "" {
+		return false, false, apacheHoldsWeb(apache)
+	}
 	return exists, install, nil
+}
+
+// apacheHoldsWeb is the answer for a host whose sites Apache serves: the
+// panel's sites run on nginx, and installing nginx beside a running Apache
+// would fight it for ports 80/443 and could take the existing sites down.
+func apacheHoldsWeb(unit string) error {
+	return fmt.Errorf("this host serves its websites with Apache (%s), which holds ports 80/443; the panel's website module runs on nginx and will not install a second web server beside it. The Apache sites are still there; manage them in Apache, or move them to nginx first", unit)
 }
 
 // upstreamURL accepts a port or a local http address.

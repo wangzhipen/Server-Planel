@@ -3,6 +3,7 @@
 import "@/i18n/pages/ai-changes";
 import "@/i18n/pages/ai-tool-card";
 import "@/i18n/pages/ai-permissions";
+import "@/i18n/pages/ai-phone";
 import { toolCardView } from "@/pages/ai/tool-card-view";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brain, Check, CheckCheck, ChevronDown, Circle, CircleCheck, ListChecks, ChevronRight, Loader2, ShieldAlert, Wrench, Undo2, X } from "lucide-react";
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 import { useServerText } from "@/components/ai-changes";
 import { useI18n } from "@/i18n";
+import { v8Api } from "@/api/v8";
 import { type ChatItem, record, statusLabel, type ToolCall, toolLabel, type Tx, type UndoTarget, undoTargets } from "@/pages/ai/transcript";
 
 /** The long-task checklist the model keeps (todo_update). */
@@ -177,10 +179,27 @@ export function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: 
   const end = item.reasoningEndAt || item.firstTokenAt || item.finishedAt || now;
   const seconds = formatElapsed(Math.max(0, (active ? now : end) - start));
   const bodyRef = useRef<HTMLDivElement>(null);
+  const { language, t: tr } = useI18n();
+  // GPT models write their reasoning in English whatever the language. Once
+  // it has streamed, opening it in the Chinese UI shows it translated (the
+  // light model does it, so the answer is never held up); "原文" goes back.
+  const foreign = language !== "en-US" && !active && reasoningNeedsTranslation(item.reasoning || "");
+  const [translation, setTranslation] = useState<{ source: string; text?: string; error?: string; loading?: boolean } | null>(null);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const current = translation?.source === item.reasoning ? translation : null;
+  useEffect(() => {
+    if (!foreign || !expanded || showOriginal || current || !item.reasoning) return;
+    const source = item.reasoning;
+    setTranslation({ source, loading: true });
+    v8Api.call("POST", "/api/v8/ai/reasoning/translate", { text: source })
+      .then((result) => setTranslation({ source, text: String((result as { text?: unknown })?.text || "") || undefined }))
+      .catch((error: unknown) => setTranslation({ source, error: error instanceof Error ? error.message : String(error) }));
+  }, [foreign, expanded, showOriginal, current, item.reasoning]);
   useEffect(() => {
     if (active && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
   }, [active, item.reasoning]);
   if (!item.reasoning) return null;
+  const translated = foreign && !showOriginal ? current : null;
   return (
     // Like the tool cards: at the left, as wide as its title while folded,
     // a readable column when open.
@@ -192,11 +211,29 @@ export function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: 
       </PlainButton>
       {expanded && (
         <div ref={bodyRef} className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words border-t border-border/60 px-3 py-2.5 text-xs leading-6 text-muted-foreground">
-          {item.reasoning}
+          {foreign && (
+            <div className="mb-1.5 flex flex-wrap items-center gap-2 text-micro">
+              {translated?.loading && <span className="flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />{tr("aiPhone.translating")}</span>}
+              {translated?.error && <span className="text-warning">{tr("aiPhone.translateFailed", { error: translated.error })}</span>}
+              <PlainButton type="button" className="text-primary hover:underline" onClick={() => setShowOriginal(!showOriginal)}>{showOriginal ? tr("aiPhone.showTranslation") : tr("aiPhone.showOriginal")}</PlainButton>
+            </div>
+          )}
+          {translated?.text || item.reasoning}
         </div>
       )}
     </div>
   );
+}
+
+/** True when reasoning is mostly Latin letters: written in English (or
+ * another non-Chinese language) and worth translating for a Chinese reader. */
+export function reasoningNeedsTranslation(text: string): boolean {
+  let han = 0;
+  let letters = 0;
+  for (const char of text.slice(0, 4000)) {
+    if (/\p{Script=Han}/u.test(char)) { han++; letters++; } else if (/\p{L}/u.test(char)) letters++;
+  }
+  return letters >= 20 && han * 3 < letters;
 }
 
 /** What is happening before the first token arrives, with a live timer. */

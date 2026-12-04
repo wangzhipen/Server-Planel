@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -136,5 +137,40 @@ func TestPromptIsNotOnlyOperations(t *testing.T) {
 	}
 	if strings.Contains(prompt, "你是\"服务器运维面板\"的 AI 运维助手") {
 		t.Error("the old identity is still there")
+	}
+}
+
+// Audit F-06: projects are found by title too, and a write that pushes the
+// oldest projects out says which.
+func TestProjectFoundByTitleAndPruneIsReported(t *testing.T) {
+	service, _ := newTestService(t)
+	ctx := context.Background()
+	if err := EnsureExtensionSchema(ctx, service.db); err != nil {
+		t.Fatal(err)
+	}
+	service.SetExtensionsReady(true)
+	first, err := service.ProjectApply(ctx, "u1", "report-1", "审计报告", []ProjectChange{{Path: "a.md", Content: "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := service.Project(ctx, "u1", "审计报告", false)
+	if err != nil || found.ID != first.ID {
+		t.Fatalf("by title: %+v %v", found, err)
+	}
+	if _, err := service.Project(ctx, "u2", "审计报告", false); err != ErrProjectNotFound {
+		t.Fatalf("another user's title: %v", err)
+	}
+	var last Project
+	for i := 2; i <= maxProjectsPerUser+1; i++ {
+		if last, err = service.ProjectApply(ctx, "u1", fmt.Sprintf("report-%d", i), "", []ProjectChange{{Path: "a.md", Content: "a"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(last.Pruned) != 1 {
+		t.Fatalf("pruned %v", last.Pruned)
+	}
+	list, err := service.ProjectSummaries(ctx, "u1", 0)
+	if err != nil || len(list) != maxProjectsPerUser {
+		t.Fatalf("%d %v", len(list), err)
 	}
 }

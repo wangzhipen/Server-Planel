@@ -46,6 +46,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.DELETE(generated.GinPath("ai.conversation.delete"), handler.DeleteConversation)
 	group.GET(generated.GinPath("ai.conversation.compression"), handler.Compression)
 	group.POST(generated.GinPath("ai.conversation.compress"), handler.Compression)
+	group.POST(generated.GinPath("ai.reasoning.translate"), handler.TranslateReasoning)
 	group.GET(generated.GinPath("ai.conversation.ratings"), handler.Ratings)
 	group.GET(generated.GinPath("ai.conversation.usage"), handler.Usage)
 	group.POST(generated.GinPath("ai.conversation.rate"), handler.Rate)
@@ -414,6 +415,34 @@ func (h *AIHandler) Compression(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "compression": stats})
+}
+
+// TranslateReasoning returns a model's reasoning in Simplified Chinese. The
+// reasoning is sent back by the browser that showed it; nothing is stored.
+func (h *AIHandler) TranslateReasoning(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Text       string `json:"text"`
+		ProviderID string `json:"providerId"`
+		Model      string `json:"model"`
+	}
+	if c.ShouldBindJSON(&input) != nil || strings.TrimSpace(input.Text) == "" || len(input.Text) > 64<<10 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	text, err := h.service.TranslateReasoning(c.Request.Context(), actor, strings.TrimSpace(input.ProviderID), strings.TrimSpace(input.Model), input.Text)
+	if errors.Is(err, core.ErrNothingToTranslate) || errors.Is(err, core.ErrEmptyAnswer) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "text": text})
 }
 
 func (h *AIHandler) Memory(c *gin.Context) {

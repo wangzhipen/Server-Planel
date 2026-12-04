@@ -114,6 +114,8 @@ func failure(reason string) error {
 		return invalid("%s 不是面板创建的 FTP 账号，面板不会修改它", rest)
 	case "notsetup":
 		return invalid("请先开启 FTP 服务")
+	case "otherftp":
+		return invalid("这台主机已经在运行 %s，它占用 FTP 的 21 端口。面板的 FTP 基于 vsftpd，不会再装一个和它抢端口；请继续用 %s 管理现有 FTP 账号，或先停用它", rest, rest)
 	case "install":
 		return fmt.Errorf("安装 vsftpd 失败：%s", rest)
 	case "inactive":

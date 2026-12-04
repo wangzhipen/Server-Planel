@@ -195,6 +195,12 @@ func main() {
 	}
 	setProxySetting(config.Proxy)
 	if version, _ := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); version == "" {
+		// This run only asks and leaves. Let go of the single-instance lock
+		// first: with the question still open, a start after installing
+		// WebView2 would otherwise find the lock, see no running client and
+		// quit without a word, which looks like "still won't open".
+		logf("WebView2 runtime not found (mismatched arch: %v)", webviewloader.HasMismatchedArchWebView2())
+		_ = windows.CloseHandle(mutex)
 		exeDir := ""
 		if cur, err := os.Executable(); err == nil {
 			exeDir = filepath.Dir(cur)
@@ -776,8 +782,17 @@ func (a *App) quitIfOnlyHiddenMainLeft() {
 }
 
 func forwardToRunning(args []string) {
-	target, _, _ := procFindWindowW.Call(up(agentClass), up(agentTitle))
+	target := runningClient(5 * time.Second)
 	if target == 0 {
+		// Another copy holds the lock but has no window to hand over to: it
+		// is still starting, stuck, or was left without a page view. Say so
+		// instead of leaving the user clicking an icon that does nothing.
+		logf("another client holds the single-instance lock but has no window")
+		config := loadConfig()
+		messageBox(0, text(config.Lang,
+			"Server Panel 已经有一个进程在运行，但它没有窗口可以显示（可能还在启动、卡住了，或 WebView2 刚安装或修复过）。\n\n请在任务管理器中结束所有 Server Panel 进程后重新打开。仍然打不开时，请把下面目录里的 desktop.log 和 crash.log 发给管理员：\n"+dataDir(),
+			"Server Panel is already running but has no window to show (it may still be starting, be stuck, or WebView2 was just installed or repaired).\n\nEnd every Server Panel process in Task Manager and open it again. If it still won't open, send desktop.log and crash.log from this folder to your administrator:\n"+dataDir()),
+			"Server Panel", mbIconWarn)
 		return
 	}
 	payload, _ := json.Marshal(args)
@@ -788,6 +803,18 @@ func forwardToRunning(args []string) {
 	// The running client needs to be allowed to take the foreground.
 	windows.NewLazySystemDLL("user32.dll").NewProc("AllowSetForegroundWindow").Call(^uintptr(0))
 	procSendMessageW.Call(target, wmCopyData, 0, uintptr(unsafe.Pointer(&data)))
+}
+
+// runningClient finds the running client's message window, waiting up to
+// wait for one that is still starting.
+func runningClient(wait time.Duration) uintptr {
+	deadline := time.Now().Add(wait)
+	for {
+		if target, _, _ := procFindWindowW.Call(up(agentClass), up(agentTitle)); target != 0 || time.Now().After(deadline) {
+			return target
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // closeRunning asks a running client to quit and waits for it to be gone.

@@ -108,7 +108,7 @@ export function CompressionControl({ conversationId, version, busy, tx, onCompre
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <PlainButton type="button" className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-micro text-muted-foreground hover:bg-muted hover:text-foreground" title={tx("上下文压缩", "Context compression")} aria-label={tx("上下文压缩", "Context compression")}>
+        <PlainButton type="button" className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-micro text-muted-foreground hover:bg-muted hover:text-foreground" title={tx("上下文压缩", "Context compression")} aria-label={tx("上下文压缩", "Context compression")}>
           <Shrink className="h-4 w-4" />
           {stats && stats.savedTokens > 0 && <span className="tabular-nums">{tx("省 ≈{n}", "saved ≈{n}", { n: tokenLabel(stats.savedTokens) })}</span>}
         </PlainButton>

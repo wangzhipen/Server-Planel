@@ -125,11 +125,13 @@ export type ManagedSite = {
 } & SiteAccess;
 
 /** Parses the website "list" operation: tab-separated "site" rows plus one
- * "nginx" row (installed|missing, systemd state). */
-export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?: { installed: boolean; state: string; foreign?: string }; iis: boolean } {
+ * "nginx" row (installed|missing, systemd state), plus "iis" on Windows and
+ * "apache" (unit, state, name-based vhosts) when Apache runs on Linux. */
+export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?: { installed: boolean; state: string; foreign?: string }; iis: boolean; apache?: { unit: string; vhosts: number } } {
   const sites: ManagedSite[] = [];
   let nginx: { installed: boolean; state: string; foreign?: string } | undefined;
   let iis = false;
+  let apache: { unit: string; vhosts: number } | undefined;
   for (const line of output.replace(/\r/g, "").split("\n")) {
     const fields = line.split("\t");
     if (fields[0] === "site" && fields.length >= 7) {
@@ -144,10 +146,13 @@ export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?
       nginx = fields[1] === "foreign" ? { installed: false, state: fields[2].trim(), foreign: (fields[3] || "").trim() || "nginx" } : { installed: fields[1] === "installed", state: fields[2].trim() };
     } else if (fields[0] === "iis") {
       iis = true; // Windows: IIS runs and usually holds port 80
+    } else if (fields[0] === "apache" && fields.length >= 2) {
+      // Linux: Apache serves sites and holds ports 80/443.
+      apache = { unit: fields[1].trim() || "apache", vhosts: Number(fields[3]) || 0 };
     }
   }
   sites.sort((a, b) => a.domain.localeCompare(b.domain));
-  return { sites, nginx, iis };
+  return { sites, nginx, iis, apache };
 }
 
 /** A server block the panel did not create, read from `nginx -T`. */
