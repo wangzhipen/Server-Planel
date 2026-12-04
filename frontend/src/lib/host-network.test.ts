@@ -62,7 +62,8 @@ describe("port uses and clashes", () => {
     expect(published.has("tcp:9999")).toBe(false);
     expect(portUse(row("TCP", "0.0.0.0", 8080, "docker-proxy", 5), published)).toEqual({ kind: "container", name: "web" });
     expect(portUse(row("TCP", "0.0.0.0", 443, "nginx", 6), published)?.kind).toBe("site");
-    expect(portUse(row("TCP", "0.0.0.0", 22, "sshd", 7), published)).toBeUndefined();
+    expect(portUse(row("TCP", "0.0.0.0", 22, "sshd", 7), published)).toEqual({ kind: "service", name: "SSH" });
+    expect(portUse(row("TCP", "0.0.0.0", 9999, "myapp", 8), published)).toBeUndefined();
   });
 
   it("flags different programs on overlapping addresses only", () => {
