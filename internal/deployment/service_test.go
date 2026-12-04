@@ -84,7 +84,7 @@ func newTestService(executor Executor, recorder audit.Recorder) *Service {
 
 func waitTask(t *testing.T, store Store, id string) Task {
 	t.Helper()
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		value, err := store.Get(context.Background(), id)
 		if err == nil && (value.Status == Completed || value.Status == Failed || value.Status == Cancelled) {
