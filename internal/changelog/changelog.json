@@ -1,5 +1,14 @@
 [
   {
+    "release": 487,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "网站防护新增「只观察」模式：规则只记录会被拦截的请求、不真正拦截，适合新规则先试运行", "en": "Site protection gains an observe-only mode: the rules record what they would block without blocking it, to try new rules safely"},
+      {"area": "panel", "zh": "网站防护新增按 IP 限速（防 CC）：同一 IP 每秒请求超过设定值返回 429，可设允许突发的数量", "en": "Site protection gains a per-IP rate limit against CC attacks: requests above the set rate get 429, with an allowed burst"},
+      {"area": "panel", "zh": "每个网站都有拦截报告：最近 7 天的趋势、按规则统计、来源 IP 和被攻击路径排行、最近的拦截记录", "en": "Each site has a block report: the last 7 days, counts by rule, top source IPs and attacked paths, and the latest blocked requests"}
+    ]
+  },
+  {
     "release": 486,
     "date": "2026-12-04",
     "items": [

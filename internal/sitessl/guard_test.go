@@ -17,11 +17,11 @@ func TestWafRulesKeepTheirOrder(t *testing.T) {
 	if _, err := normalizeWaf([]string{"everything"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown rule: %v", err)
 	}
-	text := renderWaf(rules)
+	text := renderWafFile("example-com", rules, "", nil)
 	if !strings.HasPrefix(text, settingsMark+`["sqli","methods"]`) || !strings.Contains(text, "return 403") || !strings.Contains(text, "return 405") {
 		t.Fatalf("waf file:\n%s", text)
 	}
-	if renderWaf(nil) != "" {
+	if renderWafFile("example-com", nil, "", nil) != "" {
 		t.Fatal("no rules must remove the file")
 	}
 	if parsed := parseSettings("file waf " + strings.SplitN(text, "\n", 2)[0]); strings.Join(parsed.Waf, ",") != "sqli,methods" {

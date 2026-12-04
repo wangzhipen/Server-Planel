@@ -36,16 +36,20 @@ type Redirect struct {
 
 // Settings are the extra behaviours of one site.
 type Settings struct {
-	Aliases   []string       `json:"aliases"`
-	Redirect  *Redirect      `json:"redirect,omitempty"`
-	Allow     []string       `json:"allow"`
-	Deny      []string       `json:"deny"`
-	AuthUsers []string       `json:"authUsers"`
-	Waf       []string       `json:"waf"`
-	Upstream  *Upstream      `json:"upstream,omitempty"`
-	Rewrite   *Rewrite       `json:"rewrite,omitempty"`
-	Paths     []PathRedirect `json:"paths"`
-	Tuning    *Tuning        `json:"tuning,omitempty"`
+	Aliases   []string  `json:"aliases"`
+	Redirect  *Redirect `json:"redirect,omitempty"`
+	Allow     []string  `json:"allow"`
+	Deny      []string  `json:"deny"`
+	AuthUsers []string  `json:"authUsers"`
+	Waf       []string  `json:"waf"`
+	// WafMode "observe" records what the filters would stop without
+	// stopping it; "" blocks.
+	WafMode  string         `json:"wafMode,omitempty"`
+	CC       *CCLimit       `json:"cc,omitempty"`
+	Upstream *Upstream      `json:"upstream,omitempty"`
+	Rewrite  *Rewrite       `json:"rewrite,omitempty"`
+	Paths    []PathRedirect `json:"paths"`
+	Tuning   *Tuning        `json:"tuning,omitempty"`
 	// PHP is the PHP-FPM socket a PHP site uses; PHPSockets are the ones
 	// running on the host (read only).
 	PHP        string      `json:"php,omitempty"`
@@ -107,6 +111,12 @@ func normalizeSettings(domain string, settings Settings, users []AuthUser) (Sett
 	out := Settings{Aliases: []string{}, AuthUsers: []string{}}
 	var err error
 	if out.Waf, err = normalizeWaf(settings.Waf); err != nil {
+		return Settings{}, nil, err
+	}
+	if out.WafMode, err = normalizeWafMode(settings.WafMode); err != nil {
+		return Settings{}, nil, err
+	}
+	if out.CC, err = normalizeCC(settings.CC); err != nil {
 		return Settings{}, nil, err
 	}
 	if out.Upstream, err = normalizeUpstream(settings.Upstream); err != nil {
@@ -202,7 +212,7 @@ func markLine(value any) string {
 
 // renderSettings returns the three include files ("" removes one).
 func renderSettings(slug string, settings Settings) map[string]string {
-	files := map[string]string{"aliases": "", "redirect": "", "access": "", "waf": renderWaf(settings.Waf), "balance": "", "paths": renderPaths(settings.Paths), "rewrite": renderRewrite(settings.Rewrite), "tuning": renderTuning(slug, settings.Tuning)}
+	files := map[string]string{"aliases": "", "redirect": "", "access": "", "waf": renderWafFile(slug, settings.Waf, settings.WafMode, settings.CC), "balance": "", "paths": renderPaths(settings.Paths), "rewrite": renderRewrite(settings.Rewrite), "tuning": renderTuning(slug, settings.Tuning)}
 	if settings.Upstream != nil {
 		files["balance"] = balanceInclude
 	}
@@ -293,10 +303,7 @@ func parseSettings(output string) Settings {
 		case "tuning":
 			settings.Tuning = parseTuning(data)
 		case "waf":
-			var rules []string
-			if json.Unmarshal([]byte(data), &rules) == nil {
-				settings.Waf, _ = normalizeWaf(rules)
-			}
+			parseWafMark(data, &settings)
 		case "access":
 			var access struct{ Allow, Deny []string }
 			if json.Unmarshal([]byte(data), &access) == nil {
@@ -310,7 +317,7 @@ func parseSettings(output string) Settings {
 
 // settingsWriteScript replaces the include files and the password file in
 // one validated step; any failure restores all of them.
-func settingsWriteScript(slug string, files map[string]string, users []AuthUser, upstream *Upstream, tuning *Tuning, php string) string {
+func settingsWriteScript(slug string, files map[string]string, users []AuthUser, upstream *Upstream, tuning *Tuning, php string, cc *CCLimit) string {
 	var writes strings.Builder
 	for _, name := range strings.Fields(settingsFiles) {
 		if files[name] == "" {
@@ -335,7 +342,7 @@ func settingsWriteScript(slug string, files map[string]string, users []AuthUser,
 		// Readable only by the nginx workers' group when it can be found.
 		auth.WriteString("g=$(ps -C nginx -o group= 2>/dev/null | awk '$1 != \"root\" {print $1; exit}'); [ -z \"$g\" ] || { chgrp \"$g\" \"$P\" && chmod 640 \"$P\"; }\n")
 	}
-	return fmt.Sprintf(`C=%[1]s; D=%[2]s/%[3]s; P=%[4]s/%[3]s.htpasswd
+	return fmt.Sprintf(`C=%[1]s; D=%[2]s/%[3]s; P=%[4]s/%[3]s.htpasswd; Z=%[12]s
 [ -f "$C" ] || { echo "__FAILED__ site is not enabled"; exit 1; }
 command -v nginx >/dev/null 2>&1 || { echo "__FAILED__ nginx not found"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -343,6 +350,7 @@ umask 022; mkdir -p "$D"
 cp -p "$C" "$T/site.bak"
 for n in %[5]s acme; do [ -f "$D/$n.conf" ] && cp -p "$D/$n.conf" "$T/$n.bak"; done
 [ -f "$P" ] && cp -p "$P" "$T/htpasswd.bak"
+[ -f "$Z" ] && cp -p "$Z" "$T/zone.bak"
 [ -d "$D/errors" ] && cp -rp "$D/errors" "$T/errors.bak"
 [ -f "$D/php.sock" ] && cp -p "$D/php.sock" "$T/php.sock.bak"
 restore() {
@@ -350,13 +358,14 @@ restore() {
   if [ -f "$T/php.sock.bak" ]; then cp -p "$T/php.sock.bak" "$D/php.sock"; else rm -f "$D/php.sock"; fi
   for n in %[5]s acme; do if [ -f "$T/$n.bak" ]; then cp -p "$T/$n.bak" "$D/$n.conf"; else rm -f "$D/$n.conf"; fi; done
   if [ -f "$T/htpasswd.bak" ]; then cp -p "$T/htpasswd.bak" "$P"; else rm -f "$P"; fi
+  if [ -f "$T/zone.bak" ]; then cp -p "$T/zone.bak" "$Z"; else rm -f "$Z"; fi
   cp -p "$T/site.bak" "$C"; nginx -s reload 2>/dev/null
 }
-%[6]s%[7]s[ -f "$D/acme.conf" ] && printf '%%s' %[8]s > "$D/acme.conf"
+%[6]s%[13]s%[7]s[ -f "$D/acme.conf" ] && printf '%%s' %[8]s > "$D/acme.conf"
 %[9]s
 %[10]s%[11]sif ! nginx -t > "$T/err" 2>&1; then e=$(tail -n 3 "$T/err" | tr '\n' ' '); restore; echo "__FAILED__ nginx -t: $e"; exit 1; fi
 if ! { systemctl reload nginx 2>/dev/null || nginx -s reload; }; then restore; echo "__FAILED__ reload"; exit 1; fi
-echo __INSTALLED__`, siteFile(slug), includeRoot, slug, authRoot, settingsFiles, writes.String(), auth.String(), shellQuote(acmeLocation), ensureInclude(slug), upstreamScript(slug, upstream), tuningScript(tuning, php))
+echo __INSTALLED__`, siteFile(slug), includeRoot, slug, authRoot, settingsFiles, writes.String(), auth.String(), shellQuote(acmeLocation), ensureInclude(slug), upstreamScript(slug, upstream), tuningScript(tuning, php), ccZoneFile(slug), wafScript(slug, cc))
 }
 
 // SiteSettings reads aliases, redirect and access rules from the host.
@@ -419,7 +428,7 @@ func (s *Service) SaveSiteSettings(ctx context.Context, hostID, domain string, s
 	if clean.Rewrite != nil && clean.Rewrite.Template != "custom" && current.Proxy {
 		return Settings{}, invalid("反向代理网站的路径由后端处理，不能使用伪静态模板")
 	}
-	script := settingsWriteScript(slug, renderSettings(slug, clean), users, clean.Upstream, clean.Tuning, php)
+	script := settingsWriteScript(slug, renderSettings(slug, clean), users, clean.Upstream, clean.Tuning, php, clean.CC)
 	if len(asRoot(script)) > maxSettingsScript {
 		return Settings{}, invalid("规则太多，超出了一次能写入的长度：请减少重定向、自定义规则或防护规则")
 	}

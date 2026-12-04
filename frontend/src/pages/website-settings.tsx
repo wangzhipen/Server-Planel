@@ -16,13 +16,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Radio } from "@/components/ui/radio-group";
 import { Field } from "@/components/ui/field";
 import { RewriteTab, rewriteCount, rewriteFromSettings, rewritePayload, type PathRule, type RewriteState } from "@/pages/website-rewrite";
+import { WafExtras, ccPayload, type CCLimit, type WafMode } from "@/pages/website-waf";
 import { TuningTab, tuningCount, tuningFromSettings, tuningPayload, type PHPSocket, type Tuning, type TuningState } from "@/pages/website-tuning";
 
 type Redirect = { target: string; code: number; keepPath: boolean };
 type UpstreamServer = { address: string; weight?: number; backup?: boolean };
 type Upstream = { method: string; servers: UpstreamServer[]; original?: string };
 type Health = { address: string; status: number; seconds: number; error?: string };
-type Settings = { aliases: string[]; redirect?: Redirect; allow: string[]; deny: string[]; authUsers: string[]; waf?: string[]; upstream?: Upstream; proxy?: boolean; rewrite?: { template: string; custom?: string }; paths?: PathRule[]; tuning?: Tuning; php?: string; phpSockets?: PHPSocket[] };
+type Settings = { aliases: string[]; redirect?: Redirect; allow: string[]; deny: string[]; authUsers: string[]; waf?: string[]; wafMode?: string; cc?: CCLimit; upstream?: Upstream; proxy?: boolean; rewrite?: { template: string; custom?: string }; paths?: PathRule[]; tuning?: Tuning; php?: string; phpSockets?: PHPSocket[] };
 
 const WAF_RULES: Array<[string, [string, string], [string, string]]> = [
   ["sqli", ["SQL 注入", "SQL injection"], ["拦截查询参数里的 union select、sleep()、' or '1'='1 等", "Blocks union select, sleep(), ' or '1'='1 and the like in query strings"]],
@@ -48,6 +49,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
   const [sockets, setSockets] = useState<PHPSocket[]>([]);
   const [rewrite, setRewrite] = useState<RewriteState>(() => rewriteFromSettings());
   const [waf, setWaf] = useState<string[]>([]);
+  const [wafMode, setWafMode] = useState<WafMode>("block");
+  const [cc, setCC] = useState<CCLimit>({ rate: 0, burst: 40 });
   const [proxy, setProxy] = useState(false);
   const [balanceOn, setBalanceOn] = useState(false);
   const [upstream, setUpstream] = useState<Upstream>({ method: "", servers: [] });
@@ -75,6 +78,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
       setDeny((settings.deny || []).join("\n"));
       setAuth((settings.authUsers || []).map((user) => ({ user, password: "", stored: true })));
       setWaf(settings.waf || []);
+      setWafMode(settings.wafMode === "observe" ? "observe" : "block");
+      setCC(settings.cc ? { rate: settings.cc.rate, burst: settings.cc.burst } : { rate: 0, burst: 40 });
       setProxy(Boolean(settings.proxy));
       setRewrite(rewriteFromSettings(settings.rewrite, settings.paths));
       setTuning(tuningFromSettings(settings.tuning, settings.php));
@@ -98,6 +103,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
         deny: lines(deny),
         auth: auth.filter((row) => row.user.trim()).map((row) => ({ user: row.user.trim(), password: row.password })),
         waf,
+        wafMode: wafMode === "observe" ? "observe" : "",
+        cc: ccPayload(cc),
         upstream: balanceOn ? { method: upstream.method, servers: upstream.servers.filter((server) => server.address.trim()) } : null,
         ...rewritePayload(rewrite),
         ...tuningPayload(tuning),
@@ -119,7 +126,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
     ["rewrite", ["伪静态", "Rewrite"], rewriteCount(rewrite)],
     ["tuning", ["性能与限制", "Performance"], tuningCount(tuning)],
     ["access", ["访问控制", "Access"], allowCount + lines(deny).length + auth.length],
-    ["waf", ["防护", "Protection"], waf.length],
+    ["waf", ["防护", "Protection"], waf.length + (cc.rate > 0 ? 1 : 0)],
     ...(proxy ? [["balance", ["负载均衡", "Load balancing"], balanceOn ? upstream.servers.filter((server) => server.address.trim()).length : 0] as [typeof tab, [string, string], number]] : []),
     ["history", ["变更记录", "History"], 0],
   ];
@@ -208,7 +215,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
                   </label>
                 ))}
                 <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setWaf(WAF_RULES.map(([key]) => key))}>{tx("全部开启", "All on")}</Button><Button size="sm" variant="ghost" onClick={() => setWaf([])}>{tx("全部关闭", "All off")}</Button></div>
-                <p className="text-xs text-muted-foreground">{tx("被拦截的请求会记在网站访问日志里（状态码 403/405），可在「访问统计」里看到。", "Blocked requests show in the access log as 403/405 and in the access statistics.")}</p>
+                <WafExtras hostId={hostId} domain={domain} mode={wafMode} onModeChange={setWafMode} cc={cc} onCCChange={setCC} />
               </div>
             )}
 

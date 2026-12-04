@@ -60,7 +60,7 @@ func TestTuningScriptIsValidShell(t *testing.T) {
 	}
 	tuning, _ := normalizeTuning(&Tuning{ErrorPages: map[string]string{"404": "it's gone", "50x": "back soon"}})
 	settings := Settings{Tuning: tuning}
-	script := settingsWriteScript("example-com", renderSettings("example-com", settings), nil, nil, tuning, "/run/php/php8.3-fpm.sock")
+	script := settingsWriteScript("example-com", renderSettings("example-com", settings), nil, nil, tuning, "/run/php/php8.3-fpm.sock", nil)
 	if output, err := exec.Command(sh, "-n", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, output)
 	}

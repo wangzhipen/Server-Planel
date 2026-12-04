@@ -84,6 +84,12 @@ routes:
     request: V8SiteSettingsInput
     response: V8SiteSettings
     permission: admin
+  - name: siteSsl.wafReport
+    method: POST
+    path: /api/v8/site-ssl/waf/report
+    request: V8SiteSslTarget
+    response: V8SiteWafReport
+    permission: admin
   - name: siteSsl.upstreamCheck
     method: POST
     path: /api/v8/site-ssl/upstream/check
@@ -122,6 +128,10 @@ schema:
     fields:
       success: boolean
       items: object[]
+  V8SiteWafReport:
+    fields:
+      success: boolean
+      report: object
   V8SiteSettings:
     fields:
       success: boolean
@@ -136,6 +146,8 @@ schema:
       deny: string[]?
       auth: object[]?
       waf: string[]?
+      wafMode: string?
+      cc: object?
       upstream: object?
       rewrite: object?
       paths: object[]?
