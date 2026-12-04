@@ -1,5 +1,12 @@
 [
   {
+    "release": 493,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "client", "zh": "客户端新增应急 SSH：面板连不上时，在终端页的「⊕」里直接 SSH 到主机。可以在本机生成新密钥或粘贴已有私钥，私钥只用 Windows 账户加密保存在这台电脑上，不发给面板；第一次连接记住主机密钥，之后变了会拒绝连接，主机重装后可以「重新信任」", "en": "The client has emergency SSH: when the panel cannot be reached, open an SSH terminal straight to a host from the terminal page's ⊕ menu. Make a new key on this computer or paste one; the private key stays here, encrypted to your Windows account, and is never sent to the panel. The host's key is remembered on the first connection and a change is refused, with Trust again for a reinstalled host"}
+    ]
+  },
+  {
     "release": 492,
     "date": "2026-12-04",
     "items": [

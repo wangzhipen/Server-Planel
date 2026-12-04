@@ -11,7 +11,9 @@ const TerminalAISidebar = lazy(() => import("@/pages/terminal/terminal-ai").then
 import { isDesktop } from "@/lib/desktop";
 import { queueFiles } from "@/lib/pending-files";
 import { formatBytes } from "@/lib/formatters";
-import { fetchLocalShells, isLocalShell, localShellName, LOCAL_SHELL_PREFIX, type LocalShell } from "@/lib/local-shell";
+import { EMERGENCY_SSH_PREFIX, fetchEmergencyHosts, fetchLocalShells, isEmergencySsh, isLocalShell, localShellName, LOCAL_SHELL_PREFIX, type EmergencyHost, type LocalShell } from "@/lib/local-shell";
+import { EmergencySshDialog } from "@/components/emergency-ssh-dialog";
+import "@/i18n/pages/emergency-ssh";
 import { TERMINAL_HANDOFF_EVENT, TERMINAL_HANDOFF_CANCEL_EVENT, handoffKey, newRelayId, saveLiveSessions, storeHandoff, takeHandoff, takeLiveSessions, type HandoffRequest } from "@/lib/terminal-handoff";
 import { v8Api } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
@@ -86,8 +88,11 @@ export function TerminalPage({
     if (!desktop) return;
     const controller = new AbortController();
     void fetchLocalShells(controller.signal).then(setLocalShells);
+    void fetchEmergencyHosts(controller.signal).then(setEmergencyHosts);
     return () => controller.abort();
   }, [desktop]);
+  const [emergencyHosts, setEmergencyHosts] = useState<EmergencyHost[]>([]);
+  const [emergencyOpen, setEmergencyOpen] = useState(false);
   const workbenchPath = useWorkbenchPath();
   const pagePath = useRef(workbenchPath || window.location.pathname).current;
   // Shells moving between windows go to the host's own terminal tab, not to a
@@ -432,7 +437,7 @@ export function TerminalPage({
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {tabs.map((tab) => {
               const tabHost = tab.hostId ? hostList.find((item) => item.id === tab.hostId) : host;
-              const tabName = tab.hostId && isLocalShell(tab.hostId) ? `${tx("本机", "Local")} ${localShellName(tab.hostId)}` : tabHost?.name || tabHost?.address || tx("终端", "Terminal");
+              const tabName = tab.hostId && isEmergencySsh(tab.hostId) ? localShellName(tab.hostId) : tab.hostId && isLocalShell(tab.hostId) ? `${tx("本机", "Local")} ${localShellName(tab.hostId)}` : tabHost?.name || tabHost?.address || tx("终端", "Terminal");
               return (
                 <div key={tab.id} className={`group flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${tab.id === activeTab ? "border-primary/40 bg-background shadow-sm" : panes?.includes(tab.id) ? "border-border bg-background/60" : "border-transparent text-muted-foreground hover:bg-background/60"}`}>
                   <PlainButton type="button" className="flex items-center gap-1.5" onClick={() => selectTab(tab.id)}>
@@ -446,10 +451,11 @@ export function TerminalPage({
             })}
             <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => addTab()} disabled={!ready} title={tx("新建终端标签", "New terminal tab")} aria-label={tx("新建终端标签", "New terminal tab")}><Plus className="h-3.5 w-3.5" /></Button>
             {(otherHosts.length > 0 || localShells.length > 0) && (
-              <Select aria-label={tx("在其他主机或本机打开终端", "Open a terminal on another host or this computer")} title={tx("在其他主机或本机打开终端（可分屏、广播输入）", "Open a terminal on another host or on this computer (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
+              <Select aria-label={tx("在其他主机或本机打开终端", "Open a terminal on another host or this computer")} title={tx("在其他主机或本机打开终端（可分屏、广播输入）", "Open a terminal on another host or on this computer (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value === "emergency:manage") setEmergencyOpen(true); else if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
                 <option value="">⊕</option>
                 {otherHosts.length > 0 && <optgroup label={tx("其他主机", "Other hosts")}>{otherHosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</optgroup>}
                 {localShells.length > 0 && <optgroup label={tx("本机终端", "This computer")}>{localShells.map((kind) => <option key={kind} value={LOCAL_SHELL_PREFIX + kind}>{localShellName(LOCAL_SHELL_PREFIX + kind)}</option>)}</optgroup>}
+                {localShells.length > 0 && <optgroup label={t("emergencySsh.group")}>{emergencyHosts.map((item) => <option key={item.id} value={EMERGENCY_SSH_PREFIX + item.id}>{item.name} · {item.user}@{item.address}</option>)}<option value="emergency:manage">{t("emergencySsh.manage")}</option></optgroup>}
               </Select>
             )}
           </div>
@@ -552,7 +558,7 @@ export function TerminalPage({
               const local = isLocalShell(tab.hostId);
               const tabHost = tab.hostId ? hostList.find((item) => item.id === tab.hostId) : host;
               const tabMode = tab.hostId ? String(tabHost?.connectionMode || "agent").toLowerCase() : mode;
-              const windowsHost = local || /windows/i.test(String(tabHost?.os || ""));
+              const windowsHost = (local && !isEmergencySsh(tab.hostId)) || /windows/i.test(String(tabHost?.os || ""));
               return (
                 <TerminalSession
                   key={`${tabHostId}:${tab.id}`}
@@ -585,6 +591,7 @@ export function TerminalPage({
           </div>
           {aiOpen && <Suspense fallback={null}><TerminalAISidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} connected={connected} snapshot={snapshot} onInsert={(command) => current?.paste(command)} /></Suspense>}
           {snippetsOpen && <SnippetSidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} isAdmin={isAdmin} connected={connected} onSend={(text) => current?.send(text)} />}
+          {emergencyOpen && <EmergencySshDialog onClose={() => setEmergencyOpen(false)} onChanged={() => void fetchEmergencyHosts().then(setEmergencyHosts)} />}
         </div>
         {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The
             buttons never take focus, so the soft keyboard stays open. */}

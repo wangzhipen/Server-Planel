@@ -358,6 +358,18 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		g.serveLab(writer, request)
+	case requestPath == "/__local/emergency-ssh":
+		g.serveEmergencySSH(writer, request)
+	case requestPath == "/ws/v8/terminal" && strings.HasPrefix(request.URL.Query().Get("hostId"), emergencyPrefix):
+		id := strings.TrimPrefix(request.URL.Query().Get("hostId"), emergencyPrefix)
+		if !emergencyIDPattern.MatchString(id) {
+			http.Error(writer, "no such host", http.StatusNotFound)
+			return
+		}
+		if !g.permit(writer, "shell", "ssh") {
+			return
+		}
+		g.serveEmergencyTerminal(writer, request, id)
 	case requestPath == "/ws/v8/terminal" && strings.HasPrefix(request.URL.Query().Get("hostId"), localShellPrefix):
 		if !g.permit(writer, "shell", strings.TrimPrefix(request.URL.Query().Get("hostId"), localShellPrefix)) {
 			return

@@ -7,7 +7,7 @@
 客户端把面板页面放在 WebView2 里，页面经两条路调用本机能力：
 
 - **桥接消息**：页面 `postMessage`，由 `Window.onMessage` 处理，一共 70 多种。
-- **本机网关路由**：每个面板有自己的回环端口，路由有 `/__local/files`、`/__local/file`、`/__local/vmlab/*`，以及本机终端 `/ws/v8/terminal?hostId=local:*`。
+- **本机网关路由**：每个面板有自己的回环端口，路由有 `/__local/files`、`/__local/file`、`/__local/vmlab/*`，以及本机终端 `/ws/v8/terminal?hostId=local:*`、应急 SSH `/__local/emergency-ssh` 和 `/ws/v8/terminal?hostId=ssh:*`。
 
 **假设的攻击者**：面板页面里跑了不该跑的脚本。可能来自面板的存储型 XSS、被攻破的面板服务器，或者被换掉的前端资源。这个脚本和面板页面同源，能发任意桥接消息，也能请求网关路由。
 
@@ -62,6 +62,7 @@
 | panelCopy 保存面板备份 | 网关 `/__local/panel-copies` 的 `prepare` | **每次**确认，之前先由用户在 Windows 原生文件夹选择框选文件夹；`start`、`settings`、`run`、`check`、`drill` 只作用于已确认的文件夹，不再询问；文件名只接受面板的备份名格式；下载只用登记时的恢复码加密，页面换不了恢复码；演练虚拟机与 drill 相同，带标记，用完删除 |
 | panelCopyCode 查看恢复码 | 网关 `/__local/panel-copies` 的 `reveal` | **每次**确认；恢复码用 DPAPI 保存，只有当前 Windows 用户能读 |
 | panelCopyStop 停止保存 | 网关 `/__local/panel-copies` 的 `stop` | **每次**确认；已保存的文件不删除 |
+| emergencySsh 应急 SSH | 网关 `/__local/emergency-ssh`：保存、删除主机，或「重新信任」清掉记住的主机密钥（C-12）；终端 `/ws/v8/terminal?hostId=ssh:<id>` 按 shell 能力确认 | 保存、删除、重新信任**每次**确认；私钥只用 DPAPI 封存在本机 `emergency-ssh.json`，页面只能看到公钥和主机密钥指纹，私钥不发给面板也不以明文落盘；第一次连接记住主机密钥，之后变了就拒绝连接；不需要面板在线 |
 | diagnostics 上传诊断 | 网关 `/__local/diagnostics`：生成和「导出」相同的已脱敏诊断包，交给页面上传到**当前面板**的 `/api/v8/desktop-diagnostics`（C10） | **每次**确认；面板只给管理员看，保留 14 天，单个最多 20 MB，上传、下载、删除都记审计 |
 | agent 客户端工具 | `clientTool`：AI 请求的网络检查、截图、附加文件、读剪贴板（CA2） | **每次**确认，显示面板、工具和参数，**从不记住**；不能运行任意命令 |
 | aiBrowserSite AI 浏览器打开外部网站 | 执行通道的 `browser.open`，地址不在本机、局域网或工作区预览里时（DA2） | 每个网站在客户端运行期间确认一次（只记在内存里），显示面板和网站；页面里点到、跳转到的外部地址不询问，直接拦下 |
