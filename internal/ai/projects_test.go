@@ -174,3 +174,30 @@ func TestProjectFoundByTitleAndPruneIsReported(t *testing.T) {
 		t.Fatalf("%d %v", len(list), err)
 	}
 }
+
+// The project just written is never the one pruned, even when the others
+// sort ahead of it (times are stored to the second, so they often tie).
+func TestPruneNeverRemovesTheProjectJustWritten(t *testing.T) {
+	service, _ := newTestService(t)
+	ctx := context.Background()
+	if err := EnsureExtensionSchema(ctx, service.db); err != nil {
+		t.Fatal(err)
+	}
+	service.SetExtensionsReady(true)
+	for i := 1; i <= maxProjectsPerUser; i++ {
+		if _, err := service.ProjectApply(ctx, "u1", fmt.Sprintf("old-%d", i), "", []ProjectChange{{Path: "a.md", Content: "a"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Every older project now sorts ahead of the new one.
+	if _, err := service.db.ExecContext(ctx, `UPDATE ai_projects SET updated_at='2999-01-01T00:00:00Z' WHERE user_id='u1'`); err != nil {
+		t.Fatal(err)
+	}
+	written, err := service.ProjectApply(ctx, "u1", "newest", "", []ProjectChange{{Path: "a.md", Content: "a"}})
+	if err != nil {
+		t.Fatalf("the project just written was pruned: %v", err)
+	}
+	if written.Name != "newest" || len(written.Pruned) != 1 || written.Pruned[0] == "newest" {
+		t.Fatalf("%+v", written)
+	}
+}

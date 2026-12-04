@@ -31,6 +31,20 @@ jobs:
         run: bash scripts/build-bundle.sh
       - name: Go vet and tests
         run: bash scripts/ci.sh go
+      # A test that passes once and fails on main later is usually timing
+      # dependent. Running the changed packages' tests three more times on a
+      # pull request finds most of those before they reach main.
+      - name: Repeat the changed packages' tests three times
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          packages=$(git diff --name-only FETCH_HEAD HEAD -- '*.go' | grep -v '^desktop/' | xargs -r -n1 dirname | sort -u | while read -r dir; do [ -d "$dir" ] && ls "$dir"/*_test.go >/dev/null 2>&1 && echo "./$dir"; done | head -n 20)
+          if [ -z "$packages" ]; then echo "no changed Go packages with tests"; exit 0; fi
+          echo "$packages"
+          # Three separate runs, not -count=3: some tests keep package-level
+          # state (a cache, an audit throttle) and only hold for one run per
+          # process, which is how the panel runs them too.
+          for round in 1 2 3; do echo "== round $round"; go test -count=1 $packages; done
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.1.4

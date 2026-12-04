@@ -1,5 +1,14 @@
 [
   {
+    "release": 480,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "AI 助手的文档超过数量上限时，不会再删掉刚写好的那份（同一秒写入多份时可能发生）", "en": "When the AI assistant's documents pass their limit, the one just written is never the one removed (it could be when several were written in the same second)"},
+      {"area": "panel", "zh": "恢复已删除的容器时，Agent 主机上能正确发现同名容器已存在，改为并排恢复，不再撞名", "en": "Restoring a deleted container on an Agent host now sees a container of the same name and restores beside it instead of colliding"},
+      {"area": "panel", "zh": "PR 上对改动过的 Go 包多跑三遍测试，提前发现时好时坏的测试；修正一个在慢机器上超时的流式输出测试", "en": "Pull requests run the changed Go packages' tests three more times to catch flaky tests early; a streaming test no longer times out on slow runners"}
+    ]
+  },
+  {
     "release": 479,
     "date": "2026-12-04",
     "items": [
