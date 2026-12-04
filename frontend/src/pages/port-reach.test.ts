@@ -10,7 +10,7 @@ describe("port reachability", () => {
     for (const address of ["10.0.0.5", "172.16.3.4", "172.31.0.1", "192.168.1.9", "127.0.0.1", "100.64.0.1", "169.254.1.1", "::1", "[fd00::1]", "fe80::1", "localhost"]) {
       expect(isPrivateAddress(address)).toBe(true);
     }
-    for (const address of ["113.44.208.126", "172.32.0.1", "8.8.8.8", "example.com", "2001:db8::1"]) {
+    for (const address of ["203.0.113.10", "172.32.0.1", "8.8.8.8", "example.com", "2001:db8::1"]) {
       expect(isPrivateAddress(address)).toBe(false);
     }
   });

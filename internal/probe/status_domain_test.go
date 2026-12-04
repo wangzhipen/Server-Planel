@@ -31,7 +31,7 @@ func TestStatusPageDomain(t *testing.T) {
 			t.Errorf("%s: %q %v", host, token, ok)
 		}
 	}
-	for _, host := range []string{"panel.example.com", "113.44.208.126:8443", "", "[::1]:8443", "localhost"} {
+	for _, host := range []string{"panel.example.com", "203.0.113.10:8443", "", "[::1]:8443", "localhost"} {
 		if _, ok := service.TokenForHost(ctx, host); ok {
 			t.Errorf("%q served a status page", host)
 		}

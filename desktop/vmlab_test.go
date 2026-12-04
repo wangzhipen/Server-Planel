@@ -245,7 +245,7 @@ func TestGuestAgentCommand(t *testing.T) {
 	for in, want := range map[string]string{
 		"curl -fsSL 'http://127.0.0.1:18080/agent/linux/install.sh' | sudo PANEL_URL='http://127.0.0.1:18080' sh": "curl -fsSL 'http://10.0.2.2:18080/agent/linux/install.sh' | sudo PANEL_URL='http://10.0.2.2:18080' sh",
 		"curl -fsSL 'http://localhost/agent/linux/install.sh' | sudo PANEL_URL='http://localhost' sh":             "curl -fsSL 'http://10.0.2.2/agent/linux/install.sh' | sudo PANEL_URL='http://10.0.2.2' sh",
-		"curl -fsSL 'http://113.44.208.126:8080/agent/linux/install.sh' | sudo sh":                                "curl -fsSL 'http://113.44.208.126:8080/agent/linux/install.sh' | sudo sh",
+		"curl -fsSL 'http://203.0.113.10:8080/agent/linux/install.sh' | sudo sh":                                "curl -fsSL 'http://203.0.113.10:8080/agent/linux/install.sh' | sudo sh",
 		"curl -fsSL 'http://127.0.0.10:8080/agent/linux/install.sh' | sudo sh":                                    "curl -fsSL 'http://127.0.0.10:8080/agent/linux/install.sh' | sudo sh",
 	} {
 		if got := guestAgentCommand(in); got != want {

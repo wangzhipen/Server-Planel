@@ -63,7 +63,7 @@ Compose `ps/up/down` 仅接受受控根目录下的绝对路径。Panel 可通�
 - Docker 页面 capability gate 测试：无在线 Linux Agent capability 时不渲染管理控件。
 - `go test` 定向覆盖 `internal/docker`、`internal/agentclient`、`internal/web`、`internal/migration`、`cmd/panel`。
 
-真实开发主机 `8.130.42.52`：TCP/22 可达；使用本机已有 `known_hosts` 校验时发现当前主机指纹与已登记指纹不一致，因此拒绝连接，未绕过 Host Key，也未在远端安装 Docker、未注册 Agent、未执行容器启停或浏览器端到端验收。需由管理员确认并更新受信指纹后再执行 Direct SSH 验收；报告为环境限制，不标记为虚假 PASS。生产环境未连接、未部署、未修改。
+真实开发主机 `198.51.100.20`：TCP/22 可达；使用本机已有 `known_hosts` 校验时发现当前主机指纹与已登记指纹不一致，因此拒绝连接，未绕过 Host Key，也未在远端安装 Docker、未注册 Agent、未执行容器启停或浏览器端到端验收。需由管理员确认并更新受信指纹后再执行 Direct SSH 验收；报告为环境限制，不标记为虚假 PASS。生产环境未连接、未部署、未修改。
 
 ## 安全限制
 

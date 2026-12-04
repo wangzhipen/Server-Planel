@@ -10,7 +10,7 @@ func TestPowerShellInspectionIsReadOnly(t *testing.T) {
 		`Get-WinEvent -FilterHashtable @{LogName='System';Level=2} -MaxEvents 20 | Format-List TimeCreated,Id,Message`,
 		`Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Format-Table -AutoSize`,
 		"Get-Service W32Time\nGet-Content C:\\logs\\app.log -Tail 50",
-		`Test-NetConnection 111.229.222.68 -Port 8080`,
+		`Test-NetConnection 192.0.2.30 -Port 8080`,
 	} {
 		if !ReadOnly(command) {
 			t.Errorf("should be read-only: %s", command)

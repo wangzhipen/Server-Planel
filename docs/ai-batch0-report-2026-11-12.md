@@ -9,11 +9,11 @@
 | 阶段四报告 | 已补：docs/delivery-stage4-report-2026-11-12.md，随 r373 提交 |
 | 1.4 表逐条核对 | 已回填到方案 1.4 节：37 个子项，已做 16、部分 9、没做 12（其中 Passkey、授权、可选项按约定排在后面）。没做和部分做的都不在本轮（批次 0–6）范围内，留作后续缺口；只有 B3 中的 `ai/stream.go` 会在批次 1 改运行引擎时顺带拆分 |
 | 内容安全策略改为强制 | **已在生产打开**（你确认「检查后直接打开」）。检查结果：生产 journal 从 11-07 起没有一条 `csp violation`。做法：备份 `/etc/server-panel.env` 为 `.bak-csp-20261112`，追加 `PANEL_CSP=enforce`，重启面板。重启后 `/login` 返回 200，响应头是完整的强制策略 `Content-Security-Policy`，不再是 Report-Only |
-| 拒绝 Agent 明文 HTTP | **没有打开**：检查不干净。外部地址 8.130.42.52 上的一台 Agent 仍在用明文 HTTP 向 8080 发心跳和指标（抓包确认是 `/agent/v8/heartbeat` 和 `/agent/v8/metrics`），打开就会让它离线。面板本机的 Agent 走 127.0.0.1，不受这个开关影响 |
+| 拒绝 Agent 明文 HTTP | **没有打开**：检查不干净。外部地址 198.51.100.20 上的一台 Agent 仍在用明文 HTTP 向 8080 发心跳和指标（抓包确认是 `/agent/v8/heartbeat` 和 `/agent/v8/metrics`），打开就会让它离线。面板本机的 Agent 走 127.0.0.1，不受这个开关影响 |
 
 ## 需要你处理或决定的
 
-1. **8.130.42.52 那台 Agent 为什么没切到 HTTPS**：面板每次心跳都会告诉它 HTTPS 端口和证书，当前版本的 Agent 会自动切换。没切换，最可能的原因是这台主机连不上面板的 8443（云安全组或出站规则），其次是切换时的证书校验失败。需要在那台主机上看 Agent 日志（`journalctl -u server-panel-agent -n 100`），或者从它上面执行 `curl -k https://113.44.208.126:8443/health`。确认它能连上 8443、并且已经切换后，再打开这个开关（面板「设置 → HTTPS」）。
+1. **198.51.100.20 那台 Agent 为什么没切到 HTTPS**：面板每次心跳都会告诉它 HTTPS 端口和证书，当前版本的 Agent 会自动切换。没切换，最可能的原因是这台主机连不上面板的 8443（云安全组或出站规则），其次是切换时的证书校验失败。需要在那台主机上看 Agent 日志（`journalctl -u server-panel-agent -n 100`），或者从它上面执行 `curl -k https://203.0.113.10:8443/health`。确认它能连上 8443、并且已经切换后，再打开这个开关（面板「设置 → HTTPS」）。
 2. **CSP 强制后的回退方法**：如果有页面因为 CSP 出问题，把 `/etc/server-panel.env` 里的 `PANEL_CSP=enforce` 改成 `report-only` 并重启面板即可。
 
 ## 待你实测

@@ -1,6 +1,6 @@
 {
   "recordedAt": "2026-10-19T00:37:43.812955+00:00",
-  "productionURL": "https://111.229.222.68:8443",
+  "productionURL": "https://192.0.2.30:8443",
   "version": "v1.1.0-26c8551-r141",
   "functionalCommit": "26c8551fa33b3a936f39a33028ce9700ec246086",
   "browser": "Microsoft Edge via Playwright",

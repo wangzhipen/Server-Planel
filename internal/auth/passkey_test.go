@@ -372,7 +372,7 @@ func TestPasskeyRPFor(t *testing.T) {
 		}
 	}
 	for base, want := range map[string]error{
-		"https://113.44.208.126:8443": ErrPasskeyNeedsDomain,
+		"https://203.0.113.10:8443": ErrPasskeyNeedsDomain,
 		"https://[2001:db8::1]":       ErrPasskeyNeedsDomain,
 		"https://panel":               ErrPasskeyNeedsDomain,
 		"":                            ErrPasskeyNeedsDomain,

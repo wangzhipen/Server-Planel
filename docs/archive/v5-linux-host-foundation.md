@@ -1,6 +1,6 @@
 # V5 Phase 0：Linux Host Foundation
 
-状态：`feature/v5-linux-product`，开发验收环境 `8.130.42.52`。本阶段不部署生产、不改变 V4.1 数据。
+状态：`feature/v5-linux-product`，开发验收环境 `198.51.100.20`。本阶段不部署生产、不改变 V4.1 数据。
 
 ## 架构
 
