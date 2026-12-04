@@ -242,9 +242,13 @@ func (w *Window) embedFailed() {
 		if w.embedErr != nil {
 			detail = "\n\n" + w.embedErr.Error()
 		}
+		// The self-check names the cause it can see (a folder it may not
+		// write, a blocked local port, a full disk, a crash) and saves a
+		// diagnostics file, so the answer is more than "repair WebView2".
+		cause, _ := startupCauseText(w.app.config.Lang)
 		if messageBox(w.hwnd, w.app.t(
-			"无法启动 WebView2 渲染组件（可能是 WebView2 未完整安装、版本不兼容或数据目录无权限）。"+detail+"\n\n点击「是」下载微软官方 WebView2 在线安装程序进行修复。",
-			"Failed to initialize the WebView2 runtime (it may be incomplete, incompatible, or blocked from writing its data folder)."+detail+"\n\nClick Yes to download the official Microsoft WebView2 Evergreen Bootstrapper to repair it."), "Server Panel", mbYesNo|mbIconWarn) == idYes {
+			"无法启动 WebView2 渲染组件。"+detail+"\n\n"+cause+"\n\n如果上面没有发现问题，可能是 WebView2 没有完整安装或版本不兼容：点击「是」下载微软官方 WebView2 在线安装程序进行修复。",
+			"Failed to initialize the WebView2 runtime."+detail+"\n\n"+cause+"\n\nIf nothing above explains it, WebView2 may be incomplete or incompatible: click Yes to download the official Microsoft WebView2 Evergreen Bootstrapper to repair it."), "Server Panel", mbYesNo|mbIconWarn) == idYes {
 			shellOpen(webview2BootstrapperURL)
 		}
 		// With no page view in the main window and no other window open,
@@ -272,6 +276,7 @@ func (w *Window) load(path string) {
 	gateway, err := w.app.gatewayFor(w.panel)
 	if err != nil {
 		logf("gateway: %v", err)
+		w.app.gatewayFailed(w, err)
 		return
 	}
 	w.gateway = gateway
@@ -287,6 +292,7 @@ func (w *Window) showConnect() {
 	gateway, err := w.app.homeGateway()
 	if err != nil {
 		logf("gateway: %v", err)
+		w.app.gatewayFailed(w, err)
 		return
 	}
 	w.gateway = gateway

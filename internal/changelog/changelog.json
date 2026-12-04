@@ -1,5 +1,14 @@
 [
   {
+    "release": 483,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "client", "zh": "Windows 客户端打不开时会自检并说出原因：WebView2 缺失或版本不对、数据目录不能写、本机端口被防火墙或杀毒软件拦截、磁盘空间不足、上次崩溃，并自动把诊断文件存到桌面", "en": "When the Windows client cannot open it checks itself and says why: WebView2 missing or mismatched, a data folder it cannot write, local ports blocked by a firewall or antivirus, a full disk, or a crash last time, and saves a diagnostics file to the desktop"},
+      {"area": "client", "zh": "新增 ServerPanel.exe --self-check（加 --quiet 不弹窗，有问题时退出码为 1），方便远程协助和批量部署脚本检查；上次异常退出时托盘会提示", "en": "New ServerPanel.exe --self-check (with --quiet it shows nothing and exits 1 on a problem) for remote help and deployment scripts; the tray says when the client closed unexpectedly last time"},
+      {"area": "client", "zh": "每次构建都在 Windows 上测试静默安装、自检和静默卸载，检查文件和注册表没有残留", "en": "Every build tests a silent install, the self-check and a silent uninstall on Windows, checking that no files or registry entries are left"}
+    ]
+  },
+  {
     "release": 482,
     "date": "2026-12-04",
     "items": [

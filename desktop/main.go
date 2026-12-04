@@ -70,6 +70,9 @@ type App struct {
 	failingOver      map[string]bool
 	lastFailover     map[string]time.Time
 	lastDiagnostics  string
+	// gatewayCause is set once the self-check has been shown for a local
+	// gateway that would not start, so a window that retries is not asked again.
+	gatewayCause bool
 	home             *Gateway
 	agent            uintptr
 	tray             *Tray
@@ -140,6 +143,7 @@ func main() {
 	autostart := flag.Bool("autostart", false, "with --install: start in the tray when Windows starts")
 	removeLab := flag.Bool("remove-lab-data", false, "with --uninstall --quiet: also delete the lab virtual machines and images")
 	debugPort := flag.Int("debug-port", 0, "expose the WebViews on this DevTools port")
+	selfCheck := flag.Bool("self-check", false, "check what the client needs to start, save a diagnostics file to the desktop and leave (exit code 1 when something is wrong; with --quiet: show nothing)")
 	flag.Parse()
 	dataDirVal = *dataFlag
 	if dataDirVal != "" {
@@ -155,6 +159,9 @@ func main() {
 	procCoInitializeEx.Call(0, 2)              // COINIT_APARTMENTTHREADED
 
 	openLogs()
+	if *selfCheck {
+		os.Exit(runSelfCheck(loadConfig().Lang, *quiet))
+	}
 	cleanupAfterUpdate()
 	if *uninstall {
 		runUninstall(*quiet, *removeLab)
@@ -299,6 +306,7 @@ func (a *App) run(background bool, args []string) {
 	a.locked = a.config.Lock.Locked
 	appLocked.Store(a.locked)
 	a.updater.start()
+	a.noticeLastCrash()
 	a.startForwards()
 	a.watchNetwork()
 	warmFileDialog()
