@@ -110,7 +110,7 @@ func (p *fakePanel) Push(_ context.Context, _ hosts.User, _ string, _ string, na
 }
 func (p *fakePanel) Family(context.Context, hosts.User, string) string { return "Ubuntu" }
 func (p *fakePanel) Sites(context.Context, hosts.User, string) []Site  { return p.sites }
-func (p *fakePanel) Deny(context.Context) []string                     { return []string{"113.44.208.126"} }
+func (p *fakePanel) Deny(context.Context) []string                     { return []string{"203.0.113.10"} }
 func (p *fakePanel) order() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -440,7 +440,7 @@ func TestMonthlyScheduleAndSkipStreak(t *testing.T) {
 func TestScriptsQuoteAndUseNoTabs(t *testing.T) {
 	scripts := []string{
 		installScript(Software{Engine: "postgresql", Web: true, PHP: true}),
-		lockScript("internet", []string{"113.44.208.126"}), lockScript("none", nil), probeScript(), quietScript(),
+		lockScript("internet", []string{"203.0.113.10"}), lockScript("none", nil), probeScript(), quietScript(),
 		restoreFilesScript("/var/tmp/it's.tgz", "/var/www/site"),
 		filesCheckScript("/var/www/site", []backupcenter.FileSample{{Path: "site/x'y.txt"}}),
 		restoreDatabaseScript("mysql", "shop", "/var/tmp/d.sql"), restoreDatabaseScript("postgresql", "shop", "/var/tmp/d.sql"),

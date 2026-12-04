@@ -2,7 +2,7 @@
   "date": "2026-10-19",
   "version": "v1.1.0-2cb3ba7-r146",
   "functionalCommit": "2cb3ba757475d15dc6d6f7eb4177845119da8fdd",
-  "productionURL": "http://111.229.222.68:8080/login",
+  "productionURL": "http://192.0.2.30:8080/login",
   "executed": {
     "http": {
       "login": 302,

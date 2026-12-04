@@ -2,7 +2,7 @@
 
 ## 概要
 
-- **环境：** Windows 客户端 Server Panel（%LOCALAPPDATA%\Programs\ServerPanel，只运行不修改），以管理员账号登录生产面板 113.44.208.126:8443。验收从客户端 2.0.380 / 面板 r380 开始，到 2.0.385 / r385 复测结束。
+- **环境：** Windows 客户端 Server Panel（%LOCALAPPDATA%\Programs\ServerPanel，只运行不修改），以管理员账号登录生产面板 203.0.113.10:8443。验收从客户端 2.0.380 / 面板 r380 开始，到 2.0.385 / r385 复测结束。
 - **测试主机：**
   - 写操作只在 web02 上做；
   - wordpress、windows-10、面板主机只读；

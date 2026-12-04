@@ -21,7 +21,7 @@ func TestRedactRemovesSecretsAndOptionallyAddresses(t *testing.T) {
 		`Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N`,
 		`dial https://admin:s3cret@db.example.com/x`,
 		"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAAB3NzaC1yc2E\n-----END OPENSSH PRIVATE KEY-----",
-		`agent 113.44.208.126 talked to 10.0.0.5 and 127.0.0.1 and 172.20.1.1 mail ops@example.com`,
+		`agent 203.0.113.10 talked to 10.0.0.5 and 127.0.0.1 and 172.20.1.1 mail ops@example.com`,
 		`S3 secret_key: AKIAxyz, passphrase='p a'`,
 	}, "\n")
 	out := Redact(input, false)
@@ -30,11 +30,11 @@ func TestRedactRemovesSecretsAndOptionallyAddresses(t *testing.T) {
 			t.Fatalf("%q survived redaction:\n%s", secret, out)
 		}
 	}
-	if !strings.Contains(out, "web01") || !strings.Contains(out, "113.44.208.126") || !strings.Contains(out, "user=root") {
+	if !strings.Contains(out, "web01") || !strings.Contains(out, "203.0.113.10") || !strings.Contains(out, "user=root") {
 		t.Fatalf("redaction removed ordinary text:\n%s", out)
 	}
 	masked := Redact(input, true)
-	if strings.Contains(masked, "113.44.208.126") || !strings.Contains(masked, "113.44.x.x") {
+	if strings.Contains(masked, "203.0.113.10") || !strings.Contains(masked, "203.0.x.x") {
 		t.Fatalf("public address not masked:\n%s", masked)
 	}
 	for _, kept := range []string{"10.0.0.5", "127.0.0.1", "172.20.1.1", "***@example.com"} {
@@ -107,8 +107,8 @@ func TestBundleIsRedactedZip(t *testing.T) {
 	var out bytes.Buffer
 	err := WriteBundle(&out, BundleInput{
 		Report:        SelfReport{Version: "r342", Overall: Healthy, Checks: []Check{{Name: "database", Status: Healthy}}},
-		Logs:          []string{"2026-11-09 error dial 8.130.42.52:22 password=topsecret"},
-		Sections:      map[string]any{"hosts": []map[string]string{{"name": "web01", "address": "8.130.42.52", "token": "abcdefgh"}}},
+		Logs:          []string{"2026-11-09 error dial 198.51.100.20:22 password=topsecret"},
+		Sections:      map[string]any{"hosts": []map[string]string{{"name": "web01", "address": "198.51.100.20", "token": "abcdefgh"}}},
 		MaskAddresses: true,
 	})
 	if err != nil {
@@ -131,10 +131,10 @@ func TestBundleIsRedactedZip(t *testing.T) {
 		}
 	}
 	all := strings.Join([]string{files["panel-log.txt"], files["hosts.json"]}, "\n")
-	if strings.Contains(all, "topsecret") || strings.Contains(all, "abcdefgh") || strings.Contains(all, "8.130.42.52") {
+	if strings.Contains(all, "topsecret") || strings.Contains(all, "abcdefgh") || strings.Contains(all, "198.51.100.20") {
 		t.Fatalf("bundle not redacted:\n%s", all)
 	}
-	if !strings.Contains(files["hosts.json"], "web01") || !strings.Contains(files["hosts.json"], "8.130.x.x") {
+	if !strings.Contains(files["hosts.json"], "web01") || !strings.Contains(files["hosts.json"], "198.51.x.x") {
 		t.Fatalf("hosts.json = %s", files["hosts.json"])
 	}
 }

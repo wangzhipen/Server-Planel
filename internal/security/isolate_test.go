@@ -57,7 +57,7 @@ func TestIsolateConfirmsThroughTheNewRulesAndRecordsTheState(t *testing.T) {
 			return "__SC__ 203.0.113.9\n", 0, nil
 		case strings.Contains(body, iso+" on "):
 			onArgs = body[strings.Index(body, iso+" on ")+len(iso)+4:]
-			return "__PENDING__ 113.44.208.126,203.0.113.9\n", 0, nil
+			return "__PENDING__ 203.0.113.10,203.0.113.9\n", 0, nil
 		case strings.Contains(body, iso+" confirm "):
 			if !confirmReachable {
 				return "", -1, errors.New("timeout")
@@ -74,7 +74,7 @@ func TestIsolateConfirmsThroughTheNewRulesAndRecordsTheState(t *testing.T) {
 		t.Fatalf("windows: %v", err)
 	}
 	state, err := service.Isolate(ctx, "web01", []string{"198.51.100.7"}, "investigating", "admin")
-	if err != nil || !state.Active || strings.Join(state.Allowed, ",") != "113.44.208.126,203.0.113.9" {
+	if err != nil || !state.Active || strings.Join(state.Allowed, ",") != "203.0.113.10,203.0.113.9" {
 		t.Fatalf("state=%+v err=%v", state, err)
 	}
 	if !strings.Contains(onArgs, "198.51.100.7,203.0.113.9") {

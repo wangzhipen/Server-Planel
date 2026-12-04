@@ -5,7 +5,7 @@ describe("isPrivateAddress", () => {
   it.each(["http://10.0.0.5:8080", "http://192.168.1.10", "http://172.16.0.1", "http://172.31.255.1", "http://100.100.1.1", "http://127.0.0.1:8080", "http://panel", "https://panel.lan", "https://panel.corp.internal", "http://[fd00::1]:8080", "http://[fe80::1]"])("%s is private", (url) => {
     expect(isPrivateAddress(url)).toBe(true);
   });
-  it.each(["http://111.229.222.68:8080", "http://172.32.0.1", "http://11.0.0.1", "https://panel.example.com", "http://[2001:db8::1]", "not a url"])("%s is not", (url) => {
+  it.each(["http://192.0.2.30:8080", "http://172.32.0.1", "http://11.0.0.1", "https://panel.example.com", "http://[2001:db8::1]", "not a url"])("%s is not", (url) => {
     expect(isPrivateAddress(url)).toBe(false);
   });
 });

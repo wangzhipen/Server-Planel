@@ -23,7 +23,7 @@ func TestWebAddressGuard(t *testing.T) {
 			t.Errorf("%s was allowed", address)
 		}
 	}
-	for _, address := range []string{"1.1.1.1", "111.229.222.68", "2606:4700::1111"} {
+	for _, address := range []string{"1.1.1.1", "9.9.9.9", "2606:4700::1111"} {
 		if !webAddressAllowed(net.ParseIP(address)) {
 			t.Errorf("%s was refused", address)
 		}

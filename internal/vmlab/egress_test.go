@@ -10,13 +10,13 @@ func TestEgressRulesBlockPrivateNetworksThenEverything(t *testing.T) {
 	if len(chain) > 28 || !strings.HasPrefix(chain, "SPDRILL-") {
 		t.Fatalf("chain name: %q", chain)
 	}
-	rules := egressRules(chain, EgressSpec{Mode: EgressInternet, Deny: []string{"113.44.208.126", "203.0.113.0/24"}})
+	rules := egressRules(chain, EgressSpec{Mode: EgressInternet, Deny: []string{"203.0.113.10", "203.0.113.0/24"}})
 	joined := []string{}
 	for _, rule := range rules {
 		joined = append(joined, strings.Join(rule, " "))
 	}
 	text := strings.Join(joined, "\n")
-	for _, want := range []string{"-d 10.0.0.0/8 -j DROP", "-d 192.168.0.0/16 -j DROP", "-d 113.44.208.126/32 -j DROP", "-d 203.0.113.0/24 -j DROP"} {
+	for _, want := range []string{"-d 10.0.0.0/8 -j DROP", "-d 192.168.0.0/16 -j DROP", "-d 203.0.113.10/32 -j DROP", "-d 203.0.113.0/24 -j DROP"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
 		}

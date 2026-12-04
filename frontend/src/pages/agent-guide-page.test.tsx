@@ -16,7 +16,7 @@ vi.mock("@/i18n", () => ({
   useI18n: () => ({ t: lookup, tx: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values) }),
 }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast: () => {} }) }));
-vi.mock("@/lib/desktop", () => ({ panelOrigin: () => "https://113.44.208.126:8443" }));
+vi.mock("@/lib/desktop", () => ({ panelOrigin: () => "https://203.0.113.10:8443" }));
 
 describe("Agent guide", () => {
   it("shows the commands the panel generates for an HTTPS panel", async () => {

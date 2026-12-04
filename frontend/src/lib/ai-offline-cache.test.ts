@@ -56,7 +56,7 @@ describe("offline Agent cache (CA8)", () => {
   });
 
   it("checks the panel's host and port only", () => {
-    expect(panelTarget("https://113.44.208.126:8443")).toEqual({ target: "113.44.208.126", ports: [8443] });
+    expect(panelTarget("https://203.0.113.10:8443")).toEqual({ target: "203.0.113.10", ports: [8443] });
     expect(panelTarget("https://panel.example.com")).toEqual({ target: "panel.example.com", ports: [443] });
     expect(panelTarget("http://10.0.0.2/app/x")).toEqual({ target: "10.0.0.2", ports: [80] });
     expect(panelTarget("not a url")).toBeNull();

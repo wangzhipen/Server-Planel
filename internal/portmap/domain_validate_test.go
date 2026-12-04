@@ -4,7 +4,7 @@ import "testing"
 
 // An address as a tunnel "domain" would capture the panel's own address.
 func TestNormalizeDomainsRefusesAddresses(t *testing.T) {
-	for _, bad := range []string{"113.44.208.126", "10.0.0.1", "app.localhost"} {
+	for _, bad := range []string{"203.0.113.10", "10.0.0.1", "app.localhost"} {
 		if _, err := normalizeDomains([]string{bad}); err == nil {
 			t.Fatalf("%s accepted", bad)
 		}

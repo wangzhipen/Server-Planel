@@ -1,6 +1,6 @@
 # V7.0.1 Production Acceptance
 
-验收结论：生产 HTTP 面板已完成本轮 V7 最终闭环验收。生产主机与功能测试主机严格分离：面板生产地址为 `http://111.230.247.203:8080`，Linux 功能测试机为 `8.130.42.52`（`dapeng`，仅测试用途）。
+验收结论：生产 HTTP 面板已完成本轮 V7 最终闭环验收。生产主机与功能测试主机严格分离：面板生产地址为 `http://111.230.247.203:8080`，Linux 功能测试机为 `198.51.100.20`（`dapeng`，仅测试用途）。
 
 ## 版本与部署
 
@@ -18,7 +18,7 @@
 
 ## 数据库中心
 
-在 `8.130.42.52` 的隔离 MariaDB（127.0.0.1:13306）完成真实 Direct SSH 与 Agent 两条链路：
+在 `198.51.100.20` 的隔离 MariaDB（127.0.0.1:13306）完成真实 Direct SSH 与 Agent 两条链路：
 
 | 操作 | Direct SSH | Agent |
 |---|---|---|
@@ -73,7 +73,7 @@ AI 只读约束保持：不会自动执行命令或 Docker 操作。
 清理前先列出清单，随后只删除名称/路径匹配 `v7-accept-*`、`v7_accept_*` 和 `/opt/server-panel/acceptance/v7/` 的本轮资源：
 
 - 生产临时 Host、Agent 记录、权限、Credential、数据库备份、Marketplace 临时记录、临时任务已清理。
-- 8.130.42.52 的隔离 MariaDB、Agent 进程、Agent 配置、验收 SQL、Compose/Website/文件和整个 `/opt/server-panel/acceptance/v7/` 已清理。
+- 198.51.100.20 的隔离 MariaDB、Agent 进程、Agent 配置、验收 SQL、Compose/Website/文件和整个 `/opt/server-panel/acceptance/v7/` 已清理。
 - 清理后扫描：活动 Host/Agent/权限/数据库备份/临时 License/临时 Plugin/临时 AI Provider 均为 0。
 - 生产原有用户、主机、Agent 和审计数据保留；当前核心数据计数为 users=6、hosts=2（1 个活动）、agents=2（1 个活动）、permissions=0、audit=2098、ai_providers=0。
 

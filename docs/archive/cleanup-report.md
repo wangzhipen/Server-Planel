@@ -4,7 +4,7 @@
 
 ## 已清理
 
-- 测试机 `8.130.42.52` 上的 `v72-accept-*` 临时面板、Agent、SQLite、cookie、日志和配置
+- 测试机 `198.51.100.20` 上的 `v72-accept-*` 临时面板、Agent、SQLite、cookie、日志和配置
 - Docker 临时镜像 `v72-accept:local`、容器 `v72-accept-container`
 - 临时 Nginx 站点 `/tmp/v72-accept-nginx`（高位端口 18088）
 - 临时文件根 `/tmp/v72-accept-files`
