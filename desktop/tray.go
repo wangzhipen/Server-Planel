@@ -22,9 +22,10 @@ type Tray struct {
 	critical       int
 	hosts          []trayHost
 	panelDown      bool
-	waiting        int // AI changes waiting for confirmation, all panels
-	decide         int // duty items that need the user, all panels (design D)
-	streak         int // days without needing the user: the shortest of the panels
+	waiting        int               // AI changes waiting for confirmation, all panels
+	decide         int               // duty items that need the user, all panels (design D)
+	streak         int               // days without needing the user: the shortest of the panels
+	pending        []trayPendingItem // what needs the user, all panels (plan C-11)
 	taskbarCreated uint32
 	added          bool
 	// keyboard is set when the shell took notifyIconVersion: the icon is then
@@ -105,6 +106,8 @@ type trayReport struct {
 	streak int
 	// waiting is how many AI changes wait for the user's confirmation.
 	waiting int
+	// pending is what needs the user, with its steps (plan C-11).
+	pending []trayPendingItem
 }
 
 const (
@@ -286,8 +289,14 @@ func (t *Tray) report(panel string) *trayReport {
 // sum adds the panels up. Each panel reports for itself, so one panel's numbers
 // never replace another's.
 func (t *Tray) sum() {
-	t.hosts, t.alerts, t.critical, t.panelDown, t.waiting, t.decide, t.streak = nil, 0, 0, false, 0, 0, -1
+	t.hosts, t.alerts, t.critical, t.panelDown, t.waiting, t.decide, t.streak, t.pending = nil, 0, 0, false, 0, 0, -1, nil
 	for _, report := range t.reports {
+		for _, item := range report.pending {
+			item.panel = report.panel
+			if len(t.pending) < trayPendingLimit {
+				t.pending = append(t.pending, item)
+			}
+		}
 		t.decide += report.decide
 		if report.streak >= 0 && (t.streak < 0 || report.streak < t.streak) {
 			t.streak = report.streak
@@ -508,7 +517,14 @@ func (t *Tray) showMenu() {
 	if t.alerts > 0 {
 		add(trayAlerts, fmt.Sprintf(app.t("查看 %d 条告警", "View %d alerts"), t.alerts))
 	}
-	if t.waiting > 0 {
+	// The menu runs its own message loop and a report can change the list
+	// during it: the commands stand for this copy.
+	pending := t.pending
+	if app.locked {
+		pending = nil
+	}
+	t.addPendingMenu(menu, pending)
+	if t.waiting > 0 && len(pending) == 0 {
 		add(trayAIWaiting, fmt.Sprintf(app.t("%d 项 AI 修改等你确认…", "%d AI changes waiting for you…"), t.waiting))
 	}
 	// The menu runs its own message loop and reports can arrive during it.
@@ -581,6 +597,10 @@ func (t *Tray) showMenu() {
 	procSetForegroundWindow.Call(t.hwnd)
 	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmReturnCmd|tpmRightButton|tpmBottomAlign, uintptr(cursor.X), uintptr(cursor.Y), 0, t.hwnd, 0)
 	procPostMessageW.Call(t.hwnd, 0, 0, 0)
+	if item, act, ok := trayPendingPick(pending, int(cmd)); ok {
+		t.runPending(item, act)
+		return
+	}
 	if path := trayHostPath(hosts, int(cmd)); path != "" {
 		if window := app.showPanel(hosts[(int(cmd)-trayHostFirst)/trayHostActions].panel); window != nil {
 			window.navigate(path)

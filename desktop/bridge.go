@@ -135,54 +135,55 @@ func (w *Window) onMessage(message, source string) {
 		return
 	}
 	var m struct {
-		T         string         `json:"t"`
-		Path      string         `json:"path"`
-		URL       string         `json:"url"`
-		Name      string         `json:"name"`
-		Icon      string         `json:"icon"`
-		ID        string         `json:"id"`
-		Title     string         `json:"title"`
-		Body      string         `json:"body"`
-		Severity  string         `json:"severity"`
-		Lang      string         `json:"lang"`
-		Count     int            `json:"count"`
-		Streak    int            `json:"streak"`
-		Address   string         `json:"address"`
-		Edge      string         `json:"edge"`
-		Choice    string         `json:"choice"`
-		Key       string         `json:"key"`
-		Pin       string         `json:"pin"`
-		Value     any            `json:"value"`
-		Force     bool           `json:"force"`
-		On        bool           `json:"on"`
-		Remember  bool           `json:"remember"`
-		Dark      bool           `json:"dark"`
-		RGB       []uint8        `json:"rgb"`
-		Look      *Look          `json:"look"`
-		X         float64        `json:"x"`
-		Y         float64        `json:"y"`
-		Hosts     []trayHost     `json:"hosts"`
-		PanelDown bool           `json:"panelDown"`
-		Progress  *float64       `json:"progress"`
-		Host      string         `json:"host"`
-		Size      int64          `json:"size"`
-		Tag       string         `json:"tag"`
-		Content   string         `json:"content"`
-		Minutes   int            `json:"minutes"`
-		Root      string         `json:"root"`
-		Dir       string         `json:"dir"`
-		Retry     string         `json:"retry"`
-		Ack       string         `json:"ack"`
-		Req       string         `json:"req"`
-		Forward   *Forward       `json:"forward"`
-		Multimon  bool           `json:"multimon"`
-		Drives    bool           `json:"drives"`
-		Critical  int            `json:"critical"`
-		Tool      string         `json:"tool"`
-		Args      map[string]any `json:"args"`
-		Risk      string         `json:"risk"`
-		Accept    string         `json:"accept"`
-		Multiple  bool           `json:"multiple"`
+		T         string            `json:"t"`
+		Path      string            `json:"path"`
+		URL       string            `json:"url"`
+		Name      string            `json:"name"`
+		Icon      string            `json:"icon"`
+		ID        string            `json:"id"`
+		Title     string            `json:"title"`
+		Body      string            `json:"body"`
+		Severity  string            `json:"severity"`
+		Lang      string            `json:"lang"`
+		Count     int               `json:"count"`
+		Streak    int               `json:"streak"`
+		Address   string            `json:"address"`
+		Edge      string            `json:"edge"`
+		Choice    string            `json:"choice"`
+		Key       string            `json:"key"`
+		Pin       string            `json:"pin"`
+		Value     any               `json:"value"`
+		Force     bool              `json:"force"`
+		On        bool              `json:"on"`
+		Remember  bool              `json:"remember"`
+		Dark      bool              `json:"dark"`
+		RGB       []uint8           `json:"rgb"`
+		Look      *Look             `json:"look"`
+		X         float64           `json:"x"`
+		Y         float64           `json:"y"`
+		Hosts     []trayHost        `json:"hosts"`
+		Items     []trayPendingItem `json:"items"`
+		PanelDown bool              `json:"panelDown"`
+		Progress  *float64          `json:"progress"`
+		Host      string            `json:"host"`
+		Size      int64             `json:"size"`
+		Tag       string            `json:"tag"`
+		Content   string            `json:"content"`
+		Minutes   int               `json:"minutes"`
+		Root      string            `json:"root"`
+		Dir       string            `json:"dir"`
+		Retry     string            `json:"retry"`
+		Ack       string            `json:"ack"`
+		Req       string            `json:"req"`
+		Forward   *Forward          `json:"forward"`
+		Multimon  bool              `json:"multimon"`
+		Drives    bool              `json:"drives"`
+		Critical  int               `json:"critical"`
+		Tool      string            `json:"tool"`
+		Args      map[string]any    `json:"args"`
+		Risk      string            `json:"risk"`
+		Accept    string            `json:"accept"`
+		Multiple  bool              `json:"multiple"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -314,6 +315,18 @@ func (w *Window) onMessage(message, source string) {
 		if a.reporter(w) {
 			a.tray.setDuty(w.panelID, m.Count, m.Streak)
 		}
+	case "trayPending":
+		// What needs the user, with its steps, for the tray menu (plan C-11).
+		if a.reporter(w) {
+			a.tray.setPending(w.panelID, m.Items)
+		}
+	case "pendingDone":
+		// The answer to a step picked in the tray menu.
+		flags := uint32(niifInfo)
+		if !m.On {
+			flags = niifWarning
+		}
+		a.tray.balloon(a.t("待我处理", "Waiting for me"), clipRunes(m.Content, 200), flags)
 	case "trayWaiting":
 		// AI changes waiting for this user's confirmation (plan CA4): a
 		// number for the tray, never what they are.

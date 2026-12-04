@@ -12,6 +12,7 @@ import { aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes"
 import { v8Api } from "@/api/v8";
 import { AgentDock } from "@/desktop/shell/agent-dock";
 import { useTrayDuty, useTrayWaiting } from "@/desktop/shell/tray-waiting";
+import { useTrayPending } from "@/desktop/shell/tray-pending";
 import { useClientToolHost } from "@/desktop/shell/client-tool-host";
 import { InboxBell } from "@/components/inbox-bell";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
@@ -190,6 +191,7 @@ export function MainLayout({
   useEffect(() => () => desktopPost({ t: "trayStatus", hosts: [], panelDown: false }), []);
   useTrayWaiting(!native.detached, hostLabel);
   useTrayDuty(!native.detached);
+  useTrayPending(!native.detached, role === "admin", onNavigate);
   useClientToolHost(actions, native, true);
 
   // A host changing state is news when the window is out of sight.
