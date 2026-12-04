@@ -702,6 +702,40 @@ func (e *Executor) InstallOverSSH(ctx context.Context, user hosts.User, hostID, 
 	return result, nil
 }
 
+// RescueOverSSH runs command over the saved SSH connection of an Agent host
+// whose Agent is down, to restart or reinstall it. input reaches the
+// command's stdin as $SP_INPUT, as for InstallOverSSH.
+func (e *Executor) RescueOverSSH(ctx context.Context, user hosts.User, hostID, command string, input []byte, timeout time.Duration) (Result, error) {
+	result := Result{Transport: "direct-ssh", ExitCode: -1}
+	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return result, ErrUnavailable
+	}
+	connection, err := e.Direct.ResolveRescue(ctx, user, hostID)
+	if err != nil {
+		return result, err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return result, err
+	}
+	defer client.Close()
+	marker := newMarker()
+	raw, runErr := client.RunInputWithTimeout(ctx, "sh -c "+shellQuote(InstallInputPrelude+wrap(command, marker)), input, timeout)
+	output, code, ok := parse(raw, marker)
+	if len(output) > maxOutputBytes {
+		output, result.Truncated = cutUTF8(output, maxOutputBytes), true
+	}
+	result.Output, result.ExitCode = output, code
+	if runErr != nil && !ok {
+		if errors.Is(runErr, remote.ErrTimeout) || errors.Is(runErr, context.DeadlineExceeded) {
+			result.TimedOut = true
+			return result, nil
+		}
+		return result, runErr
+	}
+	return result, nil
+}
+
 // WrapForTest is the shell text InstallOverSSH runs for command, so tests
 // can run it exactly as the host does.
 func WrapForTest(command string) string {

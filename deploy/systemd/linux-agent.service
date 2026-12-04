@@ -11,6 +11,9 @@ ExecStart=/usr/local/bin/server-panel-agent run --config /etc/server-panel-agent
 # Boot-time start + automatic recovery on crash.
 Restart=always
 RestartSec=5
+# The Agent beats while its report loop turns; a stuck loop is restarted.
+NotifyAccess=main
+WatchdogSec=300
 # The Agent is the way in when the host is short of memory.
 OOMScoreAdjust=-500
 StartLimitIntervalSec=300

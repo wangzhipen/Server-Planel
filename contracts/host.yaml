@@ -101,6 +101,17 @@ routes:
     path: /api/v8/hosts/{hostId}/agent/ssh-install
     response: V8AgentSSHInstall
     permission: admin
+  - name: hosts.agent.ssh-repair
+    method: POST
+    path: /api/v8/hosts/{hostId}/agent/ssh-repair
+    request: V8AgentSSHRepairInput
+    response: V8AgentSSHInstall
+    permission: admin
+  - name: hosts.agent.ssh-repair.status
+    method: GET
+    path: /api/v8/hosts/{hostId}/agent/ssh-repair
+    response: V8AgentSSHInstall
+    permission: admin
   - name: hosts.operations
     method: POST
     path: /api/v8/hosts/{hostId}/operations/{area}
@@ -682,8 +693,12 @@ schema:
       panelBaseURL: string
       websocketScheme: string
       agentEndpoint: string
+  V8AgentSSHRepairInput:
+    fields:
+      action: string
   V8AgentSSHInstall:
     fields:
+      action: string?
       state: string
       reason: string?
       detail: string?

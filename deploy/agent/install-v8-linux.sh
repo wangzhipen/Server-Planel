@@ -116,6 +116,9 @@ ExecStart=/usr/local/libexec/server-panel-v8/server-panel-agent run --config /et
 Environment=SERVER_PANEL_AGENT_STATE_DIR=/var/lib/server-panel-agent-v8
 Restart=always
 RestartSec=5
+# The Agent beats while its report loop turns; a stuck loop is restarted.
+NotifyAccess=main
+WatchdogSec=300
 NoNewPrivileges=true
 # File roots may intentionally reside under /tmp; retain the configured host
 # namespace. File access remains constrained by the Agent's allowedRoots.

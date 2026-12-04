@@ -226,6 +226,15 @@ type RegisterResponse struct {
 type HeartbeatRequest struct {
 	Envelope `json:"envelope"`
 	Identity Identity `json:"identity"`
+	// Tunnel is how the Agent's tunnel stands and why it last dropped, so a
+	// diagnosis can say it after the Agent goes quiet. Older Agents omit it.
+	Tunnel *TunnelReport `json:"tunnel,omitempty"`
+}
+
+// TunnelReport is the Agent's own view of its tunnel.
+type TunnelReport struct {
+	Status    string `json:"status"`
+	LastError string `json:"lastError,omitempty"`
 }
 type MetricsRequest struct {
 	Envelope `json:"envelope"`

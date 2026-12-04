@@ -139,12 +139,20 @@ func SignHTTPSAdvice(credential, hostID, agentID string, httpsPort int, caPEM st
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func Heartbeat(ctx context.Context, client *http.Client, c Config, identity protocol.Identity) (HeartbeatAdvice, error) {
+func Heartbeat(ctx context.Context, client *http.Client, c Config, identity protocol.Identity, tunnel ...protocol.TunnelReport) (HeartbeatAdvice, error) {
 	var response struct {
 		Success bool `json:"success"`
 		HeartbeatAdvice
 	}
-	if err := request(ctx, client, c.PanelURL, "/agent/v8/heartbeat", c.Credential, protocol.HeartbeatRequest{Envelope: envelope(c), Identity: identity}, &response); err != nil {
+	payload := protocol.HeartbeatRequest{Envelope: envelope(c), Identity: identity}
+	if len(tunnel) > 0 {
+		report := tunnel[0]
+		if len(report.LastError) > 300 {
+			report.LastError = report.LastError[:300]
+		}
+		payload.Tunnel = &report
+	}
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/heartbeat", c.Credential, payload, &response); err != nil {
 		return HeartbeatAdvice{}, err
 	}
 	if !response.Success {

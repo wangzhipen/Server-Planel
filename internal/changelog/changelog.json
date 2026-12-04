@@ -1,5 +1,14 @@
 [
   {
+    "release": 486,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "agent", "zh": "Agent 卡住时由 systemd 看门狗自动重启：5 分钟没有心跳就重启服务", "en": "A stuck Agent is restarted by the systemd watchdog: no heartbeat for 5 minutes restarts the service"},
+      {"area": "agent", "zh": "Agent 心跳带上隧道状态和最近的错误，离线诊断里能看到它最后为什么断开", "en": "The Agent's heartbeat carries its tunnel state and last error, so the offline diagnosis shows why it last dropped"},
+      {"area": "panel", "zh": "Agent 掉线时，管理员可以在主机页一键通过保存的 SSH 凭据重启或重装 Agent（Linux）", "en": "When an Agent is down, an admin can restart or reinstall it from the host page over the saved SSH credential (Linux)"}
+    ]
+  },
+  {
     "release": 485,
     "date": "2026-12-04",
     "items": [

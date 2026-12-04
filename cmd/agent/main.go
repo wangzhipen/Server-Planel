@@ -393,7 +393,7 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		identity.RemoteDesktop.ManagedByPanel = provision.ManagedByPanel
 		if err == nil {
 			var advice agentclient.HeartbeatAdvice
-			advice, err = agentclient.Heartbeat(reportCtx, client, config, identity)
+			advice, err = agentclient.Heartbeat(reportCtx, client, config, identity, protocol.TunnelReport{Status: string(tunnel.Status()), LastError: tunnel.LastError()})
 			if err == nil && advice.TunnelOnline != nil && !*advice.TunnelOnline {
 				log.Printf("panel reports tunnel offline during heartbeat; forcing tunnel reconnect")
 				tunnel.Reconnect()
@@ -429,9 +429,15 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		}
 		return false
 	}
+	// systemd restarts the Agent when the report loop stops turning
+	// (WatchdogSec in the unit): a collector stuck past its deadline would
+	// otherwise leave the host silently offline.
+	alive := startAgentWatchdog(ctx, 3*time.Minute)
+	alive()
 	if report() {
 		return errors.New("restarting for HTTPS migration")
 	}
+	alive()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -439,6 +445,7 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+			alive()
 			if status := tunnel.Status(); status != lastTunnelStatus {
 				log.Printf("agent tunnel status: %s", status)
 				if err := tunnel.LastError(); err != "" {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -48,6 +49,31 @@ type agentDiagnosis struct {
 	Checks   []agentCheck   `json:"checks"`
 	Commands []agentCommand `json:"commands"`
 	PanelURL string         `json:"panelUrl"`
+}
+
+// agentTunnelReports keeps what each Agent last said about its own tunnel
+// (protocol.TunnelReport), by host ID, so a diagnosis can name why the
+// tunnel last dropped after the Agent has gone quiet.
+var agentTunnelReports sync.Map // host ID -> tunnelReportSeen
+
+type tunnelReportSeen struct {
+	Status, LastError string
+	At                time.Time
+}
+
+func rememberTunnelReport(hostID, status, lastError string, at time.Time) {
+	if hostID == "" || status == "" {
+		return
+	}
+	agentTunnelReports.Store(hostID, tunnelReportSeen{Status: status, LastError: lastError, At: at})
+}
+
+func lastTunnelReport(hostID string) (tunnelReportSeen, bool) {
+	value, ok := agentTunnelReports.Load(hostID)
+	if !ok {
+		return tunnelReportSeen{}, false
+	}
+	return value.(tunnelReportSeen), true
 }
 
 // agentStaleAfter is when a missing heartbeat starts to matter; Agents
@@ -100,6 +126,9 @@ func diagnoseAgent(host hosts.Host, record agent.Record, found bool, reach reach
 		add("reach", "warn", "主机无响应 / Host does not answer", fmt.Sprintf("连接 %s:%d 超时：主机可能已关机、断网，或防火墙/安全组拦截了这个端口（这不影响 Agent，Agent 是主动连面板的）。 / %s:%d timed out: the host may be off or disconnected, or a firewall drops this port (which does not affect the Agent; it connects out to the panel).", address, reach.Port, address, reach.Port))
 	default:
 		add("reach", "warn", "无法检测主机 / Could not check the host", reach.Err)
+	}
+	if seen, ok := lastTunnelReport(host.ID); ok && seen.LastError != "" && !online {
+		add("tunnel", "warn", "Agent 上报的最后一次连接错误 / The last connection error the Agent reported", fmt.Sprintf("%s（%s 前上报，当时状态 %s） / %s (reported %s ago, tunnel %s)", seen.LastError, ago(now.Sub(seen.At)), seen.Status, seen.LastError, ago(now.Sub(seen.At)), seen.Status))
 	}
 	if panelURL != "" {
 		add("panel", "info", "Agent 需要能访问面板 / The Agent must reach the panel", fmt.Sprintf("Agent 主动连接 %s。如果面板换过地址或域名，主机上 Agent 配置里的 panelUrl 要同步修改。 / The Agent connects out to %s. If the panel moved, update panelUrl in the Agent's config on the host.", panelURL, panelURL))

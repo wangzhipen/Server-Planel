@@ -74,3 +74,28 @@ func TestResolveDirectConnectionRejectsMissingCredential(t *testing.T) {
 		t.Fatalf("error = %v, want ErrCredentialMissing", err)
 	}
 }
+
+func TestResolveRescueReachesOnlyAgentHostsWithACredential(t *testing.T) {
+	credentialKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	credentialResolver, _ := credentials.NewResolver(credentials.NewMemoryRepository(), credentialKey)
+	_, _ = credentialResolver.Store("credential-1", "root", "secret", "")
+	resolver := NewDirectResolver(
+		hosts.NewAccessResolver(hosts.NewMemoryRepository(
+			hosts.Host{ID: "direct", Address: "192.0.2.10", SSHPort: 22, ConnectionMode: "direct", CredentialID: "credential-1", Enabled: true},
+			hosts.Host{ID: "agent", Address: "192.0.2.11", ConnectionMode: "agent", CredentialID: "credential-1", Enabled: true},
+			hosts.Host{ID: "bare", Address: "192.0.2.12", ConnectionMode: "agent", Enabled: true},
+		), nil),
+		credentialResolver,
+	)
+	admin := hosts.User{ID: "admin-1", Role: "admin"}
+	connection, err := resolver.ResolveRescue(context.Background(), admin, "agent")
+	if err != nil || connection.Port != 22 || connection.Username != "root" || connection.password != "secret" {
+		t.Fatalf("rescue connection = %+v, %v", connection, err)
+	}
+	if _, err := resolver.ResolveRescue(context.Background(), admin, "direct"); !errors.Is(err, ErrDirectModeInvalid) {
+		t.Fatalf("direct host error = %v", err)
+	}
+	if _, err := resolver.ResolveRescue(context.Background(), admin, "bare"); !errors.Is(err, ErrNoRescueCredential) {
+		t.Fatalf("agent host without credential error = %v", err)
+	}
+}
