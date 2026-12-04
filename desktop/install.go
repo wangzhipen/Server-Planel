@@ -462,7 +462,11 @@ func runUninstall(quiet, removeLabQuietly bool) {
 	lang := loadConfig().Lang
 	removeData := false
 	removeLab := quiet && removeLabQuietly
-	lab := newLab(filepath.Join(dataDir(), "vmlab"))
+	// Both folders are read from the uninstall entry, which is deleted below:
+	// read them first, or a client installed with --dir would be looked for
+	// in the default folder and left on disk.
+	install, data := installDir(), dataDir()
+	lab := newLab(filepath.Join(data, "vmlab"))
 	machines, labFolders := labLeftovers(lab)
 	if !quiet {
 		if messageBox(0, text(lang, "要卸载 Server Panel 客户端吗？服务器和面板上的数据不受影响。", "Uninstall the Server Panel client? Nothing on your servers or panels is affected."), "Server Panel", mbYesNo|mbIconWarn) != idYes {
@@ -499,7 +503,7 @@ func runUninstall(quiet, removeLabQuietly bool) {
 	_ = registry.DeleteKey(registry.CURRENT_USER, uninstallKey)
 	// A running exe cannot delete itself, so a detached PowerShell process removes
 	// the literal paths after exit without cmd.exe shell interpolation.
-	paths := uninstallPaths(installDir(), dataDir(), removeData, removeLab, lab.storage(), labRemovalPaths(lab))
+	paths := uninstallPaths(install, data, removeData, removeLab, lab.storage(), labRemovalPaths(lab))
 	if encoded, err := encodeUninstallCommand(paths, os.Getpid()); err == nil {
 		command := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
 		command.SysProcAttr = hiddenProcess()
