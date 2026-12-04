@@ -86,7 +86,7 @@ func (c *Channels) enqueue(message Message) int {
 	}
 	var payload string
 	if err == nil && len(targets) > 0 {
-		data, _ := json.Marshal(struct{ Kind, Title, Text, Level, Source, Link string }{message.Kind, message.Title, message.Text, message.Level, message.Source, message.Link})
+		data, _ := json.Marshal(struct{ Kind, Title, Text, Level, Source, Link, Path string }{message.Kind, message.Title, message.Text, message.Level, message.Source, message.Link, message.Path})
 		payload, err = c.seal(string(data))
 	}
 	newJobs := make([]deliveryJob, 0, len(targets))

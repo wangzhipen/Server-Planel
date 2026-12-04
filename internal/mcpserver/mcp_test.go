@@ -188,7 +188,10 @@ func TestTokenPolicyApprovalTasksResourcesPrompts(t *testing.T) {
 		t.Fatalf("rate limit not applied: %v", limited)
 	}
 
-	// Approval: the change waits, then runs once approved.
+	// Approval: the change waits, its administrator hears of it (a link to
+	// the list, nothing that approves), then it runs once approved.
+	var announced []string
+	service.SetConfirmationHooks(ai.ConfirmationHooks{Notify: func(userID, title, text, link string) { announced = append(announced, userID+" "+link+" "+text) }})
 	token, approvalToken, _ := service.CreateMCPToken(ctx, "u1", "admin", "careful", "operate", 0, ai.MCPTokenPolicy{Approval: true})
 	held := mustResult(t, rpcCall(t, server.URL, approvalToken, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"host_exec","arguments":{"hostId":"h1","command":"systemctl restart nginx"}}}`))
 	data := held["structuredContent"].(map[string]any)["data"].(map[string]any)
@@ -196,6 +199,9 @@ func TestTokenPolicyApprovalTasksResourcesPrompts(t *testing.T) {
 		t.Fatalf("change was not held: %v", held)
 	}
 	approvalID := data["approvalId"].(string)
+	if len(announced) != 1 || !strings.HasPrefix(announced[0], "u1 /mcp?tab=approvals ") || !strings.Contains(announced[0], "host_exec") || strings.Contains(announced[0], approvalID) {
+		t.Fatalf("the waiting change was not announced as expected: %q", announced)
+	}
 	if _, err := service.DecideMCPApproval(ctx, approvalID, true, "admin"); err != nil {
 		t.Fatal(err)
 	}
