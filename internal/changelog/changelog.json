@@ -3,6 +3,7 @@
     "release": 484,
     "date": "2026-12-04",
     "items": [
+      {"area": "client", "zh": "修复：静默卸载客户端时，如果程序文件在那一刻还被占用（杀毒扫描、页面组件还没退出），会残留在安装目录；现在会等客户端退出后再删，并在 30 秒内重试", "en": "Fix: a silent uninstall could leave the program in its folder when the file was still locked at that moment (a virus scan, the page view still closing); it now waits for the client to exit and retries for up to 30 seconds"},
       {"area": "panel", "zh": "API 令牌可以只限定几台主机或几个模块（如 docker、files、cron）：限定后调用别的主机、别的模块或用户管理等全局接口都会被拒绝，令牌列表里显示它的范围", "en": "An API token can be limited to some hosts or modules (such as docker, files, cron): calls to other hosts, other modules or panel-wide pages like user management are refused, and the token list shows its scope"}
     ]
   },

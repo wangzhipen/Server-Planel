@@ -500,7 +500,7 @@ func runUninstall(quiet, removeLabQuietly bool) {
 	// A running exe cannot delete itself, so a detached PowerShell process removes
 	// the literal paths after exit without cmd.exe shell interpolation.
 	paths := uninstallPaths(installDir(), dataDir(), removeData, removeLab, lab.storage(), labRemovalPaths(lab))
-	if encoded, err := encodeUninstallCommand(paths); err == nil {
+	if encoded, err := encodeUninstallCommand(paths, os.Getpid()); err == nil {
 		command := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
 		command.SysProcAttr = hiddenProcess()
 		_ = command.Start()
@@ -517,15 +517,21 @@ func encodePSCommand(ps string) string {
 	return base64.StdEncoding.EncodeToString(buf)
 }
 
-func encodeUninstallCommand(paths []string) (string, error) {
+// encodeUninstallCommand removes the paths once this process has exited.
+// A file can stay locked for a moment after its process ends (a virus
+// scanner, a WebView2 helper still shutting down), so each path is tried
+// again for up to 30 seconds instead of once.
+func encodeUninstallCommand(paths []string, pid int) (string, error) {
 	raw, err := json.Marshal(paths)
 	if err != nil {
 		return "", err
 	}
 	b64 := base64.StdEncoding.EncodeToString(raw)
 	ps := fmt.Sprintf(
-		"Start-Sleep -Seconds 2; $items = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('%s')) | ConvertFrom-Json; foreach ($p in $items) { if ($p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } }",
-		b64,
+		"Wait-Process -Id %d -Timeout 30 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; "+
+			"$items = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('%s')) | ConvertFrom-Json; "+
+			"foreach ($try in 1..30) { $left = $false; foreach ($p in $items) { if ($p -and (Test-Path -LiteralPath $p)) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $p) { $left = $true } } }; if (-not $left) { break }; Start-Sleep -Seconds 1 }",
+		pid, b64,
 	)
 	return encodePSCommand(ps), nil
 }
