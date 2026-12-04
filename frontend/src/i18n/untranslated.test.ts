@@ -10,6 +10,8 @@ const ALLOWED: Record<string, RegExp> = {
   // The server's own summary line for a file change (internal/aitools/config.go).
   "lib/ai-file-proposals.ts": /^新建文件$/,
   "lib/host-import.ts": /./,
+  // The task name the security batch gives an Agent rollout (internal/security BatchActions).
+  "lib/pending.ts": /^升级 Agent 到面板版本$/,
   // Notes the assistant sends the model, not UI copy.
   "pages/ai/transcript.ts": /^\[操作结果\]$|^已生成待确认的操作|^\[已获取 |^（客户端工具结果：$|^工具$|用户框选的截图|待我确认|^。执行失败：$|^。已执行$/,
   "pages/deployments/shared.tsx": /^恢复失败$/,

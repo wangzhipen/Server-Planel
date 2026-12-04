@@ -16,6 +16,8 @@ import { readDismissed, writeDismissed } from "@/lib/notification-storage";
 import { PlainButton } from "@/components/ui/plain-button";
 import { InboxWaiting, loadWaiting, OPEN_INBOX_EVENT, type WaitingAction } from "@/components/inbox-waiting";
 import "@/i18n/pages/inspection-fixes";
+import "@/i18n/pages/pending";
+import { loadRollouts, pendingItems, runPendingAct, type PendingItem, type RolloutTask } from "@/lib/pending";
 
 type InboxAlert = { id: string; state: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
 
@@ -80,6 +82,27 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
     { passSignal: true, refresh: tick, dedupKey: "inbox-mcp-approvals", retry: 0, enabled: (settled || open) && session.data?.user?.role === "admin" },
   );
   const waitingApprovals = approvals.data || 0;
+  // Agent rollouts still running, or stopped with hosts left (plan C-11).
+  const rollouts = useV8Query<RolloutTask[]>(
+    (signal) => loadRollouts(signal).catch(() => []),
+    [],
+    { passSignal: true, refresh: tick, dedupKey: "inbox-rollouts", retry: 0, enabled: (settled || open) && session.data?.user?.role === "admin" },
+  );
+  const rolloutItems = pendingItems({ alerts: [], waiting: [], approvals: [], rollouts: rollouts.data || [] }, t);
+  const [acting, setActing] = useState("");
+  const actRollout = async (item: PendingItem) => {
+    const act = item.acts.includes("retry") ? "retry" : "cancel";
+    setActing(item.id);
+    try {
+      const result = await runPendingAct(item, act, t);
+      toast(result.text);
+    } catch (error) {
+      toast(t("pending.actFailed"), errorMessage(error, t));
+    } finally {
+      setActing("");
+      inboxChanged();
+    }
+  };
   const waiting = useV8Query<WaitingAction[]>((signal) => loadWaiting(signal).catch(() => []), [], { passSignal: true, refresh: tick, dedupKey: "inbox-ai-waiting", retry: 0, enabled: settled || open });
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list", enabled: Boolean(waiting.data?.length) });
   const hostName = (id?: string) => hostDisplayName(id, hosts.data?.hosts, t);
@@ -99,7 +122,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
       /* the badge only starts from zero */
     }
   }, [feed.data, unread.length, userId]);
-  const total = waitingItems.length + unacked.length + waitingApprovals + (feed.data ? unread.length : lastUnreadCount(userId));
+  const total = waitingItems.length + unacked.length + waitingApprovals + rolloutItems.length + (feed.data ? unread.length : lastUnreadCount(userId));
   // What the number counts; shown as the tooltip and at the top of the list.
   const scope = total ? t("inspectionFixes.scopeBell", { n: total, alerts: unacked.length, waiting: waitingItems.length + waitingApprovals, unread: feed.data ? unread.length : lastUnreadCount(userId) }) : undefined;
 
@@ -192,6 +215,28 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
                     <span className="min-w-0 flex-1">{tx("{n} 个外部 AI 操作等你批准", "{n} external AI actions need your approval", { n: waitingApprovals })}</span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                   </PlainButton>
+                )}
+                {rolloutItems.length > 0 && (
+                  <section>
+                    <p className="bg-muted/30 px-4 py-1.5 text-micro font-medium text-muted-foreground">{t("pending.rollouts", { n: rolloutItems.length })}</p>
+                    <ul className="divide-y">
+                      {rolloutItems.map((item) => {
+                        const stopped = item.acts.includes("retry");
+                        return (
+                          <li key={item.id} className="flex items-start gap-3 px-4 py-2.5 hover:bg-muted/40">
+                            <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", stopped ? "bg-warning" : "bg-primary")} aria-hidden />
+                            <PlainButton type="button" className="min-w-0 flex-1 text-left" onClick={() => go(item.path)}>
+                              <span className="block text-sm">{item.title}</span>
+                              <span className="block text-xs text-muted-foreground">{t(stopped ? "pending.rolloutStoppedHint" : "pending.rolloutRunningHint")}</span>
+                            </PlainButton>
+                            <Button size="sm" variant={stopped ? "default" : "outline"} className="h-7 shrink-0 text-xs" disabled={acting === item.id} onClick={() => void actRollout(item)}>
+                              {acting === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{t(stopped ? "pending.retry" : "pending.cancel")}
+                            </Button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
                 )}
                 {unacked.length > 0 && (
                   <section>

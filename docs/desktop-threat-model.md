@@ -88,7 +88,7 @@
 
 | 级别 | 消息 |
 |---|---|
-| window | `adopt` `aiAgentsOpen` `aiBrowserShow` `aiDecided` `aiExtensionsOpen` `aiFolderRemove` `aiNotice` `aiNoticeGone` `aiRefresh` `aiSiteForget` `aiTermClose` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` `zoomStep` |
+| window | `adopt` `aiAgentsOpen` `aiBrowserShow` `aiDecided` `aiExtensionsOpen` `aiFolderRemove` `aiNotice` `aiNoticeGone` `aiRefresh` `aiSiteForget` `aiTermClose` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pendingDone` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayPending` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` `zoomStep` |
 | bounded | `aiFolderAdd` `aiPickImages` `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `pickFiles` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
 | sensitive | `addressAdd` `clientTool` `editLocal` `forwardSave` `forwardToggle` `mstsc` |
 | card | `cardAck` `cardApprove` `cardMute` `cardOpen` `cardReject` `cardSize` `cardSnooze` `ready` |
@@ -101,6 +101,7 @@
 |---|---|---|
 | `clientTool` | sensitive | 只接受面板签发的一次性令牌（`ct_` 加 32 位十六进制，服务器端绑定用户和会话，15 分钟内有效）；工具名在固定清单内，没有通用命令执行；每次原生确认且不记住，拒绝后 1 分钟静默；2 分钟不完成答「超时」；没有面板的窗口（客户端离线、连接页）答「不可用」且不询问；结果只回给发起请求的窗口 |
 | `trayWaiting` | window | 只更新托盘上的等待数 |
+| `trayPending` / `pendingDone` | window | 「待我处理」菜单（C-11）：只接受每个面板的报告窗口发来的；ID 只能是字母、数字和 `_.:-`，最长 80；类型和步骤在固定清单内；标题去掉控制字符和 `&`，截到 80 字；每次最多 12 项；锁定时菜单不列；菜单里选的步骤交回该面板的已登录页面执行，和收件箱一样，高危 AI 修改不能在菜单里批准，只能去主窗口确认两次；`pendingDone` 只弹托盘气泡 |
 | `aiNotice` | window | 只接受每个面板的「报告窗口」发来的；标题和正文截断；客户端锁定时卡片只说「有事等你」，不带任何可批准的内容 |
 | `aiDecided` | window | 只接受发出这条通知的窗口的回答 |
 | `cardApprove` / `cardReject` | card | 只对 L1/L2 且允许在卡片上决定的通知有效；实际批准由发出通知的面板页面以已登录用户身份调用审批接口完成，和收件箱一样；L3 在卡片、页面和服务器三处都拒绝，只能去主窗口确认两次 |

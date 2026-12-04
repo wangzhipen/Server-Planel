@@ -1,5 +1,13 @@
 [
   {
+    "release": 491,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "client", "zh": "托盘菜单新增「待我处理」：告警、等你确认的 AI 修改和外部 AI 操作、Agent 升级批次都列在一处，每一项直接在菜单里确认告警、批准或拒绝、取消升级或继续升级剩下的主机，结果在托盘气泡里显示；高危 AI 修改仍要去主窗口确认两次", "en": "The tray menu has Waiting for me: alerts, AI changes and external AI actions waiting for you, and Agent upgrade batches in one place, each handled right from the menu (acknowledge, approve or decline, cancel an upgrade or upgrade the remaining hosts), with the result in a tray balloon; a high-risk AI change still goes to the main window to be confirmed twice"},
+      {"area": "panel", "zh": "通知铃铛里显示进行中和停在中途的 Agent 升级批次，可以直接取消，或继续升级剩下的主机", "en": "The notification bell lists Agent upgrade batches that are running or stopped partway, with Cancel or Upgrade the rest right there"}
+    ]
+  },
+  {
     "release": 490,
     "date": "2026-12-04",
     "items": [
