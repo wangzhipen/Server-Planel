@@ -17,6 +17,10 @@ runs a local registry and creates and removes containers.
                    database and configuration, saved to --state
     after-upgrade  (upgrade drill) the same after the upgrade: nothing lost,
                    the configuration kept, the Agent back and answering
+    scenarios      write paths end to end, each created, checked, removed
+                   and checked again for leftovers: a cron job, a port
+                   mapping, alert delivery to a webhook, and a read-only
+                   user refused on every write it tries
 
 Sign-in: PANEL_E2E_URL (https://127.0.0.1:8443), PANEL_E2E_USER (admin),
 PANEL_E2E_PASSWORD_FILE. Nothing secret is printed.
@@ -29,10 +33,13 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -368,6 +375,187 @@ def ledger(args):
     chains_intact(panel, host, label)
 
 
+# --- write paths end to end --------------------------------------------------
+# Each scenario creates something through the panel, checks it on the host,
+# removes it and checks that nothing is left. They run on a throwaway machine
+# with the panel host's own Agent.
+
+class Listener:
+    """A local HTTP server: answers GET with a fixed body (the port mapping's
+    target) and keeps every POST body (the webhook's receiver)."""
+
+    def __init__(self):
+        self.body = "sp-e2e-" + secrets.token_hex(6)
+        self.posts = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                raw = outer.body.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                outer.posts.append(self.rfile.read(length).decode("utf-8", "replace"))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *_):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+
+
+def http_get(url, timeout=5):
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=timeout) as reply:
+            return reply.status, reply.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as err:
+        return None, str(err)
+
+
+def operation(panel, host, area, **fields):
+    status, reply = panel.call("POST", f"/api/v8/hosts/{host}/operations/{area}", {"area": area, "confirm": True, **fields})
+    ok = status == 200 and reply.get("success") is not False and (reply.get("result") or {}).get("success") is not False
+    return ok, status, reply
+
+
+def scenario_cron(panel, host):
+    name = "sp-e2e-" + secrets.token_hex(4)
+    token = "sp-e2e-ran-" + secrets.token_hex(4)
+    job = {"name": name, "schedule": "17 3 * * *", "command": f"echo {token}", "scope": "user"}
+    ok, status, reply = operation(panel, host, "cron", action="create", **job)
+    check("cron: a job is created through the panel", ok, (status, reply))
+    _, _, listed = operation(panel, host, "cron", action="list", scope="user")
+    check("cron: the new job is in the host's crontab", f"panel:{name}" in json.dumps(listed), listed)
+    ok, status, reply = operation(panel, host, "cron", action="run", **job)
+    check("cron: running it now runs its command on the host", ok and token in json.dumps(reply), (status, reply))
+    ok, status, reply = operation(panel, host, "cron", action="delete", name=name, scope="user")
+    check("cron: the job is deleted through the panel", ok, (status, reply))
+    _, _, listed = operation(panel, host, "cron", action="list", scope="user")
+    check("cron: nothing is left in the crontab", f"panel:{name}" not in json.dumps(listed), listed)
+
+
+def scenario_port_mapping(panel, host, listener):
+    name = "sp-e2e-" + secrets.token_hex(4)
+    status, reply = panel.call("POST", "/api/v8/port-mappings", {
+        "hostId": host, "name": name, "targetHost": "127.0.0.1", "targetPort": listener.port,
+        "allowFrom": ["127.0.0.1/32"], "ttlMinutes": 30})
+    mapping = reply.get("mapping") or {}
+    if not check("port mapping: created through the panel", status == 200 and mapping.get("id") and mapping.get("listenPort"), (status, reply)):
+        return
+    port = mapping["listenPort"]
+    got = wait("the port mapping to forward", lambda: listener.body in (http_get(f"http://127.0.0.1:{port}/")[1] or ""), 60, 2)
+    check("port mapping: the panel's port reaches the service on the host", got, http_get(f"http://127.0.0.1:{port}/"))
+    status, reply = panel.call("DELETE", f"/api/v8/port-mappings/{mapping['id']}")
+    check("port mapping: deleted through the panel", status == 200, (status, reply))
+    _, listed = panel.get("/api/v8/port-mappings")
+    check("port mapping: it is gone from the list", all(item.get("id") != mapping["id"] for item in listed.get("mappings") or []), listed)
+
+    def closed():
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=2):
+                return False
+        except OSError:
+            return True
+    check("port mapping: the panel no longer listens on its port", wait("the mapping's port to close", closed, 30, 2))
+
+
+def scenario_alert_delivery(panel, listener):
+    _, current = panel.get("/api/v8/notifications/channels")
+    before = current.get("channels") or []
+    url = f"http://127.0.0.1:{listener.port}/hook-{secrets.token_hex(4)}"
+    channel = {"type": "webhook", "name": "sp-e2e webhook", "enabled": True, "events": [], "url": url}
+    status, reply = panel.call("PUT", "/api/v8/notifications/channels", {"channels": before + [channel]})
+    mine = [item for item in reply.get("channels") or [] if item.get("name") == channel["name"]]
+    if not check("alert delivery: a webhook channel is added", status == 200 and mine, (status, reply)):
+        return
+    sent = len(listener.posts)
+    status, reply = panel.call("POST", "/api/v8/notifications/channels/test", {"channelId": mine[0].get("id")})
+    check("alert delivery: the test message is accepted", status == 200 and reply.get("success") is not False, (status, reply))
+    got = wait("the webhook to receive the test message", lambda: len(listener.posts) > sent, 60, 2)
+    check("alert delivery: the webhook receives it", got, listener.posts[-1:] if listener.posts else "nothing received")
+    status, reply = panel.call("PUT", "/api/v8/notifications/channels", {"channels": [item for item in reply.get("channels") or panel.get("/api/v8/notifications/channels")[1].get("channels") or [] if item.get("name") != channel["name"]]})
+    _, after = panel.get("/api/v8/notifications/channels")
+    check("alert delivery: the channel is removed again", status == 200 and not any(item.get("name") == channel["name"] for item in after.get("channels") or []), (status, after))
+
+
+def scenario_read_only(panel, host):
+    """A read-only user with access to the host can read it and is refused on
+    every write it tries; nothing it tried is left behind."""
+    username = "e2e-ro-" + secrets.token_hex(3)
+    secret = "Ro-" + secrets.token_urlsafe(18)
+    status, reply = panel.call("POST", "/api/v8/users", {"username": username, "password": secret, "role": "readonly", "mustChangePassword": False})
+    user = reply.get("user") or {}
+    if not check("read-only user: created", status == 200 and user.get("id"), (status, reply)):
+        return
+    try:
+        status, reply = panel.call("POST", f"/api/v8/users/{user['id']}/hosts", {"hostId": host, "level": "view"})
+        check("read-only user: given view access to the host", status == 200, (status, reply))
+        viewer = Panel(username, secret)
+        if not check("read-only user: can sign in", wait("the read-only user's sign-in", viewer.login, 60, 3)):
+            return
+        status, reply = viewer.get("/api/v8/hosts")
+        check("read-only user: can read the host it was given", status == 200 and any(item.get("id") == host for item in reply.get("hosts") or []), (status, reply))
+        name = "sp-e2e-ro-" + secrets.token_hex(3)
+        attempts = [
+            ("create a cron job", "POST", f"/api/v8/hosts/{host}/operations/cron", {"area": "cron", "action": "create", "name": name, "schedule": "1 1 * * *", "command": "true", "scope": "user", "confirm": True}),
+            ("run a command", "POST", f"/api/v8/hosts/{host}/operations/cron", {"area": "cron", "action": "run", "name": name, "command": "true", "confirm": True}),
+            ("restart a service", "POST", f"/api/v8/hosts/{host}/operations/services", {"area": "services", "action": "restart", "name": "cron", "confirm": True}),
+            ("create a container", "POST", f"/api/v8/hosts/{host}/docker", {"action": "create", "commandProfile": "custom", "containerName": name, "imageRef": "busybox:1.36", "command": ["true"], "confirm": True}),
+            ("open a port mapping", "POST", "/api/v8/port-mappings", {"hostId": host, "name": name, "targetHost": "127.0.0.1", "targetPort": 22, "allowFrom": ["127.0.0.1/32"]}),
+            ("create a user", "POST", "/api/v8/users", {"username": name, "password": secret, "role": "admin"}),
+            ("change notification channels", "PUT", "/api/v8/notifications/channels", {"channels": []}),
+        ]
+        for label, method, path, body in attempts:
+            status, reply = viewer.call(method, path, body)
+            check(f"read-only user: refused when it tries to {label}", status in (401, 403), (status, reply))
+        _, _, listed = operation(panel, host, "cron", action="list", scope="user")
+        check("read-only user: no cron job was left behind", f"panel:{name}" not in json.dumps(listed), listed)
+        _, mappings = panel.get("/api/v8/port-mappings")
+        check("read-only user: no port mapping was left behind", all(item.get("name") != name for item in mappings.get("mappings") or []), mappings)
+        _, users = panel.get("/api/v8/users")
+        check("read-only user: no user was left behind", all(item.get("username") != name for item in users.get("users") or []), users)
+        check("read-only user: no container was left behind", run("docker", "inspect", name).returncode != 0)
+    finally:
+        status, reply = panel.call("DELETE", f"/api/v8/users/{user['id']}")
+        _, users = panel.get("/api/v8/users")
+        check("read-only user: deleted again", status == 200 and all(item.get("id") != user["id"] for item in users.get("users") or []), (status, reply))
+
+
+def scenarios(_args):
+    panel = signed_in()
+    host = panel_host(panel)
+    if not check("the panel host's Agent is online", host):
+        return
+    host = host["id"]
+    check("the Agent answers through its tunnel", agent_answers(panel, host))
+    listener = Listener()
+    try:
+        for name, run_scenario in (("cron", lambda: scenario_cron(panel, host)),
+                                   ("port mapping", lambda: scenario_port_mapping(panel, host, listener)),
+                                   ("alert delivery", lambda: scenario_alert_delivery(panel, listener)),
+                                   ("read-only user", lambda: scenario_read_only(panel, host))):
+            print(f"== {name}", flush=True)
+            try:
+                run_scenario()
+            except Exception as err:  # one broken scenario must not hide the others
+                check(f"{name}: ran to the end", False, repr(err))
+    finally:
+        listener.close()
+    chains_intact(panel, host, "after the scenarios")
+
+
 # --- the upgrade drill -------------------------------------------------------
 
 def database_counts():
@@ -501,14 +689,14 @@ def ready(_args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade"])
+    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade", "scenarios"])
     parser.add_argument("--state", default="/root/panel-e2e-state.json")
     parser.add_argument("--label")
     parser.add_argument("--no-restart", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("run as root")
-    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade}[args.command.replace("_", "-")](args)
+    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade, "scenarios": scenarios}[args.command.replace("_", "-")](args)
     print(f"passed {passed} failed {failed}")
     sys.exit(1 if failed or not passed else 0)
 

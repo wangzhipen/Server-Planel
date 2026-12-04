@@ -73,6 +73,8 @@ jobs:
         run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py image-watch
       - name: "End to end: the command ledger and audit chains"
         run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py ledger
+      - name: "End to end: cron, port mapping, alert delivery and a read-only user"
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py scenarios
       - name: The helpers under their real permissions
         run: sudo python3 scripts/sandbox-test.py /opt/server-panel/current
       - name: Upgrade to the next version
