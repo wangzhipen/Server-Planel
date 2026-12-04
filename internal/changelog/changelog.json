@@ -1,5 +1,13 @@
 [
   {
+    "release": 490,
+    "date": "2026-12-04",
+    "items": [
+      {"area": "panel", "zh": "Docker 镜像页可以扫描镜像漏洞：选一个镜像点「扫描漏洞」，后台用 Trivy 扫描（主机没装 trivy 时用 Trivy 容器），镜像列表新增漏洞列，点开看每个漏洞的编号、软件包和修复版本", "en": "The Docker images page can scan an image for vulnerabilities: pick one and choose Scan, Trivy runs in the background (Trivy's container when the host has no trivy), and a new column in the image list opens each finding with its ID, package and fixed version"},
+      {"area": "panel", "zh": "修复：批量任务在结束的同一刻被取消时，任务会一直停在「正在取消」", "en": "Fixed: a batch cancelled just as it finished stayed in 'cancelling' for good"}
+    ]
+  },
+  {
     "release": 489,
     "date": "2026-12-04",
     "items": [

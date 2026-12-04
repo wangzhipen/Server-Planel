@@ -78,6 +78,17 @@ routes:
     request: V8DockerCleanupInput
     response: V8DockerCleanupResult
     permission: host-access
+  - name: docker.image.scans
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/image-scans
+    response: V8DockerImageScans
+    permission: host-access
+  - name: docker.image.scan
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/image-scans
+    request: V8DockerImageScanInput
+    response: V8DockerImageScan
+    permission: host-access
   - name: docker.events
     method: GET
     path: /api/v8/hosts/{hostId}/docker/events
@@ -241,6 +252,18 @@ schema:
       success: boolean
       reclaimed: string[]
       output: string
+  V8DockerImageScans:
+    fields:
+      success: boolean
+      scans: object[]
+      trivyImage: string
+  V8DockerImageScanInput:
+    fields:
+      image: string
+  V8DockerImageScan:
+    fields:
+      success: boolean
+      scan: object
   V8DockerEvents:
     fields:
       success: boolean
