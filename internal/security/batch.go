@@ -319,8 +319,19 @@ func (s *Service) finishBatch(actor hosts.User, task taskcenter.Task, succeeded,
 	if failure != "" {
 		summary = failure
 	}
-	if _, err := s.Tasks.Transition(background, actor.ID, "admin", task.ID, final, summary); err != nil {
-		log.Printf("security: finish batch %s: %v", task.ID, err)
+	// A cancel can move the task to Cancelling between our read and write
+	// (the store only writes over the state it read); read it again then.
+	for attempt := 0; ; attempt++ {
+		_, err := s.Tasks.Transition(background, actor.ID, "admin", task.ID, final, summary)
+		if err == nil {
+			return
+		}
+		latest, getErr := s.Tasks.Get(background, actor.ID, "admin", task.ID)
+		if !errors.Is(err, taskcenter.ErrInvalidTransition) || getErr != nil || latest.Terminal() || attempt >= 4 {
+			log.Printf("security: finish batch %s: %v", task.ID, err)
+			return
+		}
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
 	}
 }
 
@@ -633,7 +644,14 @@ func (a TaskAdapter) Cancel(ctx context.Context, task taskcenter.Task) (taskcent
 	runtime.mu.Unlock()
 	if cancel != nil {
 		cancel()
-		return a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelling, "正在取消")
+		updated, err := a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelling, "正在取消")
+		if errors.Is(err, taskcenter.ErrInvalidTransition) {
+			// The batch stopped on its own in the meantime.
+			if latest, getErr := a.Service.Tasks.Get(ctx, task.UserID, "admin", task.ID); getErr == nil && latest.Terminal() {
+				return latest, nil
+			}
+		}
+		return updated, err
 	}
 	return a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelled, "已取消")
 }
