@@ -47,6 +47,27 @@ routes:
     path: /api/v8/transfers
     response: V8TransferList
     permission: authenticated
+  - name: fileDist.list
+    method: GET
+    path: /api/v8/file-distributions
+    response: V8FileDistList
+    permission: admin
+  - name: fileDist.save
+    method: POST
+    path: /api/v8/file-distributions
+    request: V8FileDistInput
+    response: V8FileDistResult
+    permission: admin
+  - name: fileDist.delete
+    method: DELETE
+    path: /api/v8/file-distributions/{distributionId}
+    response: V8FileDistOK
+    permission: admin
+  - name: fileDist.run
+    method: POST
+    path: /api/v8/file-distributions/{distributionId}/run
+    response: V8FileDistResult
+    permission: admin
   - name: transfers.create
     method: POST
     path: /api/v8/transfers
@@ -462,6 +483,27 @@ routes:
     response: V8RecoveryPointResult
     permission: authenticated
 schema:
+  V8FileDistList:
+    fields:
+      success: boolean
+      jobs: object[]
+  V8FileDistInput:
+    fields:
+      id: string?
+      name: string
+      sourceHostId: string
+      sourcePath: string
+      targets: string[]
+      destination: string
+      intervalMinutes: integer?
+      paused: boolean?
+  V8FileDistResult:
+    fields:
+      success: boolean
+      job: object
+  V8FileDistOK:
+    fields:
+      success: boolean
   V8DeletionCard:
     fields:
       success: boolean
