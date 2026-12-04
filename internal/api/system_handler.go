@@ -342,7 +342,7 @@ func (h *SystemHandler) SaveModules(c *gin.Context) {
 		writeSettingsError(c, err)
 		return
 	}
-	h.record(c, p, "settings.modules.update", fmt.Sprintf("modules shown: k8s=%t vmlab=%t mcp=%t plugins=%t", value.K8s, value.VMLab, value.MCP, value.Plugins))
+	h.record(c, p, "settings.modules.update", fmt.Sprintf("modules shown: k8s=%t vmlab=%t mcp=%t plugins=%t sso=%t auditKeep=%t", value.K8s, value.VMLab, value.MCP, value.Plugins, value.SSO, value.AuditKeep))
 	c.JSON(http.StatusOK, gin.H{"success": true, "modules": value})
 }
 

@@ -100,3 +100,43 @@ func TestModulesSeedFromWhatThePanelAlreadyUses(t *testing.T) {
 		t.Fatalf("installed plugin: modules=%+v", value)
 	}
 }
+
+func TestLaterSwitchesSettleFromUseOnce(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("CREATE TABLE audit_archive (segment_id TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO audit_archive VALUES ('s1')"); err != nil {
+		t.Fatal(err)
+	}
+	// Switches saved before sso and auditKeep existed, and SSO turned on.
+	store := &memoryStore{values: map[string]string{
+		modulesKey: `{"k8s":true,"vmlab":false,"mcp":false,"plugins":false}`,
+		"auth.sso": `{"oidc":{"enabled":true},"ldap":{"enabled":false}}`,
+	}}
+	service := NewService(store)
+	value, seeded, err := service.SeedModulesFromUse(ctx, db)
+	if err != nil || !seeded || value != (Modules{K8s: true, SSO: true, AuditKeep: true}) {
+		t.Fatalf("value=%+v seeded=%v err=%v", value, seeded, err)
+	}
+	// Once saved with them, an administrator's choice stands.
+	if _, err := service.SaveModules(ctx, Modules{K8s: true}); err != nil {
+		t.Fatal(err)
+	}
+	value, seeded, err = service.SeedModulesFromUse(ctx, db)
+	if err != nil || seeded || value != (Modules{K8s: true}) {
+		t.Fatalf("second start value=%+v seeded=%v err=%v", value, seeded, err)
+	}
+	// A fresh panel with nothing in use: all off.
+	fresh := NewService(&memoryStore{values: map[string]string{}})
+	value, _, err = fresh.SeedModulesFromUse(ctx, nil)
+	if err != nil || value != (Modules{}) {
+		t.Fatalf("fresh value=%+v err=%v", value, err)
+	}
+}

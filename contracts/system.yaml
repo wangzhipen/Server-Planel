@@ -284,6 +284,8 @@ schema:
       vmlab: boolean
       mcp: boolean
       plugins: boolean
+      sso: boolean?
+      auditKeep: boolean?
   V8PanelModulesResult:
     fields:
       success: boolean

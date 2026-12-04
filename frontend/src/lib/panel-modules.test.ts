@@ -57,6 +57,10 @@ describe("optional modules", () => {
   it("read anything missing or malformed from the server as off", () => {
     expect(normalizeModules(undefined)).toEqual(DEFAULT_MODULES);
     expect(normalizeModules({ k8s: true })).toEqual({ ...DEFAULT_MODULES, k8s: true });
+    // Single sign-on and audit keeping are advanced features: off unless the server says on.
+    expect(normalizeModules({ sso: true })).toEqual({ ...DEFAULT_MODULES, sso: true });
+    expect(DEFAULT_MODULES.sso || DEFAULT_MODULES.auditKeep).toBe(false);
+    expect(ALL_MODULES.sso && ALL_MODULES.auditKeep).toBe(true);
     expect(normalizeModules({ k8s: "yes" as unknown as boolean, mcp: true })).toEqual({ ...DEFAULT_MODULES, mcp: true });
   });
 });

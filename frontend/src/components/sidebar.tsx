@@ -9,13 +9,14 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { AUDITOR_NAV_KEYS } from "@/lib/auditor";
 import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
 
-/** A personal panel keeps six everyday entries in view; the rest sit under a
+/** A personal panel keeps the everyday entries in view (sites, Docker,
+ * databases, files, backups, monitoring, security, AI); the rest sit under a
  * folded "More" group. Pages left out of both (deployments, plugins,
  * diagnostics, AI capabilities) still answer their URLs and the AI assistant
  * floats on every page. */
 export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; folded?: boolean }> = [
-  { title: "", en: "", keys: ["ai", "dashboard", "hosts", "security", "apps", "websites", "database", "k8s", "files", "terminal", "settings"] },
-  { title: "更多", en: "More", keys: ["alerts", "penetration", "backups", "monitor", "probe", "vmlab", "tasks", "notifications", "users", "audit"], folded: true },
+  { title: "", en: "", keys: ["ai", "dashboard", "hosts", "websites", "apps", "database", "files", "backups", "monitor", "security", "k8s", "terminal", "settings"] },
+  { title: "更多", en: "More", keys: ["alerts", "penetration", "probe", "vmlab", "tasks", "notifications", "users", "audit"], folded: true },
 ];
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));

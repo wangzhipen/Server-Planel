@@ -30,6 +30,8 @@ import { DeletionCardButton, isDeleteAction } from "@/components/deletion-card";
 import "@/i18n/pages/log-search";
 import "@/i18n/pages/audit-detect";
 import "@/i18n/pages/audit-keep";
+import { FeatureOffCard } from "@/components/feature-off-card";
+import { usePanelModules } from "@/lib/panel-modules";
 
 const LogSearch = lazy(() => import("@/pages/audit-log-search").then((module) => ({ default: module.LogSearch })));
 const AuditDetect = lazy(() => import("@/pages/audit-detect").then((module) => ({ default: module.AuditDetect })));
@@ -109,6 +111,10 @@ export function ProductAuditPage() {
   const isAdmin = session.data?.user?.role === "admin";
   // An auditor reads everything audited, like an administrator, and changes nothing.
   const seesAll = isAdmin || session.data?.user?.role === "auditor";
+  // Audit keeping (archive, seals, evidence) is an advanced feature a
+  // personal panel keeps folded away; the records and seals are made anyway.
+  const { modules } = usePanelModules();
+  const showKeep = seesAll && modules.auditKeep;
   const [integrity, setIntegrity] = useState<V8AuditVerification | null>(null);
   const [verifying, setVerifying] = useState(false);
   const verify = async () => {
@@ -210,11 +216,11 @@ export function ProductAuditPage() {
   };
   return (
     <div className="space-y-5">
-      <ModuleTabs label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} items={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }, ...(seesAll ? [{ value: "protect", label: t("auditKeep.view") }] : [])]} />
+      <ModuleTabs label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} items={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }, ...(showKeep ? [{ value: "protect", label: t("auditKeep.view") }] : [])]} />
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
         <div className="space-y-1">
           {view === "operations" && <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>}
-          {seesAll && <Suspense fallback={null}><AuditHealthLine onOpen={() => setView("protect")} /></Suspense>}
+          {showKeep && <Suspense fallback={null}><AuditHealthLine onOpen={() => setView("protect")} /></Suspense>}
         </div>
         <PageActions>
           {seesAll && <Button variant="outline" size="sm" disabled={verifying} onClick={() => void verify()}>{verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{tx("校验完整性", "Check integrity")}</Button>}
@@ -223,9 +229,13 @@ export function ProductAuditPage() {
         </PageActions>
       </div>
       {view === "protect" && seesAll ? (
-        <Suspense fallback={<LoadingState />}>
-          <AuditKeep hostNames={hostNames} isAdmin={isAdmin} />
-        </Suspense>
+        showKeep ? (
+          <Suspense fallback={<LoadingState />}>
+            <AuditKeep hostNames={hostNames} isAdmin={isAdmin} />
+          </Suspense>
+        ) : (
+          <FeatureOffCard feature="auditKeep" />
+        )
       ) : view === "detect" ? (
         <Suspense fallback={<LoadingState />}>
           <AuditDetect hostNames={hostNames} isAdmin={isAdmin} canRead={seesAll} />

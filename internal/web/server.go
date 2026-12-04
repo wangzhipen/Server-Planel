@@ -655,7 +655,7 @@ func NewServer(services Services) *Server {
 		if value, seeded, err := services.Settings.SeedModulesFromUse(ctx, services.Database); err != nil {
 			log.Printf("panel modules: %v", err)
 		} else if seeded {
-			log.Printf("panel modules: first start with module switches: k8s=%t vmlab=%t plugins=%t mcp=%t", value.K8s, value.VMLab, value.Plugins, value.MCP)
+			log.Printf("panel modules: switches settled from use: k8s=%t vmlab=%t plugins=%t mcp=%t sso=%t auditKeep=%t", value.K8s, value.VMLab, value.Plugins, value.MCP, value.SSO, value.AuditKeep)
 		}
 		cancel()
 	}
