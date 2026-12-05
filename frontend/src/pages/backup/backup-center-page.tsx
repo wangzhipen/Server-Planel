@@ -1,4 +1,6 @@
 // The backup center: jobs, artifacts, policies, storage and restores.
+import { hostChoice } from "@/lib/host-name";
+import { ErrorNotice } from "@/components/error-notice";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { PageBarActions } from "@/components/page-bar-actions";
@@ -467,7 +469,7 @@ export function BackupCenterPage({
       <ModuleTabs label={t("moduleTabs.backup")} value={section} onValueChange={(next) => onNavigate(next === "overview" ? "/backups" : `/backups/${next}`)}
         items={[{ value: "overview", label: tx("总览", "Overview") }, { value: "artifacts", label: tx("归档", "Archives") }, { value: "restore", label: tx("恢复", "Restore") }, { value: "policies", label: tx("策略", "Policies") }, { value: "storage", label: tx("存储", "Storage") }]} />
 
-      {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error, t)}</div>}
+      {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <ErrorNotice compact error={overview.error || artifacts.error || policies.error || artifactDetail.error} onRetry={reload} />}
       {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel tx={tx} task={activeTask} backupJob={backupJobDetail.data?.backupJob || backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
       {applicationInstanceId && <Card className="border-primary/30 bg-primary/5"><CardContent className="pt-5 text-sm">{tx("正在备份这个应用的数据和配置。这台主机不支持时会说明原因。", "Backing up this app's data and configuration. If the host cannot do it, the reason is shown.")}</CardContent></Card>}
 
@@ -488,7 +490,7 @@ export function BackupCenterPage({
           {sourceKind === "files" && (
             <>
               <div className="grid items-end gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
-                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setSourcePath(""); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</Select></label>
+                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setSourcePath(""); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{hostChoice(item, hostOptions)}</option>)}</Select></label>
                 <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("要备份的目录", "Directory to back up")}</span>
                   <span className="flex gap-2">
                     <Input className={`w-auto ${inputClass} font-mono`} value={sourcePath} placeholder={/windows/i.test(String(selectedHost?.os || "")) ? "C:/www/site" : "/var/www/site"} onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
@@ -528,7 +530,7 @@ export function BackupCenterPage({
           )}
           {sourceKind === "database" && (
             <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); resetPlan(); }}><option value="">{tx("请选择主机", "Choose a host")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</Select></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); resetPlan(); }}><option value="">{tx("请选择主机", "Choose a host")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{hostChoice(item, hostOptions)}</option>)}</Select></label>
               <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("引擎 / 端口", "Engine / port")}</span><span className="flex gap-2"><Select className={`w-auto ${inputClass}`} value={databaseEngine} onChange={(event) => { const value = event.target.value; setDatabaseEngine(value); setDatabasePort(value === "postgresql" ? 5432 : 3306); resetPlan(); }}><option value="mysql">MySQL</option><option value="mariadb">MariaDB</option><option value="postgresql">PostgreSQL</option></Select><Input className={`${inputClass} w-24`} type="number" min={1} max={65535} value={databasePort} onChange={(event) => setDatabasePort(Number(event.target.value))} /></span></label>
               <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库名", "Database")}</span><Input className={`w-auto ${inputClass}`} value={databaseName} placeholder="app" onChange={(event) => { setDatabaseName(event.target.value); resetPlan(); }} /></label>
               <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库账号", "Account")}</span><Select className={`w-auto ${inputClass}`} value={databaseCredentialId} onChange={(event) => { setDatabaseCredentialId(event.target.value); resetPlan(); }}><option value="">{tx("选择已保存的账号", "Choose a saved account")}</option>{credentials.data?.credentials.map((item) => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}</Select></label>

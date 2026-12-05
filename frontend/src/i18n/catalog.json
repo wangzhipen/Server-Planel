@@ -13812,6 +13812,17 @@
    ]
   },
   {
+   "zh": "保存前会检查备份源、存储位置和保留设置是否有效。",
+   "en": [
+    {
+     "en": "Saving checks that the source, storage and retention are valid.",
+     "files": [
+      "pages/backup/panels.tsx"
+     ]
+    }
+   ]
+  },
+  {
    "zh": "保存前会用 nginx -t 校验配置，失败时自动回滚。",
    "en": [
     {
@@ -14269,17 +14280,6 @@
      "en": "Saving writes and deletes a test object. The secret is stored encrypted and not shown again.",
      "files": [
       "pages/k8s/k8s-backups.tsx"
-     ]
-    }
-   ]
-  },
-  {
-   "zh": "保存时后端会再次校验源、存储和保留边界。",
-   "en": [
-    {
-     "en": "The server validates the source, storage and retention when saving.",
-     "files": [
-      "pages/backup/panels.tsx"
      ]
     }
    ]
@@ -31421,10 +31421,10 @@
    ]
   },
   {
-   "zh": "存储不可写或空间不足时预检会阻断执行。",
+   "zh": "存储不能写入或空间不足时，备份会在开始前停下并说明原因。",
    "en": [
     {
-     "en": "Preflight blocks backups when storage is not writable or is out of space.",
+     "en": "When storage can't be written or is out of space, a backup stops before it starts and says why.",
      "files": [
       "pages/backup/panels.tsx"
      ]
