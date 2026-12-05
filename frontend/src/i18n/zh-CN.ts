@@ -855,8 +855,8 @@ export const zhCN = {
     start: "启动服务",
     stop: "停止服务",
     restart: "重启服务",
-    runtimeReady: "运行时可用",
-    runtimeUnavailable: "运行时不可用",
+    runtimeReady: "Docker 运行中",
+    runtimeUnavailable: "Docker 未运行",
     composeUnavailable: "Compose 版本不可用",
   },
   ai: {

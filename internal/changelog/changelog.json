@@ -1,5 +1,13 @@
 [
   {
+    "release": 508,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/compose", "zh": "Compose 页面的状态写清楚是「Docker 运行中 / Docker 未运行」，旁边的版本号前标明「Compose」", "en": "The Compose page says Docker running or Docker isn't running, and labels its version number as Compose"},
+      {"area": "panel", "path": "/websites", "zh": "主机上执行操作失败时，提示里不再夹带 Agent 的时间戳和「exit status 1」；网站配置文件已在服务器上被删掉时，启用或停用会说明原因并提示刷新", "en": "Failed host operations no longer end with the Agent's timestamp and exit status; enabling or disabling a site whose config was deleted on the server says so and asks to refresh"}
+    ]
+  },
+  {
     "release": 507,
     "date": "2026-12-06",
     "items": [

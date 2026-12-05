@@ -498,7 +498,7 @@ export function ComposePage({
                     : t("compose.runtimeUnavailable")}
                 </Badge>
                 <span className="text-muted-foreground">
-                  {snapshot.data?.host.composeVersion ||
+                  {snapshot.data?.host.composeVersion ? `Compose ${snapshot.data.host.composeVersion}` :
                     t("compose.composeUnavailable")}
                 </span>
               </div>
