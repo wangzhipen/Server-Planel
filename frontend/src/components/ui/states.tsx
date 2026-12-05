@@ -66,3 +66,18 @@ export function QueryState({ loading, error, empty, onRetry, emptyTitle, emptyHi
   if (empty) return <EmptyState title={emptyTitle} hint={emptyHint} action={emptyAction} />;
   return <>{children}</>;
 }
+
+/**
+ * Loading or empty inside a table of a card or dialog, as one full-width row
+ * with the same look as LoadingState and EmptyState. A list of its own is a
+ * DataTable, which has this built in.
+ */
+export function TableStateRow({ colSpan, loading, title, hint }: { colSpan: number; loading?: boolean; title?: string; hint?: ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={colSpan} className="p-0">
+        {loading ? <LoadingState className="py-4" /> : <EmptyState className="py-6" title={title} hint={hint} />}
+      </td>
+    </tr>
+  );
+}

@@ -1,6 +1,7 @@
 import { LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
+import { DataTable } from "@/components/data-table";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, History, Loader2, RefreshCw, RotateCcw, Save, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -171,23 +172,25 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
           <CardDescription>{tx("通过面板升级或回滚的软件包，记录在主机的 /var/lib/server-panel/package-history.tsv。", "Packages upgraded or rolled back through the panel, kept on the host in /var/lib/server-panel/package-history.tsv.")}</CardDescription>
         </CardHeader>
         <CardContent>
-          {history.loading && !history.data ? <LoadingState className="py-6" /> : history.error ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : changes.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有记录。", "Nothing recorded yet.")}</p> : (
-            <div className="max-h-80 overflow-auto rounded-md border">
-              <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
-                <TableHeader className="sticky top-0 bg-muted"><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("软件包", "Package")}</TableHead><TableHead>{tx("变更", "Change")}</TableHead><TableHead /></TableRow></TableHeader>
-                <TableBody>
-                  {changes.map((change) => (
-                    <TableRow key={`${change.at}:${change.name}`}>
-                      <TableCell className="whitespace-nowrap">{formatTimestamp(new Date(change.at * 1000).toISOString())}</TableCell>
-                      <TableCell className="font-mono">{change.name}</TableCell>
-                      <TableCell className="font-mono">{change.from} → {change.to}</TableCell>
-                      <TableCell className="text-right">{latest.has(`${change.at}:${change.name}`) && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy)} onClick={() => void rollback(change)}>{busy === `rollback:${change.name}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}{tx("回滚到 {v}", "Back to {v}", { v: change.from })}</Button>}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+          <DataTable
+            id="package-history"
+            rows={history.data ? changes : undefined}
+            rowKey={(change) => `${change.at}:${change.name}`}
+            loading={history.loading && !history.data}
+            error={history.data ? undefined : history.error}
+            onRetry={history.reload}
+            emptyTitle={tx("还没有记录", "Nothing recorded yet")}
+            searchable={changes.length > 8}
+            searchPlaceholder={tx("搜索软件包", "Search packages")}
+            initialSort={{ key: "at", direction: "desc" }}
+            paged
+            columns={[
+              { key: "name", header: tx("软件包", "Package"), required: true, value: (change) => change.name, cell: (change) => <span className="font-mono">{change.name}</span> },
+              { key: "at", header: tx("时间", "Time"), value: (change) => change.at, cell: (change) => <span className="whitespace-nowrap">{formatTimestamp(new Date(change.at * 1000).toISOString())}</span> },
+              { key: "change", header: tx("变更", "Change"), value: (change) => `${change.from} ${change.to}`, cell: (change) => <span className="font-mono">{change.from} → {change.to}</span> },
+              { key: "actions", header: "", align: "right", cell: (change) => latest.has(`${change.at}:${change.name}`) ? <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy)} onClick={() => void rollback(change)}>{busy === `rollback:${change.name}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}{tx("回滚到 {v}", "Back to {v}", { v: change.from })}</Button> : null },
+            ]}
+          />
         </CardContent>
       </Card>
     </div>

@@ -1,4 +1,4 @@
-import { LoadingState } from "@/components/ui/states";
+import { LoadingState, TableStateRow } from "@/components/ui/states";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useMemo, useState } from "react";
 import { Activity, Gauge, HardDrive, Loader2, RefreshCw, Wrench, XCircle } from "lucide-react";
@@ -186,7 +186,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
             <Table>
               <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>{tx("用户", "User")}</TableHead><TableHead>{tx("来源", "Host")}</TableHead><TableHead>{tx("库", "DB")}</TableHead><TableHead>{tx("状态", "State")}</TableHead><TableHead>{tx("耗时", "Time")}</TableHead><TableHead>SQL</TableHead><TableHead /></TableRow></TableHeader>
               <TableBody>
-                {processRows.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground">{tx("没有正在执行的语句", "Nothing running")}</TableCell></TableRow>}
+                {processRows.length === 0 && <TableStateRow colSpan={8} title={tx("没有正在执行的语句", "Nothing running")} />}
                 {processRows.map((row) => (
                   <TableRow key={row[0]}>
                     <TableCell className="font-mono text-xs">{row[0]}</TableCell>
@@ -207,7 +207,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
         <Table>
           <TableHeader><TableRow><TableHead>{tx("表", "Table")}</TableHead><TableHead>{tx("引擎", "Engine")}</TableHead><TableHead className="text-right">{tx("行数(估)", "Rows (est.)")}</TableHead><TableHead className="text-right">{tx("数据", "Data")}</TableHead><TableHead className="text-right">{tx("索引", "Index")}</TableHead><TableHead className="text-right">{tx("碎片", "Free")}</TableHead><TableHead className="text-right">{tx("维护", "Maintain")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {tableRows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground">{tx("还没有业务表", "No user tables yet")}</TableCell></TableRow>}
+            {tableRows.length === 0 && <TableStateRow colSpan={7} title={tx("还没有业务表", "No user tables yet")} />}
             {tableRows.map((table) => (
               <TableRow key={`${table.schema}.${table.name}`}>
                 <TableCell className="font-mono text-xs"><span className="text-muted-foreground">{table.schema}.</span>{table.name}</TableCell>

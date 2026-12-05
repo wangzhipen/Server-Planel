@@ -54,15 +54,25 @@ func Authorized(ctx context.Context, pid int32) bool {
 	if pid <= 1 {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	// systemctl answers slowly while systemd is busy, as right after an
+	// upgrade restarts the panel's services: with one second the Agent's
+	// first managed Docker request after an upgrade was refused (seen in the
+	// Ubuntu 22.04 install check). Allow five seconds and ask twice.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	// The executable and the unit names are fixed or root-controlled. No
 	// request supplies an argv field.
 	matched := false
 	for _, unit := range trustedUnits() {
-		output, err := exec.CommandContext(ctx, "/bin/systemctl", "show", "-p", "MainPID", "-p", "User", unit).Output()
-		if err == nil && matchesService(string(output), pid) {
-			matched = true
+		for attempt := 0; attempt < 2 && !matched; attempt++ {
+			output, err := exec.CommandContext(ctx, "/bin/systemctl", "show", "-p", "MainPID", "-p", "User", unit).Output()
+			if err != nil {
+				continue
+			}
+			matched = matchesService(string(output), pid)
+			break
+		}
+		if matched {
 			break
 		}
 	}

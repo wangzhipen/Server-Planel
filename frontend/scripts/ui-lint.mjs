@@ -9,6 +9,10 @@
 //   raw-table      a plain <table> in a page; use DataTable or Table
 //   hand-loader    a centred spinner of its own; use LoadingState or QueryState
 //   window-confirm  window.confirm / confirm(); use useConfirm
+//   hand-empty-row  a "nothing here" row made by hand in a table; use DataTable
+//                   or QueryState, which give the one empty look
+//   hand-list       a Table with its own search box beside it; a list that is
+//                   searched is a DataTable (search, filters, phone cards)
 // Existing code is listed in ui-lint-baseline.json with its count per file
 // and rule. A file may go down but never up, and new files start at zero. The
 // baseline is the migration's progress list (stage 3 empties it).
@@ -42,6 +46,12 @@ const rules = {
   "raw-table": { test: (file) => file.startsWith("pages/") && file !== "pages/security-report.tsx", pattern: /<table/g },
   "hand-loader": { test: (file) => file.startsWith("pages/") || file.startsWith("components/"), pattern: /<Loader2 className="(?:mx-auto|m-\d)/g },
   "window-confirm": { pattern: /\b(?:window|globalThis)\.confirm\(/g },
+  "hand-empty-row": { test: (file) => file.startsWith("pages/"), pattern: /<TableCell colSpan=\{\d+\}[^>]*text-center/g },
+  "hand-list": {
+    test: (file) => file.startsWith("pages/"),
+    // Counted per table, only in files that also draw a search box of their own.
+    count: (code) => (/<Input\b(?:(?!<\w)[\s\S]){0,500}?placeholder=\{[^}]*(?:搜索|筛选|Search|Filter)/.test(code) ? code.match(/<Table[\s>]/g)?.length ?? 0 : 0),
+  },
 };
 
 function walk(dir, out = []) {
@@ -63,7 +73,7 @@ export function countViolations(file, text) {
   const code = stripComments(text);
   for (const [name, rule] of Object.entries(rules)) {
     if (rule.test && !rule.test(file)) continue;
-    const found = code.match(rule.pattern)?.length ?? 0;
+    const found = rule.count ? rule.count(code) : code.match(rule.pattern)?.length ?? 0;
     if (found) counts[name] = found;
   }
   return counts;

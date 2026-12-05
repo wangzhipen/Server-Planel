@@ -1,1 +1,23 @@
-{}
+{
+ "pages/database-data-browser.tsx": {
+  "hand-list": 3
+ },
+ "pages/database-sql.tsx": {
+  "hand-list": 1
+ },
+ "pages/file-manager/file-list-pane.tsx": {
+  "hand-list": 1
+ },
+ "pages/k8s/k8s-resources.tsx": {
+  "hand-list": 1
+ },
+ "pages/software-host-tools.tsx": {
+  "hand-list": 1
+ },
+ "pages/software/software-management-page.tsx": {
+  "hand-list": 2
+ },
+ "pages/user-management-page.tsx": {
+  "hand-list": 1
+ }
+}

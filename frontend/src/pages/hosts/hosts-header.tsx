@@ -7,6 +7,7 @@ import "@/i18n/pages/cloud-sync";
 import { Button } from "@/components/ui/button";
 import { localize } from "@/i18n";
 import { AgentUpgradePanel } from "@/pages/agent-upgrade";
+import { LongOfflineNotice } from "@/pages/hosts/long-offline";
 import type { HostsController } from "@/pages/hosts-page";
 
 const CloudSyncDialog = lazy(() => import("@/pages/hosts/cloud-sync-dialog"));
@@ -52,6 +53,7 @@ export function HostsHeader({ fm }: { fm: HostsController }) {
         <ErrorNotice error={hosts.error} onRetry={hosts.reload} compact />
       )}
       {isAdmin && <AgentUpgradePanel />}
+      <LongOfflineNotice fm={fm} />
       {isAdmin && cloudSyncOpen && (
         <Suspense fallback={null}>
           <CloudSyncDialog open={cloudSyncOpen} onOpenChange={setCloudSyncOpen} onSynced={hosts.reload} />

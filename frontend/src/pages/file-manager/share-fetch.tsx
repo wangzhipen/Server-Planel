@@ -12,7 +12,7 @@ import { copyText } from "@/lib/clipboard";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
-import { LoadingState } from "@/components/ui/states";
+import { TableStateRow } from "@/components/ui/states";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -101,7 +101,7 @@ export function SharesDialog({ hostName, onClose }: { hostName: (id: string) => 
         <Table>
           <TableHeader><TableRow><TableHead>{t("fileShare.file")}</TableHead><TableHead>{t("fileShare.expires")}</TableHead><TableHead className="text-right">{t("fileShare.downloads")}</TableHead><TableHead className="text-right" /></TableRow></TableHeader>
           <TableBody>
-            {list === null && <TableRow><TableCell colSpan={4} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
+            {list === null && <TableStateRow colSpan={4} loading />}
             {list?.map((share) => {
               const ended = Date.parse(share.expiresAt) <= now || (Boolean(share.maxDownloads) && share.downloads >= (share.maxDownloads || 0));
               return <TableRow key={share.token} className={ended ? "text-muted-foreground" : undefined}>
@@ -114,7 +114,7 @@ export function SharesDialog({ hostName, onClose }: { hostName: (id: string) => 
                 </TableCell>
               </TableRow>;
             })}
-            {list && !list.length && <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">{t("fileShare.noShares")}</TableCell></TableRow>}
+            {list && !list.length && <TableStateRow colSpan={4} title={t("fileShare.noShares")} />}
           </TableBody>
         </Table>
         {problem && <p className="text-destructive">{problem}</p>}
