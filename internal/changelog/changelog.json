@@ -4,7 +4,8 @@
     "date": "2026-12-05",
     "items": [
       {"area": "panel", "path": "/", "zh": "左侧导航按 6 大区分组：总览、主机、应用与网站、数据保护、安全、设置，每组有小标题；不常用的入口收进「更多」", "en": "The side navigation is grouped into six areas, Overview, Hosts, Apps and sites, Data protection, Security and Settings, each with a heading; less used entries sit under More"},
-      {"area": "panel", "path": "/alerts", "zh": "告警、通知、后台任务合成一个「待处理」入口，页面顶部切换三者", "en": "Alerts, notifications and background tasks share one Inbox entry, with tabs at the top to switch between them"}
+      {"area": "panel", "path": "/alerts", "zh": "告警、通知、后台任务合成一个「待处理」入口，页面顶部切换三者", "en": "Alerts, notifications and background tasks share one Inbox entry, with tabs at the top to switch between them"},
+      {"area": "panel", "path": "/", "zh": "总览页新增「上线检查」卡片：受信任证书、异地备份、通知渠道、两步验证哪项没做就列出来，一键跳到对应设置；全部完成后自动消失（原来单独的两步验证提醒并入这里）", "en": "The overview has a Production readiness card listing whichever of trusted certificate, offsite backup, notification channel and two-step verification is missing, each linked to its setting; it disappears once all four are done (the separate two-step reminder moved into it)"}
     ]
   },
   {
