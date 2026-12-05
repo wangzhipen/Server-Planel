@@ -1,5 +1,15 @@
 [
   {
+    "release": 506,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "zh": "总览的值班卡片和顶部提示只显示当前语言：面板自身的告警标题不再中英文并列", "en": "The overview's duty card and top notice show one language: the panel's own alert titles no longer read in Chinese and English side by side"},
+      {"area": "panel", "zh": "AI 助手窗口标题旁显示当前页面的名字（如「总览」），不再显示英文代号", "en": "The AI assistant window names the page it was opened from (such as Overview) instead of an internal code"},
+      {"area": "panel", "path": "/alerts", "zh": "告警中心的来源补全了「操作审计」「时间同步」「部署」，能按它们筛选和静默，不再显示英文代号", "en": "The alert center knows the Audit, Clock sync and Deployments sources: they can be filtered and silenced and no longer show as internal codes"},
+      {"area": "panel", "path": "/tasks", "zh": "后台任务还没有结束的任务时，成功率显示「—」而不是 0%；离线主机卡片的原因和更多后台英文报错改成中文", "en": "With no finished tasks the success rate reads — instead of 0%; the offline host card's reason and more server messages read in Chinese in the Chinese interface"}
+    ]
+  },
+  {
     "release": 505,
     "date": "2026-12-05",
     "items": [

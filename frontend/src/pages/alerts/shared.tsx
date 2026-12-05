@@ -1,6 +1,8 @@
 // What the alert center's tabs share: sources, levels, metrics and badges.
 import type { V8AlertCenterEvent } from "@/api/generated/v8";
 import { Badge } from "@/components/ui/badge";
+import { translate } from "@/i18n";
+import "@/i18n/pages/alert-hosts";
 
 export type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
@@ -22,7 +24,7 @@ export const inputClass = "h-10 w-full rounded-md border bg-background px-3 text
 
 export const pageSize = 50;
 
-export const sources = ["monitor", "insight", "probe", "security", "k8s", "cron", "backup", "site", "expiry", "webhook", "panel"] as const;
+export const sources = ["monitor", "insight", "probe", "security", "k8s", "cron", "backup", "site", "expiry", "deploy", "audit", "clock", "webhook", "panel"] as const;
 
 export function sourceLabel(source: string, tx: Tx) {
   return ({
@@ -35,6 +37,9 @@ export function sourceLabel(source: string, tx: Tx) {
     backup: tx("备份", "Backups"),
     site: tx("网站证书", "Certificates"),
     expiry: tx("到期提醒", "Expiry"),
+    deploy: translate("alertHosts.sourceDeploy"),
+    audit: translate("alertHosts.sourceAudit"),
+    clock: translate("alertHosts.sourceClock"),
     webhook: tx("外部接入", "External webhook"),
     panel: tx("面板自身", "The panel"),
     incident: tx("关联事件", "Incident"),

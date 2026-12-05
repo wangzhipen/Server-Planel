@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { PlainButton } from "@/components/ui/plain-button";
 import { ChangeAnswer } from "@/pages/host-change-answer";
 import { stateSubject } from "@/pages/change-text";
+import { bilingualText } from "@/pages/task-format";
 import "@/i18n/pages/trial";
 
 // Trial items (design O1) revert and keep through the trials API.
@@ -34,6 +35,9 @@ type T = (key: string, values?: Record<string, string | number>) => string;
  * a fallback for kinds this page does not know). */
 export function dutyTitle(item: DutyItem, t: T) {
   const params: Record<string, string> = { ...(item.params || {}) };
+  // Panel alerts are titled in both languages ("审计日志完整性校验失败 /
+  // Audit log integrity check failed"): keep the reader's half.
+  if (params.title) params.title = bilingualText(params.title);
   if (params.outcome) params.outcome = t(`duty.outcome_${params.outcome}`);
   // Changes: the category and the entry in words, not the raw key.
   if (params.category && params.key && item.kind.startsWith("change_")) {
@@ -43,7 +47,7 @@ export function dutyTitle(item: DutyItem, t: T) {
   }
   const key = `duty.k_${item.kind}`;
   const text = t(key, params);
-  return text === key ? item.title : text;
+  return text === key ? bilingualText(item.title) : text;
 }
 
 /** The duty card (design D): what needs you, what the panel handled for you
@@ -124,7 +128,7 @@ export function DashboardAttention({ onNavigate, onSummary }: { onNavigate: (pat
                 <span title={t(`duty.actor_${item.actor}`)} className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", LEVEL_TONE[item.level || ""] || "bg-muted text-muted-foreground")}><Icon className="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium group-hover:text-primary">{dutyTitle(item, t)}</span>
-                  <span title={item.params?.reason || undefined} className="block truncate text-xs text-muted-foreground">{t(`duty.actor_${item.actor}`)} · {formatTimestamp(item.at)}{item.params?.error || item.params?.reason ? ` · ${item.params.error || item.params.reason}` : ""}</span>
+                  <span title={item.params?.reason || undefined} className="block truncate text-xs text-muted-foreground">{t(`duty.actor_${item.actor}`)} · {formatTimestamp(item.at)}{item.params?.error || item.params?.reason ? ` · ${bilingualText(item.params.error || item.params.reason)}` : ""}</span>
                 </span>
                 {!canUndo && !canHide && !canAnswer && !canKeep && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
               </PlainButton>

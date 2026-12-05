@@ -3,7 +3,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Maximize2, Minus, Network, Sparkles } from "lucide-react";
 import { localize, translate } from "@/i18n";
 import "@/i18n/pages/ai-floating";
-import { hostIdFromPath, type RouteKey } from "@/app/routes";
+import { APP_ROUTES, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { setPageRoute } from "@/lib/page-context";
 import { askAI } from "@/lib/ask-ai";
 import { usePanelModules } from "@/lib/panel-modules";
@@ -109,6 +109,14 @@ function useDraggable(ref: React.RefObject<HTMLElement | null>, position: React.
     target.addEventListener("pointercancel", end);
   }, [apply, position]);
   return useMemo(() => ({ start, apply }), [start, apply]);
+}
+
+/** The page the assistant was opened from, in words ("总览", not "dashboard"). */
+function contextLabel(context: RouteKey) {
+  const route = APP_ROUTES.find((item) => item.key === context);
+  if (!route) return context;
+  const label = translate(route.labelKey);
+  return label === route.labelKey ? context : label;
 }
 
 export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hidden }: {
@@ -278,7 +286,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       <div onPointerDown={windowDrag.start} className="flex h-10 shrink-0 cursor-grab touch-none select-none items-center gap-2 border-b border-border/70 bg-muted/50 px-3 active:cursor-grabbing">
         <span className="grid h-6 w-6 place-items-center rounded-md bg-primary text-primary-foreground"><Sparkles className="h-3.5 w-3.5" /></span>
         <span className="text-sm font-semibold">{localize("AI 助手", "AI assistant")}</span>
-        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-micro font-medium text-primary">{context}</span>
+        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-micro font-medium text-primary">{contextLabel(context)}</span>
         <span className="hidden text-micro text-muted-foreground sm:inline">Alt+A</span>
         <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setShowInsights((v) => !v)} className={`ml-auto grid h-7 w-7 place-items-center rounded hover:bg-muted ${showInsights ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`} title={translate("ai-floating.worldModelIncidentLoop")} aria-label={translate("ai-floating.worldModelIncidentLoop")}><Network className="h-3.5 w-3.5" /></PlainButton>
         <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { onOpenChange(false); onOpenPage(); }} className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("在页面中打开", "Open as a page")} aria-label={localize("在页面中打开", "Open as a page")}><Maximize2 className="h-3.5 w-3.5" /></PlainButton>
