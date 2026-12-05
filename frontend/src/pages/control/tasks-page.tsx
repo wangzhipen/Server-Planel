@@ -842,7 +842,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
           <Card>
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">{t("tasks.kpiSuccessRate")}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">{summary.successRate.toFixed(1)}%</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{summary.success + summary.failed + summary.cancelled + summary.interrupted > 0 ? `${summary.successRate.toFixed(1)}%` : "—"}</p>
               <p className="mt-1 text-xs text-muted-foreground">{t("tasks.kpiTotalTasks", { n: summary.total })}</p>
             </CardContent>
           </Card>

@@ -26,6 +26,8 @@ describe("duty card (design D)", () => {
     expect(dutyTitle(item("change_sensitive", { what: "account key:root:SHA256:x", category: "account", key: "key:root:SHA256:abc", count: "2", host: "web-01" }), en)).toBe("Change made outside the panel to confirm: Accounts SSH key of root SHA256:abc +1 (web-01)");
     const zh = createTranslator("zh-CN");
     expect(dutyTitle(item("auto_fix_problem", { outcome: "failed", runbook: "重启服务" }), zh)).toBe("自动处置失败：重启服务");
+    // Panel alerts carry both languages in one title; the reader gets theirs.
+    expect(dutyTitle(item("alert_critical", { title: "审计日志完整性校验失败 / Audit log integrity check failed" }), zh)).toBe("严重告警未确认：审计日志完整性校验失败");
   });
 
   it("falls back to the server's title for a kind it does not know", () => {

@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarClock, Cpu, FolderOpen, HardDrive, Loader2, MemoryStick, Radar, RefreshCw, TerminalSquare } from "lucide-react";
 import { OSIcon } from "@/components/os-icon";
 import { Button } from "@/components/ui/button";
-import { localize, useI18n } from "@/i18n";
+import { localize, translate, useI18n } from "@/i18n";
+import "@/i18n/pages/dashboard-header";
 import "@/i18n/pages/batch465";
 import { statusLabel } from "@/i18n/status";
 import "@/i18n/pages/inspection-fixes";
@@ -162,6 +163,7 @@ function reasonText(reason: string | undefined) {
   if (value.includes("stale")) return localize("监控数据已过期，主机长时间未上报", "Monitoring data is stale; the host has not reported for a long time");
   if (value.includes("first prometheus sample")) return localize("等待首个监控样本", "Waiting for the first sample");
   if (value.includes("metrics are unavailable")) return localize("Agent 暂未上报监控数据", "The Agent has not reported metrics");
+  if (value.includes("agent is not connected")) return translate("dashboardHeader.agentNotConnected");
   if (value.includes("unreachable") || value.includes("ssh")) return localize("SSH 无法连接", "SSH unreachable");
   return reason || localize("主机暂时无法连接", "Host temporarily unreachable");
 }
