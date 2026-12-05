@@ -88,7 +88,9 @@ func (d *Deps) panelAutomationTools() []ai.LocalTool {
 			Description: "获取整个服务器面板全部功能板块的完整能力地图（每个板块的首选专用工具、panel_api_catalog 里对应的模块名 panelApiModules 与前端页面路径）。" +
 				"当用户提出跨模块或任意面板操作需求时，先查此地图或调用 panel_automation_plan 确定最短自动化路径。",
 			Parameters: object(map[string]any{
-				"keyword": str("可选：按关键词过滤板块，留空返回全部板块"),
+				"keyword":  str("可选：按关键词过滤板块，留空返回全部板块"),
+				"page":     map[string]any{"type": "integer", "description": "页码，从 1 开始；结果里 hasMore 为 true 时读下一页"},
+				"pageSize": map[string]any{"type": "integer", "description": "每页板块数，默认 20，最多 40"},
 			}),
 			Run: d.runPanelModuleMap,
 		},
@@ -121,11 +123,26 @@ func (d *Deps) runPanelModuleMap(_ context.Context, call ai.LocalCall) (any, err
 		}
 		out = append(out, m)
 	}
-	return map[string]any{
-		"total":   len(out),
-		"modules": out,
-		"tip":     "任何未在专用工具中直接列出的面板功能，均可用 panel_api_catalog 按 panelApiModules 里的模块名（或板块名、operationPrefixes 里的前缀）查询，再用 panel_api_read / panel_api_call（自动带权限校验与确认卡片）操作。",
-	}, nil
+	// Paged so the whole map can always be read (it outgrew one tool result
+	// and was cut with no way to read the rest).
+	page := intArg(call.Arguments, "page", 1, 1, 1<<10)
+	size := intArg(call.Arguments, "pageSize", 20, 1, 40)
+	total := len(out)
+	start := min((page-1)*size, total)
+	end := min(start+size, total)
+	result := map[string]any{
+		"total":    total,
+		"page":     page,
+		"pageSize": size,
+		"hasMore":  end < total,
+		"complete": start == 0 && end == total,
+		"modules":  out[start:end],
+		"tip":      "任何未在专用工具中直接列出的面板功能，均可用 panel_api_catalog 按 panelApiModules 里的模块名（或板块名、operationPrefixes 里的前缀）查询，再用 panel_api_read / panel_api_call（自动带权限校验与确认卡片）操作。",
+	}
+	if end < total {
+		result["next"] = map[string]any{"page": page + 1, "pageSize": size}
+	}
+	return result, nil
 }
 
 func detectAutomationScenario(goal, explicit string) string {

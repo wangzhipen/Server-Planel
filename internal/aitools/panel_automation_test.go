@@ -2,6 +2,7 @@ package aitools
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -123,5 +124,36 @@ func TestPanelModuleMapMatchesCatalogAndTools(t *testing.T) {
 		if !covered[module] {
 			t.Errorf("catalog module %q is on no board of the module map", module)
 		}
+	}
+}
+
+// The whole map can be read page by page, and each page fits the assistant's
+// tool result (it used to be cut with no way to read the rest).
+func TestPanelModuleMapPages(t *testing.T) {
+	d := &Deps{}
+	seen, total := 0, 0
+	for page := 1; page < 20; page++ {
+		res, err := d.runPanelModuleMap(context.Background(), ai.LocalCall{Arguments: map[string]any{"page": float64(page), "pageSize": float64(5)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := res.(map[string]any)
+		encoded, _ := json.Marshal(m)
+		if len(encoded) > 16000 {
+			t.Fatalf("page %d is %d bytes", page, len(encoded))
+		}
+		total = m["total"].(int)
+		seen += len(m["modules"].([]moduleCapability))
+		if m["hasMore"] != true {
+			break
+		}
+	}
+	if seen != total || total == 0 {
+		t.Fatalf("pages hold %d of %d modules", seen, total)
+	}
+	whole, _ := d.runPanelModuleMap(context.Background(), ai.LocalCall{Arguments: map[string]any{}})
+	encoded, _ := json.Marshal(whole)
+	if len(encoded) > 16000 {
+		t.Fatalf("the default page is %d bytes", len(encoded))
 	}
 }

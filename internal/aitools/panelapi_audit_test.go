@@ -163,6 +163,19 @@ func TestPanelAPIReadLargeListIsPagedNotCut(t *testing.T) {
 	if small.(map[string]any)["complete"] != true {
 		t.Fatalf("a small result is complete: %v", small)
 	}
+	// An empty or absent list asked for in pages is still whole, not "cut".
+	for _, body := range []string{`{"success":true,"groups":null}`, `{"success":true,"groups":[]}`, `{"success":true,"log":{"id":"a1","action":"x"}}`} {
+		paged, _ := pagedDeps(body, &calls).apiCall(context.Background(), ai.LocalCall{UserID: "u1", HostID: "h1", Arguments: map[string]any{"operation": "hostaccounts.list", "page": float64(1), "pageSize": float64(20), "listField": "groups"}}, true)
+		result := paged.(map[string]any)
+		if result["truncated"] != nil || result["complete"] != true {
+			t.Fatalf("%s: a small result asked for in pages is whole: %v", body, result)
+		}
+	}
+	// The interface's own paging is not hidden behind a finished local page.
+	more, _ := pagedDeps(`{"success":true,"items":[{"id":1},{"id":2}],"hasMore":true,"next":"2026-12-05T00:00:00Z"}`, &calls).apiCall(context.Background(), ai.LocalCall{UserID: "u1", HostID: "h1", Arguments: map[string]any{"operation": "hostaccounts.list"}}, true)
+	if result := more.(map[string]any); result["complete"] != false || result["serverHasMore"] != true {
+		t.Fatalf("server paging must make the result incomplete: %v", result)
+	}
 }
 
 // F-05: the reviewed read-only POSTs go through panel_api_read without a

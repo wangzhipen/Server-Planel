@@ -65,7 +65,7 @@ func toolEvidenceLimit(name string) int {
 		return 16000
 	// panel_api_read pages a list to fit 14 KiB itself and says whether more
 	// is left; cutting it again here would hide that (audit F-04).
-	case "panel_api_read", "panel_api_call", "panel_api_catalog":
+	case "panel_api_read", "panel_api_call", "panel_api_catalog", "panel_module_map":
 		return 16000
 	}
 	return maxToolEvidence
