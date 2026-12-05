@@ -2,13 +2,14 @@
 // before the panel is safe to rely on, each read from the live setting and
 // linked to the page that fixes it. Hidden once all four are done, or for a
 // week with "Remind me in 7 days".
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Circle, ShieldCheck } from "lucide-react";
 import { accountApi } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { httpsApi } from "@/pages/system/panel-https";
+import type { PanelHTTPS } from "@/pages/system/panel-https";
+import { useV8Query } from "@/hooks/use-v8-query";
 import "@/i18n/pages/readiness";
 
 export type ReadinessKey = "cert" | "offsite" | "channel" | "mfa";
@@ -40,19 +41,20 @@ export function openReadiness(state: Partial<Record<ReadinessKey, boolean>>): Re
 
 export function DashboardReadiness({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
-  const [state, setState] = useState<Partial<Record<ReadinessKey, boolean>>>({});
   const [hidden, setHidden] = useState(snoozed);
-
-  useEffect(() => {
-    if (hidden) return;
-    let live = true;
-    const set = (key: ReadinessKey, done: boolean) => { if (live) setState((prev) => ({ ...prev, [key]: done })); };
-    httpsApi.get().then((r) => set("cert", !r.https?.certificate?.selfSigned)).catch(() => undefined);
-    v8Api.call<{ targets?: unknown[] }>("GET", "/api/v8/backups/offsite/targets").then((r) => set("offsite", (r.targets?.length ?? 0) > 0)).catch(() => undefined);
-    v8Api.call<{ channels?: { enabled?: boolean }[] }>("GET", "/api/v8/notifications/channels").then((r) => set("channel", (r.channels || []).some((c) => c.enabled !== false))).catch(() => undefined);
-    accountApi.profile().then((r) => set("mfa", Boolean(r.profile?.mfaEnabled))).catch(() => undefined);
-    return () => { live = false; };
-  }, [hidden]);
+  // Shared keys: the overview's other cards ask for the same profile and
+  // channels, and one request serves them all.
+  const enabled = !hidden;
+  const https = useV8Query((signal) => v8Api.call<{ https?: PanelHTTPS }>("GET", "/api/v8/settings/https", undefined, { signal }), [], { passSignal: true, dedupKey: "panel-https", enabled });
+  const offsite = useV8Query((signal) => v8Api.call<{ targets?: unknown[] }>("GET", "/api/v8/backups/offsite/targets", undefined, { signal }), [], { passSignal: true, dedupKey: "backup-offsite-targets", enabled });
+  const channels = useV8Query((signal) => v8Api.call<{ channels?: { enabled?: boolean }[] }>("GET", "/api/v8/notifications/channels", undefined, { signal }), [], { passSignal: true, dedupKey: "notification-channels", enabled });
+  const profile = useV8Query((signal) => accountApi.profile({ signal }), [], { passSignal: true, dedupKey: "account-profile", enabled });
+  const state: Partial<Record<ReadinessKey, boolean>> = {
+    cert: https.data?.https?.certificate ? !https.data.https.certificate.selfSigned : undefined,
+    offsite: offsite.data ? (offsite.data.targets?.length ?? 0) > 0 : undefined,
+    channel: channels.data ? (channels.data.channels || []).some((c) => c.enabled !== false) : undefined,
+    mfa: profile.data?.profile ? Boolean(profile.data.profile.mfaEnabled) : undefined,
+  };
 
   const open = openReadiness(state);
   if (hidden || open.length === 0) return null;

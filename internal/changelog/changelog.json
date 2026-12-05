@@ -1,5 +1,13 @@
 [
   {
+    "release": 504,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "panel", "path": "/settings", "zh": "设置页分成「我的」「面板」「集成」三组，每组只列自己的几个分区，不用再在一排十几个标签里找；「成员与权限」直接打开用户页", "en": "Settings is grouped into Mine, Panel and Integrations, each listing only its own sections instead of a row of a dozen tabs; Members and access opens the Users page"},
+      {"area": "panel", "zh": "总览页的几张卡片共用账号、通知渠道和首次设置状态的请求，打开首页少发 4 个请求", "en": "The overview's cards share the account, notification channel and setup state requests, so opening it sends four fewer requests"}
+    ]
+  },
+  {
     "release": 503,
     "date": "2026-12-05",
     "items": [
