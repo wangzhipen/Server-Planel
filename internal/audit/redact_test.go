@@ -18,6 +18,11 @@ func TestRedact(t *testing.T) {
 		{"authorization: bearer " + Placeholder + " x", "authorization: bearer " + Placeholder + " x"},
 		{"pull https://bob:pa55@reg.example.com/x", "pull https://bob:" + Placeholder + "@reg.example.com/x"},
 		{"key sk-abcdefghijklmnopqrstuv used", "key " + Placeholder + " used"},
+		// Package changes name packages, not secrets.
+		{"libsecret-1-0:amd64", "libsecret-1-0:amd64"},
+		{"python3-keyring:all upgraded", "python3-keyring:all upgraded"},
+		{"api_token:all", "api_token:all"},
+		{"api_token: hunter2", "api_token: " + Placeholder},
 	}
 	for _, c := range cases {
 		if got := Redact(c.in); got != c.want {

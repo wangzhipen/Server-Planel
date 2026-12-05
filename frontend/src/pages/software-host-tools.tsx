@@ -1,5 +1,4 @@
 import { LoadingState } from "@/components/ui/states";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { DataTable } from "@/components/data-table";
 import { useEffect, useMemo, useState } from "react";
@@ -16,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -46,20 +44,17 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
   const [confirm, confirmDialog] = useConfirm();
   const [updates, setUpdates] = useState<{ loading: boolean; data?: { updates: Updates }; error?: unknown }>({ loading: false });
   const history = useV8Query<{ items: Change[] }>((signal) => v8Api.call("GET", `${base(hostId)}/history`, undefined, { signal }), [hostId], { passSignal: true, dedupKey: `host-package-history-${hostId}`, timeoutMs: 30_000 });
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState("");
   const [output, setOutput] = useState("");
   const [checked, setChecked] = useState(false);
-  useEffect(() => { setChosen(new Set()); setOutput(""); setChecked(false); setUpdates({ loading: false }); }, [hostId]);
+  useEffect(() => { setOutput(""); setChecked(false); setUpdates({ loading: false }); }, [hostId]);
 
   const items = updates.data?.updates.items || [];
-  const shown = items.filter((item) => !filter.trim() || item.name.toLowerCase().includes(filter.trim().toLowerCase()));
   const securityCount = items.filter((item) => item.security).length;
+  const securityWord = tx("安全", "security");
 
   async function check() {
     setChecked(true);
-    setChosen(new Set());
     setUpdates((current) => ({ ...current, loading: true, error: undefined }));
     try {
       const data = await v8Api.call<{ updates: Updates }>("GET", `${base(hostId)}/updates`);
@@ -69,7 +64,7 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
     }
   }
 
-  async function upgrade(packages: string[] | "all") {
+  async function upgrade(packages: string[] | "all", done?: () => void) {
     const label = packages === "all" ? tx("全部 {n} 个软件包", "all {n} packages", { n: items.length }) : packages.length === 1 ? packages[0] : tx("{n} 个软件包", "{n} packages", { n: packages.length });
     if (!(await confirm(tx("升级前后的版本会记下来，之后可以回滚到旧版本（前提是仓库或本机缓存里还有旧版本）。升级时相关服务可能会重启。", "Versions before and after are recorded so you can roll back later (if the old version is still in the repositories or the local cache). Services may restart during the upgrade."), { title: tx("升级 {label}？", "Upgrade {label}?", { label }), confirmLabel: tx("升级", "Upgrade") }))) return;
     setBusy("upgrade");
@@ -78,7 +73,7 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
       const response = await v8Api.call<{ output: string }>("POST", `${base(hostId)}/upgrade`, packages === "all" ? { all: true } : { packages });
       setOutput(response.output || "");
       toast(tx("升级完成", "Upgrade finished"), label);
-      setChosen(new Set());
+      done?.();
       void check();
       void history.reload();
     } catch (error) {
@@ -132,36 +127,30 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" disabled={updates.loading || Boolean(busy)} onClick={() => void check()}>{updates.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("检查更新", "Check for updates")}</Button>
             {items.length > 0 && <>
-              <Button size="sm" disabled={Boolean(busy) || chosen.size === 0} onClick={() => void upgrade([...chosen])}>{busy === "upgrade" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />}{tx("升级选中的 ({n})", "Upgrade selected ({n})", { n: chosen.size })}</Button>
-              <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void upgrade("all")}>{tx("全部升级", "Upgrade all")}</Button>
-              {securityCount > 0 && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setChosen(new Set(items.filter((item) => item.security).map((item) => item.name)))}>{tx("选中安全更新", "Select security")}</Button>}
-              <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={tx("筛选软件包", "Filter packages")} className="ml-auto h-8 w-44 rounded-md border bg-background px-2 text-xs" />
+              <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void upgrade("all")}>{busy === "upgrade" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />}{tx("全部升级", "Upgrade all")}</Button>
+              {securityCount > 0 && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void upgrade(items.filter((item) => item.security && item.current !== "-").map((item) => item.name))}>{tx("升级全部安全更新 ({n})", "Upgrade security updates ({n})", { n: securityCount })}</Button>}
             </>}
           </div>
           {updates.data?.updates.warning && <p className="text-xs text-warning">{updates.data.updates.warning}</p>}
           {updates.error !== undefined && <p role="alert" className="text-sm text-destructive">{errorMessage(updates.error, t)}</p>}
           {checked && updates.data && items.length === 0 && <p className="text-sm text-muted-foreground">{tx("所有软件包都是最新的。", "Everything is up to date.")}</p>}
           {!checked && !updates.data && <p className="text-sm text-muted-foreground">{tx("点「检查更新」列出可以升级的软件包。", "Choose Check for updates to list what can be upgraded.")}</p>}
-          {shown.length > 0 && (
-            <div className="max-h-96 overflow-auto rounded-md border">
-              <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
-                <TableHeader className="sticky top-0 bg-muted"><TableRow>
-                  <TableHead className="w-8"><Checkbox aria-label={tx("全选", "Select all")} checked={shown.every((item) => chosen.has(item.name))} onChange={(event) => setChosen(event.target.checked ? new Set([...chosen, ...shown.map((item) => item.name)]) : new Set([...chosen].filter((name) => !shown.some((item) => item.name === name))))} /></TableHead>
-                  <TableHead>{tx("软件包", "Package")}</TableHead><TableHead>{tx("当前版本", "Installed")}</TableHead><TableHead>{tx("新版本", "Available")}</TableHead><TableHead />
-                </TableRow></TableHeader>
-                <TableBody>
-                  {shown.map((item) => (
-                    <TableRow key={item.name}>
-                      <TableCell><Checkbox aria-label={item.name} checked={chosen.has(item.name)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(item.name); else next.delete(item.name); setChosen(next); }} /></TableCell>
-                      <TableCell className="font-mono">{item.name}{item.security && <Badge variant="danger" className="ml-2">{tx("安全", "security")}</Badge>}</TableCell>
-                      <TableCell className="font-mono text-muted-foreground">{item.current === "-" ? tx("（新依赖）", "(new dependency)") : item.current}</TableCell>
-                      <TableCell className="font-mono">{item.candidate}</TableCell>
-                      <TableCell className="text-right"><Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy) || item.current === "-"} onClick={() => void upgrade([item.name])}>{tx("升级", "Upgrade")}</Button></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+          {items.length > 0 && (
+            <DataTable
+              id="package-updates"
+              rows={items}
+              rowKey={(item) => item.name}
+              searchable
+              searchPlaceholder={tx("筛选软件包", "Filter packages")}
+              filters={securityCount > 0 ? [{ key: "security", label: securityWord, options: [{ value: "yes", label: securityWord }], value: (item) => (item.security ? "yes" : "") }] : undefined}
+              bulkActions={(selected, clear) => <Button size="sm" disabled={Boolean(busy)} onClick={() => void upgrade(selected.filter((item) => item.current !== "-").map((item) => item.name), clear)}>{busy === "upgrade" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />}{tx("升级选中的 ({n})", "Upgrade selected ({n})", { n: selected.length })}</Button>}
+              columns={[
+                { key: "name", header: tx("软件包", "Package"), required: true, value: (item) => item.name, cell: (item) => <span className="font-mono">{item.name}{item.security && <Badge variant="danger" className="ml-2">{securityWord}</Badge>}</span> },
+                { key: "current", header: tx("当前版本", "Installed"), value: (item) => item.current, cell: (item) => <span className="font-mono text-muted-foreground">{item.current === "-" ? tx("（新依赖）", "(new dependency)") : item.current}</span> },
+                { key: "candidate", header: tx("新版本", "Available"), value: (item) => item.candidate, cell: (item) => <span className="font-mono">{item.candidate}</span> },
+                { key: "actions", header: "", align: "right", cell: (item) => <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy) || item.current === "-"} onClick={() => void upgrade([item.name])}>{tx("升级", "Upgrade")}</Button> },
+              ]}
+            />
           )}
           {output && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">{output}</pre>}
         </CardContent>

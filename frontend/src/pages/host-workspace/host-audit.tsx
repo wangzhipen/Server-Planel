@@ -7,7 +7,8 @@ import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
+import { pickLanguage, useI18n } from "@/i18n";
+import { chineseErrorPhrases } from "@/errors/english-phrases";
 import { errorMessage } from "@/errors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -214,7 +215,7 @@ export function HostAuditCard({ hostId, isAdmin }: { hostId: string; isAdmin: bo
                         {source.dropped > 0 && <span className="text-warning">{t("hostAudit.sourceDropped", { count: source.dropped })}</span>}
                         {source.gaps > 0 && <span className="text-warning">{t("hostAudit.sourceGaps", { count: source.gaps })}</span>}
                       </div>
-                      {source.error && <p className="mt-1 break-words text-destructive">{source.error}</p>}
+                      {source.error && <p className="mt-1 break-words text-destructive">{pickLanguage(chineseErrorPhrases(source.error), source.error)}</p>}
                     </li>
                   ))}
                 </ul>

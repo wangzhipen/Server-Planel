@@ -1,5 +1,15 @@
 [
   {
+    "release": 507,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/services", "zh": "没有使用 systemd 的主机（如容器、WSL 1）打开服务管理时，直接说明原因，不再报「服务器暂时不可用」", "en": "On a host without systemd (a container or WSL 1) the services page says why it can't manage services instead of reporting a server error"},
+      {"area": "panel", "zh": "主机审计里的软件包名（如 libsecret-1-0:amd64）不再被误当成密钥打码；监控历史不可用、Docker 没装等情况的提示改成中文并说明原因", "en": "Package names in the host audit (such as libsecret-1-0:amd64) are no longer masked as secrets; unavailable monitoring history and a missing Docker are explained in plain words"},
+      {"area": "panel", "path": "/software", "zh": "系统软件包升级列表、已装软件和安装任务换成统一列表：可搜索、筛选安全更新、勾选批量升级，手机上也好用；状态颜色按实际结果显示，「升级全部安全更新」一键完成", "en": "Package upgrades, installed software and install tasks use the shared list: search, a security filter, select-to-upgrade and phone layout; status colours follow the real result and all security updates upgrade in one click"},
+      {"area": "panel", "path": "/hosts", "zh": "删除云账号前先确认，并说明只删面板保存的密钥、不动云上资源；软件目录里几项英文名称改成中文", "en": "Removing a cloud account asks first and says only the saved keys go, nothing in the cloud; the last English entries in the software catalog read in Chinese"}
+    ]
+  },
+  {
     "release": 506,
     "date": "2026-12-06",
     "items": [

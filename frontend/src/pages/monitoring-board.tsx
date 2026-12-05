@@ -1,3 +1,4 @@
+import "@/i18n/pages/monitoring-status";
 import { GpuCards, useGpus } from "@/pages/monitoring-gpu";
 import { EmptyState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -482,7 +483,7 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
     {!hostId ? <EmptyState title={tx("请先选择主机", "Choose a host")} />
       : long ? <LongTermBoard hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} />
       : catalog.error ? <ErrorNotice error={catalog.error} onRetry={catalog.reload} />
-      : probe.error && !probed ? <ErrorNotice error={probe.error} onRetry={probe.reload} />
+      : probe.error && !probed ? (historyOff(probe.error) ? <EmptyState className="rounded-lg border border-dashed" title={t("monitoringStatus.historyOffTitle")} hint={t("monitoringStatus.historyOffHint")} action={<Button size="sm" variant="outline" onClick={probe.reload}><RefreshCw className="h-3.5 w-3.5" />{t("actions.reload")}</Button>} /> : <ErrorNotice error={probe.error} onRetry={probe.reload} />)
       : <>
         {comparing && catalog.data ? <ComparePanel panels={allPanels.filter((panel) => panel.kind !== "stat")} hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} onClose={() => setComparing(false)} /> : null}
         {hiddenDetail ? <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{tx(
@@ -497,4 +498,10 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
         <TopHistoryPanel hostId={hostId} window={window} />
       </>}
   </div>;
+}
+
+/** The panel's history store is not running: a state to explain, not a failure to diagnose. */
+function historyOff(error: unknown) {
+  const value = error as { status?: unknown; message?: unknown } | null;
+  return Number(value?.status) === 503 && /history is unavailable/i.test(String(value?.message || ""));
 }

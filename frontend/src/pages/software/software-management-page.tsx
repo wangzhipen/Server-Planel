@@ -1,5 +1,4 @@
 // Software on a host: install, upgrade and remove packages and runtimes.
-import { LoadingState } from "@/components/ui/states";
 import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { checkName, checkStatus, compatibilityLabel, display, operationLabel, platformSummary, requireSuccess, rows, SoftwareTaskObservation, taskIsActive, useSoftwareHost } from "@/pages/software/parts";
@@ -364,42 +363,22 @@ export function SoftwareManagementPage({
           <CardTitle>{t("core.installedSoftware")}</CardTitle>
         </CardHeader>
         <CardContent>
-          {installed.loading ? (
-            <LoadingState />
-          ) : installed.error ? (
-            <ErrorNotice error={installed.error} onRetry={installed.reload} compact className="my-6" />
-          ) : rows(installed.data, "installed").length === 0 ? (
-            <p className="py-8 text-sm text-muted-foreground">
-              {t("core.noData")}
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("core.software")}</TableHead>
-                  <TableHead>{t("core.version")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>{t("core.source")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows(installed.data, "installed").map((item, index) => (
-                  <TableRow key={display(item.id || item.name) + index}>
-                    <TableCell className="font-medium">
-                      {display(item.name || item.softwareId)}
-                    </TableCell>
-                    <TableCell>{display(item.version)}</TableCell>
-                    <TableCell>
-                      <Badge variant="success">
-                        {statusLabel(display(item.status ?? item.serviceStatus), t)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{display(item.source)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <DataTable
+            id="host-installed-software"
+            rows={installed.data ? rows(installed.data, "installed") : undefined}
+            rowKey={(item) => display(item.id || item.name || item.softwareId)}
+            loading={installed.loading && !installed.data}
+            error={installed.data ? undefined : installed.error}
+            onRetry={installed.reload}
+            emptyTitle={t("core.noData")}
+            searchable
+            columns={[
+              { key: "name", header: t("core.software"), required: true, value: (item) => display(item.name || item.softwareId), cell: (item) => <span className="font-medium">{display(item.name || item.softwareId)}</span> },
+              { key: "version", header: t("core.version"), value: (item) => display(item.version), cell: (item) => display(item.version) },
+              { key: "status", header: t("common.status"), value: (item) => display(item.status ?? item.serviceStatus), cell: (item) => <Badge variant={statusVariant(display(item.status ?? item.serviceStatus))}>{statusLabel(display(item.status ?? item.serviceStatus), t)}</Badge> },
+              { key: "source", header: t("core.source"), value: (item) => display(item.source), cell: (item) => display(item.source) },
+            ]}
+          />
         </CardContent>
       </Card>
       <Card>
@@ -409,52 +388,23 @@ export function SoftwareManagementPage({
         <CardContent>
           {submissionError && <p role="alert" className="mb-3 text-sm text-destructive">{submissionError}</p>}
           {observedTaskId && <SoftwareTaskObservation key={observedTaskId} taskId={observedTaskId} />}
-          {tasks.loading ? (
-            <LoadingState />
-          ) : tasks.error ? (
-            <ErrorNotice error={tasks.error} onRetry={tasks.reload} compact className="my-6" />
-          ) : rows(tasks.data, "tasks").length === 0 ? (
-            <p className="py-8 text-sm text-muted-foreground">
-              {t("core.noData")}
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("core.software")}</TableHead>
-                  <TableHead>{t("core.action")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>{t("core.updatedAt")}</TableHead>
-                  <TableHead>{localize("任务详情", "Task details")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows(tasks.data, "tasks").map((item, index) => (
-                  <TableRow key={display(item.id) + index}>
-                    <TableCell>
-                      {display(item.software || item.softwareId).replace(/^market:/, "")}
-                    </TableCell>
-                    <TableCell>{operationLabel(display(item.operation))}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          display(item.status).toLowerCase().includes("fail")
-                            ? "danger"
-                            : "warning"
-                        }
-                      >
-                        {statusLabel(display(item.status), t)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      {formatTimestamp(item.updatedAt || item.createdAt)}
-                    </TableCell>
-                    <TableCell><Button variant="outline" size="sm" onClick={() => setObservedTaskId(String(item.id))}>{localize("阶段与日志", "Stages and logs")}</Button></TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <DataTable
+            id="host-software-tasks"
+            rows={tasks.data ? rows(tasks.data, "tasks") : undefined}
+            rowKey={(item) => display(item.id)}
+            loading={tasks.loading && !tasks.data}
+            error={tasks.data ? undefined : tasks.error}
+            onRetry={tasks.reload}
+            emptyTitle={t("core.noData")}
+            initialSort={{ key: "updatedAt", direction: "desc" }}
+            columns={[
+              { key: "software", header: t("core.software"), required: true, value: (item) => display(item.software || item.softwareId).replace(/^market:/, ""), cell: (item) => display(item.software || item.softwareId).replace(/^market:/, "") },
+              { key: "operation", header: t("core.action"), value: (item) => display(item.operation), cell: (item) => operationLabel(display(item.operation)) },
+              { key: "status", header: t("common.status"), value: (item) => display(item.status), cell: (item) => <Badge variant={statusVariant(display(item.status))}>{statusLabel(display(item.status), t)}</Badge> },
+              { key: "updatedAt", header: t("core.updatedAt"), value: (item) => String(item.updatedAt || item.createdAt || ""), cell: (item) => formatTimestamp(item.updatedAt || item.createdAt) },
+              { key: "details", header: localize("任务详情", "Task details"), cell: (item) => <Button variant="outline" size="sm" onClick={() => setObservedTaskId(String(item.id))}>{localize("阶段与日志", "Stages and logs")}</Button> },
+            ]}
+          />
         </CardContent>
       </Card>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -494,4 +444,12 @@ export function SoftwareManagementPage({
       </Tabs>}
     </div>
   );
+}
+
+/** Failed reads red, finished or running green, anything in between amber. */
+function statusVariant(status: string): "success" | "warning" | "danger" {
+  const value = status.toLowerCase();
+  if (/fail|error|cancel|stopped|inactive|not[_ -]?installed/.test(value)) return "danger";
+  if (/^(success|succeeded|completed|complete|done|running|active|installed|ok|enabled)$/.test(value)) return "success";
+  return "warning";
 }

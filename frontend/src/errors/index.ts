@@ -237,7 +237,10 @@ export function errorDetails(error: unknown, t: Translator): SafeErrorDetails {
   const appError = toAppError(error);
   return {
     ...appError,
-    reason: safeReason(appError.message || "", errorMessage(error, t)),
+    // The same words a toast would show: the server's reason in the
+    // interface language (known English phrases read in Chinese), or the
+    // category when the server gave none worth showing.
+    reason: errorMessage(error, t),
     requestId: requestId(error),
     suggestion: t("errors.retrySuggestion"),
   };
