@@ -1,4 +1,4 @@
-import { LoadingState } from "@/components/ui/states";
+import { TableStateRow } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -265,8 +265,8 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
                       </TableRow>
                     );
                   })}
-                  {busy && !tables.length && <TableRow><TableCell colSpan={6} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
-                  {!busy && !visibleTables.length && <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground">{tables.length ? tx("没有匹配的数据表", "No matching tables") : tx("这个数据库没有数据表", "No tables in this database")}</TableCell></TableRow>}
+                  {busy && !tables.length && <TableStateRow colSpan={6} loading />}
+                  {!busy && !visibleTables.length && <TableStateRow colSpan={6} title={tables.length ? tx("没有匹配的数据表", "No matching tables") : tx("这个数据库没有数据表", "No tables in this database")} />}
                 </TableBody>
               </Table>
               <p className="border-t px-3 py-2 text-micro text-muted-foreground">{tx("行数为 InnoDB 估算值；点击表名查看数据和结构。", "Row counts are InnoDB estimates; click a table to see its rows and structure.")}</p>
@@ -299,7 +299,7 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
                           <TableCell><div className="flex flex-wrap gap-1 text-micro">{c.primary && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">PRIMARY</span>}{c.autoIncrement && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">AUTO_INCREMENT</span>}{c.generated && <span className="rounded bg-muted px-1.5 py-0.5">GENERATED</span>}{c.hasDefault && <span className="rounded bg-muted px-1.5 py-0.5">DEFAULT</span>}</div></TableCell>
                         </TableRow>
                       ))}
-                      {!columns.length && <TableRow><TableCell colSpan={5} className="text-center">{busy ? <LoadingState className="py-4" /> : <span className="text-sm text-muted-foreground">{tx("没有读取到字段", "No columns read")}</span>}</TableCell></TableRow>}
+                      {!columns.length && <TableStateRow colSpan={5} loading={busy} title={tx("没有读取到字段", "No columns read")} />}
                     </TableBody>
                   </Table>
                 </div>
@@ -344,7 +344,7 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
                           </TableRow>
                         ))}
                         {columns.length > 0 && !busy && !data.records?.length && <TableRow><TableCell colSpan={columns.length + 2} className="text-center text-sm text-muted-foreground">{activeFilter ? tx("没有符合条件的数据", "No matching rows") : tx("这张表还没有数据", "This table has no rows yet")}</TableCell></TableRow>}
-                        {!columns.length && busy && <TableRow><TableCell colSpan={2} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
+                        {!columns.length && busy && <TableStateRow colSpan={2} loading />}
                       </TableBody>
                     </Table>
                   </div>

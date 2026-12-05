@@ -11,4 +11,10 @@ describe("ui-lint", () => {
     expect(countViolations("pages/a.tsx", code)).toEqual({});
     expect(countViolations("components/ui/button.tsx", "<button />")).toEqual({});
   });
+  it("sends lists to DataTable and empty rows to TableStateRow", () => {
+    const list = `<Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("搜索", "Search")} /><Table><TableBody><TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">{t("none")}</TableCell></TableRow></TableBody></Table>`;
+    expect(countViolations("pages/a.tsx", list)).toEqual({ "hand-list": 1, "hand-empty-row": 1 });
+    expect(countViolations("pages/a.tsx", `<Table dense><TableBody><TableStateRow colSpan={3} title="none" /></TableBody></Table>`)).toEqual({});
+    expect(countViolations("pages/a.tsx", `<DataTable id="x" searchable columns={[]} rows={[]} />`)).toEqual({});
+  });
 });

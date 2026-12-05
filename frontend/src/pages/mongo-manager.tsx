@@ -10,7 +10,7 @@ import { formatBytes } from "@/lib/formatters";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
-import { LoadingState } from "@/components/ui/states";
+import { TableStateRow } from "@/components/ui/states";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -200,7 +200,7 @@ export function MongoManager({ hostId }: { hostId: string }) {
               {isAdmin && !systemDatabases.has(item.name) && <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (await confirm(t("mongo.deleteDatabase", { name: item.name }), { destructive: true, requireText: item.name, confirmLabel: t("mongo.delete") })) void change("dropDatabase", { db: item.name }, t("mongo.deleted")); }}><Trash2 className="h-3.5 w-3.5" />{t("mongo.delete")}</Button>}
             </TableCell>
           </TableRow>)}
-          {info && !info.databases.length && <TableRow><TableCell colSpan={3} className="text-center text-sm text-muted-foreground">{t("mongo.noDatabases")}</TableCell></TableRow>}
+          {info && !info.databases.length && <TableStateRow colSpan={3} title={t("mongo.noDatabases")} />}
         </TableBody>
       </Table>}
 
@@ -210,7 +210,7 @@ export function MongoManager({ hostId }: { hostId: string }) {
         <Table>
           <TableHeader><TableRow><TableHead>{t("mongo.collections")}</TableHead><TableHead className="text-right">{t("mongo.documents")}</TableHead><TableHead className="text-right">{t("mongo.size")}</TableHead><TableHead className="text-right">{t("mongo.indexes")}</TableHead><TableHead className="text-right">{t("mongo.actions")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {collections === null && <TableRow><TableCell colSpan={5} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
+            {collections === null && <TableStateRow colSpan={5} loading />}
             {collections?.map((item) => <TableRow key={item.name}>
               <TableCell className="font-mono">{item.name}{item.type === "view" ? " (view)" : ""}</TableCell>
               <TableCell className="text-right tabular-nums">{item.count.toLocaleString()}</TableCell>
@@ -221,7 +221,7 @@ export function MongoManager({ hostId }: { hostId: string }) {
                 {isAdmin && !item.name.startsWith("system.") && <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (await confirm(t("mongo.deleteCollection", { name: item.name }), { destructive: true, confirmLabel: t("mongo.delete") })) void change("dropCollection", { db: database, collection: item.name }, t("mongo.deleted")); }}><Trash2 className="h-3.5 w-3.5" /></Button>}
               </TableCell>
             </TableRow>)}
-            {collections && !collections.length && <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground">{t("mongo.noCollections")}</TableCell></TableRow>}
+            {collections && !collections.length && <TableStateRow colSpan={5} title={t("mongo.noCollections")} />}
           </TableBody>
         </Table>
       </div>}
@@ -229,7 +229,7 @@ export function MongoManager({ hostId }: { hostId: string }) {
       {tab === "users" && <Table>
         <TableHeader><TableRow><TableHead>{t("mongo.user")}</TableHead><TableHead>{t("mongo.database")}</TableHead><TableHead>{t("mongo.roles")}</TableHead><TableHead className="text-right">{t("mongo.actions")}</TableHead></TableRow></TableHeader>
         <TableBody>
-          {users === null && <TableRow><TableCell colSpan={4} className="text-center"><LoadingState className="py-4" /></TableCell></TableRow>}
+          {users === null && <TableStateRow colSpan={4} loading />}
           {users?.map((item) => <TableRow key={`${item.db}.${item.user}`}>
             <TableCell className="font-mono">{item.user}</TableCell>
             <TableCell className="font-mono">{item.db}</TableCell>
@@ -239,7 +239,7 @@ export function MongoManager({ hostId }: { hostId: string }) {
               <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (await confirm(t("mongo.deleteUser", { name: item.user, db: item.db }), { destructive: true, confirmLabel: t("mongo.delete") })) void change("dropUser", { db: item.db, name: item.user }, t("mongo.deleted")); }}><Trash2 className="h-3.5 w-3.5" /></Button>
             </>}</TableCell>
           </TableRow>)}
-          {users && !users.length && <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground">{t("mongo.noUsers")}</TableCell></TableRow>}
+          {users && !users.length && <TableStateRow colSpan={4} title={t("mongo.noUsers")} />}
         </TableBody>
       </Table>}
     </CardContent>

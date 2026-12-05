@@ -1,6 +1,6 @@
 // Notification channels and their delivery log.
 import { LoadingState } from "@/components/ui/states";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, type DataColumn } from "@/components/data-table";
 import { useEffect, useState } from "react";
 import { Bell, CheckCircle2, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -229,64 +229,50 @@ function DeliveryLog() {
   const { tx } = useI18n();
   const { toast } = useToast();
   const [items, setItems] = useState<Delivery[] | null>(null);
-  const [filter, setFilter] = useState<"" | Delivery["status"]>("");
-  const [channelFilter, setChannelFilter] = useState("");
-  const [search, setSearch] = useState("");
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState("");
-  const load = () => channelApi.deliveries().then((r) => setItems(r.deliveries || [])).catch((e) => toast(tx("读取发送记录失败", "Could not load the delivery log"), text(e)));
+  const load = () => channelApi.deliveries().then((r) => { setItems(r.deliveries || []); setLoadError(null); }).catch((e) => { setLoadError(e); toast(tx("读取发送记录失败", "Could not load the delivery log"), text(e)); });
   useEffect(() => { void load(); }, []);
-  const channelNames = [...new Set((items || []).map((i) => i.channelName || i.channelId).filter(Boolean))];
-  const q = search.trim().toLowerCase();
-  const shown = (items || []).filter((item) => {
-    if (filter && item.status !== filter) return false;
-    if (channelFilter && (item.channelName || item.channelId) !== channelFilter) return false;
-    if (q && !`${item.title || ""} ${item.error || ""} ${item.channelName || ""}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
   const sentCount = (items || []).filter((item) => item.status === "sent").length;
   const failed = (items || []).filter((item) => item.status === "failed").length;
   const rate = sentCount + failed > 0 ? Math.round((sentCount / (sentCount + failed)) * 100) : 100;
+  const resend = async (item: Delivery) => {
+    setBusy(item.id);
+    try { await channelApi.resend(item.id); toast(tx("已重新排队发送", "Queued to send again")); window.setTimeout(() => void load(), 3000); } catch (e) { toast(tx("重发失败", "Resend failed"), text(e)); } finally { setBusy(""); }
+  };
+  const columns: DataColumn<Delivery>[] = [
+    { key: "message", header: tx("消息", "Message"), required: true, width: 320, value: (item) => item.title || "", cell: (item) => <span className="whitespace-normal break-words">{item.title ? bilingualText(item.title) : "—"}{item.error && <span className="block break-words text-destructive">{item.error === "quiet hours" ? tx("免打扰时段", "Quiet hours") : item.error}</span>}</span> },
+    { key: "at", header: tx("时间", "Time"), width: 170, value: (item) => item.at, cell: (item) => <span className="whitespace-nowrap text-muted-foreground">{formatTimestamp(item.at)}</span> },
+    { key: "channel", header: tx("渠道", "Channel"), value: (item) => item.channelName || item.channelId, cell: (item) => item.channelName || item.channelId },
+    { key: "status", header: tx("状态", "Status"), value: (item) => item.status, cell: (item) => { const status = DELIVERY_STATUS[item.status] || DELIVERY_STATUS.sent; return <span className="whitespace-nowrap"><Badge variant={status.variant}>{tx(status.zh, status.en)}</Badge>{item.attempt > 1 && <span className="ml-1 text-muted-foreground">×{item.attempt}</span>}</span>; } },
+    { key: "actions", header: "", align: "right", cell: (item) => item.status === "failed" ? <Button size="sm" variant="outline" disabled={busy !== ""} onClick={() => void resend(item)}>{busy === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{tx("重发", "Resend")}</Button> : null },
+  ];
   return (
     <div className="space-y-2 border-t pt-3">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-sm font-medium">{tx("发送记录", "Delivery log")}</h4>
         {items && items.length > 0 && <Badge variant="secondary">{tx("成功率 {r}%", "Success {r}%", { r: rate })}</Badge>}
         {failed > 0 && <Badge variant="danger">{tx("{n} 条失败", "{n} failed", { n: failed })}</Badge>}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Input className="h-8 w-44 text-xs" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tx("搜索消息或错误", "Search title or error")} />
-          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} aria-label={tx("按渠道筛选", "Filter by channel")}>
-            <option value="">{tx("全部渠道", "All channels")}</option>
-            {channelNames.map((name) => <option key={name} value={name}>{name}</option>)}
-          </Select>
-          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label={tx("按状态筛选", "Filter by status")}>
-            <option value="">{tx("全部状态", "All statuses")}</option>
-            {(Object.keys(DELIVERY_STATUS) as Delivery["status"][]).map((key) => <option key={key} value={key}>{tx(DELIVERY_STATUS[key].zh, DELIVERY_STATUS[key].en)}</option>)}
-          </Select>
-          <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
-        </div>
       </div>
-      {!items ? <LoadingState className="py-4" /> : shown.length === 0 ? <p className="text-xs text-muted-foreground">{tx("还没有发送记录。", "Nothing sent yet.")}</p> : (
-        <div className="max-h-80 overflow-auto rounded-md border">
-          <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
-            <TableHeader className="sticky top-0 bg-muted"><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("渠道", "Channel")}</TableHead><TableHead>{tx("消息", "Message")}</TableHead><TableHead>{tx("状态", "Status")}</TableHead><TableHead /></TableRow></TableHeader>
-            <TableBody>{shown.map((item) => {
-              const status = DELIVERY_STATUS[item.status] || DELIVERY_STATUS.sent;
-              return (
-                <TableRow key={item.id} className="align-top">
-                  <TableCell className="whitespace-nowrap text-muted-foreground">{formatTimestamp(item.at)}</TableCell>
-                  <TableCell>{item.channelName || item.channelId}</TableCell>
-                  <TableCell className="max-w-[22rem]"><span className="break-words">{item.title ? bilingualText(item.title) : "—"}</span>{item.error && <span className="block break-words text-destructive">{item.error === "quiet hours" ? tx("免打扰时段", "Quiet hours") : item.error}</span>}</TableCell>
-                  <TableCell className="whitespace-nowrap"><Badge variant={status.variant}>{tx(status.zh, status.en)}</Badge>{item.attempt > 1 && <span className="ml-1 text-muted-foreground">×{item.attempt}</span>}</TableCell>
-                  <TableCell className="text-right">{item.status === "failed" && <Button size="sm" variant="outline" disabled={busy !== ""} onClick={async () => {
-                    setBusy(item.id);
-                    try { await channelApi.resend(item.id); toast(tx("已重新排队发送", "Queued to send again")); window.setTimeout(() => void load(), 3000); } catch (e) { toast(tx("重发失败", "Resend failed"), text(e)); } finally { setBusy(""); }
-                  }}>{busy === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{tx("重发", "Resend")}</Button>}</TableCell>
-                </TableRow>
-              );
-            })}</TableBody>
-          </Table>
-        </div>
-      )}
+      <DataTable
+        id="channel-deliveries"
+        columns={columns}
+        rows={items ?? undefined}
+        rowKey={(item) => item.id}
+        loading={!items && !loadError}
+        error={items ? undefined : loadError}
+        onRetry={() => void load()}
+        emptyTitle={tx("还没有发送记录", "Nothing sent yet")}
+        searchPlaceholder={tx("搜索消息或错误", "Search title or error")}
+        searchText={(item) => `${item.title || ""} ${item.error || ""} ${item.channelName || ""}`}
+        filters={[
+          { key: "channel", label: tx("渠道", "channels"), value: (item) => item.channelName || item.channelId },
+          { key: "status", label: tx("状态", "statuses"), options: (Object.keys(DELIVERY_STATUS) as Delivery["status"][]).map((key) => ({ value: key, label: tx(DELIVERY_STATUS[key].zh, DELIVERY_STATUS[key].en) })), value: (item) => item.status },
+        ]}
+        actions={<Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>}
+        initialSort={{ key: "at", direction: "desc" }}
+        paged
+      />
     </div>
   );
 }
