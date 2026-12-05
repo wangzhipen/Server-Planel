@@ -1,5 +1,12 @@
 [
   {
+    "release": 500,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "panel", "path": "/settings/notifications", "zh": "本机推送在面板还是自签名证书时直接说明现在用不了、为什么，并给出「去配置受信任证书」按钮，不用先点开启再报错", "en": "Push on this device now says up front when the panel's self-signed certificate rules it out, and why, with a button to set up a trusted certificate, instead of failing after you press Turn on"}
+    ]
+  },
+  {
     "release": 499,
     "date": "2026-12-05",
     "items": [

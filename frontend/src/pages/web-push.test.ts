@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceLabel, insecureRegistration, keyBytes, pushSupport } from "./system/web-push";
+import { deviceLabel, insecureRegistration, keyBytes, pushSupport, untrustedPanel } from "./system/web-push";
 
 describe("web push", () => {
   it("needs a trusted https page, a service worker and the push api", () => {
@@ -23,5 +23,14 @@ describe("web push", () => {
     expect(insecureRegistration({ name: "SecurityError", message: "x" })).toBe(true);
     expect(insecureRegistration(new Error("An SSL certificate error occurred when fetching the script."))).toBe(true);
     expect(insecureRegistration(new Error("network down"))).toBe(false);
+  });
+});
+
+describe("untrusted panel certificate", () => {
+  it("blocks push on a self-signed panel except on localhost", () => {
+    expect(untrustedPanel({ selfSigned: true }, "server.example.com")).toBe(true);
+    expect(untrustedPanel({ selfSigned: true }, "localhost")).toBe(false);
+    expect(untrustedPanel({ selfSigned: false }, "panel.example.com")).toBe(false);
+    expect(untrustedPanel(undefined, "panel.example.com")).toBe(false);
   });
 });

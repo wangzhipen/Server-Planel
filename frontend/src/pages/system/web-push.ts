@@ -15,6 +15,12 @@ export function pushSupport(env: PushEnvironment = globalThis as unknown as Push
   return "ok";
 }
 
+/** Whether the panel serves a certificate browsers do not trust on this
+ * address (localhost is trusted by browsers whatever the certificate). */
+export function untrustedPanel(certificate: { selfSigned?: boolean } | undefined, hostname: string) {
+  return Boolean(certificate?.selfSigned) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname);
+}
+
 /** A self-signed certificate makes registration fail with a SecurityError. */
 export function insecureRegistration(error: unknown) {
   const name = (error as { name?: string } | null)?.name;
