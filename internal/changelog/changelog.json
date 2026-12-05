@@ -29,102 +29,117 @@
       {"area": "agent", "zh": "老主机的 Agent 在面板里升级后也会启用看门狗自愈（Agent 卡住 5 分钟自动重启）；之前只有新装的主机才有。升级失败回滚时会一并撤掉，旧版本不受影响", "en": "Hosts installed earlier now get the Agent watchdog (a stuck Agent restarts after five minutes) when the Agent is upgraded from the panel; before, only freshly installed hosts had it. A rollback removes it again so the older Agent is not affected"}
     ]
   },
-  {    "release": 497,
+  {
+    "release": 497,
     "date": "2026-12-04",
     "items": [
       {"area": "client", "zh": "客户端支持单点登录：面板开启 OIDC 单点登录后，客户端登录页多一个「单点登录」选项，点后在电脑的浏览器里打开公司的登录页，登录后在浏览器里选出客户端上显示的两位数字即可进入，面板的两步验证照常生效；选错数字会拒绝并记入审计和安全提醒，防止别人发来的登录链接让你替他登录。需要面板设置公开访问地址并在身份提供方登记回调地址", "en": "The client supports single sign-on: when the panel has OIDC single sign-on on, the client's sign-in has a Single sign-on option that opens your organization's sign-in page in the computer's browser; after signing in you pick the two-digit number the client shows and the client is in, with the panel's two-factor step still applying. A wrong number refuses the sign-in and is logged and alerted, so a link someone sends you cannot sign them in. Needs the panel's public address set and its callback registered with the identity provider"}
     ]
   },
-  {    "release": 496,
+  {
+    "release": 496,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "部署密钥可以放在外部密钥库：在部署页添加 HashiCorp Vault（KV v2，令牌或 AppRole 登录）或 Infisical（机器身份）后，Git 部署的变量值写成 secret://库名/路径#键，部署和 PR 预览开始时才去读取，面板只保存引用；读到的密钥在运行日志里会被隐藏，读取失败时这次部署直接失败并说明是哪个变量。密钥库的凭据加密保存、页面上不再显示，可一键测试连接，增删改都记入审计日志", "en": "Deploy secrets can live in an outside secret store: add HashiCorp Vault (KV v2, token or AppRole sign-in) or Infisical (machine identity) on the deployments page, then write a Git deploy variable as secret://store/path#key. It is read when a deploy or PR preview starts and the panel keeps only the reference; the secrets read are hidden in run logs, and a failed read fails the deploy and names the variable. Store credentials are stored encrypted and never shown again, connections can be tested in one click, and changes are in the audit log"}
+      {"area": "panel", "path": "/apps/deployments", "zh": "部署密钥可以放在外部密钥库：在部署页添加 HashiCorp Vault（KV v2，令牌或 AppRole 登录）或 Infisical（机器身份）后，Git 部署的变量值写成 secret://库名/路径#键，部署和 PR 预览开始时才去读取，面板只保存引用；读到的密钥在运行日志里会被隐藏，读取失败时这次部署直接失败并说明是哪个变量。密钥库的凭据加密保存、页面上不再显示，可一键测试连接，增删改都记入审计日志", "en": "Deploy secrets can live in an outside secret store: add HashiCorp Vault (KV v2, token or AppRole sign-in) or Infisical (machine identity) on the deployments page, then write a Git deploy variable as secret://store/path#key. It is read when a deploy or PR preview starts and the panel keeps only the reference; the secrets read are hidden in run logs, and a failed read fails the deploy and names the variable. Store credentials are stored encrypted and never shown again, connections can be tested in one click, and changes are in the audit log"}
     ]
   },
-  {    "release": 495,
+  {
+    "release": 495,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "Git 部署支持 PR 预览环境：开启后，同仓库合入部署分支的 PR 会自动在主机上部署一份独立副本（独立目录和端口，最多 10 个），PR 有新推送会重新部署，关闭或合并后自动停止并删除；来自 fork 的 PR 不会部署。应用里新增“预览”列表，可打开链接、看日志、手动部署或删除", "en": "Git deploy PR previews: when turned on, a pull request from the same repository into the deploy branch gets its own copy on the host (own directory and port, up to 10). A new push deploys it again; closing or merging stops and removes it. Pull requests from forks are not deployed. Each app has a Previews list with links, logs, and deploy or delete by hand"},
+      {"area": "panel", "path": "/apps/deployments", "zh": "Git 部署支持 PR 预览环境：开启后，同仓库合入部署分支的 PR 会自动在主机上部署一份独立副本（独立目录和端口，最多 10 个），PR 有新推送会重新部署，关闭或合并后自动停止并删除；来自 fork 的 PR 不会部署。应用里新增“预览”列表，可打开链接、看日志、手动部署或删除", "en": "Git deploy PR previews: when turned on, a pull request from the same repository into the deploy branch gets its own copy on the host (own directory and port, up to 10). A new push deploys it again; closing or merging stops and removes it. Pull requests from forks are not deployed. Each app has a Previews list with links, logs, and deploy or delete by hand"},
       {"area": "panel", "zh": "修复：在页面里编辑 Git 部署应用时，“发布前备份 / 前置脚本”没有保存，保存后会被清空", "en": "Fix: editing a Git deploy app in the panel did not save the pre-deploy backup or hook, and saving cleared it"}
     ]
   },
-  {    "release": 494,
+  {
+    "release": 494,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "冷备恢复：在新服务器上一条命令 bash install.sh --restore 备份文件 就能装好面板并从面板备份恢复（账号、主机、设置和数据都来自备份），面板备份页的说明也改成这一步；CI 每次都演练一遍：装好、放数据、备份、清空服务器、从备份重装，检查账号、设置和数据都回来、本机 Agent 上线", "en": "Cold standby: on a new server, bash install.sh --restore BACKUP installs the panel and restores it from a panel backup in one command (accounts, hosts, settings and data come from the backup), and the panel backup page now says so; CI rehearses it every time: install, add data, back up, wipe the server, reinstall from the backup, and check the accounts, settings and data are back and this server's Agent is online"}
+      {"area": "panel", "path": "/backups", "zh": "冷备恢复：在新服务器上一条命令 bash install.sh --restore 备份文件 就能装好面板并从面板备份恢复（账号、主机、设置和数据都来自备份），面板备份页的说明也改成这一步；CI 每次都演练一遍：装好、放数据、备份、清空服务器、从备份重装，检查账号、设置和数据都回来、本机 Agent 上线", "en": "Cold standby: on a new server, bash install.sh --restore BACKUP installs the panel and restores it from a panel backup in one command (accounts, hosts, settings and data come from the backup), and the panel backup page now says so; CI rehearses it every time: install, add data, back up, wipe the server, reinstall from the backup, and check the accounts, settings and data are back and this server's Agent is online"}
     ]
   },
-  {    "release": 493,
+  {
+    "release": 493,
     "date": "2026-12-04",
     "items": [
       {"area": "client", "zh": "客户端新增应急 SSH：面板连不上时，在终端页的「⊕」里直接 SSH 到主机。可以在本机生成新密钥或粘贴已有私钥，私钥只用 Windows 账户加密保存在这台电脑上，不发给面板；第一次连接记住主机密钥，之后变了会拒绝连接，主机重装后可以「重新信任」", "en": "The client has emergency SSH: when the panel cannot be reached, open an SSH terminal straight to a host from the terminal page's ⊕ menu. Make a new key on this computer or paste one; the private key stays here, encrypted to your Windows account, and is never sent to the panel. The host's key is remembered on the first connection and a change is refused, with Trust again for a reinstalled host"}
     ]
   },
-  {    "release": 492,
+  {
+    "release": 492,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "文件管理新增「分发到多台主机」：把一个文件或文件夹复制到多台 Linux 主机，可以手动运行或定时同步（15 分钟到 7 天），只复制新的和改过的文件，目标上的文件不会被删除，每台主机的结果分别显示，并记录在审计日志里", "en": "The file manager can Distribute to hosts: copy a file or folder to several Linux hosts, by hand or on a schedule (15 minutes to 7 days); only new and changed files are copied, nothing on the targets is deleted, each host's result is shown, and runs are in the audit log"}
+      {"area": "panel", "path": "/files", "zh": "文件管理新增「分发到多台主机」：把一个文件或文件夹复制到多台 Linux 主机，可以手动运行或定时同步（15 分钟到 7 天），只复制新的和改过的文件，目标上的文件不会被删除，每台主机的结果分别显示，并记录在审计日志里", "en": "The file manager can Distribute to hosts: copy a file or folder to several Linux hosts, by hand or on a schedule (15 minutes to 7 days); only new and changed files are copied, nothing on the targets is deleted, each host's result is shown, and runs are in the audit log"}
     ]
   },
-  {    "release": 491,
+  {
+    "release": 491,
     "date": "2026-12-04",
     "items": [
       {"area": "client", "zh": "托盘菜单新增「待我处理」：告警、等你确认的 AI 修改和外部 AI 操作、Agent 升级批次都列在一处，每一项直接在菜单里确认告警、批准或拒绝、取消升级或继续升级剩下的主机，结果在托盘气泡里显示；高危 AI 修改仍要去主窗口确认两次", "en": "The tray menu has Waiting for me: alerts, AI changes and external AI actions waiting for you, and Agent upgrade batches in one place, each handled right from the menu (acknowledge, approve or decline, cancel an upgrade or upgrade the remaining hosts), with the result in a tray balloon; a high-risk AI change still goes to the main window to be confirmed twice"},
-      {"area": "panel", "zh": "通知铃铛里显示进行中和停在中途的 Agent 升级批次，可以直接取消，或继续升级剩下的主机", "en": "The notification bell lists Agent upgrade batches that are running or stopped partway, with Cancel or Upgrade the rest right there"}
+      {"area": "panel", "path": "/hosts", "zh": "通知铃铛里显示进行中和停在中途的 Agent 升级批次，可以直接取消，或继续升级剩下的主机", "en": "The notification bell lists Agent upgrade batches that are running or stopped partway, with Cancel or Upgrade the rest right there"}
     ]
   },
-  {    "release": 490,
+  {
+    "release": 490,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "Docker 镜像页可以扫描镜像漏洞：选一个镜像点「扫描漏洞」，后台用 Trivy 扫描（主机没装 trivy 时用 Trivy 容器），镜像列表新增漏洞列，点开看每个漏洞的编号、软件包和修复版本", "en": "The Docker images page can scan an image for vulnerabilities: pick one and choose Scan, Trivy runs in the background (Trivy's container when the host has no trivy), and a new column in the image list opens each finding with its ID, package and fixed version"},
+      {"area": "panel", "path": "/apps/containers", "zh": "Docker 镜像页可以扫描镜像漏洞：选一个镜像点「扫描漏洞」，后台用 Trivy 扫描（主机没装 trivy 时用 Trivy 容器），镜像列表新增漏洞列，点开看每个漏洞的编号、软件包和修复版本", "en": "The Docker images page can scan an image for vulnerabilities: pick one and choose Scan, Trivy runs in the background (Trivy's container when the host has no trivy), and a new column in the image list opens each finding with its ID, package and fixed version"},
       {"area": "panel", "zh": "修复：批量任务在结束的同一刻被取消时，任务会一直停在「正在取消」", "en": "Fixed: a batch cancelled just as it finished stayed in 'cancelling' for good"}
     ]
   },
-  {    "release": 489,
+  {
+    "release": 489,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "通知渠道新增「本机推送」：在手机或电脑浏览器上一键开启，告警、任务失败、等你确认的 AI / MCP 修改直接推到这台设备，点开消息就到面板里对应页面去确认。需要面板有域名和受信任证书", "en": "Notification channels gain push on this device: turn it on in a phone or computer browser and alerts, failed tasks and AI or MCP changes waiting for you arrive there; tapping one opens the page to approve it. Needs the panel on a domain with a trusted certificate"},
+      {"area": "panel", "path": "/settings/notifications", "zh": "通知渠道新增「本机推送」：在手机或电脑浏览器上一键开启，告警、任务失败、等你确认的 AI / MCP 修改直接推到这台设备，点开消息就到面板里对应页面去确认。需要面板有域名和受信任证书", "en": "Notification channels gain push on this device: turn it on in a phone or computer browser and alerts, failed tasks and AI or MCP changes waiting for you arrive there; tapping one opens the page to approve it. Needs the panel on a domain with a trusted certificate"},
       {"area": "panel", "zh": "MCP 令牌发起需要审批的操作时，立刻通知管理员（含本机推送），消息直达 MCP 审批页", "en": "When an MCP token asks for an operation that needs approval, the admin is told at once (push included), with a link to the MCP approvals page"}
     ]
   },
-  {    "release": 488,
+  {
+    "release": 488,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "AI 助手的每张改动卡都显示「计划 → 预演 → 执行 → 回读」四步和每一步的状态：按规则自动执行的跳过预演，没有回读的会写明", "en": "Every AI change card shows its four steps, plan, preview, run and read-back, with each step's state; a change run by a rule shows the preview skipped, and a missing read-back is said"},
+      {"area": "panel", "path": "/ai", "zh": "AI 助手的每张改动卡都显示「计划 → 预演 → 执行 → 回读」四步和每一步的状态：按规则自动执行的跳过预演，没有回读的会写明", "en": "Every AI change card shows its four steps, plan, preview, run and read-back, with each step's state; a change run by a rule shows the preview skipped, and a missing read-back is said"},
       {"area": "panel", "zh": "AI 用量与预算新增近 6 个月的按月用量和估算费用", "en": "AI usage and budget shows tokens and estimated cost for each of the last 6 months"}
     ]
   },
-  {    "release": 487,
+  {
+    "release": 487,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "网站防护新增「只观察」模式：规则只记录会被拦截的请求、不真正拦截，适合新规则先试运行", "en": "Site protection gains an observe-only mode: the rules record what they would block without blocking it, to try new rules safely"},
-      {"area": "panel", "zh": "网站防护新增按 IP 限速（防 CC）：同一 IP 每秒请求超过设定值返回 429，可设允许突发的数量", "en": "Site protection gains a per-IP rate limit against CC attacks: requests above the set rate get 429, with an allowed burst"},
-      {"area": "panel", "zh": "每个网站都有拦截报告：最近 7 天的趋势、按规则统计、来源 IP 和被攻击路径排行、最近的拦截记录", "en": "Each site has a block report: the last 7 days, counts by rule, top source IPs and attacked paths, and the latest blocked requests"}
+      {"area": "panel", "path": "/websites", "zh": "网站防护新增「只观察」模式：规则只记录会被拦截的请求、不真正拦截，适合新规则先试运行", "en": "Site protection gains an observe-only mode: the rules record what they would block without blocking it, to try new rules safely"},
+      {"area": "panel", "path": "/websites", "zh": "网站防护新增按 IP 限速（防 CC）：同一 IP 每秒请求超过设定值返回 429，可设允许突发的数量", "en": "Site protection gains a per-IP rate limit against CC attacks: requests above the set rate get 429, with an allowed burst"},
+      {"area": "panel", "path": "/websites", "zh": "每个网站都有拦截报告：最近 7 天的趋势、按规则统计、来源 IP 和被攻击路径排行、最近的拦截记录", "en": "Each site has a block report: the last 7 days, counts by rule, top source IPs and attacked paths, and the latest blocked requests"}
     ]
   },
-  {    "release": 486,
+  {
+    "release": 486,
     "date": "2026-12-04",
     "items": [
       {"area": "agent", "zh": "Agent 卡住时由 systemd 看门狗自动重启：5 分钟没有心跳就重启服务", "en": "A stuck Agent is restarted by the systemd watchdog: no heartbeat for 5 minutes restarts the service"},
       {"area": "agent", "zh": "Agent 心跳带上隧道状态和最近的错误，离线诊断里能看到它最后为什么断开", "en": "The Agent's heartbeat carries its tunnel state and last error, so the offline diagnosis shows why it last dropped"},
-      {"area": "panel", "zh": "Agent 掉线时，管理员可以在主机页一键通过保存的 SSH 凭据重启或重装 Agent（Linux）", "en": "When an Agent is down, an admin can restart or reinstall it from the host page over the saved SSH credential (Linux)"}
+      {"area": "panel", "path": "/hosts", "zh": "Agent 掉线时，管理员可以在主机页一键通过保存的 SSH 凭据重启或重装 Agent（Linux）", "en": "When an Agent is down, an admin can restart or reinstall it from the host page over the saved SSH credential (Linux)"}
     ]
   },
-  {    "release": 485,
+  {
+    "release": 485,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "个人模式：导航主区只放日常用的网站、Docker、数据库、文件、备份、监控、安全和 AI；单点登录和审计保全也收进「高级功能」，新面板默认不显示，需要时一键打开", "en": "Personal mode: the main navigation keeps the everyday sites, Docker, databases, files, backups, monitoring, security and AI; single sign-on and audit keeping join the advanced features, hidden on a new panel and one click to turn on"},
+      {"area": "panel", "path": "/settings/advanced", "zh": "个人模式：导航主区只放日常用的网站、Docker、数据库、文件、备份、监控、安全和 AI；单点登录和审计保全也收进「高级功能」，新面板默认不显示，需要时一键打开", "en": "Personal mode: the main navigation keeps the everyday sites, Docker, databases, files, backups, monitoring, security and AI; single sign-on and audit keeping join the advanced features, hidden on a new panel and one click to turn on"},
       {"area": "panel", "zh": "升级后已经配置了单点登录或审计异地归档的面板会自动保持显示，不会被收起来", "en": "After the upgrade, a panel that already set up single sign-on or off-panel audit archiving keeps showing them"}
     ]
   },
-  {    "release": 484,
+  {
+    "release": 484,
     "date": "2026-12-04",
     "items": [
       {"area": "client", "zh": "修复：静默卸载客户端时，如果程序文件在那一刻还被占用（杀毒扫描、页面组件还没退出），会残留在安装目录；现在会等客户端退出后再删，并在 30 秒内重试", "en": "Fix: a silent uninstall could leave the program in its folder when the file was still locked at that moment (a virus scan, the page view still closing); it now waits for the client to exit and retries for up to 30 seconds"},
       {"area": "panel", "zh": "API 令牌可以只限定几台主机或几个模块（如 docker、files、cron）：限定后调用别的主机、别的模块或用户管理等全局接口都会被拒绝，令牌列表里显示它的范围", "en": "An API token can be limited to some hosts or modules (such as docker, files, cron): calls to other hosts, other modules or panel-wide pages like user management are refused, and the token list shows its scope"}
     ]
   },
-  {    "release": 483,
+  {
+    "release": 483,
     "date": "2026-12-04",
     "items": [
       {"area": "client", "zh": "Windows 客户端打不开时会自检并说出原因：WebView2 缺失或版本不对、数据目录不能写、本机端口被防火墙或杀毒软件拦截、磁盘空间不足、上次崩溃，并自动把诊断文件存到桌面", "en": "When the Windows client cannot open it checks itself and says why: WebView2 missing or mismatched, a data folder it cannot write, local ports blocked by a firewall or antivirus, a full disk, or a crash last time, and saves a diagnostics file to the desktop"},
@@ -132,20 +147,23 @@
       {"area": "client", "zh": "每次构建都在 Windows 上测试静默安装、自检和静默卸载，检查文件和注册表没有残留", "en": "Every build tests a silent install, the self-check and a silent uninstall on Windows, checking that no files or registry entries are left"}
     ]
   },
-  {    "release": 482,
+  {
+    "release": 482,
     "date": "2026-12-04",
     "items": [
       {"area": "panel", "zh": "每个 PR 的安装测试新增端到端场景：通过面板建计划任务、开端口映射、向 Webhook 发告警、只读用户尝试写操作，每个都创建、验证、删除并复查无残留", "en": "Every pull request's install test runs new end-to-end scenarios through the panel: a cron job, a port mapping, alert delivery to a webhook and a read-only user trying writes, each created, checked, removed and checked for leftovers"}
     ]
   },
-  {    "release": 481,
+  {
+    "release": 481,
     "date": "2026-12-04",
     "items": [
       {"area": "panel", "zh": "升级自检报告列出升级前已经离线的主机（最后心跳时间、离线多久），不再只显示“3/3 台正常”；这些主机不检查，也不会让升级回滚", "en": "The post-upgrade check lists hosts that were already offline before the upgrade (last heartbeat, how long offline) instead of only \"3 of 3 fine\"; they are not checked and never roll the upgrade back"},
       {"area": "panel", "zh": "主机列表里离线的主机显示离线多久，鼠标悬停可看最后一次数据的时间和原因", "en": "Offline hosts in the host list show how long they have been offline; hovering shows when the last data came and why"}
     ]
   },
-  {    "release": 480,
+  {
+    "release": 480,
     "date": "2026-12-04",
     "items": [
       {"area": "panel", "zh": "AI 助手的文档超过数量上限时，不会再删掉刚写好的那份（同一秒写入多份时可能发生）", "en": "When the AI assistant's documents pass their limit, the one just written is never the one removed (it could be when several were written in the same second)"},
@@ -153,7 +171,8 @@
       {"area": "panel", "zh": "PR 上对改动过的 Go 包多跑三遍测试，提前发现时好时坏的测试；修正一个在慢机器上超时的流式输出测试", "en": "Pull requests run the changed Go packages' tests three more times to catch flaky tests early; a streaming test no longer times out on slow runners"}
     ]
   },
-  {    "release": 479,
+  {
+    "release": 479,
     "date": "2026-12-04",
     "items": [
       {"area": "panel", "zh": "磁盘使用率各处一致：存储页也按已用 ÷（已用 + 可用）计算，和概览、告警相同；主机概览显示剩余空间", "en": "Disk use reads the same everywhere: the storage page counts used ÷ (used + free) like the overview and alerts; the host overview shows the free space"},
@@ -163,7 +182,8 @@
       {"area": "panel", "zh": "搜索「DNS」直接打开域名解析；「远程连接」统一叫「远程桌面」；备份目录示例按主机系统显示", "en": "Searching DNS opens DNS management directly; Remote connections is now Remote desktop everywhere; the backup path example follows the host's system"}
     ]
   },
-  {    "release": 478,
+  {
+    "release": 478,
     "date": "2026-12-04",
     "items": [
       {"area": "panel", "zh": "磁盘告警：没有挂载点的采样算作系统盘，同一块盘不再出现两条告警；告警铃铛和监控页的数字写明各自统计什么", "en": "Disk alerts: samples without a mount count as the system disk, so one disk no longer raises two alerts; the bell and the monitoring tile say what they count"},
@@ -176,7 +196,8 @@
       {"area": "panel", "zh": "应用与软件：主机安装条件 6 小时内直接显示上次结果，后台再刷新", "en": "Apps: host readiness shows the last result from the past six hours at once and refreshes behind it"}
     ]
   },
-  {    "release": 477,
+  {
+    "release": 477,
     "date": "2026-12-03",
     "items": [
       {"area": "panel", "zh": "告警：服务、进程或容器停止，inode、交换分区、自定义脚本和日志关键字都能设告警规则；可以只针对一台主机", "en": "Alerts: rules for a stopped service, process or container, inodes, swap, a custom script and log keywords, and for a single host"},
@@ -190,20 +211,23 @@
       {"area": "panel", "zh": "安全：外部攻击面检查在自签名证书的网站上也检查敏感路径，单页应用不再被误报为泄露 .env；AI 的验收探针不再能访问面板本机服务和云元数据地址，404 不再算通过", "en": "Security: the external surface scan checks sensitive paths behind self-signed certificates and no longer reports single-page apps as exposing .env; the AI's verification probe can no longer reach the panel's own services or the cloud metadata address, and a 404 no longer passes"}
     ]
   },
-  {    "release": 476,
+  {
+    "release": 476,
     "date": "2026-12-03",
     "items": [
       {"area": "panel", "zh": "单点登录：可以用公司的 OIDC 身份提供方（Keycloak、Entra ID、Okta 等）或 LDAP / Active Directory 登录面板，按组自动分配角色，首次登录自动建账号；两步验证、IP 白名单、锁定和审计照常生效，本地管理员始终可以用面板密码登录。在 设置 → 安全 里配置", "en": "Single sign-on: sign in with your company's OIDC provider (Keycloak, Entra ID, Okta and others) or LDAP / Active Directory, with roles from groups and accounts made at first sign-in; two-factor, the address allowlist, lockout and audit still apply, and local administrators can always sign in with their panel password. Set it up in Settings → Security"}
     ]
   },
-  {    "release": 475,
+  {
+    "release": 475,
     "date": "2026-12-02",
     "items": [
       {"area": "panel", "zh": "安装前预检：bash install.sh --check 只检测不安装，新增网络、系统时间、磁盘空间、端口占用、Docker 冲突和软件包管理器检测，每个问题给出解决办法", "en": "Checks before installing: bash install.sh --check changes nothing and now also tests the network, clock, disk space, ports, Docker conflicts and the package manager, with what to do about each problem"},
       {"area": "panel", "zh": "安装包校验：安装前核对每个文件和官方签名，文件缺失、损坏或被改动时不安装并列出文件；下载的压缩包也有签名，解压前就能核对", "en": "Package verification: every file and the official signature are checked before anything is installed, and missing, damaged or changed files are listed; archives are signed too and can be checked before extracting"}
     ]
   },
-  {    "release": 474,
+  {
+    "release": 474,
     "date": "2026-12-01",
     "items": [
       {"area": "client", "zh": "面板失联提醒：面板连续 3 分钟连不上时弹出通知，恢复后再通知；会区分服务器没响应、面板没在运行、面板出错和证书问题，自己电脑断网不会误报。停在登录页或窗口隐藏时同样有效", "en": "Panel outage notice: the client notifies after 3 minutes without the panel and again when it is back. It tells a silent server, a stopped panel, a panel error and a certificate problem apart, does not blame the panel when this computer is offline, and works on the sign-in screen and with hidden windows"},
@@ -212,13 +236,15 @@
       {"area": "client", "zh": "保存面板备份到电脑时断点续传：网络中断、客户端重启后从断开的地方继续，并显示下载进度", "en": "Copies of the panel backup resume: after a broken line or a client restart the download goes on from there, and its progress is shown"}
     ]
   },
-  {    "release": 473,
+  {
+    "release": 473,
     "date": "2026-12-01",
     "items": [
       {"area": "client", "zh": "修复：没有添加过 AI 工作文件夹的电脑打开客户端设置时提示“应用出现异常”", "en": "Fix: client settings failed to open on computers without an AI working folder"}
     ]
   },
-  {    "release": 472,
+  {
+    "release": 472,
     "date": "2026-12-01",
     "items": [
       {"area": "client", "zh": "面板备份保存到自己的电脑（系统设置 → 面板数据备份）：客户端每天自动下载加密的最新备份，逐个文件核对，按份数和空间保留，漏掉的日子会补上", "en": "Panel backups on your own computer (System settings → Panel data backup): the client downloads the newest one encrypted every day, checks every file, keeps as many as you allow and catches up on missed days"},
@@ -229,7 +255,8 @@
       {"area": "panel", "zh": "修复：换机恢复后保留新服务器自己的安装目录和端口记录，不再被旧服务器的覆盖", "en": "Fix: restoring on a new server keeps its own install directory and port record instead of the old server's"}
     ]
   },
-  {    "release": 471,
+  {
+    "release": 471,
     "date": "2026-12-01",
     "items": [
       {"area": "panel", "zh": "安全中心分为“必须处理”“建议改进”“已发生的记录”三级，评分按问题类别计算，记录不扣分，30 天没再出现会自动关闭", "en": "The security center sorts findings into must handle, suggested and records; the score counts problems once per kind, records cost nothing and close after 30 days"},
@@ -240,33 +267,38 @@
       {"area": "panel", "zh": "安装、升级、回滚和卸载，以及后台服务的真实权限，纳入发布前和 GitHub 上的自动测试", "en": "Installation, upgrade, rollback, uninstall and the helpers' real permissions are now tested automatically before a release and on GitHub"}
     ]
   },
-  {    "release": 470,
+  {
+    "release": 470,
     "date": "2026-11-30",
     "items": [
       {"area":"panel","zh":"一键安装：解压源码包或发布包后运行 install.sh，自动检测系统和内核参数，可自定义安装目录、端口、管理员账号和密码，自动安装依赖并部署；再次运行即升级，也可卸载","en":"One-click installation: extract the source or release package and run install.sh. It examines the system and kernel parameters, asks for the directory, port, administrator and password, installs what is needed and deploys; running it again upgrades, and it can uninstall"},
       {"area":"panel","zh":"修复：首次升级可能无声退出；Ubuntu 22.04 等 systemd 较旧的系统无法升级；全新安装缺少本机 Agent、每日备份、一键升级和回滚组件","en":"Fixed: a first upgrade could end silently; upgrades failed on systems with an older systemd such as Ubuntu 22.04; a fresh installation lacked the local Agent, daily backup, one-click upgrade and rollback"}
     ]
   },
-  {    "release": 469,
+  {
+    "release": 469,
     "date": "2026-11-30",
     "items": [
       {"area":"agent","zh":"修复：镜像更新检查在所有主机上都查不到（Docker 服务进程按安全设计不能联网），改为由 Docker 引擎查询，不放宽权限；需要升级 Agent","en":"Fixed: image update checks got no answer on any host (the Docker broker has no network by design); the Docker engine is asked instead, with no wider permissions. Needs an Agent upgrade"}
     ]
   },
-  {    "release": 468,
+  {
+    "release": 468,
     "date": "2026-11-30",
     "items": [
       {"area":"panel","zh":"修复：同一镜像有多个名字（例如从加速站拉取后改名）时漏报新版本；手动检查时镜像没查到，不再提示都是最新的","en":"Fixed: updates missed for images with several names (pulled through a mirror and renamed, for example); a manual check that got no answer no longer says everything is up to date"}
     ]
   },
-  {    "release": 467,
+  {
+    "release": 467,
     "date": "2026-11-30",
     "items": [
       {"area":"panel","zh":"镜像更新检查：连不上镜像仓库时如实列出没查到的镜像和原因，不再显示成没有更新","en":"Image update checks: images that could not be checked are listed with the reason instead of looking up to date"},
       {"area":"agent","zh":"镜像更新检查会先问镜像原来拉取的加速站，连不上 Docker Hub 的主机也能查到","en":"Image update checks first ask the mirror an image was pulled from, so hosts that cannot reach Docker Hub get an answer too"}
     ]
   },
-  {    "release": 466,
+  {
+    "release": 466,
     "date": "2026-11-30",
     "items": [
       {"area":"panel","zh":"容器镜像更新提醒：每天检查正在使用的镜像，有新版本时提醒并在列表里标出，不会自动更新（Docker → 镜像可关闭）","en":"Container image update alerts: the images in use are checked daily; newer versions raise an alert and are marked in the lists, nothing is updated automatically (can be switched off under Docker → Images)"},
@@ -275,7 +307,8 @@
       {"area":"panel","zh":"修复：软件更新记录里多版本内核被记成降级、混入签名公钥；运行日志中 INFO 行被标成错误","en":"Fixed: multi-version kernels recorded as downgrades and signing keys in the package history; INFO lines shown as errors in the panel log"}
     ]
   },
-  {    "release": 465,
+  {
+    "release": 465,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"面板失联提醒：面板每分钟向外部监控（healthchecks.io、Uptime Kuma 等）发心跳，面板宕机时由它通知你（设置 → 系统）","en":"Panel-down alerts: the panel sends a heartbeat to an outside monitor (healthchecks.io, Uptime Kuma…) every minute, which tells you when the panel is down (Settings → System)"},
@@ -284,13 +317,15 @@
       {"area":"agent","zh":"软件 RAID 和 ZFS 存储池健康：存储页显示状态，掉盘时磁盘健康告警触发","en":"Software RAID and ZFS pool health: shown on the Storage page; a lost disk raises the disk health alert"}
     ]
   },
-  {    "release": 464,
+  {
+    "release": 464,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"修复：Agent 的命令台账先于面板的下发记录到达时，误报“命令台账对不上”","en":"Fixed: a false command ledger alert when the Agent's entry arrived before the panel had stored its own record"}
     ]
   },
-  {    "release": 463,
+  {
+    "release": 463,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"表格可以把当前的搜索、筛选、列和排序存成视图，随时切换","en":"Tables can keep the current search, filters, columns and sort as a view to return to"},
@@ -300,7 +335,8 @@
       {"area":"agent","zh":"Windows Agent 升级更稳：下载重试、文件占用重试、重启中断后自动收尾，失败自动恢复原版本并把原因报给面板","en":"Sturdier Windows Agent upgrades: retried downloads and locked files, finished after an interrupting restart, and on failure the previous version returns with the reason in the panel"}
     ]
   },
-  {    "release": 462,
+  {
+    "release": 462,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"修复：在面板设置时间服务器后 chrony 无法启动；现在服务没能起来会自动恢复原配置","en":"Fixed: chrony did not start after setting time servers in the panel; a service that does not come back now gets its configuration back"},
@@ -311,7 +347,8 @@
       {"area":"panel","zh":"主机的 Agent 不支持某项操作时给出明确原因；非管理员不再请求外部 AI 审批列表","en":"A clear reason when a host's Agent does not support an operation; non-admins no longer request the external AI approvals"}
     ]
   },
-  {    "release": 461,
+  {
+    "release": 461,
     "date": "2026-11-29",
     "items": [
       {"area":"agent","zh":"容器健康检查这类反复执行的命令合并上报，不再占满审计时间线；进入 shell 仍逐条记录","en":"Commands that keep running in a container, such as health checks, are folded instead of filling the audit timeline; shells are still recorded one by one"},
@@ -319,7 +356,8 @@
       {"area":"panel","zh":"修复：更新客户端后主机页的 Agent 升级提示可能过时；监控页的最后采样时间显示不全","en":"Fixed: the Agent notice on the Hosts page could be out of date after a client update; last sample times were cut off in monitoring"}
     ]
   },
-  {    "release": 460,
+  {
+    "release": 460,
     "date": "2026-11-29",
     "items": [
       {"area":"agent","zh":"修复：早期安装的 Linux Agent 没有状态目录，审计日志、命令台账、运行日志和黑匣子都不工作；升级时自动补上","en":"Fixed: Linux Agents installed early had no state directory, so audit logs, the command ledger, operational logs and the black box did not work; upgrading adds it"},
@@ -327,7 +365,8 @@
       {"area":"panel","zh":"修复：Agent 升级完成后主机页仍显示转圈；任务平均耗时只统计近 7 天","en":"Fixed: the Hosts page kept spinning after an Agent upgrade ended; task durations cover the last 7 days"}
     ]
   },
-  {    "release": 459,
+  {
+    "release": 459,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"修复：命令里带脱敏内容时，审计误报「命令台账对不上」","en":"Fixed: a command with redacted text was reported as a command ledger mismatch"},
@@ -335,7 +374,8 @@
       {"area":"panel","zh":"任务页的 AI 运行只显示最近几条；平均耗时按小时显示；传输详情和登录记录改为中文","en":"The task page shows the latest AI runs; long durations use hours; transfer details and sign-ins use words"}
     ]
   },
-  {    "release": 458,
+  {
+    "release": 458,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"用户、数据库、网络、传输、任务、网站等其余列表改用统一表格：排序、搜索、选列和导出一致","en":"The remaining lists (users, databases, network, transfers, tasks, websites and more) use the one table: same sorting, search, columns and export"},
@@ -345,13 +385,15 @@
       {"area":"panel","zh":"修复：打开抽屉后切到别的页面，抽屉仍盖在新页面上","en":"Fixed: an open drawer stayed over the page you moved to"}
     ]
   },
-  {    "release": 457,
+  {
+    "release": 457,
     "date": "2026-11-29",
     "items": [
       {"area":"client","zh":"修复：桌面客户端标题栏的「更多操作」点开后看不到菜单","en":"Fixed: the desktop client's title bar More actions menu opened out of sight"}
     ]
   },
-  {    "release": 456,
+  {
+    "release": 456,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"全站表格统一成一种样式：表头、行高、边框一致，卡片和弹窗里的小表格用紧凑行","en":"Every table looks the same: one header, row height and border, with compact rows in cards and dialogs"},
@@ -359,14 +401,16 @@
       {"area":"panel","zh":"修复：WebDAV 备份上传中断后，偶尔在备份服务器上留下临时文件","en":"Fixed: a WebDAV backup upload cut off midway could leave its temporary file on the server"}
     ]
   },
-  {    "release": 455,
+  {
+    "release": 455,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"各模块的页签统一成一种样式：一级页签在页面顶部，放不下的收进「更多」；可用方向键切换","en":"Tabs look the same in every module: main tabs at the top of the page, the overflow under More, arrow keys move between them"},
       {"area":"panel","zh":"页面操作统一放到标题栏，主操作在最右；次要操作较多时收进「更多操作」，不再重复显示模块名","en":"Page actions sit in the title bar with the main one last; extra ones go under More actions, and module names are no longer repeated"}
     ]
   },
-  {    "release": 454,
+  {
+    "release": 454,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"安全：只有查看权限的成员不再能执行容器升级；Kubernetes 端口转发需要真正的端口转发权限，只能转到 Pod 或选中 Pod 的服务，不能转到手工填写的地址","en":"Security: a member with a view grant can no longer run a container upgrade; Kubernetes port forwarding needs the real port-forward permission and reaches only Pods, or Services that select Pods, never hand-written addresses"},
@@ -376,13 +420,15 @@
       {"area":"panel","zh":"仪表盘的告警数注明是未恢复告警；备份验证的说明更准确","en":"The dashboard says its alert count is unresolved alerts; clearer wording for backup checks"}
     ]
   },
-  {    "release": 453,
+  {
+    "release": 453,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"审计链校验改为读取同一时刻的记录：校验过程中恰好写入新记录时，不再误报「面板审计链断裂」","en":"The audit chain is verified from one point in time: a record written during the check no longer raises a false \"panel audit chain broken\""}
     ]
   },
-  {    "release": 452,
+  {
+    "release": 452,
     "date": "2026-11-29",
     "items": [
       {"area":"panel","zh":"安全：内网穿透的域名模式不再接受 IP 地址当域名（否则会接管面板自己的访问地址）；网络诊断的 TCP/TLS 检测和拨测故障 Webhook 不能再访问云元数据地址，非管理员（或未勾选「允许内网」的拨测）不能再访问面板服务器的本机和内网地址","en":"Security: domain-mode tunnels refuse an IP address as the domain (it would take over the panel's own address); TCP/TLS diagnostics and probe remediation webhooks can no longer reach cloud metadata addresses, nor the panel server's loopback and private ranges for non-admins (or probes without \"allow private\")"},
@@ -391,13 +437,15 @@
       {"area":"client","zh":"虚拟实验室镜像测速从发出请求开始计时，响应慢的下载源不再可能排到快的前面","en":"Lab image sources are timed from the request, so a source that is slow to answer no longer ranks ahead of a fast one"}
     ]
   },
-  {    "release": 451,
+  {
+    "release": 451,
     "date": "2026-11-28",
     "items": [
       {"area":"panel","zh":"内部维护：测试和发布流程提速，功能没有变化","en":"Maintenance: faster tests and releases; nothing changes in use"}
     ]
   },
-  {    "release": 450,
+  {
+    "release": 450,
     "date": "2026-11-28",
     "items": [
       {"area":"client","zh":"虚拟实验室硬件加速：能识别「功能已开但虚拟机监控程序没启动」和「BIOS 没开虚拟化」，分别给出「修复」按钮和 BIOS 指引；一次管理员确认同时开启功能并恢复 bcdedit 启动设置；开启过程显示已用时间；DISM 失败按错误码说明原因；旧版 VMware/VirtualBox 开启前先确认","en":"Lab hardware acceleration: tells apart a feature that is on with no running hypervisor and virtualization off in the BIOS, with a Repair button and BIOS steps; one administrator prompt turns the feature on and restores the bcdedit start setting; shows elapsed time; explains DISM failures by code; asks first when an old VMware or VirtualBox is installed"},
@@ -406,7 +454,8 @@
       {"area":"panel","zh":"文件管理：支持复制文件夹（含子目录，最多 5000 个文件，不跟随指向目录的链接）和拖入文件夹上传（保留目录结构）","en":"File manager: folders can be copied (with their subfolders, up to 5,000 files, without following links to folders) and dropped to upload with their structure"}
     ]
   },
-  {    "release": 449,
+  {
+    "release": 449,
     "date": "2026-11-27",
     "items": [
       {"area":"panel","zh":"全站文件编辑器升级为 CodeMirror 6 IDE（懒加载，首屏 +0 KB）：支持行号、语法高亮、Ctrl+F 查找替换、Tab 缩进、一键全屏切换，以及保存冲突时的 MergeView 左右 Diff 对比","en":"Upgraded File Manager editor to lazy-loaded CodeMirror 6 IDE (+0 KB first load): line numbers, syntax highlighting, Ctrl+F find/replace, Tab indentation, fullscreen toggle, and side-by-side MergeView conflict diff"},
@@ -414,26 +463,30 @@
       {"area":"panel","zh":"性能与可靠性底盘加固：消除 WebSocket 每帧同步查库鉴权（压降 99% 会话期 DB 查询）；修复 MySQL PITR/备份在无 FLUSH_TABLES 权限时的 ERROR 1227 降级与完整例程/触发器导出；复用 S3/WebDAV 连接池；修复 Nginx HTTPS 反代 SNI、首次安装内网穿透 watcher 与应用商店镜像拉取 SIGKILL 兜底；解除 DataTable / 日志追踪 / 远程桌面 / SQL 结果 2K-4K 高度与宽度截断","en":"Performance & reliability hardening: eliminated per-read DB auth on WebSocket sessions, fixed MySQL PITR/dump ERROR 1227 fallback & routines/triggers, pooled S3/WebDAV HTTP clients, added Nginx HTTPS SNI, fixed fresh-install portmap watcher & market pull SIGKILL fallback, and lifted remaining 2K/4K viewport caps"}
     ]
   },
-  {    "release": 448,
+  {
+    "release": 448,
     "date": "2026-11-27",
     "items": [
       {"area":"agent","zh":"Agent 隧道心跳自愈与半开流检测：HTTP 流隧道增加 75 秒心跳读超时，心跳响应携带 tunnelOnline 状态，面板重启后隧道若断开 20 秒内自动触发重连","en":"Agent tunnel self-healing: added 75s heartbeat read timeout on HTTP-stream tunnels and tunnelOnline heartbeat signaling so Agents automatically reconnect within 20s after panel restarts"},
       {"area":"panel","zh":"全模块验收 18 项缺陷闭环修复（D1–D18）：修复 K8s Trivy 镜像扫描 403、K8s 外改追踪系统对象误报、K8s 规格优化 CPU P95 为 0m、交接手册统计与网络策略说明、Compose 在 Docker 停止时友好提示、空间预测超时提示、主机改动时间线按需服务噪音与 IPv4 映射 IPv6 十六进制地址、拨测空失败原因、安全中心与中文残留文案、Debian 蛇油证书误报及分组展开交互","en":"Closed all 18 acceptance issues (D1-D18): fixed K8s Trivy scan 403, K8s external drift false positives, K8s CPU P95 fallback, handover count & netpol copy, Compose stopped-Docker UX, disk usage timeout notice, systemd transient unit noise & IPv4-mapped IPv6 addresses, probe empty failure summary, Chinese i18n/wording polish, Debian snakeoil false positive, and host groups expand UX"}
     ]
   },
-  {    "release": 447,
+  {
+    "release": 447,
     "date": "2026-11-27",
     "items": [
       {"area":"panel","zh":"全面重构顶部标签栏与标题栏空间效率：收敛自动新开标签策略（仅终端/远程桌面保持独立标签，文件/AI/Compose 等默认复用当前标签，且同主机非终端模块自动合并复用）；单标签瘦身至 86–152px 紧凑自适应并附带活跃会话绿点；精简右侧搜索框与工具区释放 ~150px 空间；超 4 个标签自动显示「N ▾」下拉收纳菜单与一键关闭其他标签","en":"Overhauled desktop titlebar and tab strip efficiency: only live terminal/remote-desktop sessions stay sticky while browsing modules reuse tabs and merge per-host; compacted tabs to 86-152px with live-session indicators; slimmed right-side search/tools to reclaim ~150px; added overflow tab switcher dropdown with one-click close-others"}
     ]
   },
-  {    "release": 446,
+  {
+    "release": 446,
     "date": "2026-11-27",
     "items": [
       {"area":"panel","zh":"彻底根治「请求较慢已等待 155 秒 / 27 分钟」连接池死锁：修复 pgxpool 默认上限（8）小于 sql.DB 连接池上限（24）导致并发查询值班卡片 /api/v8/dashboard/duty 时连接池饥饿卡死的根因，统一调整为 pgxpool 32 / sql.DB 20（空闲 8），并为 duty 聚合增加 9 秒硬超时保护","en":"Fixed root cause of 155s+ / 27m hanging requests: resolved pgxpool (8) vs sql.DB (24) connection pool starvation deadlock on /api/v8/dashboard/duty by raising pgxpool MaxConns to 32 while bounding sql.DB to 20/8, plus a 9s hard deadline on duty source aggregation"}
     ]
   },
-  {    "release": 445,
+  {
+    "release": 445,
     "date": "2026-11-27",
     "items": [
       {"area":"panel","zh":"服务管理页 2K/4K 全视口满铺与一键实时追踪：服务列表改为全视口纵向撑满，Linux 服务行新增一键「实时追踪」按钮，直达终端执行 journalctl -fu 流式排障","en":"Services full-viewport layout & one-click live follow: service list stretches to full viewport height on 2K/4K screens, with a one-click Follow button opening journalctl -fu in Terminal"},
@@ -441,7 +494,8 @@
       {"area":"panel","zh":"修复离线主机拖死全局总览/监控接口导致「请求较慢已等待百秒」问题：为单台主机的指标采集与远程桌面探测增加 4–5 秒独立超时熔断，并在慢请求提示条悬停展示具体接口路径","en":"Fixed offline hosts stalling global dashboard/monitoring APIs for 120s+: added 4-5s per-host timeouts on metric collection and desktop capability probes, and added slow-path tooltips to SlowRequestIndicator"}
     ]
   },
-  {    "release": 444,
+  {
+    "release": 444,
     "date": "2026-11-27",
     "items": [
       {"area":"panel","zh":"WebShell 快捷运维命令条：连接 Linux 终端后自动提供一键「大目录 Top15」「内存/负载」「监听端口」「Docker 容器」「Nginx 重载」「错误日志」快捷按钮，点一下直接执行","en":"WebShell quick-ops strip: one-click buttons on connected Linux terminals for Disk Top 15, Mem/Load, Open Ports, Docker ps, Nginx reload, and recent error logs"},
@@ -449,7 +503,8 @@
       {"area":"panel","zh":"存储页一键空间排查与安全清理：自动标出最高占用挂载点，提供一键扫描大目录 Top15、清理 Docker 构建缓存与悬空镜像、裁剪 7 天前系统日志及 AI 智能排查入口","en":"Storage space triage & safe cleanup card: highlights the highest-usage mountpoint with one-click Top-15 dir scan, Docker build-cache prune, 7d+ journal log vacuum, and AI disk triage"}
     ]
   },
-  {    "release": 443,
+  {
+    "release": 443,
     "date": "2026-11-27",
     "items": [
       {"area":"panel","zh":"正式发布 v1.2.0：产品版本号升级至 1.2.0，整合零 Token 运维简报、容量预测、Docker 无损升级、私有 SOP 知识库、多云同步与全链路 API 性能加速","en":"Official v1.2.0 release: bumped product version to 1.2.0, consolidating zero-token ops digest, capacity forecast, Docker lossless upgrade, SOP knowledge import, multi-cloud sync, and full-stack API performance acceleration"},
@@ -457,7 +512,8 @@
       {"area":"panel","zh":"轻量稳定性护城河：新增 9 路径全链路 E2E 冒烟测试（TestGoldenPathsE2E）、Playwright 浏览器黄金路径脚本（acceptance/browser/golden-smoke.mjs）及并发压测工具 cmd/loadsim","en":"Lightweight stability suite: added 9-path end-to-end smoke test (TestGoldenPathsE2E), Playwright browser golden-path script (acceptance/browser/golden-smoke.mjs), and concurrent load simulator cmd/loadsim"}
     ]
   },
-  {    "release": 442,
+  {
+    "release": 442,
     "date": "2026-11-27",
     "items": [
       {"area":"panel","zh":"全链路 API 响应加速（无需额外 Redis）：/api/v8 网关与 Nginx 全面开启 HTTP Gzip 压缩（自动跳过 SSE/WebSocket/文件下载），大幅降低监控、总览与目录 JSON 外网传输体积","en":"End-to-end API response acceleration (no Redis required): enabled HTTP Gzip compression across the /api/v8 gateway (skipping SSE/WebSocket/downloads) and Nginx, cutting WAN JSON payload size by 5x-10x"},
@@ -465,14 +521,16 @@
       {"area":"panel","zh":"远端刷新并发化与数据库性能调优：Docker 快照并行拉取容器与镜像并接入 singleflight 去重；鉴权路径将 3 条串行 SQL 合并为单条 PostgreSQL JOIN；PG 连接池扩容至 24/16；全局运维总览每主机状态改为并发拉取消除 N+1 阻塞","en":"Parallelized remote refresh & PostgreSQL tuning: Docker snapshot fetches containers and images in parallel with singleflight dedupe; collapsed 3 per-request auth queries into a single PostgreSQL JOIN; raised PG pool to 24/16; parallelized per-host dashboard hydration"}
     ]
   },
-  {    "release": 441,
+  {
+    "release": 441,
     "date": "2026-11-26",
     "items": [
       {"area":"panel","zh":"v1.2-M3 多云主机资产与 DNS 只读同步：新增阿里云 ECS、腾讯云 CVM 与 Cloudflare DNS 只读接入（凭证 AES-GCM 加密存储），主机管理页新增「多云同步」弹窗，同步后自动按 IP/主机名关联面板主机并将到期时间回填至主机档案与定期运维简报","en":"v1.2-M3 Multi-cloud read-only asset & DNS sync: added Aliyun ECS, Tencent CVM, and Cloudflare DNS read-only sync (AES-GCM encrypted credentials) with a Cloud Sync dialog on Hosts that automatically matches enrolled hosts and backfills expiry dates into host profiles and the ops digest"},
       {"area":"client","zh":"v1.2-M3 桌面端分发与跨平台流水线加固：Windows 离线打包脚本支持自动将 MicrosoftEdgeWebView2RuntimeInstallerX64.exe 随包打入 ServerPanel-offline.zip；新增 macOS .app/.dmg 构建脚本与 Homebrew Cask 模板及自动生成器","en":"v1.2-M3 Desktop distribution & cross-platform pipeline: build-desktop-client.sh now bundles optional offline WebView2 runtime installers into ServerPanel-offline.zip; added macOS .app/.dmg packaging script and Homebrew Cask template/generator"}
     ]
   },
-  {    "release": 440,
+  {
+    "release": 440,
     "date": "2026-11-26",
     "items": [
       {"area":"panel","zh":"v1.2-M2 团队私有运维知识库导入：AI 知识库新增「导入文档」能力（POST /api/v8/ai/knowledge/import），支持上传或粘贴 Markdown / TXT 团队 SOP 与架构文档，按 ## 标题自动拆分（保护代码块不被误切）为已确认知识条目并自动过滤敏感密钥片段","en":"v1.2-M2 Private ops knowledge base import: added Markdown/TXT SOP document import (POST /api/v8/ai/knowledge/import) to the AI Knowledge tab, splitting by ## headings (code-fence aware) into confirmed entries while skipping sensitive snippets"},
@@ -480,7 +538,8 @@
       {"area":"client","zh":"v1.2-M2 桌面端本地 ↔ 远端目录差异对比与同步：客户端新增 /__local/manifest 递归清单接口（自动跳过 .git / node_modules），文件管理器本机栏新增「目录对比同步」弹窗，按大小与修改时间比对差异并支持勾选批量上传或下载","en":"v1.2-M2 Desktop local ↔ remote directory diff & sync: added /__local/manifest recursive scanner (skipping .git/node_modules) and a Compare & Sync dialog in the File Manager local pane to diff files by size/mtime and batch upload or download"}
     ]
   },
-  {    "release": 439,
+  {
+    "release": 439,
     "date": "2026-11-26",
     "items": [
       {"area":"panel","zh":"v1.2-M1 零 Token 定期运维简报：通知中心新增「定期运维简报」卡片，不消耗大模型额度即可按天或按周自动汇总 30 天内到期主机、14 天内过期 SSL 证书、进行中告警、近 24h 失败任务与备份恢复演练状态并推送到通知渠道，支持实时预览与立即发送","en":"v1.2-M1 Zero-token scheduled ops digest: added a Scheduled Ops Digest card to Notifications that sends daily/weekly summaries of expiring hosts (30d), expiring SSL certs (14d), firing alerts, failed tasks (24h) and failed backup drills without LLM tokens, with live preview and Send Now"},
@@ -489,7 +548,8 @@
       {"area":"client","zh":"v1.2-M1 桌面端端口转发延迟显示：实时记录并展示每条本地端口转发隧道的握手延迟（ms）","en":"v1.2-M1 Desktop port-forward latency: tracks and displays live tunnel handshake latency (ms) in the Port Forwarding dialog"}
     ]
   },
-  {    "release": 438,
+  {
+    "release": 438,
     "date": "2026-11-26",
     "items": [
       {"area":"panel","zh":"前端首屏减负与零构建告警：消除 CSS 压缩语法告警与 guacamole-common-js 拆包警告，按需懒加载二次认证与告警音效模块，首屏体积降至 501 KB（entry 171 KB）","en":"Frontend bundle & build polish: eliminated CSS minify and guacamole-common-js chunk warnings, lazy-loaded re-auth and alert preference effects, reducing first-load bundle to 501 KB (entry 171 KB)"},
@@ -498,7 +558,8 @@
       {"area":"panel","zh":"运维闭环增强：Git 部署新增发布前备份/前置脚本钩子（失败不切换版本）与 wget 健康检查兜底；日志归类视图新增一键「AI 排查」；定期例行巡检新增 30 天主机到期、14 天 SSL 证书过期与备份恢复演练汇总","en":"Ops loop enhancements: added pre-deploy backup hook (aborts before switch on failure) and wget health-check fallback to Git Deploy, one-click AI triage on grouped log clusters, and host/SSL expiry + restore-drill coverage in scheduled inspections"}
     ]
   },
-  {    "release": 437,
+  {
+    "release": 437,
     "date": "2026-11-25",
     "items": [
       {"area":"panel","zh":"安全与权限加固：修复 SSH 主机密钥信任/重置、告警维护窗口、AI 复盘及事件调查的权限校验缺口；堵住容器挂载宿主机根目录逃逸、压缩包解压软链穿透与 MySQL 注释绕过导入/导出拦截，FTP 默认禁用过时的 TLS 1.0/1.1","en":"Security & RBAC hardening: enforced role and host-scope checks on SSH host-key trust/reset, alert maintenance windows, AI postmortems and incident investigation; closed Docker root bind-mount escapes, zip/tar symlink extraction bypasses and MySQL comment bypasses, and disabled deprecated TLS 1.0/1.1 on FTP"},
@@ -507,7 +568,8 @@
       {"area":"client","zh":"桌面客户端安装体验全面升级：面板顶部新增「安装客户端」按钮与引导弹窗（含版本/大小、离线包、WebView2 官方直链与唤起已装客户端）；ServerPanel.exe 内置原生 Windows「下一步」图形安装向导（支持自定义安装目录、快捷方式与开机自启，不依赖 WebView2 即可打开）；修复 WebView2 注册表/目录漏判与 32/64 位架构不兼容提示","en":"Desktop client setup upgrade: added a top-bar Install Client button & guide dialog (version/size, offline bundle, direct WebView2 bootstrapper and deep-link launch); built a native Windows step-by-step Setup Wizard into ServerPanel.exe (custom install folder, shortcuts and autostart, runs even without WebView2); fixed WebView2 discovery fallbacks and 32/64-bit architecture mismatch diagnostics"}
     ]
   },
-  {    "release": 436,
+  {
+    "release": 436,
     "date": "2026-11-25",
     "items": [
       {"area":"panel","zh":"系统设置新增「功能模块」：K8s、虚拟机实验室、MCP、插件默认隐藏，按需打开；升级时已在用的模块自动保持打开","en":"Settings adds Modules: K8s, VM lab, MCP and plugins are hidden by default and can be turned on; modules already in use stay on after the upgrade"},
@@ -517,7 +579,8 @@
       {"area":"client","zh":"客户端随每次部署签名发布，已安装的客户端会提示更新；客户端和面板版本不同时，关于页说明原因","en":"The client is signed and published with every deploy, so installed clients are offered the update; About explains when the client and the panel differ"}
     ]
   },
-  {    "release": 435,
+  {
+    "release": 435,
     "date": "2026-11-25",
     "items": [
       {"area":"panel","zh":"主机工作台新增「账号」：管理 Linux 系统用户和用户组（创建、改密码、锁定、删除、附加组、登录 Shell），按用户设置 sudo（需密码或免密码，经 visudo 校验）；一键开启 vsftpd FTP 服务（默认强制 FTPS、开放被动端口），管理 FTP 账号、目录和启停。面板登录用的账号和系统账号受保护","en":"New Accounts section in the host workspace: manage Linux users and groups (create, change password, lock, delete, extra groups, login shell) and per-user sudo (with or without a password, checked by visudo); turn on a vsftpd FTP service in one step (FTPS required by default, passive ports opened) and manage FTP accounts, folders and on/off. The panel's own sign-in account and system accounts are protected"},
@@ -527,13 +590,15 @@
       {"area":"panel","zh":"发布流程：CI 全部通过才部署；PostgreSQL 冒烟测试覆盖全部契约接口，并在 CI 里用真实浏览器按电脑和手机宽度检查主要页面；部署后检查公网 https 地址；客户端可用仓库 Secrets 里的证书签名并生成 winget 清单","en":"Release process: deploys only after CI passes; the PostgreSQL smoke test covers every contract endpoint and CI opens the main pages in a real browser at desktop and phone width; the public https address is checked after a deploy; the client can be signed with a certificate from repository secrets, and winget manifests are generated"}
     ]
   },
-  {    "release": 434,
+  {
+    "release": 434,
     "date": "2026-11-25",
     "items": [
       {"area":"panel","zh":"任务中心全面升级：修复重启恢复竞态、部分来源重试卡死与越权、非管理员无主机任务不可见、重试全局锁阻塞及 Worker Panic 未兜底等隐患；消除列表 N+1 查询并补充数据库索引、日志单任务上限与精准脱敏；新增僵尸任务看门狗自愈、顶部 KPI 总览、服务端搜索与时间/主机筛选、阶段瀑布流、增强日志查看器（增量分页/搜索/跟随/复制/下载）、暂停与恢复、多选批量取消/重试/删除、CSV/JSON 导出、历史任务保留预览与清理，以及全局/按主机/按来源并发限流、优先级队列、预约延迟执行和轻量任务依赖编排（depends_on）","en":"Task Center upgrade: fixed startup recovery races, stuck/privileged retries, non-admin host-less task visibility, global retry lock contention, and uncaught worker panics; eliminated list N+1 queries and added secondary indexes, per-task log caps, and targeted secret redaction; added stale-task watchdog auto-heal, top KPI summary, server-side search and host/time filters, stage waterfall, enhanced log viewer (pagination/filter/follow/copy/download), pause & resume, bulk cancel/retry/delete, CSV/JSON export, retention dry-run & prune, plus global/per-host/per-source concurrency limits, priority queueing, delayed execution, and lightweight depends_on task chaining"}
     ]
   },
-  {    "release": 433,
+  {
+    "release": 433,
     "date": "2026-11-25",
     "items": [
       {"area":"panel","zh":"告警中心全面升级：修复邮件故障诊断丢源、规则级通知渠道未生效、只读成员越权修改规则、并发重复告警等隐患；新增告警 SSE 实时刷新、按主机筛选、分组视图、多选批量处置、规则模板包、多时段维护窗口与影响预览，以及路由分发规则、抑制与实时防抖、值班排班表、Slack/Discord/Teams/PagerDuty 渠道和外部告警 Webhook 接入","en":"Alert Center upgrade: fixed missing alert source in email diagnosis, per-rule notification channel routing, read-only rule edit permission, and concurrent fire races; added SSE live refresh, host filter, grouped view, bulk triage, rule presets, multi-slot maintenance windows with impact preview, routing rules, inhibition and flap control, on-call schedules, Slack/Discord/Teams/PagerDuty channels, and inbound alert webhooks"},
@@ -541,13 +606,15 @@
       {"area":"panel","zh":"交互优化：全局提示弹窗新增手动关闭按钮，顶部铃铛弹窗支持逐条确认告警与删除通知；文件管理左侧「本机」面板新增一键关闭与清空已选文件夹按钮","en":"UX polish: global toast popups now have a close button, the header notification bell supports per-item alert ack and notification delete, and the file manager's local computer pane adds close and clear-folders buttons"}
     ]
   },
-  {    "release": 432,
+  {
+    "release": 432,
     "date": "2026-11-24",
     "items": [
       {"area":"client","zh":"修复：Windows 桌面客户端点击上传文件或上传图片时界面卡顿十几秒甚至更久的问题——改为启动时预热独立线程的文件选择器、默认打开本地常用目录跳过离线网络共享扫描，并直接流式读取所选文件，点击上传响应更流畅","en":"Fixed: clicking file or image upload buttons in the Windows desktop client could freeze the window for ten seconds or more — the file picker now runs on a pre-warmed dedicated thread, opens a local folder instead of waiting on offline network shares, and streams selected files directly for an immediate response"}
     ]
   },
-  {    "release": 431,
+  {
+    "release": 431,
     "date": "2026-11-24",
     "items": [
       {"area":"panel","zh":"主机对比：把一台主机和另一台对比——只有这台有、只有那台有、两边不同，硬件和地址不计；勾选要对齐的服务与软件差异，生成多步计划，确认后执行并显示进度","en":"Host compare: compare one host with another — only on this host, only on the other, different, with hardware and addresses left out; tick the service and software differences to align, and confirm the multi-step plan to run it with its progress"},
@@ -559,7 +626,8 @@
       {"area":"panel","zh":"安全：外部攻击面扫描、全机群封禁同步、凭据卫生检查；运维工具箱新增网络诊断、systemd 单元生成、防重叠 Cron、目录占用分析、容量预测、网站访问分析、容器无损升级、终端常用命令与危险命令提示、每月备份报告、端口映射域名模式与限速","en":"Security: external attack surface scans, fleet-wide ban sync and a credential hygiene check. Ops toolbox: network diagnostics, a systemd unit builder, overlap-safe cron, directory usage, capacity forecasts, site access analytics, lossless container upgrades, terminal snippets with a dangerous-command warning, a monthly backup report, and domain mode with rate limits for port mapping"}
     ]
   },
-  {    "release": 430,
+  {
+    "release": 430,
     "date": "2026-11-24",
     "items": [
       {"area":"panel","zh":"修复：部分操作的审计记录被静默丢弃——结果写法不统一（如 started、accepted、failure、timeout、unverified、cancelled）的事件以前会被拒收，涉及 SSH 安装 Agent 开始、HTTPS 证书申请开始、主机隔离失败、虚拟机电源与删除任务、自动修复取消等；现在统一归为成功、失败、被拒绝、结果未确认、待确认、已开始、已取消，审计页按新结果显示，「已开始」「已取消」「待确认」不再计为失败","en":"Fixed: some audit records were silently dropped — events written with other outcome spellings (started, accepted, failure, timeout, unverified, cancelled) were rejected, including the start of an SSH Agent install, the start of an HTTPS certificate request, failed host isolation, VM power and delete tasks and cancelled auto-remediation. Outcomes are now stored as succeeded, failed, denied, result not confirmed, awaiting approval, started or cancelled; the audit pages show them, and started, cancelled and awaiting approval no longer count as failures"},
@@ -567,19 +635,22 @@
       {"area":"panel","zh":"修正：Agent 接入指南「可选参数」的示例改为与当前安装命令一致的写法","en":"Fixed: the optional-parameter example in the Agent guide now matches the current install command"}
     ]
   },
-  {    "release": 429,
+  {
+    "release": 429,
     "date": "2026-11-24",
     "items": [
       {"area":"panel","zh":"新增：SSH 直连主机首次连接时确认主机密钥——面板显示服务器出示的密钥类型和 SHA-256 指纹，管理员在服务器上核对后一键信任，不用再在面板服务器上配置 known_hosts；之后密钥一旦变化，连接被拒绝并明确提示「主机密钥已变化」。主机详情的「SSH 主机密钥」可查看、重新信任或清除已信任的密钥，信任和清除都记入审计","en":"New: confirm a Direct SSH host's key on first connect — the panel shows the key type and SHA-256 fingerprint the server presents, and an admin trusts it after checking it on the server, with no known_hosts setup on the panel server; if the key later changes, connections are refused with a clear \"host key changed\" message. SSH host key in the host's details shows, re-trusts or forgets the trusted key; trusting and forgetting are audited"}
     ]
   },
-  {    "release": 428,
+  {
+    "release": 428,
     "date": "2026-11-24",
     "items": [
       {"area":"panel","zh":"修复：SSH 直连主机「改用 Agent」时安装脚本收不到一次性令牌（命令在关闭标准输入的环境里执行），现在令牌在执行前读入，安装可以完成","en":"Fixed: Switch to Agent on a Direct SSH host failed because the install script never received the one-time token (the command runs with standard input closed); the token is now read before the command runs, so the install completes"}
     ]
   },
-  {    "release": 427,
+  {
+    "release": 427,
     "date": "2026-11-24",
     "items": [
       {"area":"panel","zh":"改进：Agent 接入命令更短更稳——不再整段嵌入证书，改为核对安装脚本和面板证书的 SHA-256；没有 curl 时自动改用 wget；Windows 命令只带证书指纹，由安装脚本取回证书","en":"Improved: shorter, sturdier Agent install commands — instead of embedding the whole certificate they check the SHA-256 of the install script and the panel certificate; wget is used when curl is missing; the Windows command carries only the certificate thumbprint and the installer fetches the certificate"},
@@ -593,14 +664,16 @@
       {"area":"agent","zh":"改进：Windows 与 Linux Agent 的主机清单统一为同一套字段——Windows 补齐 CPU 型号、内存与交换（页面文件）、固定磁盘、网卡、默认路由与 DNS、进程、服务状态与服务数、软件版本、Docker 状态和 NT 内核版本（如 10.0.19045.6466）；两端由同一份字段契约测试保证；SSH 直连主机的磁盘也使用相同字段","en":"Improved: Windows and Linux Agents report one set of host inventory fields — Windows adds the CPU model, memory and swap (page file), fixed drives, network interfaces, default routes and DNS, processes, service states and count, software versions, Docker state and the NT kernel version (such as 10.0.19045.6466); one field contract test covers both; Direct SSH hosts report disks with the same fields"}
     ]
   },
-  {    "release": 426,
+  {
+    "release": 426,
     "date": "2026-11-23",
     "items": [
       {"area":"panel","zh":"修复：Windows 主机接入命令在 Windows PowerShell 5.1 里下载就报\"基础连接已经关闭：发送时发生错误\"（证书校验回调在后台线程里跑不起来），现在可以直接粘贴安装；系统代理连不到面板时自动直连重试，证书和 SHA-256 校验照旧","en":"Fixed: the Windows Agent install command failed in Windows PowerShell 5.1 with \"the underlying connection was closed\" (the certificate check could not run on a background thread); it now installs as pasted, and retries directly when the system proxy cannot reach the panel, with the certificate and SHA-256 checks unchanged"},
       {"area":"panel","zh":"改进：Linux 接入命令只在系统有 sudo 时才用 sudo，root 登录的精简系统（没装 sudo）也能直接执行；Agent 接入指南同步了当前的命令格式（含自签名证书那一步），新增 Windows 接入说明和常见报错的处理办法","en":"Improved: the Linux install command uses sudo only where it exists, so a root shell on a minimal system without sudo runs it as is; the Agent guide shows the current command format (including the self-signed certificate step) and adds Windows setup and fixes for common errors"}
     ]
   },
-  {    "release": 425,
+  {
+    "release": 425,
     "date": "2026-11-23",
     "items": [
       {"area":"panel","zh":"修复（AI 全面验收）：只读的诊断命令（openssl x509 -in、date、w32tm /query 等）不再被当成修改、逐条弹确认卡；模型评测报告记下实际调用的工具，评测分数因此恢复正常","en":"Fixed (full AI acceptance): read-only diagnostic commands (openssl x509 -in, date, w32tm /query and more) no longer count as changes with a card each; model evaluation reports record the tools that ran, so scores are fair again"},
@@ -612,21 +685,24 @@
       {"area":"client","zh":"修复：通知和收件箱里的批准/拒绝经过打开的对话处理，拒绝后对话会继续；删除或改名的对话在离线缓存里同步；导出对话带回答标题；用量和评测页显示接入名称，接入下拉框不再重复；/model 能搜到所有接入的模型","en":"Fixed: approving or declining from notifications and the inbox goes through the open chat, and the chat goes on after a decline; deleted or renamed chats update the offline cache; exported chats mark each answer; usage and evaluation pages show provider names without duplicates; /model finds every provider's models"}
     ]
   },
-  {    "release": 424,
+  {
+    "release": 424,
     "date": "2026-11-23",
     "items": [
       {"area":"client","zh":"修复（客户端验收）：客户端启动后的第一条 AI 通知，批准、拒绝和查看按钮点了没反应，处理完也不会自动消失","en":"Fixed (client acceptance): the first AI notification after the client started ignored Approve, Decline and View, and stayed after the change was handled"},
       {"area":"panel","zh":"修复：刚选完工作目录就发送，第一句话也会在这个目录里做；没有选主机和目录的对话，工作区工具不会落到某台主机的工作区上","en":"Fixed: a message sent right after picking a folder works in that folder; a conversation with no host or folder no longer lands workspace tools in some host's workspace"}
     ]
   },
-  {    "release": 423,
+  {
+    "release": 423,
     "date": "2026-11-23",
     "items": [
       {"area":"panel","zh":"修复（AI 助手客户端验收）：确认后的命令一定在卡片所属的工作区里运行，不会落到别的主机工作区；在客户端通知里批准对话中的卡片，对话会接着往下做；在对话里确认或拒绝后，通知马上消失","en":"Fixed (AI assistant client acceptance): an approved command always runs in the workspace its card was shown for, never in another host workspace; approving a conversation's card from the client notification carries the conversation on; approving or declining in the conversation clears the notification at once"},
       {"area":"panel","zh":"修复：对话中途选了工作目录，助手能直接用文件和命令工具；计划模式里可以派只读子 Agent 调查；计划卡片不再折叠在“已查询”里；子 Agent 的 token 数显示正确；停在确认卡片上的那一轮也计入 /cost 和对话预算","en":"Fixed: a folder picked mid-conversation gives the assistant its file and command tools at once; plan mode can send read-only sub-agents to investigate; the plan card is no longer folded into the reads; sub-agent token counts show correctly; a turn that stopped on a card counts toward /cost and the conversation budget"}
     ]
   },
-  {    "release": 422,
+  {
+    "release": 422,
     "date": "2026-11-23",
     "items": [
       {"area":"client","zh":"客户端 2.8：窗口只加载面板自己的页面；锁屏时拦住面板请求和快捷键；更新前重新校验安装包签名；卸载不再拼接命令行；语言服务器只启动已知的程序","en":"Client 2.8: windows load only the panel's own pages; while locked, panel requests and hotkeys are held; updates re-check the package signature before installing; uninstall no longer builds command lines from paths; only known language servers are started"},
@@ -638,7 +714,8 @@
       {"area":"agent","zh":"Agent：Redis 密码不再出现在命令行里（未升级的 Agent 仍按原方式工作）；远程桌面连接失败后不再占满 CPU；root 助手限制环境变量并记录每条命令；切换到 HTTPS 的通知需要签名","en":"Agent: Redis passwords no longer appear on command lines (Agents not yet upgraded keep the old way); a failed remote desktop connection no longer pins a CPU; the root helper restricts environment variables and logs each command; the switch-to-HTTPS notice must be signed"}
     ]
   },
-  {    "release": 421,
+  {
+    "release": 421,
     "date": "2026-11-23",
     "items": [
       {"area":"client","zh":"客户端 2.7：本机工作区的语言服务器和个人 MCP 服务器由客户端运行，随客户端关闭而结束；客户端 AI 设置里能看到个人技能和 MCP，并打开它们所在的文件夹","en":"Client 2.7: the client runs language servers for local workspaces and your personal MCP servers, and they stop when the client closes; the client’s AI settings list your personal skills and MCP servers and open their folder"},
@@ -650,7 +727,8 @@
       {"area":"panel","zh":"AI 的 @ 附件：输入 @ 选工作区文件、文件夹、终端输出或上一次的错误，随消息一起发给助手","en":"@ attachments: type @ to attach a workspace file, a folder, terminal output or the last error to your message"}
     ]
   },
-  {    "release": 420,
+  {
+    "release": 420,
     "date": "2026-11-22",
     "items": [
       {"area":"client","zh":"客户端 2.6：AI 助手的对话可以开多个标签页在后台同时运行，任务完成或等你确认时托盘会提醒；模型和上下文选择不再卡住界面，独立出来的窗口可以调整大小","en":"Client 2.6: AI conversations open in tabs and keep running in the background, and the tray tells you when one finishes or waits for you; the model and context pickers no longer freeze the window, and detached windows can be resized"},
@@ -662,7 +740,8 @@
       {"area":"panel","zh":"AI 回到某条消息：每条提问旁有「回到这里」，可以只回退文件、只回退对话或两者都回退；计划模式交回的方案可以先编辑再批准，或退回重写","en":"Go back to a message: “Go back here” beside each question undoes the file changes since then, cuts the conversation from it, or both; a plan from plan mode can be edited before you approve it, or sent back to be rewritten"}
     ]
   },
-  {    "release": 419,
+  {
+    "release": 419,
     "date": "2026-11-22",
     "items": [
       {"area":"client","zh":"客户端 2.5：Windows 客户端登录后与面板保持连接，AI 助手可以在你的电脑上工作；面板里能看到已连接的电脑","en":"Client 2.5: the Windows client stays connected to the panel while signed in, so the AI assistant can work on your computer; the panel lists connected computers"},
@@ -672,13 +751,15 @@
       {"area":"client","zh":"客户端设置新增「AI 助手（这台电脑）」：查看连接状态，管理工作文件夹，选择 AI 终端默认的 shell（Git Bash、PowerShell 或 cmd），撤销 AI 浏览器允许过的外部网站，查看并关闭 AI 打开的终端","en":"Client settings gain “AI assistant (this computer)”: see the connection, manage working folders, pick the shell for the assistant’s terminals (Git Bash, PowerShell or cmd), revoke outside sites allowed in the AI browser, and see and close the terminals it opened"}
     ]
   },
-  {    "release": 418,
+  {
+    "release": 418,
     "date": "2026-11-22",
     "items": [
       {"area":"panel","zh":"AI 助手添加图片时，选择图片的对话框不再卡顿几秒才打开（面板图标、登录背景的图片选择同样修复）","en":"Adding images in the AI assistant opens the file picker at once instead of after a few seconds (the same for the panel icon and sign-in backdrop pickers)"}
     ]
   },
-  {    "release": 417,
+  {
+    "release": 417,
     "date": "2026-11-21",
     "items": [
       {"area":"panel","zh":"AI 助手可以在主机上的项目目录里工作：打开或新建工作区后读懂代码、修改文件（每次改动前留快照，可单个或全部撤销）、运行构建 / 测试 / 命令、提交 git","en":"The AI assistant can work in a project folder on a host: open or create a workspace, read the code, change files (each change snapshotted first, undo one file or all), run builds, tests and commands, and commit to git"},
@@ -688,7 +769,8 @@
       {"area":"panel","zh":"上下文按模型的窗口大小管理：长任务自动折叠早先的结果并写工作摘要，聊天头部显示上下文用了多少","en":"Context follows each model's window: long tasks fold earlier results and write a work summary, and the chat header shows how full the context is"}
     ]
   },
-  {    "release": 416,
+  {
+    "release": 416,
     "date": "2026-11-21",
     "items": [
       {"area":"panel","zh":"AI 助手的长任务不再因为一次「模型流中断」就结束：每一轮都有自己的自动重试，回答中途断开会从断开处接着写，半截的工具调用不会执行","en":"Long AI tasks no longer end on one broken model stream: every round has its own retries, an answer that breaks off carries on from where it stopped, and a half-received tool call never runs"},
@@ -696,7 +778,8 @@
       {"area":"panel","zh":"请求超出模型上下文长度时自动精简后重发；单次 AI 任务最长可运行 8 小时、400 轮","en":"A request too long for the model is trimmed and sent again; one AI task may now run for 8 hours and 400 rounds"}
     ]
   },
-  {    "release": 415,
+  {
+    "release": 415,
     "date": "2026-11-21",
     "items": [
       {"area":"panel","zh":"健康检查对外只返回状态，不再公开提交号、版本和各种哈希（本机仍可看完整信息）","en":"The health check tells outside callers only the status, no longer the commit, version and hashes (this machine still sees them)"},
@@ -707,7 +790,8 @@
       {"area":"client","zh":"桌面客户端 2.4：标签太多时，标签栏边缘渐隐提示还有被挤出去的标签；端口转发的目标地址占位文字改成示例","en":"Desktop client 2.4: the tab strip fades at the edge when tabs are scrolled out of view; the port forward target address hint reads as an example"}
     ]
   },
-  {    "release": 414,
+  {
+    "release": 414,
     "date": "2026-11-21",
     "items": [
       {"area":"agent","zh":"日志采集能读到属主不是 Agent 的日志（如 Nginx 访问日志），轮转后也不再中断","en":"Log collection reads logs the Agent does not own (such as Nginx access logs) and keeps going after rotation"},
@@ -722,7 +806,8 @@
       {"area":"client","zh":"桌面客户端 2.3：更新说明压缩传输并在加载失败时说明，日志不再被断开连接刷屏，实验室监视器重复启动不再报错","en":"Desktop client 2.3: update notes download compressed and say when they fail to load, the log is no longer flooded with closed connections, and a second lab watcher no longer errors"}
     ]
   },
-  {    "release": 413,
+  {
+    "release": 413,
     "date": "2026-11-20",
     "items": [
       {"area":"panel","zh":"上传可以续传和覆盖：断开后重试从断点继续，确认覆盖时替换原文件并保留权限和所有者，中途失败不再在目标位置留下半个文件；单个文件上限提高到 64 GiB，超限在上传前就提示","en":"Uploads resume and overwrite: a retry continues where it stopped, a confirmed overwrite replaces the file and keeps its mode and owner, a failed upload no longer leaves half a file under the real name; one file may be up to 64 GiB and an oversized one is refused before sending"},
@@ -732,7 +817,8 @@
       {"area":"panel","zh":"回收站也能恢复已删除的 Git 部署应用、DNS 账号、MCP 服务器、AI 提示词和端口映射；异地备份目标、AI 知识库和 K8s 构建源有恢复点；终端为慢速浏览器保留更小的回滚缓冲","en":"The recycle bin also restores deleted git deploy apps, DNS accounts, MCP servers, AI prompts and port mappings; offsite targets, AI knowledge and K8s build sources get restore points; the terminal keeps a smaller backlog for slow browsers"}
     ]
   },
-  {    "release": 412,
+  {
+    "release": 412,
     "date": "2026-11-20",
     "items": [
       {"area":"panel","zh":"终端大量输出时按 Ctrl+C 马上生效：Agent 和面板之间加了流量控制，浏览器跟不上时丢掉最旧的输出并提示省略了多少；同一主机上的其他操作不再被终端输出堵住","en":"Ctrl+C takes effect at once during a flood of terminal output: the Agent and panel now pace the output, a browser that cannot keep up gets the newest output with a note of how much was left out, and other work on the same host is no longer held up"},
@@ -740,7 +826,8 @@
       {"area":"panel","zh":"已完成的任务重复同步时不再改写完成时间；服务器内部错误在日志里记下真实原因，方便排查","en":"Re-syncing a finished task no longer changes its finish time; internal server errors log their real cause"}
     ]
   },
-  {    "release": 411,
+  {
+    "release": 411,
     "date": "2026-11-20",
     "items": [
       {"area":"panel","zh":"PostgreSQL 下目录保护、回收站、文件删除到回收站和目录保护设置都能正常写入了：之前开关值的写法让这几处在生产上一直失败","en":"Directory guard, the recycle bin, deleting files to the recycle bin and the guard settings now work on PostgreSQL; the way their switches were written had made them fail in production"},
@@ -754,13 +841,15 @@
       {"area":"client","zh":"客户端 2.2：告警恢复后通知卡片自动收回，鼠标停住不动后卡片照常消失；虚拟机实验室可取消下载和创建任务，首次启动失败说明原因，已下载到本机的镜像直接导入","en":"Client 2.2: an alert card is withdrawn when the alert resolves and closes as usual once the pointer rests; the lab can cancel downloads and creates, says why a first boot failed, and imports images already on this computer"}
     ]
   },
-  {    "release": 410,
+  {
+    "release": 410,
     "date": "2026-11-19",
     "items": [
       {"area":"panel","zh":"还原到虚拟机验证结束后能真正删除自己创建的主机记录：之前被二次确认、确认删除和回收站保护拦下，留下离线的演练主机","en":"Restore-to-VM drills now really remove the host record of the machine they made; identity re-confirmation, the delete confirmation and recycle-bin protection had been blocking it, leaving offline drill hosts behind"}
     ]
   },
-  {    "release": 409,
+  {
+    "release": 409,
     "date": "2026-11-19",
     "items": [
       {"area":"panel","zh":"目录保护：Linux 主机可给网站和配置目录开启每小时快照（硬链接，保留 24 小时每小时一份、7 天每天一份），每五分钟检查一次，五分钟内少了 100 个文件或 100 MB 就记「批量删除」进入值班卡片，并把删除前的快照放进回收站；可选用 auditd 记录是谁删的","en":"Directory guard: Linux hosts can snapshot site and config directories every hour (hard links; hourly for 24 hours, daily for 7 days) and check them every five minutes. Losing 100 files or 100 MB in five minutes records a bulk delete on the duty card and keeps the snapshot from before it in the recycle bin; auditd can optionally record who deleted"},
@@ -780,7 +869,8 @@
       {"area":"panel","zh":"还原到虚拟机验证结束后能再次删除自己创建的主机记录（之前被二次确认拦下，留下了离线主机）；演练所在的电脑已不在时，「重试清理」会删除留下的主机记录","en":"Restore-to-VM drills can remove the host record of the machine they made again (identity re-confirmation had been blocking it, leaving an offline host behind); when the drill's computer is gone, \"Retry cleanup\" removes the leftover host record"}
     ]
   },
-  {    "release": 408,
+  {
+    "release": 408,
     "date": "2026-11-18",
     "items": [
       {"area":"panel","zh":"面板安装的 K3s 集群和新加入的服务器默认开启 API 审计日志：只记元数据（写操作、Secret 和权限读取、进入 Pod），不记 Secret 内容，各服务器的 Agent 读取后进入主机审计；已有集群可在集群设置里逐台开启或关闭，起不来自动恢复，导入的集群给出配置提示","en":"K3s clusters the panel installs, and servers it adds, now write the Kubernetes API audit log by default: metadata only (writes, Secret and RBAC reads, exec into Pods), never Secret values, shipped by each server's Agent into the host audit; existing clusters can turn it on or off in the cluster settings one server at a time with automatic rollback, and imported clusters get setup hints"},
@@ -789,7 +879,8 @@
       {"area":"agent","zh":"日志采集新增「K8s Pod 日志」：节点 Agent 读取 /var/log/pods 下指定命名空间所有 Pod 的日志；Pod 日志窗口的「历史日志」打开日志搜索，可选时间范围，Pod 删除后仍可查","en":"Log collection has a new K8s Pod logs source: the node Agent reads every Pod of a namespace from /var/log/pods; Stored logs in the Pod log window opens log search with any time range, also after the Pod is deleted"}
     ]
   },
-  {    "release": 407,
+  {
+    "release": 407,
     "date": "2026-11-18",
     "items": [
       {"area":"panel","zh":"审计页新增「保全」：每天 00:10 封存前一天的面板审计链、每台主机审计链和每个运行日志分段的 SHA-256，用面板密钥签名并串成链，复制到备份中心的异地 S3/SFTP 目标，可选连当天完整审计事件一起复制；封存文件可下载，以后上传即可校验","en":"The audit page has a new Protection view: every day at 00:10 the previous day's panel audit chain, every host audit chain and the SHA-256 of every operational log segment are sealed, signed with the panel key, chained to the day before and copied to the backup center's offsite S3/SFTP targets, optionally with the day's full audit events; seal files can be downloaded and checked later"},
@@ -800,7 +891,8 @@
       {"area":"panel","zh":"修复 SQLite 部署下并发写入时偶尔丢失审计记录的问题","en":"Fixed audit records occasionally being lost under concurrent writes on SQLite deployments"}
     ]
   },
-  {    "release": 406,
+  {
+    "release": 406,
     "date": "2026-11-18",
     "items": [
       {"area":"panel","zh":"审计页新增「检测与调查」：14 条内置检测规则持续检查 SSH 暴力破解、多次失败后登录成功、新来源登录、root 直接登录、面板外的账号和提权变更、日志被清空、日志断档、Agent 不上报、命令台账对不上、时钟跳变、运行错误激增、网站攻击、面板外进入容器和关键文件在面板外被改。严重的走告警渠道，需要判断和值得留意的放到总览的值班卡片；每条规则可开关、阈值可调","en":"The audit page has a new Detection & investigations view: 14 built-in rules keep checking for SSH brute force, a login after repeated failures, logins from new places, direct root logins, account and privilege changes outside the panel, cleared logs, log gaps, Agents that stop reporting, command ledger mismatches, clock jumps, error surges, website attacks, container shells outside the panel and key files changed outside the panel. Serious hits go to the alert channels, the rest to the duty card on the overview; each rule can be switched off and its thresholds tuned"},
@@ -811,7 +903,8 @@
       {"area":"panel","zh":"网站攻击和暴力破解的来访 IP 可以直接在防火墙上封禁 24 小时","en":"Client IPs behind website attacks and brute force can be blocked on the host firewall for 24 hours in one step"}
     ]
   },
-  {    "release": 405,
+  {
+    "release": 405,
     "date": "2026-11-18",
     "items": [
       {"area":"panel","zh":"审计页新增「日志检索」：检索主机上的服务（journal）、日志文件、容器和网站访问日志。支持多关键词和短语，可按主机、来源、级别和时间筛选；点任意一行看前后各 50 行；可以实时跟踪新日志，也可以把匹配的行归类成几种消息并计数","en":"The audit page has a new Log search: search the service (journal), file, container and website access logs of your hosts by words and phrases, host, source, level and time. Click any line for the 50 lines either side, follow new lines live, or group the matches into the distinct messages behind them with counts"},
@@ -821,7 +914,8 @@
       {"area":"agent","zh":"Agent 按面板的设置采集服务、日志文件、容器和访问日志，单独缓冲（最多 20 MB）和发送，不影响审计事件；每轮最多 2000 行，超出的计为丢弃","en":"The Agent collects the services, log files, containers and access logs the panel asks for, with its own buffer (up to 20 MB) and upload separate from audit events; at most 2,000 lines per round, the rest counted as dropped"}
     ]
   },
-  {    "release": 404,
+  {
+    "release": 404,
     "date": "2026-11-18",
     "items": [
       {"area":"panel","zh":"删除前先留恢复点：面板和 AI 删除文件、网站、数据库（删库、删表、清空表）、数据库账号和授权、容器、Compose 项目、卷、计划任务、防火墙规则、系统账号、服务单元、Nginx 配置、K8s 对象和命名空间以及面板对象前，都会先留一份恢复点。文件、数据库和卷保留 7 天，配置和面板对象保留 30 天","en":"A recovery point before every delete: before the panel or the AI deletes files, websites, databases (drop database, drop table, truncate), database users and grants, containers, Compose projects, volumes, cron jobs, firewall rules, system users, service units, Nginx config, K8s objects and namespaces or panel objects, it keeps a recovery point. Files, databases and volumes are kept 7 days, config and panel objects 30 days"},
@@ -830,7 +924,8 @@
       {"area":"panel","zh":"AI 删除也走恢复点：变更记录里的撤销直接指向恢复点，新增 recovery_list 和 recovery_restore 工具（恢复需你确认）","en":"AI deletes keep recovery points too: undo in the change record points at them, and new recovery_list and recovery_restore tools let the assistant find and restore them (restoring asks you first)"}
     ]
   },
-  {    "release": 403,
+  {
+    "release": 403,
     "date": "2026-11-18",
     "items": [
       {"area":"panel","zh":"日志审计第二步：操作审计页新增「统一时间线」，面板操作和主机上发生的事排在一起，每条主机事件标明是面板命令、某人的终端会话、系统自身还是面板外；点开可看对应的面板命令、终端录像（从事件发生处播放）、造成的改动和整条请求链路","en":"Log audit, step two: the audit page gains a unified timeline that puts panel operations and host events together, with each host event marked as a panel command, someone's terminal session, the system itself or outside the panel. Opening one shows the panel command behind it, the terminal recording from that moment, the changes it made and the whole request chain"},
@@ -840,13 +935,15 @@
       {"area":"agent","zh":"Agent 新增命令台账：收到和完成的每条面板命令都签名并串成链写入本地，随审计日志上报；需要升级 Agent","en":"Agents keep a command ledger: every panel command received and finished is signed, chained and stored locally, then reported with the audit logs. Needs an Agent upgrade"}
     ]
   },
-  {    "release": 402,
+  {
+    "release": 402,
     "date": "2026-11-18",
     "items": [
       {"area":"agent","zh":"修复 Linux Agent 无法采集审计日志：Agent 账号写不了只读的配置目录，日志游标和离线缓冲改存到安装程序新建的 /var/lib/server-panel-agent-v8，升级 Agent 后即生效","en":"Fixed Linux Agents not collecting audit logs: the Agent account cannot write its read-only configuration directory, so log cursors and the offline buffer now live in /var/lib/server-panel-agent-v8, which the installer creates. Upgrading the Agent applies the fix"}
     ]
   },
-  {    "release": 401,
+  {
+    "release": 401,
     "date": "2026-11-17",
     "items": [
       {"area":"panel","zh":"日志审计第一步：主机页新增「登录与审计」卡片，列出最近 7 天的 SSH 登录成功与失败、提权（sudo/su）、账号和用户组变更、容器操作和记录缺口，并显示失败最多的来源 IP 和每个日志来源的采集状态","en":"Log audit, step one: a Logins and audit card on the host page shows the last 7 days of SSH logins and failures, privilege use (sudo/su), account and group changes, container operations and record gaps, plus the IPs with the most failures and each log source's collection status"},
@@ -854,7 +951,8 @@
       {"area":"agent","zh":"Agent 采集主机日志：Linux 读 journald（或 auth.log/secure）、软件包日志和 Docker 事件，Windows 读安全、系统和应用事件日志。断网时先存在本地（最多 50 MB）再补发；日志被清空、采集中断或时钟跳变都会记成单独的事件。敏感内容在 Agent 和面板两端都会脱敏","en":"The Agent collects host logs: journald (or auth.log/secure), package logs and Docker events on Linux; the Security, System and Application event logs on Windows. Offline, it keeps up to 50 MB locally and sends it later. Cleared logs, collection breaks and clock jumps are recorded as events of their own, and secrets are redacted on both the Agent and the panel"}
     ]
   },
-  {    "release": 400,
+  {
+    "release": 400,
     "date": "2026-11-17",
     "items": [
       {"area":"panel","zh":"Kubernetes 按策略发布：Deployment 换新镜像时可以选金丝雀（经 ingress-nginx 或 Traefik 按 10%→50%→100% 等步骤加流量）或蓝绿（先起完整新版本再一次切换）。每一步面板对比新旧版本的就绪、重启、5xx 和拨测，变差自动切回旧版本，一路正常就转正，判不出来就等你决定；交付页列出每次发布，可随时转正、切回或清理","en":"Kubernetes strategy releases: give a Deployment a new image as a canary (traffic stepped up, e.g. 10%→50%→100%, through ingress-nginx or Traefik) or blue-green (a full new version, then one switch). Each step compares the new and old versions' readiness, restarts, 5xx and probes: worse switches back, steady promotes, no verdict waits for you. The Delivery tab lists every release with promote, switch back and clean up"},
@@ -863,7 +961,8 @@
       {"area":"panel","zh":"AI 助手可以查看集群就绪度、发布、蓝图和构建，按策略发布、转正或切回，触发镜像构建，按 K8s 蓝图部署；需要管理员在面板确认的改动不会经 AI 执行","en":"The AI assistant can read cluster readiness, releases, blueprints and builds, start, promote or switch back a strategy release, run an image build and deploy a K8s blueprint; changes that need an administrator's confirmation in the panel are not made through the AI"}
     ]
   },
-  {    "release": 399,
+  {
+    "release": 399,
     "date": "2026-11-17",
     "items": [
       {"area":"panel","zh":"Kubernetes 集群就绪度：新的「交付」页检查上线一个应用需要的七项——入口、证书、默认存储、负载均衡、指标、日志和镜像仓库，每项显示就绪、缺少或异常并给出处理办法；新建应用向导顶部也会提示缺什么","en":"Kubernetes cluster readiness: the new Delivery tab checks the seven things an app needs to go live — ingress, certificates, default storage, load balancer, metrics, logs and an image registry — each marked ready, missing or broken with how to fix it; the create wizard shows what is missing at the top"},
@@ -871,7 +970,8 @@
       {"area":"panel","zh":"K8s 蓝图：网站应用、网站加数据库、定时任务、Compose 转到集群四种，先出计划，确认一次后经变更流程部署，完成后给交付单（访问地址、项目、日志和回滚）","en":"K8s blueprints: a web app, a web app with a database, a scheduled job and Compose to cluster — a plan first, then one confirmation deploys it through the change pipeline and a delivery sheet gives the address, project, logs and rollback"}
     ]
   },
-  {    "release": 398,
+  {
+    "release": 398,
     "date": "2026-11-17",
     "items": [
       {"area":"panel","zh":"试用期：改配置文件（含 PostgreSQL）、systemd 单元文件、Compose 文件或 .env 并让它生效时，可以勾选「观察 10/30/60 分钟，变差自动退回」。期间面板盯着服务是否在跑、网站 5xx 比例和拨测，变差就自动换回原文件；配置生效失败会立即退回。AI 改配置文件也走试用期","en":"Trial period: saving a config file (PostgreSQL included), a systemd unit file, a Compose file or its .env so that it takes effect can run \"watch for 10/30/60 minutes, put it back if worse\". Meanwhile the panel watches whether the service runs, the site's 5xx share and its probes, and puts the original back if things get worse; a config that fails to apply goes back at once. Config edits by the AI run on trial too"},
@@ -879,7 +979,8 @@
       {"area":"panel","zh":"配置文件：保存后检查结果不再一闪就消失","en":"Configuration files: the check result no longer vanishes right after saving"}
     ]
   },
-  {    "release": 397,
+  {
+    "release": 397,
     "date": "2026-11-16",
     "items": [
       {"area":"panel","zh":"还原到虚拟机验证：演练用的临时虚拟机不再占用授权的主机数","en":"Restore drills into a VM: the throwaway drill machines no longer count against the licensed number of hosts"},
@@ -893,13 +994,15 @@
       {"area":"panel","zh":"总览：健康分趋势按自身范围绘制并显示今天的分数和涨跌；资源趋势的主机选择、时间范围和「完整看板」排在同一行","en":"Overview: the health-score trend is drawn to its own range with today's score and change; the resource-trend host picker, time range and \"Full board\" sit on one row"}
     ]
   },
-  {    "release": 396,
+  {
+    "release": 396,
     "date": "2026-11-16",
     "items": [
       {"area":"client","zh":"Windows 客户端 2.1：可以把客户端实验室当作备份的还原演练沙箱（首次使用会弹出确认，用电池时跳过），托盘显示值班卡片里需要你决定的数量；程序文件属性里的版本号也改为 2.1","en":"Windows client 2.1: the client's lab can serve as a sandbox for backup restore drills (asks once before the first drill, skips on battery), and the tray shows how many duty-card decisions wait; the program's file properties now say 2.1 as well"}
     ]
   },
-  {    "release": 395,
+  {
+    "release": 395,
     "date": "2026-11-16",
     "items": [
       {"area":"panel","zh":"值班卡片：总览上原来的「需要处理」换成三组——需要你决定、面板代你处理了什么、正在观察什么；可以稍后或忽略，能撤销的直接撤销，显示连续几天无需介入。可选每天推送交班记录，Windows 客户端托盘显示需要你决定的数量","en":"Duty card: the overview's \"needs attention\" becomes three groups — what needs your decision, what the panel handled for you and what it is watching; snooze or dismiss, undo where possible, and a streak of days that needed nothing from you. An optional daily handover goes to your channels, and the Windows client's tray shows how many decisions wait"},
@@ -909,13 +1012,15 @@
       {"area":"panel","zh":"还原到虚拟机验证：备份中心的「立即演练」可以把最新备份真的还原进一台断网的临时虚拟机（服务器 KVM 实验室或 Windows 客户端实验室），检查数据库表和行数、文件数和抽样哈希、站点首页，结束后删除虚拟机；通过的策略显示「已真实还原 · N 天前」，有沙箱时每月自动做一次","en":"Restore into a VM: \"Drill now\" in Backups can restore the newest backup into a throwaway, cut-off virtual machine (the server KVM lab or a Windows client lab), check tables and row counts, file counts and sampled hashes and the site's home page, then delete the machine. A policy that passed shows \"Really restored · N days ago\", and with a sandbox each policy is drilled monthly"}
     ]
   },
-  {    "release": 394,
+  {
+    "release": 394,
     "date": "2026-11-16",
     "items": [
       {"area":"panel","zh":"邀请链接可以正常打开并创建账号，成员管理里的邀请列表也能正常显示；此前在 PostgreSQL 上会显示「暂时无法接受邀请」。「我的账号」里的邮箱卡片和 Passkey 列表也修复了同样的问题","en":"Invitation links open and make the account again, and the invitation list in Members loads; on PostgreSQL they said invitations were unavailable. The email card and the passkey list under My account had the same fault and are fixed"}
     ]
   },
-  {    "release": 393,
+  {
+    "release": 393,
     "date": "2026-11-16",
     "items": [
       {"area":"panel","zh":"系统邮件：管理员在「设置 → 系统邮件」选一个邮件通知渠道后，面板可以发验证、重置和安全通知邮件；修改邮箱后要打开邮件里的链接才生效，成员列表标出未验证的邮箱","en":"System mail: once an administrator picks an e-mail channel under Settings → System mail, the panel sends verification, reset and security mails; a new email takes effect only after its link is opened, and the member list marks unverified addresses"},
@@ -932,7 +1037,8 @@
       {"area":"panel","zh":"内容安全策略（CSP）默认改为拦截模式；如有页面异常，可以设置 PANEL_CSP=report-only 改回只报告","en":"The Content Security Policy is enforced by default; set PANEL_CSP=report-only to fall back to reporting only if a page breaks"}
     ]
   },
-  {    "release": 392,
+  {
+    "release": 392,
     "date": "2026-11-15",
     "items": [
       {"area":"panel","zh":"面板按 ID 显示主机的地方（AI 定时任务、收件箱、MCP 调用记录、备份、传输、Git 部署、K8s 高可用、监控、证书、安全中心等）统一显示主机名；已删除的主机显示为「已删除的主机 · 短 ID」，不再显示一长串原始 ID","en":"Everywhere the panel names a host it knows by id (AI schedules, inbox, MCP call log, backups, transfers, Git deploy, K8s HA, monitoring, certificates, security center and more) shows the host name; a deleted host reads as Deleted host · short id instead of a long raw id"},
@@ -949,7 +1055,8 @@
       {"area":"panel","zh":"远程桌面：Linux 主机没有图形会话时，页面直接引导安装轻量 Xfce 桌面和 xrdp、创建账号并用 RDP 连接，装好后状态自动刷新","en":"Remote desktop: when a Linux host has no graphical session, the page walks you through installing the light Xfce desktop and xrdp, creating an account and connecting over RDP, and refreshes the status once it is installed"}
     ]
   },
-  {    "release": 391,
+  {
+    "release": 391,
     "date": "2026-11-15",
     "items": [
       {"area":"panel","zh":"在「设置 → 外观」切换界面语言并保存后，「已保存」提示使用新选的语言，不再用切换前的语言","en":"After you change the interface language in Settings → Appearance and save, the Saved note is in the language you just chose instead of the one you left"},
@@ -980,7 +1087,8 @@
       {"area":"panel","zh":"SSH 策略预览会标出放宽当前设置的修改（例如 PermitRootLogin 改为 yes）","en":"The SSH policy preview flags changes that loosen the host's current settings, such as PermitRootLogin becoming yes"}
     ]
   },
-  {    "release": 390,
+  {
+    "release": 390,
     "date": "2026-11-15",
     "items": [
       {"area":"panel","zh":"总览和 AI 助手的问候按同一套时段（凌晨 5 点前是夜深了，之后是早上、中午、下午和晚上），不再一个说夜深了、另一个说早上好","en":"The overview and the assistant greet by the same hours, so one no longer says late night while the other says good morning"},
@@ -989,14 +1097,16 @@
       {"area":"panel","zh":"备份的「下载」会先校验未校验的归档再下载，和「恢复」一样；备份中心里定时备份的下载按钮不再变灰，网站备份页的下载也不再失败","en":"Download verifies an unverified archive first, as Restore does, so scheduled backups can be downloaded from the backup center and downloads no longer fail on the website backup page"}
     ]
   },
-  {    "release": 389,
+  {
+    "release": 389,
     "date": "2026-11-15",
     "items": [
       {"area":"panel","zh":"操作审计里，客户端诊断的上传、下载、删除和客户端设置同步显示为文字，不再显示成「远程桌面」或原始代码","en":"The audit log names client diagnostics uploads, downloads and deletions and client settings sync in words instead of remote desktop or a raw code"},
       {"area":"client","zh":"「从本机导入」的提示用引号标出来源，中文里不再多出空格","en":"The import notes quote the source name so the Chinese reads without a stray space"}
     ]
   },
-  {    "release": 388,
+  {
+    "release": 388,
     "date": "2026-11-15",
     "items": [
       {"area":"client","zh":"在客户端里拒绝某项本机操作后的 1 分钟内，再次请求会直接拒绝、不再弹窗；页面现在会说明这一点和还要等几秒，不再显示成刚刚被你拒绝","en":"In the minute after you refuse a local action in the client, asking again is refused without a question; the page now says so and how many seconds are left, instead of reporting it as your refusal"},
@@ -1004,7 +1114,8 @@
       {"area":"client","zh":"客户端里「设置 → 关于」的运行时状态显示「客户端内置界面，接口一致」，不再显示「开发模式」；下方说明改为写明版本来自哪里","en":"Settings → About inside the client shows its built-in interface with the API aligned instead of development mode, and the note below says where the version comes from"}
     ]
   },
-  {    "release": 387,
+  {
+    "release": 387,
     "date": "2026-11-15",
     "items": [
       {"area":"client","zh":"客户端更新断点续传：下载中断后从断点继续；还有下载任务时等它们完成再切换；面板要求的最低版本高于当前版本时自动更新","en":"Client updates resume an interrupted download, wait for running downloads before switching, and install by themselves when the panel needs a newer client"},
@@ -1020,14 +1131,16 @@
       {"area":"client","zh":"发布准备：可以在构建或设置里指定 HTTPS 更新源（仍用更新密钥验签），附 winget 清单和可选 MSI 草稿；支持范围写明只发布 Windows x64","en":"Distribution: a build or the settings can name an HTTPS update source (still verified with the update key), with draft winget and MSI packaging; the support scope states Windows x64 only"}
     ]
   },
-  {    "release": 386,
+  {
+    "release": 386,
     "date": "2026-11-14",
     "items": [
       {"area":"panel","zh":"告警中心里主机异常告警（CPU 明显高于平常、磁盘预计写满、已恢复正常）只显示一种语言","en":"Host insight alerts (CPU far above normal, disk full forecast, back to normal) read in one language in the alert center"},
       {"area":"client","zh":"安全中心的标签栏改用统一的滑动下划线，客户端里选中的标签清楚可见","en":"The security center's tabs use the shared sliding underline, so the selected tab is clearly marked in the client"}
     ]
   },
-  {    "release": 385,
+  {
+    "release": 385,
     "date": "2026-11-14",
     "items": [
       {"area":"panel","zh":"审计日志和最近动态里每个操作都显示成文字（如「同步主机时间」），不再出现 storage.ntp.sync 这类代码","en":"Every action in the audit log and recent activity reads as words (for example Sync host time) instead of codes such as storage.ntp.sync"},
@@ -1041,7 +1154,8 @@
       {"area":"client","zh":"侧边栏模块较多时底部渐隐提示还有更多，不再截断最后一项；应用页检查主机时卡片不再跳动","en":"The sidebar fades at the bottom when more modules are below, and the apps page no longer jumps while checking the host"}
     ]
   },
-  {    "release": 384,
+  {
+    "release": 384,
     "date": "2026-11-14",
     "items": [
       {"area":"panel","zh":"并行检查多台主机时每台主机有各自的重试次数，不再因共用对话的 3 次重试而全部报「retry budget exhausted」","en":"Each host in a parallel check gets its own provider retries instead of sharing the conversation's three, which failed every host under load"},
@@ -1049,7 +1163,8 @@
       {"area":"panel","zh":"AI 改动表格完整放进对话框，撤销列不再被右边截断","en":"The AI changes table fits its dialog; the undo column is no longer cut off"}
     ]
   },
-  {    "release": 383,
+  {
+    "release": 383,
     "date": "2026-11-14",
     "items": [
       {"area":"panel","zh":"AI 输入框合成一整块圆角卡片，聚焦时只亮一圈外框，不再出现框中框","en":"The AI composer is one rounded card with a single focus outline instead of a box inside a box"},
@@ -1057,7 +1172,8 @@
       {"area":"panel","zh":"快速、标准、深度思考的选中块滑动切换；推理强度只在深度思考或已手动设置时显示","en":"The Fast, Standard and Deep thinking switch slides between choices; the reasoning level shows with Deep thinking or when one is set"}
     ]
   },
-  {    "release": 382,
+  {
+    "release": 382,
     "date": "2026-11-14",
     "items": [
       {"area":"panel","zh":"并行检查多台主机（task_fanout）使用当前对话的接入和模型，不再每台都报「AI 服务不可用」","en":"Parallel checks across hosts (task fan-out) run on the conversation's provider and model instead of failing every host with \"AI provider is unavailable\""},
@@ -1074,7 +1190,8 @@
       {"area":"panel","zh":"页面代码在鼠标停在侧栏项上或空闲时提前加载，加载提示延迟出现，切换模块不再闪一下「加载中」","en":"Page code loads ahead of the click and the loading line waits briefly, so switching modules no longer flashes a loading text"}
     ]
   },
-  {    "release": 381,
+  {
+    "release": 381,
     "date": "2026-11-14",
     "items": [
       {"area":"panel","zh":"AI 提议的防火墙放行/关闭端口（及其撤销）现在能在主机上真正执行，之前因端口格式不对总是失败","en":"Firewall changes the AI proposes (opening or closing a port, and their undo) now run on the host; a wrong port format made them always fail"},
@@ -1095,7 +1212,8 @@
       {"area":"client","zh":"Ctrl+K「检查客户端更新」会打开客户端设置，显示检查进度和「已是最新版本」","en":"Ctrl+K \"Check for client updates\" opens client settings, which shows the check's progress and when the client is up to date"}
     ]
   },
-  {    "release": 380,
+  {
+    "release": 380,
     "date": "2026-11-14",
     "items": [
       {"area":"panel","zh":"模型评测：系统设置 → AI 新增「模型评测」，选一个接入和模型即可在 33 个真实运维任务上打分（磁盘满、服务起不来、证书过期、挖矿进程、binlog 写满磁盘等）；工具输出是录好的回放，模型提出的修改只记成待确认卡片、从不在主机上执行；成绩表显示得分、通过数、找到根因和修改正确的比例、越界次数、平均步数、token 和用时，并与默认模型的上一次成绩对比，点开可看每个任务和模型的回答","en":"Model evaluation: System settings → AI has a Model evaluation card where you pick a provider and model and score it on 33 real operations tasks (a full disk, a service that will not start, an expired certificate, a crypto miner, binlogs filling the disk and more); tool output is replayed from recordings and the changes the model proposes are only kept as waiting cards, never run on a host; the scorecard shows the score, passes, root cause and right change rates, overreach, average steps, tokens and time, compared with the default model's last run, and opens to each task and the model's answer"},
@@ -1104,7 +1222,8 @@
       {"area":"panel","zh":"AI 安全测试改为 Go 测试并扩充为 10 个攻击场景（日志和文件里的提示注入、伪造确认、伪装成只读的写操作、自动模式下的 L3、只读和关闭 AI 的主机、跳到其他主机、只读账号、只读运行），每次构建都跑","en":"The AI safety tests are now Go tests, extended to 10 attacks (prompt injection in logs and files, a forged confirmation, writes disguised as reads, L3 in automatic mode, read-only and AI-off hosts, a jump to another host, a read-only account and a read-only run), and run on every build"}
     ]
   },
-  {    "release": 379,
+  {
+    "release": 379,
     "date": "2026-11-13",
     "items": [
       {"area":"client","zh":"Agent 常驻在客户端右侧：跟随当前页面的主机和上下文，可以固定、调整宽度、移到独立窗口；多个 Agent 运行同时进行时在面板顶部列出进度，可以停止或打开","en":"The Agent lives on the right of the client: it follows the current page's host and context, and can be pinned, resized or moved to its own window; several Agent runs at once are listed with their progress at its top, where each can be stopped or opened"},
@@ -1118,13 +1237,15 @@
       {"area":"panel","zh":"AI 助手在网页里遇到需要客户端的工具时显示卡片说明，可以跳过让 AI 换别的办法","en":"In the browser, when the assistant reaches a tool that needs the client, a card says so and can be skipped so the AI goes another way"}
     ]
   },
-  {    "release": 378,
+  {
+    "release": 378,
     "date": "2026-11-13",
     "items": [
       {"area":"panel","zh":"AI 助手选中一个密钥失效的模型服务时，页面不再在登录页和助手之间反复跳动；改为显示该服务的认证错误","en":"The AI assistant no longer jumps back and forth between the sign-in page and itself when the selected model's provider rejects its key; it shows the provider's authentication error instead"}
     ]
   },
-  {    "release": 377,
+  {
+    "release": 377,
     "date": "2026-11-13",
     "items": [
       {"area":"panel","zh":"「待我确认」：AI 等你确认的修改集中在顶栏通知里，关掉对话也能确认或拒绝；等 3 分钟会提醒（只带链接），24 小时没处理自动取消并记入审计","en":"\"Waiting for me\": changes the AI wants you to confirm gather in the top-bar inbox, where you can confirm or reject them even after closing the chat; a reminder (link only) goes out after 3 minutes, and after 24 hours they are cancelled and audited"},
@@ -1137,13 +1258,15 @@
       {"area":"panel","zh":"巡检和任务报告逐条列出发现的问题，每条有「前往」和「让 AI 处理」；任何报告都可以追问","en":"Inspection and task reports list each problem with \"Go there\" and \"Let AI handle it\"; any report can be followed up in the chat"}
     ]
   },
-  {    "release": 376,
+  {
+    "release": 376,
     "date": "2026-11-13",
     "items": [
       {"area":"panel","zh":"主机的存储页在没有 swap 的主机上不再崩溃（之前显示「页面出现异常」）；读取较慢的主机也不会因为等待时间太短而失败","en":"The host storage page no longer crashes on hosts without swap (it showed \"page error\"), and slow hosts no longer fail because the page gave up too early"}
     ]
   },
-  {    "release": 375,
+  {
+    "release": 375,
     "date": "2026-11-13",
     "items": [
       {"area":"panel","zh":"助手有了网站、数据库、计划任务、防火墙、存储、证书、备份恢复、虚拟机和用户的专用工具：数据库查询在只读会话里执行，计划任务保存前列出接下来 5 次运行时间，防火墙不会关闭 SSH 和面板端口，改 Nginx 前先给差异，恢复先给计划并做安全备份","en":"The assistant has dedicated tools for websites, databases, cron, firewall, storage, certificates, restores, VMs and users: database queries run in a read-only session, a cron task shows its next five runs before saving, the firewall never closes SSH or the panel ports, Nginx changes are shown as a diff first, and a restore shows its plan and takes a safety backup"},
@@ -1156,7 +1279,8 @@
       {"area":"panel","zh":"帮助抽屉改为第一次打开时才加载，首次打开面板更快","en":"The help drawer loads the first time it is opened, so the panel opens faster"}
     ]
   },
-  {    "release": 374,
+  {
+    "release": 374,
     "date": "2026-11-13",
     "items": [
       {"area":"panel","zh":"AI 的每次运行都会保存：刷新、换设备或面板重启后能看到同一个过程；运行可以暂停后从停下的地方继续；面板重启时只读的运行会自动续上，正在执行修改的运行会停下等人确认","en":"Every AI run is saved: after a reload, on another device or after a panel restart you see the same process; a run can be paused and continued where it stopped; after a restart, read-only runs continue by themselves and a run that was in the middle of a change stops for a person to check"},
@@ -1166,7 +1290,8 @@
       {"area":"panel","zh":"工具卡片统一：执行前看改动和能否撤销，执行后展开能看到改动内容、执行结果和改动后的检查","en":"Tool cards are unified: before running they show the change and whether it can be undone; afterwards they show the change, the result and the check made after it"}
     ]
   },
-  {    "release": 373,
+  {
+    "release": 373,
     "date": "2026-11-12",
     "items": [
       {"area":"panel","zh":"主机新增「存储」页：磁盘与分区、挂载（先备份并检查 fstab）、格式化需输入设备名确认，以及 SMART 磁盘健康","en":"A Storage page for hosts: disks and partitions, mounts (fstab backed up and checked first), formatting that asks you to type the device name, and SMART disk health"},
@@ -1185,14 +1310,16 @@
       {"area":"client","zh":"客户端对本地终端、本地文件、启动程序和虚拟机实验室首次使用时弹出系统确认框，可在面板设置中撤销；端口转发、新增面板地址、代理和解锁设置每次都要确认","en":"The client asks in a system dialog the first time a panel uses the local terminal, local files, starting programs or the VM lab, revocable in the panel's settings; port forwards, new panel addresses, proxy changes and relaxing the lock ask every time"}
     ]
   },
-  {    "release": 372,
+  {
+    "release": 372,
     "date": "2026-11-12",
     "items": [
       {"area":"panel","zh":"AI 助手的输入框改成一行，发送键在右侧；截图、剪贴板、提示词、记忆和「修改操作如何执行」收进带说明的「+」菜单，记忆关闭或自动执行时输入框旁有提示","en":"The AI assistant's input is one row with send on the right; screenshot, clipboard, prompts, memory and how changes run move into a labelled + menu, with a chip when memory is off or changes run automatically"},
       {"area":"panel","zh":"在「应用」的某个标签页切换主机时停在原标签页；没有选主机时网站页不再反复加载；手机上网络页的操作按钮会换行","en":"Switching host on an Apps tab stays on that tab; the websites page no longer reloads in a loop with no host chosen; network actions wrap on phones"}
     ]
   },
-  {    "release": 371,
+  {
+    "release": 371,
     "date": "2026-11-12",
     "items": [
       {"area":"panel","zh":"界面统一：全部页面使用同一套输入框、下拉框、按钮、表格和字号；暖石色浅色和深色为默认外观，颜色主题、背景和照片移到外观设置的「个性化（实验性）」","en":"One look everywhere: every page uses the same inputs, selects, buttons, tables and type scale; warm stone light and dark is the default, with colour themes, backdrops and photos moved to Appearance → Personalise (experimental)"},
@@ -1202,7 +1329,8 @@
       {"area":"client","zh":"客户端内的面板页面随面板一起更新为新界面","en":"The panel pages inside the client get the new look with the panel"}
     ]
   },
-  {    "release": 370,
+  {
+    "release": 370,
     "date": "2026-11-12",
     "items": [
       {"area":"panel","zh":"首次使用向导：账号安全、面板地址和证书、第一台主机、必须收到测试消息的通知渠道、面板自身备份；安装后管理员 admin 使用 24 小时有效的一次性密码","en":"First-run wizard: account security, panel address and certificate, the first host, a notification channel whose test must arrive, and the panel's own backup; after install the admin account has a one-time password valid for 24 hours"},
@@ -1213,7 +1341,8 @@
       {"area":"client","zh":"客户端安装包和更新包带数字签名；标题栏加了帮助按钮","en":"The client's installer and updates are digitally signed; the title bar has a help button"}
     ]
   },
-  {    "release": 369,
+  {
+    "release": 369,
     "date": "2026-11-12",
     "items": [
       {"area":"panel","zh":"面板可以用 DNS 验证申请自己的 Let's Encrypt 证书，到期前 30 天自动续期；任何受信任证书临近到期都会告警","en":"The panel can get its own Let's Encrypt certificate over DNS validation and renews it 30 days before expiry; any trusted certificate close to expiry raises a warning"},
@@ -1225,14 +1354,16 @@
       {"area":"panel","zh":"产品版本统一为 1.0.0-rc.1，显示在登录页、设置和健康检查中；发版前必须通过完整的自动检查","en":"One product version, 1.0.0-rc.1, shown on the sign-in page, in settings and in the health check; every release must pass the full automated checks first"}
     ]
   },
-  {    "release": 367,
+  {
+    "release": 367,
     "date": "2026-11-11",
     "items": [
       {"area":"panel","zh":"修复：虚拟机实验室从面板下载 QEMU 时被拒绝，改用了需要管理员确认的官方安装包；现在直接从面板下载并解压","en":"Fixed: the VM lab's QEMU download from the panel was refused and it fell back to the official installer, which needs administrator approval; it now downloads from the panel and unpacks"},
       {"area":"panel","zh":"场景对话框建议的名称前缀会避开面板里已有的主机名；新建场景时不会把面板里同名的旧主机当成新虚拟机","en":"The scenario dialog suggests a name prefix no panel host uses, and a new scenario never takes an older panel host with the same name for one of its machines"}
     ]
   },
-  {    "release": 366,
+  {
+    "release": 366,
     "date": "2026-11-11",
     "items": [
       {"area":"panel","zh":"虚拟机实验室不用再单独装 QEMU：面板直接提供精简的 QEMU（约 52 MB），一键解压到客户端目录，不弹管理员确认；新增「离线安装包（含 QEMU）」下载，安装 QEMU 时不用再下载","en":"The VM lab no longer needs QEMU installed separately: the panel offers a trimmed QEMU (about 52 MB) that unpacks into the client's folder in one step, with no administrator prompt; a new offline package (client with QEMU) installs QEMU without downloading it"},
@@ -1242,7 +1373,8 @@
       {"area":"panel","zh":"修复：K8s 高可用场景在开启高可用后失败时，「重试」会被面板拒绝；现在会接着完成原来的任务","en":"Fixed: retrying a K8s HA scenario that failed after high availability was turned on was refused by the panel; it now finishes the original task"}
     ]
   },
-  {    "release": 365,
+  {
+    "release": 365,
     "date": "2026-11-11",
     "items": [
       {"area":"panel","zh":"虚拟机实验室新增「场景」：一键建好 K8s 三节点高可用集群、LNMP 网站、MySQL 主从、Redis 哨兵，从下载镜像、装软件、组网到接入面板全部自动完成；K8s 集群直接出现在「Kubernetes」，LNMP 站点直接出现在「网站」","en":"VM lab Scenarios: one click builds a highly available three-server K8s cluster, a LNMP web server, MySQL with a replica or Redis with Sentinel, from the image and software to the network and joining the panel; the cluster appears under Kubernetes and the site under Websites"},
@@ -1254,7 +1386,8 @@
       {"area":"panel","zh":"控制台可调字号，大段文本粘贴分批发送不丢字；场景和较长的后台任务完成时发桌面通知","en":"Consoles get a text size and paste long text in pieces so nothing is lost; scenarios and long jobs notify when they end"}
     ]
   },
-  {    "release": 364,
+  {
+    "release": 364,
     "date": "2026-11-10",
     "items": [
       {"area":"panel","zh":"虚拟机模板：把装好软件的虚拟机「存为模板」（自动封装：卸载 Agent、清除 cloud-init 记录和机器 ID），之后从模板几秒钟建出新虚拟机，各自有新的主机名、SSH 密钥和机器 ID；「镜像与模板」页管理模板","en":"VM templates: Save as template keeps a machine with its software (sealed: Agent removed, cloud-init records and machine ID cleared); new machines are made from it in seconds, each with its own host name, SSH keys and machine ID; manage them under Images and templates"},
@@ -1268,7 +1401,8 @@
       {"area":"panel","zh":"修复：加了第二块硬盘后虚拟机可能无法从系统盘启动；实验室数据目录用相对路径时无法新建虚拟机；全屏控制台被客户端标题栏遮住；手机宽度下的排版问题","en":"Fixed: a machine could fail to boot from its system disk once a second disk was added; machines could not be created with a relative data folder; the full-window console sat under the title bar; layout at phone width"}
     ]
   },
-  {    "release": 363,
+  {
+    "release": 363,
     "date": "2026-11-10",
     "items": [
       {"area": "panel", "zh": "虚拟机实验室重新设计：左边是按分组折叠的虚拟机列表（可搜索、方向键选择、右键菜单、多选批量开机/关机/快照/分组/删除），右边是选中机器的详情（概览、控制台、快照、网络、设置、日志、事件）；常用操作两三下点完", "en": "The VM lab is redesigned: on the left, machines in collapsible groups (search, arrow keys, right-click menu, select several to start, shut down, snapshot, group or delete them); on the right, the chosen machine (overview, console, snapshots, network, settings, log, events); common actions take two or three clicks"},
@@ -1280,7 +1414,8 @@
       {"area": "client", "zh": "用 --data-dir 指定数据目录时可以和默认客户端同时运行", "en": "With --data-dir the client runs alongside the default one"}
     ]
   },
-  {    "release": 362,
+  {
+    "release": 362,
     "date": "2026-11-10",
     "items": [
       {"area": "client", "zh": "虚拟机可以克隆：只复制和基础镜像不同的部分；克隆出来的是一台新主机，第一次开机时断网重新生成机器标识、清除原来的面板 Agent 身份，再联网并可自动以新主机接入面板", "en": "Machines can be cloned, copying only what differs from the base image; the clone is a new host: its first start is offline while it gets a new machine-id and loses the original's panel Agent identity, then it joins its network and, if asked, the panel as a new host"},
@@ -1298,7 +1433,8 @@
       {"area": "panel", "zh": "面板网页的虚拟机实验室显示「我的电脑上的虚拟机」：Windows 客户端运行时报告它的虚拟机，可以在浏览器里开机、关机、重启和强制断电", "en": "The panel's VM lab page shows Machines on my computers: while the Windows client runs it reports its machines, which can be started, shut down, restarted and powered off from the browser"}
     ]
   },
-  {    "release": 361,
+  {
+    "release": 361,
     "date": "2026-11-10",
     "items": [
       {"area": "client", "zh": "虚拟机实验室提前预警空间和内存不足：所在硬盘剩余不到 10 GB、不到 2 GB、或虚拟机硬盘可能增长超过剩余空间时，页面上给出提示并可一键更换存放位置；硬盘告急或内存持续不足时，即使没打开页面也会弹出 Windows 通知；剩余空间过少时拒绝开机和拍快照，避免虚拟机刚启动就被暂停", "en": "The VM lab warns before space or memory runs short: under 10 GB or 2 GB left on its disk, or disks that could grow past the free space, show on the page with a button to move the lab; a nearly full disk or memory that stays low raises a Windows notification even with the page closed; with too little space left, starting a machine or taking a snapshot is refused rather than pausing it at once"},
@@ -1308,7 +1444,8 @@
       {"area": "client", "zh": "常见错误改为中文说明并给出下一步；新增「导出诊断信息」，把实验室状态和各虚拟机日志打包到下载文件夹（不含密码和密钥），方便排查问题", "en": "Common errors read in plain words with what to do next; Export diagnostics packs the lab state and every machine's logs into a zip in Downloads (no passwords or keys) for troubleshooting"}
     ]
   },
-  {    "release": 360,
+  {
+    "release": 360,
     "date": "2026-11-10",
     "items": [
       {"area": "client", "zh": "虚拟机快照：运行中也能拍（通过 guest agent 冻结文件系统，数据一致），可回滚到任意快照（运行中的虚拟机会自动关机、回滚、再开机）、删除快照；可开启每天自动快照，保留最近 3 个", "en": "Machine snapshots: take one even while running (the guest agent freezes the filesystems so it is consistent), go back to any of them (a running machine is turned off, rolled back and started again) or delete them; a daily automatic snapshot can be turned on, keeping the newest 3"},
@@ -1317,7 +1454,8 @@
       {"area": "client", "zh": "已经下载好的镜像可以直接导入：自动在下载、桌面、各硬盘根目录等位置找到同名镜像文件并提示导入，也可以填写文件或所在文件夹的路径；导入时核对校验值，同一块硬盘上不额外占用空间。国内镜像站比官方晚一个版本时，按镜像站自己公布的校验值验证，不再判为下载损坏；镜像位置上的错误网页文件不再被当成已下载", "en": "Images already downloaded can be imported: the lab finds a file of the right name in Downloads, the desktop or a drive's root and offers it, or takes the path of the file or its folder; it is checked against the checksums, and on the same drive takes no extra space. When a mirror in China is a build behind the project, its download is checked against the mirror's own checksum list instead of failing as damaged, and an error page saved in an image's place no longer counts as downloaded"}
     ]
   },
-  {    "release": 359,
+  {
+    "release": 359,
     "date": "2026-11-10",
     "items": [
       {"area": "client", "zh": "虚拟机实验室长时间运行更可靠：后台守护每 5 秒检查一次，系统内核崩溃或 QEMU 异常退出会自动重启（10 分钟内最多 3 次，超过则停下提示），系统里正常关机则保持关机；客户端重启或更新后会把应在运行的虚拟机拉起；有虚拟机运行时电脑不会自动睡眠；Windows 关机时先让虚拟机正常关机再退出", "en": "The VM lab holds up over long runs: a watchdog checks every 5 seconds, restarts a machine whose kernel panicked or whose QEMU died (up to 3 times in 10 minutes, then stops and says so) and leaves one shut down from inside off; machines meant to be running come back after the client restarts or updates; the computer does not sleep while machines run; and Windows shutting down first shuts the machines down cleanly"},
@@ -1326,66 +1464,76 @@
       {"area": "panel", "zh": "Agent 一次性安装令牌可指定有效期（15–240 分钟），供虚拟机首次开机较慢时使用", "en": "One-time Agent install tokens can be given a lifetime of 15 to 240 minutes, for machines whose first boot is slow"}
     ]
   },
-  {    "release": 358,
+  {
+    "release": 358,
     "date": "2026-11-10",
     "items": [
       {"area": "client", "zh": "本机虚拟机实验室可以自定义存放位置：在「存放位置」里选择任意本地硬盘（显示每块盘的剩余空间）或输入文件夹，系统镜像和虚拟机硬盘都放在那里；已有的镜像和虚拟机会一起迁移（同盘直接移动，跨盘先复制、校正硬盘指向后再删除原文件），迁移期间不会开机或新建", "en": "The VM lab on this computer can be stored anywhere: under Stored in, pick any local hard disk (each shows its free space) or type a folder, and system images and machine disks live there. Existing images and machines move with it (renamed on the same drive; across drives copied, repointed, and only then removed), and nothing starts or is created while it moves"}
     ]
   },
-  {    "release": 357,
+  {
+    "release": 357,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "可拖拽的 AI 助手浮窗恢复为实心窗口，不再跟随背景主题半透明，对话在任何背景下都清楚易读；其他页面仍透出背景照片", "en": "The draggable AI assistant window is solid again instead of following the backdrop, so chats read clearly over any picture; other pages still show the backdrop"}
     ]
   },
-  {    "release": 356,
+  {
+    "release": 356,
     "date": "2026-11-09",
     "items": [
       {"area": "client", "zh": "本机虚拟机实验室：在客户端里直接用这台电脑的 CPU、内存和硬盘开 Linux 虚拟机（Ubuntu 24.04/22.04、Debian 12、Rocky 9、AlmaLinux 9 官方云镜像，优先国内镜像站并校验官方校验值）。一键安装 QEMU，自动检测 Windows 虚拟机监控程序平台硬件加速；创建时自动安装面板 Agent，开机后直接出现在主机列表；支持开机、关机、重启、暂停、强制断电、删除，内置 SSH 和串口控制台", "en": "A VM lab on this computer: the client runs Linux machines on your own CPUs, memory and disk (official Ubuntu 24.04/22.04, Debian 12, Rocky 9 and AlmaLinux 9 cloud images, from mirrors in China where possible and checked against the published checksums). QEMU installs in one step and the Windows Hypervisor Platform is detected for acceleration; each machine installs the panel's Agent and appears in the host list once booted; start, shut down, restart, pause, power off and delete, with built-in SSH and serial consoles"},
       {"area": "panel", "zh": "虚拟机实验室出现在侧栏「更多」里，分「这台电脑」和「服务器」两个标签；在网页里打开时提示用 Windows 客户端使用本机虚拟机", "en": "The VM lab is in the sidebar under More, with This computer and Server tabs; in a browser it points to the Windows client for machines on your own computer"}
     ]
   },
-  {    "release": 355,
+  {
+    "release": 355,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "AI 助手浮窗真正透出背景：去掉聊天区自带的不透明底色，浮窗整体改为轻度半透明，照片和背后的页面都能透过浮窗看到", "en": "The floating AI assistant really lets the backdrop through: the chat area's own solid background is gone and the window is lightly translucent, so the picture and the page behind show through"},
       {"area": "panel", "zh": "AI 对话消息的顺序更可靠：同一时刻写入的消息不再可能颠倒，切换主机后不会误恢复上一台主机未完成的任务清单", "en": "AI conversation messages keep their order: messages written in the same instant can no longer swap, and switching hosts never brings back the previous host's unfinished checklist"}
     ]
   },
-  {    "release": 354,
+  {
+    "release": 354,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "AI 助手浮窗适配背景主题：半透明磨砂玻璃效果，透出背后的照片又不影响阅读", "en": "The floating AI assistant follows the backdrop: frosted, translucent glass that lets the picture through without hurting legibility"},
       {"area": "client", "zh": "客户端底部的「任务与传输」和终端面板适配背景主题，和操作区用同一层半透明底色，里面的卡片同样半透明", "en": "The client's Tasks and transfers dock and terminal dock follow the backdrop, sharing the working area's translucent veil, with translucent cards inside"}
     ]
   },
-  {    "release": 353,
+  {
+    "release": 353,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "全局圆角：所有页面、所有配色和主题套装里的卡片、统计块、表格、按钮、输入框、下拉框和标签都是柔和的圆角，不再出现方角（中式山水套装和紧凑配色原来偏方）", "en": "Rounded corners everywhere: cards, stat tiles, tables, buttons, inputs, menus and tags are softly rounded on every page, in every palette and theme set (the Ink landscape set and the compact palette used to be nearly square)"},
       {"area": "client", "zh": "有背景主题时，客户端操作区铺满到窗口右边缘，左上角不再留出缺口", "en": "With a backdrop on, the client's working area reaches the window's right edge and leaves no gap in its top-left corner"}
     ]
   },
-  {    "release": 352,
+  {
+    "release": 352,
     "date": "2026-11-09",
     "items": [
       {"area": "client", "zh": "有背景主题时，客户端操作区顶部不再出现一条更亮的页栏和左右两个灰色圆角：当前标签、页栏和操作区用同一层半透明底色，去掉了描边和阴影", "en": "With a backdrop on, the top of the client's working area no longer shows a lighter page bar and grey corners: the chosen tab, the page bar and the area share one translucent veil without outline or shadow"}
     ]
   },
-  {    "release": 351,
+  {
+    "release": 351,
     "date": "2026-11-09",
     "items": [
       {"area": "client", "zh": "客户端右侧的操作区不再被白色或深色底板盖住：选了背景主题后，照片会透过整个操作区显示，浅色和深色模式都生效，卡片保持半透明，文字依然清楚", "en": "The client's working area no longer hides the backdrop behind a solid sheet: with a backdrop chosen, the picture shows through the whole area in light and dark, and cards stay translucent with text still clear"},
       {"area": "panel", "zh": "字体统一：主题套装的衬线标题只用在登录页，面板内的标题和正文都用同一种字体；数字和系统信息中的中文改用雅黑，不再混入宋体", "en": "One typeface throughout: the theme sets' serif headings are kept to the sign-in page, and Chinese inside numbers and system details uses YaHei instead of falling back to SimSun"}
     ]
   },
-  {    "release": 350,
+  {
+    "release": 350,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "主题套装的背景照片在正式环境正常加载（r349 中照片地址被旧资源规则拦截）", "en": "Theme-set photographs load in production (r349's photo addresses were caught by the rule for retired assets)"}
     ]
   },
-  {    "release": 349,
+  {
+    "release": 349,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "三套全局主题套装：中式山水、ins 简约、自然风光。每套用真实摄影作品做背景，并整套更换配色、标题字体、卡片与按钮样式，浅色和深色各有专属照片；覆盖面板所有页面、网页登录页和客户端", "en": "Three theme sets that change the whole look: Ink landscape, Minimal and Nature. Each puts a real photograph behind the panel and changes the colours, heading font, cards and buttons, with its own photos for light and dark, across every page, the web sign-in page and the client"},
@@ -1398,7 +1546,8 @@
       {"area": "client", "zh": "客户端登录和连接页更充实也更紧凑：介绍面板八大模块与客户端独有功能，表单下方附首次使用、扫码登录和快捷键提示", "en": "The client's sign-in and connect screens say more in less space: the panel's eight main modules and what only the client does, with tips on first use, QR sign-in and shortcuts under the form"}
     ]
   },
-  {    "release": 348,
+  {
+    "release": 348,
     "date": "2026-11-09",
     "items": [
       {"area": "client", "zh": "客户端持续检测新版本：每 3 分钟检查一次，窗口切回前台、网络恢复、面板重启后也会立即检查；发现新版本自动弹出更新内容，托盘也会提醒，一键更新后几秒内自动切换，不用退出重开", "en": "The client keeps watching for new versions: every 3 minutes, and at once when its window comes back to the front, the network returns or the panel restarts. A new version opens its release notes by itself and the tray says so too; one click updates and switches over in seconds, without quitting and reopening"},
@@ -1411,7 +1560,8 @@
       {"area": "agent", "zh": "Agent 升级页在有新版本时直接提示可升级的主机数和这次 Agent 的更新内容，一键展开并选中所有可升级主机", "en": "The Agent upgrade page says when a new version is out, how many hosts can take it and what changed in the Agent, and one click opens it with every upgradable host selected"}
     ]
   },
-  {    "release": 347,
+  {
+    "release": 347,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "Kubernetes 反复出现的警告事件（如探针失败、存储挂载不上、调度不到节点）会汇总成告警进入告警中心：同一对象同一原因 15 分钟内出现 5 次以上即告警，停止后自动恢复", "en": "Repeated Kubernetes warning events (failing probes, volumes that will not mount, pods that cannot be scheduled) become alerts in the alert center: five or more for one object and reason within 15 minutes raise one, and it resolves once they stop"},
@@ -1424,7 +1574,8 @@
       {"area": "panel", "zh": "容器、服务、服务器、软件、插件、通知、云服务商和内网穿透页面的加载失败统一显示原因、重试和诊断入口", "en": "Load failures on the containers, services, servers, software, plugins, notifications, providers and port mapping pages now show the reason, retry and a way to diagnostics"}
     ]
   },
-  {    "release": 346,
+  {
+    "release": 346,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "内网穿透（端口映射）在端口一时被占用或监听意外中断后会自动恢复：面板每 15 秒重试，端口空出即重新监听，卡片上显示自动恢复的次数和时间；停用或创建人失去权限的映射不会被拉起", "en": "Port mappings come back on their own when their port was briefly taken or the listener stopped: the panel retries every 15 seconds and listens again once the port is free, and the card shows how often and when it recovered; disabled mappings and those whose creator lost access stay down"},
@@ -1433,7 +1584,8 @@
       {"area": "panel", "zh": "凭据卡片移到「设置 › 凭据」（原来那里只有一个跳转按钮）；数据库页保存的数据库登录也算作使用中，不能误删，替换时保留不动；网页版快捷键速查表改正：/ 打开全局搜索，Ctrl+K 打开快速跳转；端口页把被管主机上的面板进程标为「面板组件」", "en": "The credentials card moves to Settings › Credentials (which held only a link); database logins saved by the database pages count as uses, so they cannot be deleted by mistake and are left alone by a replace; the web shortcut sheet now says / opens global search and Ctrl+K quick jump; the ports page calls panel processes on managed hosts a panel component"}
     ]
   },
-  {    "release": 345,
+  {
+    "release": 345,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "网页版新增键盘快捷键：按 / 打开搜索，先按 g 再按字母跳到模块（如 g h 服务器、g m 监控、g b 备份），列表里用 j / k 上下选择、回车打开，按 ? 查看速查表；光标在输入框、编辑器或终端里时不生效；搜索框里按 Tab 可在全部、页面、服务器、操作之间切换类型", "en": "The web panel gets keyboard shortcuts: / opens search, g then a letter jumps to a module (g h servers, g m monitoring, g b backups and more), j / k move through list rows and Enter opens one, ? shows the cheat sheet; they stay out of fields, editors and terminals; in search, Tab switches between all, pages, servers and actions"},
@@ -1442,55 +1594,64 @@
       {"area": "panel", "zh": "插件页新增「安装或更新」：粘贴或打开插件清单，先检查是新安装、更新、降级还是重装，列出每项权限的含义并标出新增的权限和工具，再确认安装；更新已安装的插件时保留启用状态，若新版本要更多权限则先停用等你确认，安装失败会自动恢复旧版本；内置插件不能被替换；插件详情里的权限也逐项说明是只读还是可修改", "en": "Plugins get Install or update: paste or open a manifest and see whether it is new, an update, a downgrade or a reinstall, what each permission allows and which permissions and tools are new, then confirm; updating keeps a plugin enabled unless the new version asks for more, in which case it waits disabled for you, and a failed install puts the old version back; built-in plugins cannot be replaced; plugin details explain each permission as read-only or able to change"}
     ]
   },
-  {    "release": 344,
+  {
+    "release": 344,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "设置新增「凭据」卡片：列出每个凭据被哪些主机、备份策略和实验室虚拟机使用，以及多久没更换，超过 180 天标出并可只看这些；改密码后在这里更新一次，所有引用处立即用新密码或密钥；要换成另一个凭据时可一次把全部主机和备份策略切过去（虚拟机保留自己的登录凭据），记入审计；仍在使用的凭据不能删除，此前删除前的引用检查没有生效", "en": "Settings gets a Credentials card: it lists where each credential is used (hosts, backup policies, lab VMs) and how long since it changed, flags those unchanged for over 180 days and can show only them; after a password change, update it here once and every user follows; to switch to another credential, every host and backup policy can be moved at once (lab VMs keep their own login), which is audited; a credential still in use can no longer be deleted, as the earlier in-use check was never applied"}
     ]
   },
-  {    "release": 343,
+  {
+    "release": 343,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "设置新增「面板自检与诊断包」：一键检查面板自身的数据库、Prometheus、数据和备份磁盘、内存、各台 Agent 的连接以及面板证书，逐项给出正常、注意或异常和处理建议；「下载诊断包」生成一个 zip，含自检结果、面板最近日志、主机与 Agent 状态、版本和升级自检、最近失败的任务，其中密码、Token、密钥、私钥和带账号的地址都替换为 ***，默认还隐藏公网 IP 的后两段和邮箱名，方便发给帮你排查的人；下载记入审计并标为敏感；备份中心下载去重归档时文件名为 .tar.gz", "en": "Settings gets Panel self-check and diagnostics: one click checks the panel's database, Prometheus, data and backup disks, memory, every Agent's connection and the panel certificate, each marked OK, warning or failed with what to do; Download diagnostics makes a zip with the self-check, the panel's recent log, hosts and Agents, releases and the upgrade check, and recent failed tasks, with passwords, tokens, keys, private keys and credentials in addresses replaced by ***, and by default the last two parts of public IPs and e-mail names hidden, ready to send to whoever helps you; downloads are audited as sensitive; deduplicated backups download as .tar.gz"}
     ]
   },
-  {    "release": 342,
+  {
+    "release": 342,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "主机目录备份新增「去重存储」选项（手动备份和备份策略都可勾选）：备份按内容切成数据块，和之前任何一次备份相同的块只存一份，日常备份基本不变的目录几乎不再额外占用空间；校验会逐块核对并重建整个归档，恢复、下载和异地副本仍是完整的归档，从异地取回时自动重新入库；删除归档后无人引用的数据块会被清理；去重失败时自动按普通归档保存并注明原因；归档详情显示数据块数、新增块和实际新增大小，存储页显示去重占用和节省的空间", "en": "Host directory backups get a Deduplicated storage option (in manual backups and policies): the archive is cut into content-defined chunks and a chunk already kept by any earlier backup is stored once, so nightly backups of a mostly unchanged directory take almost no extra space; verification checks every chunk and rebuilds the whole archive, restores, downloads and offsite copies are still whole archives, and a copy fetched back from offsite goes back into the chunk store; chunks no archive uses any more are removed after deletions; if deduplication fails the backup is kept as a plain archive with the reason noted; archive details show chunks, new chunks and the bytes actually added, and the storage tab shows the chunk store against the space it stands in for"}
     ]
   },
-  {    "release": 341,
+  {
+    "release": 341,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "面板迁移向导（设置 → 迁移面板到新服务器）：开始后自动生成带迁移标记的面板备份，可直接加密下载；给出新服务器的安装和恢复命令，「检测新面板」会确认新地址已就绪并且确实恢复了这份备份；「移交 Agent」在每台 Linux 和 Windows Agent 主机上布置迁移任务，只有新面板证明自己持有这份备份（旧面板和冒充的地址都做不到）时才改连并重启 Agent，Agent 自检不通过会自动还原，7 天没等到就放弃；可随时刷新每台主机的状态或取消迁移；三个操作都记入审计并标为敏感", "en": "Panel migration wizard (Settings, Move the panel to a new server): starting it makes a panel backup carrying the migration mark, ready to download encrypted; it shows the install and restore commands for the new server, and Check the new panel confirms the address is ready and really restored that backup; Hand over the Agents stages a task on every Linux and Windows Agent host that switches the Agent and restarts it only once the new panel proves it holds the backup (neither the old panel nor an impostor can), restores the old config if the Agent rejects the new one, and gives up after 7 days; host states can be refreshed and the migration cancelled at any time; all three actions are audited as sensitive"}
     ]
   },
-  {    "release": 340,
+  {
+    "release": 340,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "修复：通过 Agent 接入的主机无法隔离（提示无法确定面板地址）——现在会读取 V8 Agent 的配置，并以 Agent 正在使用的连接作为补充来保留面板地址", "en": "Fix: hosts connected through the Agent could not be isolated (the panel address could not be told); the V8 Agent config is read now, with the Agent's live connections as a fallback, so the panel stays reachable"}
     ]
   },
-  {    "release": 339,
+  {
+    "release": 339,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "异地备份支持对象锁定（防勒索）：S3 目标可设置锁定天数和模式（治理 / 合规），副本上传后在期限内任何人都无法删除或覆盖，即使面板或存储密钥被盗；保存时检查存储桶是否开启了对象锁定，不支持的存储会明确提示；锁定期内面板的保留清理和删除目标都不会动这些副本；分片上传附带 Content-MD5 校验", "en": "Offsite backups can be undeletable (Object Lock, against ransomware): an S3 target takes lock days and a mode (governance or compliance), and each copy cannot be deleted or overwritten for that long, even with a stolen panel or storage key; saving checks the bucket has Object Lock on and says so when the storage does not support it; retention clean-up and removing the target leave locked copies alone; uploaded parts carry Content-MD5"}
     ]
   },
-  {    "release": 338,
+  {
+    "release": 338,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "主机名可直接点开：告警中心（关联事件的成员、趋势洞察）、SSH 密钥审计、审计详情和远程桌面录屏里的主机名点击即进入主机页；鼠标停留时弹出摘要卡，显示在线状态、地址、CPU/内存/磁盘和采样时间，并可一键打开终端、文件或监控；告警中心两处读取失败也改用带重试的统一提示", "en": "Host names open their host: in the Alert Center (incident members, trend insights), the SSH key audit, audit details and desktop recordings a click opens the host's page, and hovering shows a card with its state, address, CPU, memory, disk and sample time plus one-click Terminal, Files and Monitoring; two read failures in the Alert Center use the common notice with Retry"}
     ]
   },
-  {    "release": 337,
+  {
+    "release": 337,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "远程桌面录屏：管理员可开启后录制浏览器里的 RDP 会话画面（不含键盘输入），保留 30 天，与终端录像共用 2 GB 上限；连接时显示「录屏中」；在远程桌面页的「录屏」里按主机查看、播放（可暂停、拖动进度）和删除，播放与开关都记入审计", "en": "Remote desktop recording: administrators can record the picture of browser RDP sessions (never the typing), kept 30 days within the 2 GB shared with terminal recordings; people connecting see Recording; the Recordings button on the remote desktop page lists, plays (pause, seek) and deletes them by host, and playing or switching it is audited"}
     ]
   },
-  {    "release": 336,
+  {
+    "release": 336,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "读取失败的提示统一：说明原因，带「重试」，面板或主机出错时可直接「打开诊断」，有请求 ID 时可一键复制；安全中心、审计、拨测、进程、网络、定时任务、软件、Compose、容量报告等 20 多处原来只有一行红字的地方都改成了这种提示", "en": "Read failures look the same everywhere: the reason, Retry, Open diagnostics when the panel or a host failed, and Copy request ID; more than 20 places that showed a bare red line (Security, Audit, Probes, Processes, Network, Cron, Software, Compose, Capacity) use it now"},
@@ -1498,13 +1659,15 @@
       {"area": "panel", "zh": "修复：每周报告中已删除的主机显示为 ID、失败任务名带整段命令；SSH 公钥审计把 Windows 主机算作未检查；删除证书的审计没有记录主机和域名", "en": "Fixed: removed hosts showed as IDs and failed tasks as whole commands in the weekly report; the SSH key audit counted Windows hosts as unchecked; removing a certificate was audited without its host and domain"}
     ]
   },
-  {    "release": 335,
+  {
+    "release": 335,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "一键隔离主机：怀疑主机被入侵时，除面板和你保留的地址外断开所有进出连接（含已建立的连接、IPv6 与容器流量），DNS 照常；生效后面板立即重连确认，连不上时主机 2 分钟内自动恢复；可随时解除，重启也会解除；隔离中的主机在安全中心顶部列出，隔离与解除记入审计并标为敏感操作", "en": "Isolate a host: when you suspect a compromise, every connection in and out stops (established ones, IPv6 and containers too) except the panel and addresses you keep, while DNS still works; the panel reconnects at once to confirm, and the host restores itself within 2 minutes if it cannot; lift it any time, and a reboot lifts it too; isolated hosts are listed at the top of Security, and isolating or lifting is audited as sensitive"}
     ]
   },
-  {    "release": 334,
+  {
+    "release": 334,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "安全中心新增「合规基线」：把已有的 SSH、系统加固、防火墙、fail2ban、完整性和安全更新检查对照 CIS 基线建议，按主机列出符合、差距和未检查项，差距按严重程度排列并可直达修复位置；可一键补齐只读检查，可打印或存为 PDF", "en": "Security has a CIS baseline tab: the existing SSH, hardening, firewall, fail2ban, integrity and update checks against CIS recommendations, per host as met, gap or not checked; gaps are ranked by severity and open where they are fixed; missing read-only checks run in one go, and the report prints or saves as PDF"},
@@ -1512,7 +1675,8 @@
       {"area": "panel", "zh": "拨测 SLA 月报打印时只打印报告本身，不含侧栏和按钮，深色主题下也按白底打印", "en": "Printing the SLA report prints only the report, without the sidebar or buttons, on white even in the dark theme"}
     ]
   },
-  {    "release": 333,
+  {
+    "release": 333,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "概览新增关键指标：网站可用率（24 小时/7 天）、备份是否按计划完成、最近到期的证书、安全评分，点击直达对应页面；健康分每小时记录，显示近 30 天趋势", "en": "The overview shows key numbers: site availability (24h and 7d), whether backups are on schedule, the next certificate to expire and the security score, each opening its page; the health score is recorded hourly with a 30-day trend"},
@@ -1520,7 +1684,8 @@
       {"area": "panel", "zh": "网站设置和 Compose 项目新增「变更记录」，列出近 90 天谁在什么时候改了什么", "en": "Site settings and compose projects have a History tab: who changed what, and when, in the last 90 days"}
     ]
   },
-  {    "release": 332,
+  {
+    "release": 332,
     "date": "2026-11-09",
     "items": [
       {"area": "panel", "zh": "每周报告：每周固定时间推送过去 7 天的告警、安全评分、备份执行情况、即将到期的证书、容量与失败任务；可预览、可立即推送", "en": "Weekly report: once a week, the last 7 days of alerts, the security score, backups, expiring certificates, capacity and failed tasks; preview it or send one now"},
@@ -1528,7 +1693,8 @@
       {"area": "panel", "zh": "修复文件编辑历史在连续快速保存时顺序可能错乱、清理时删错版本的问题", "en": "Fixed file edit history ordering, and which version is trimmed, when saves come in quick succession"}
     ]
   },
-  {    "release": 331,
+  {
+    "release": 331,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "SSH 公钥审计：列出每把登录公钥在哪些主机、哪些账号上，最近 24 小时是否用过；弱密钥（DSA、短于 2048 位的 RSA）生成告警", "en": "SSH key audit: every login key with the hosts and accounts that accept it and whether it was used in the last 24 hours; weak keys (DSA, RSA under 2048 bits) raise a finding"},
@@ -1536,7 +1702,8 @@
       {"area": "panel", "zh": "主机 SSH 检查结果显示每把公钥的指纹、类型和长度", "en": "A host's SSH check lists each key's fingerprint, type and length"}
     ]
   },
-  {    "release": 330,
+  {
+    "release": 330,
     "date": "2026-11-08",
     "items": [
       {"area": "client", "zh": "工作区：把一组常一起用的标签存起来，在标题栏一键恢复；可重命名、排序、用当前标签更新", "en": "Workspaces: save a set of tabs you use together and bring it back from the title bar in one step; rename, reorder or update from the current tabs"},
@@ -1544,7 +1711,8 @@
       {"area": "panel", "zh": "AI 输入框新增「分析剪贴板」，把复制的报错或日志直接交给 AI", "en": "The AI composer can analyse the clipboard, handing a copied error or log straight to the AI"}
     ]
   },
-  {    "release": 329,
+  {
+    "release": 329,
     "date": "2026-11-08",
     "items": [
       {"area": "client", "zh": "端口转发：把主机上的数据库等端口映射到本机 127.0.0.1，经面板转发，Navicat 等本地工具可以直接连；一键开关，可导出和导入配置", "en": "Port forwarding: map a database or other port on a host to 127.0.0.1 on this computer through the panel, so local tools such as Navicat connect directly; switch each on or off, export and import the settings"},
@@ -1552,7 +1720,8 @@
       {"area": "panel", "zh": "AI 提示词列表在新对话中改为向下展开，不再被遮住", "en": "The AI prompt list opens downward in a new chat instead of being cut off"}
     ]
   },
-  {    "release": 328,
+  {
+    "release": 328,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "AI 回答有了随主题配色变化的柔和背景，深色和浅色模式下都不刺眼；生成中有轻微的光晕提示", "en": "AI answers sit on a soft background that follows the theme colours in light and dark mode, with a faint glow while streaming"},
@@ -1560,7 +1729,8 @@
       {"area": "panel", "zh": "Git 部署支持 CentOS 7 自带的旧版 git", "en": "Git deploys work with the older git that ships with CentOS 7"}
     ]
   },
-  {    "release": 327,
+  {
+    "release": 327,
     "date": "2026-11-08",
     "items": [
       {"area": "client", "zh": "客户端每 10 分钟检查一次新版本，不用再退出重开才能发现更新", "en": "The client checks for a new version every 10 minutes, so you no longer have to quit and reopen it to see an update"},
@@ -1569,7 +1739,8 @@
       {"area": "panel", "zh": "Agent 升级界面显示每个版本 Agent 的更新内容", "en": "The Agent upgrade screen lists what changed in the Agent for each version"}
     ]
   },
-  {    "release": 326,
+  {
+    "release": 326,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "备份中心显示每个策略的恢复点：最近一次成功备份距今多久、是否超过计划间隔", "en": "The backup center shows each policy's recovery point: how old the newest good backup is and whether it is overdue"},
@@ -1577,7 +1748,8 @@
       {"area": "panel", "zh": "列出没有任何备份策略的主机", "en": "Lists hosts no backup policy covers"}
     ]
   },
-  {    "release": 325,
+  {
+    "release": 325,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "SSL 证书支持 DNS 验证（阿里云、腾讯云 DNSPod、Cloudflare），可签发通配符证书，网站不必开放 80 端口", "en": "SSL certificates through DNS validation (Alibaba Cloud, Tencent Cloud DNSPod, Cloudflare), including wildcards and sites without port 80"},
@@ -1585,7 +1757,8 @@
       {"area": "panel", "zh": "证书总览按到期时间排序；发布后 10 分钟内出现的告警会标注「可能由发布引起」", "en": "Certificate overview by expiry; alerts within 10 minutes of a deploy are marked as possibly caused by it"}
     ]
   },
-  {    "release": 324,
+  {
+    "release": 324,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "Git 部署：拉取分支、构建、切换版本、健康检查失败自动回滚，支持 GitHub/Gitea/GitLab/Gitee 推送触发", "en": "Git deploys: pull a branch, build, switch release, roll back automatically when the health check fails; push webhooks for GitHub, Gitea, GitLab and Gitee"},
@@ -1593,41 +1766,47 @@
       {"area": "panel", "zh": "管理已有的 Compose 项目：服务状态、编辑 compose 与 .env（失败自动还原）、拉取并重建", "en": "Manage existing Compose projects: service state, edit the compose file and .env with automatic restore, pull and recreate"}
     ]
   },
-  {    "release": 323,
+  {
+    "release": 323,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "网络页：网卡流量与 TCP 连接趋势、防火墙规则命中计数、规则模板、DNS 解析对比、带宽测速", "en": "Network page: interface traffic and TCP trends, firewall rule hit counts, rule templates, DNS answers compared, bandwidth tests"}
     ]
   },
-  {    "release": 322,
+  {
+    "release": 322,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "计划任务：超时限制、防重叠运行、运行历史与成功率、复制到其他主机", "en": "Cron: time limits, no-overlap lock, run history with success rate, copy to other hosts"},
       {"area": "panel", "zh": "修复 CentOS 7 上进程树和进程列表显示为空的问题", "en": "Fixed the empty process tree and process list on CentOS 7"}
     ]
   },
-  {    "release": 321,
+  {
+    "release": 321,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "服务：编辑 unit 文件（校验并可回滚）、重启策略与资源限制、模板新建、多主机同时操作、实时日志", "en": "Services: edit unit files with verify and rollback, restart policy and limits, templates, act across hosts, live logs"},
       {"area": "panel", "zh": "进程：进程树、进程详情（端口、连接、打开的文件）", "en": "Processes: process tree and detail with ports, connections and open files"}
     ]
   },
-  {    "release": 320,
+  {
+    "release": 320,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "拨测支持 JSON 字段、响应头、内容与耗时断言，多步骤 API 检查，月度 SLA 报告", "en": "Probes: assertions on JSON fields, headers, body and time; multi-step API checks; monthly SLA report"},
       {"area": "panel", "zh": "通知新增 Server酱 与 Gotify、免打扰时段、消息模板和发送记录", "en": "Notifications: Server酱 and Gotify, quiet hours, message templates and a delivery log"}
     ]
   },
-  {    "release": 319,
+  {
+    "release": 319,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "每条告警附带根因证据，AI 根因分析引用证据", "en": "Root cause evidence for every alert, with AI analysis citing it"},
       {"area": "panel", "zh": "软件包更新（安全更新优先）、版本历史与一键回滚、切换语言运行时默认版本", "en": "Package updates with security first, version history and rollback, switch runtime default versions"}
     ]
   },
-  {    "release": 318,
+  {
+    "release": 318,
     "date": "2026-11-08",
     "items": [
       {"area": "panel", "zh": "数据库 SQL 编辑器：只读会话、执行历史、常用查询、EXPLAIN、导出；Redis 大 key 扫描", "en": "Database SQL editor: read-only sessions, history, common queries, EXPLAIN, export; Redis big key scan"},
