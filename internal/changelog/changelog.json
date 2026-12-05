@@ -1,5 +1,14 @@
 [
   {
+    "release": 510,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/security", "zh": "还没有主机完成安全检测时，安全评分和安全报告显示「—」并提示先检测，不再显示让人误以为安全的 100 分", "en": "Before any host has been checked, the security score and report show — and ask for a check instead of a reassuring 100"},
+      {"area": "panel", "path": "/security", "zh": "只有已发生的记录时，待修复页说明没有需要修复的问题，不再说「其中 1 个可以一键修复」；主机安全列表的系统名显示成 Linux、Windows，默认的 physical 分组不再显示", "en": "With only past events, the To fix tab says there is nothing to fix instead of offering a one-click fix; the hosts list shows Linux and Windows and drops the default physical group"},
+      {"area": "panel", "path": "/audit", "zh": "审计健康卡片里的主机显示名字而不是 ID；操作审计里新设备登录、诊断包打码改成中文，只重复标题的「website create failed」之类不再显示", "en": "The audit health card names hosts instead of showing IDs; new-device sign-ins and masked diagnostics read in Chinese, and messages that only repeat the title (website create failed) are hidden"}
+    ]
+  },
+  {
     "release": 509,
     "date": "2026-12-06",
     "items": [

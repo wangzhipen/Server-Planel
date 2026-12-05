@@ -1,4 +1,5 @@
 import { ErrorNotice } from "@/components/error-notice";
+import "@/i18n/pages/security-polish";
 import { useMemo, useState } from "react";
 import { Ban, Bug, CheckCheck, ChevronDown, FileWarning, Flame, KeyRound, Loader2, PackageCheck, ShieldCheck, Sparkles, Wrench, XOctagon } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -252,7 +253,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
       <Card>
         <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
-            <p className="text-base font-semibold">{events.loading && !events.data ? tx("正在汇总待修复的问题…", "Collecting open problems…") : total ? tx("{n} 个待处理问题，其中 {m} 个可以一键修复", "{n} open problems, {m} can be fixed in one click", { n: total, m: fixable }) : tx("没有待处理的问题", "Nothing to fix")}</p>
+            <p className="text-base font-semibold">{events.loading && !events.data ? tx("正在汇总待修复的问题…", "Collecting open problems…") : total && tier === "record" ? t("securityPolish.recordsOnly", { n: total }) : total ? tx("{n} 个待处理问题，其中 {m} 个可以一键修复", "{n} open problems, {m} can be fixed in one click", { n: total, m: fixable }) : tx("没有待处理的问题", "Nothing to fix")}</p>
             <p className="mt-1 text-sm text-muted-foreground">{tx("漏洞、弱配置、暴露端口、病毒文件、可疑进程和攻击来源都在这里按修复方式归类；每类一个按钮完成修复，其余交给 AI 助手分析。", "Vulnerabilities, weak settings, exposed ports, malware, suspicious processes and attackers are grouped by how they are fixed: one button per group, and the rest goes to the AI assistant.")}</p>
           </div>
           {total > 0 ? <Button variant="outline" onClick={() => askAI({ prompt: aiPrompt(groups.flatMap((group) => group.events)) })}><Sparkles className="h-4 w-4" />{tx("让 AI 全面处理", "Let the AI handle all")}</Button> : null}

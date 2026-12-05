@@ -1,4 +1,5 @@
-import { localize } from "@/i18n";
+import { localize, translate } from "@/i18n";
+import "@/i18n/pages/audit-messages";
 import { auditActionLabel } from "@/pages/audit-format";
 
 type Pair = [string, string];
@@ -192,7 +193,7 @@ const phrases: Record<string, Pair> = {
 };
 
 /** Messages that only restate the action are not worth showing. */
-const routineMessage = /^(agent (file operation|session) \w+|[\w\s]+ completed|Docker state verified|AI provider registry updated|AI provider connection test|AI action confirmed by user|login succeeded|logout succeeded|V8 WebSocket admitted|inventory (refreshed|discovered)|host deleted|service lifecycle action requested.*|assistant settings saved|transfer relay completed|AI diagnostic workflow completed.*)$/i;
+const routineMessage = /^(agent (file operation|session) \w+|[\w\s]+ completed|Docker state verified|AI provider registry updated|AI provider connection test|AI action confirmed by user|login succeeded|settings exported|logout succeeded|V8 WebSocket admitted|inventory (refreshed|discovered)|host deleted|service lifecycle action requested.*|assistant settings saved|transfer relay completed|AI diagnostic workflow completed.*)$/i;
 
 export type AuditEvent = { id: string; userId: string; username: string; role: string; action: string; hostId?: string; target?: string; outcome: string; message?: string; providerId?: string; model?: string; startedAt?: string; completedAt?: string; createdAt: string };
 
@@ -220,6 +221,11 @@ export function isCommand(event: AuditEvent) {
 export function usefulMessage(event: AuditEvent) {
   const message = (event.message || "").trim();
   if (!message || routineMessage.test(message) || /^exit=-?\d+/.test(message)) return "";
+  // "website create failed" only repeats the title and the Failed badge.
+  if (/^[a-z_]+ [a-z_]+ failed$/i.test(message) && event.outcome !== "success") return "";
+  const device = /^sign-in from a new device: (.+), ([0-9a-f.:/]+)$/i.exec(message);
+  if (device) return translate("auditMessages.newDevice", { device: device[1], network: device[2] });
+  if (message === "addresses masked") return translate("auditMessages.addressesMasked");
   return message;
 }
 
