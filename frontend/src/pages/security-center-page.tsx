@@ -1,4 +1,5 @@
 import { EmptyState, LoadingState } from "@/components/ui/states";
+import "@/i18n/pages/security-polish";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { hostDisplayName } from "@/lib/host-name";
 import { ErrorNotice } from "@/components/error-notice";
@@ -178,13 +179,15 @@ function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { ov
   const severity = overview.severity || {};
   const hostStates = overview.states || {};
   const unchecked = (hostStates.unchecked || 0) + (hostStates.failed || 0) + (hostStates.unreachable || 0);
+  // Every host unchecked: the score counts nothing, and 100 would read as all clear.
+  const noneChecked = unchecked > 0 && Object.entries(hostStates).every(([key, n]) => !n || key === "unchecked" || key === "failed" || key === "unreachable");
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
         <CardHeader className="pb-2"><CardDescription title={t("securityTier.scoreHelp")}>{tx("安全评分", "Security score")}</CardDescription></CardHeader>
         <CardContent>
           <div className="flex items-end gap-3">
-            <span className={cn("text-5xl font-semibold tabular-nums", scoreTone(overview.score))} data-testid="security-score">{overview.score}</span>
+            <span className={cn("text-5xl font-semibold tabular-nums", noneChecked ? "text-muted-foreground" : scoreTone(overview.score))} data-testid="security-score">{noneChecked ? "—" : overview.score}</span>
             <span className="pb-2 text-sm text-muted-foreground">/ 100</span>
             {overview.open === 0 ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("暂无待处理威胁", "No open threats")}</span> : overview.must ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-destructive"><ShieldAlert className="h-4 w-4" />{t("securityTier.mustCount", { count: overview.must })}</span> : <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{t("securityTier.noneMust")}</span>}
           </div>
@@ -193,7 +196,7 @@ function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { ov
             <span className="w-full text-xs text-muted-foreground">{t("securityTier.summary", { must: overview.must || 0, advice: overview.advice || 0, records: overview.records || 0 })}</span>
             <span className="text-xs text-muted-foreground">{tx("近 24 小时活跃 {n}", "{n} active in 24h", { n: overview.last24h })}</span>
           </div>
-          {unchecked > 0 ? <p className="mt-3 text-xs text-warning">{tx("另有 {n} 台主机未检测、检测失败或无法连接，评分未包含它们。", "{n} hosts are unchecked, failed or unreachable and are not in the score.", { n: unchecked })}</p> : null}
+          {noneChecked ? <p className="mt-3 text-xs text-warning">{t("securityPolish.noneChecked", { n: unchecked })}</p> : unchecked > 0 ? <p className="mt-3 text-xs text-warning">{tx("另有 {n} 台主机未检测、检测失败或无法连接，评分未包含它们。", "{n} hosts are unchecked, failed or unreachable and are not in the score.", { n: unchecked })}</p> : null}
           <HostStateChips states={hostStates} />
         </CardContent>
       </Card>

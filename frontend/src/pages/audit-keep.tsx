@@ -8,6 +8,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Archive, Download, FileCheck2, Info, Loader2, Lock, LockOpen, Plus, Send, ShieldAlert, ShieldCheck, Stamp } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { useHostName } from "@/lib/host-name";
 import { useI18n, listSep } from "@/i18n";
 import "@/i18n/pages/inspection-fixes";
 import { errorMessage } from "@/errors";
@@ -133,6 +134,7 @@ export function AuditHealthLine({ onOpen }: { onOpen: () => void }) {
 /** AuditHealthCard is the security center's 审计健康 card. */
 export function AuditHealthCard({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
+  const hostName = useHostName();
   const health = useAuditHealth(true);
   const value = health.data;
   if (health.error || (!value && !health.loading)) return null;
@@ -148,7 +150,7 @@ export function AuditHealthCard({ onOpen }: { onOpen: () => void }) {
           <p className="text-sm font-medium">{t("auditKeep.health")} · {value ? (value.intact ? t("auditKeep.healthOk") : t("auditKeep.healthBad", { n: problems.length })) : "…"}</p>
           {value && (
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {[offsite ? t("auditKeep.lastOffsite", { time: formatTimestamp(offsite) }) : t("auditKeep.noOffsite"), value.holds ? `${t("auditKeep.holdsActive")} ${value.holds}` : "", problems.slice(0, 2).map((problem) => problemText(t, problem, (id) => id)).join("；")].filter(Boolean).join(" · ")}
+              {[offsite ? t("auditKeep.lastOffsite", { time: formatTimestamp(offsite) }) : t("auditKeep.noOffsite"), value.holds ? `${t("auditKeep.holdsActive")} ${value.holds}` : "", problems.slice(0, 2).map((problem) => problemText(t, problem, hostName)).join("；")].filter(Boolean).join(" · ")}
             </p>
           )}
         </div>

@@ -1,3 +1,4 @@
+import "@/i18n/pages/security-polish";
 import { DataTable, type DataColumn } from "@/components/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
@@ -41,6 +42,17 @@ function record(value: unknown): JsonRecord {
   return item;
 }
 
+
+// Every host gets the environment "physical" unless someone set another, so
+// that default says nothing as a group.
+function groupOf(item: { group?: string }) {
+  return item.group && item.group !== "physical" ? item.group : "";
+}
+
+const osNames: Record<string, string> = { linux: "Linux", windows: "Windows", darwin: "macOS", macos: "macOS", freebsd: "FreeBSD" };
+function osName(os: string) {
+  return osNames[os.toLowerCase()] || os;
+}
 export function useStateLabels() {
   const { tx } = useI18n();
   return useMemo(() => ({
@@ -178,7 +190,7 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
     } finally { setBusy(false); }
   };
   const columns: DataColumn<HostPosture>[] = [
-    { key: "host", header: tx("主机", "Host"), value: (item) => item.name || item.hostId, required: true, cell: (item) => <><PlainButton type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</PlainButton><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? item.os : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{item.group ? ` · ${item.group}` : ""}</span></> },
+    { key: "host", header: tx("主机", "Host"), value: (item) => item.name || item.hostId, required: true, cell: (item) => <><PlainButton type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</PlainButton><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? osName(item.os) : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{groupOf(item) ? ` · ${groupOf(item)}` : ""}</span></> },
     { key: "state", header: tx("状态", "State"), value: (item) => states.label(item.state), cell: (item) => <><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</> },
     { key: "score", header: tx("评分", "Score"), value: (item) => item.score ?? null, className: "tabular-nums", cell: (item) => <>{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</> },
     { key: "open", header: tx("待处理", "Open"), value: (item) => item.open, cell: (item) => <>{item.open ? <span className="text-destructive">{item.open}</span> : 0}</> },
@@ -203,8 +215,8 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
             exportName="security-hosts"
             filters={[
               { key: "state", label: tx("状态", "State"), value: (item) => item.state, options: ["risk", "warning", "failed", "unreachable", "unchecked", "ok"].map((key) => ({ value: key, label: states.label(key) })) },
-              { key: "os", label: tx("系统", "System"), value: (item) => item.os || "unknown" },
-              ...(postures.some((item) => item.group) ? [{ key: "group", label: tx("分组", "Group"), value: (item: HostPosture) => item.group || "" }] : []),
+              { key: "os", label: tx("系统", "System"), value: (item) => item.os && item.os !== "unknown" ? osName(item.os) : t("securityPolish.osUnknown") },
+              ...(postures.some((item) => groupOf(item)) ? [{ key: "group", label: tx("分组", "Group"), value: (item: HostPosture) => groupOf(item) }] : []),
             ]}
             bulkActions={(chosen) => <>
               <Select className="h-8 w-auto bg-card text-sm" value={action} onChange={(event) => setAction(event.target.value)} aria-label={tx("批量操作", "Batch action")}>
