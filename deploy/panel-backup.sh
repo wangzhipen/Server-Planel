@@ -42,9 +42,21 @@ avail=$(df -Pk "$OUT" | awk 'NR==2 {print $4}')
 DATABASE_URL=$(sed -n 's/^PANEL_DATABASE_URL=//p' "$ENV_FILE" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")
 case "$DATABASE_URL" in postgres://*|postgresql://*) ;; *) fail "$ENV_FILE 中没有 PANEL_DATABASE_URL" ;; esac
 
+# The newest client wins, by its version and not by its path: sorting whole
+# paths put an older distribution client (/usr/lib/postgresql/14) ahead of
+# the container wrapper for the panel's PostgreSQL 16 (/opt/server-panel/deps),
+# and pg_dump then refused the newer server, so every backup failed.
 PG_BIN=""
-for candidate in $(ls -d /opt/server-panel/deps/postgresql/*/bin /usr/pgsql-*/bin /usr/lib/postgresql/*/bin 2>/dev/null | sort -V -r); do
-  if [ -x "$candidate/pg_dump" ]; then PG_BIN=$candidate; break; fi
+for candidate in $(
+  for dir in /opt/server-panel/deps/postgresql/*/bin /usr/pgsql-*/bin /usr/lib/postgresql/*/bin; do
+    [ -x "$dir/pg_dump" ] || continue
+    version=$(printf '%s\n' "$dir" | sed -E -e 's#^/opt/server-panel/deps/postgresql/([0-9.]+)/bin$#\1#' -e 's#^/usr/pgsql-([0-9.]+)/bin$#\1#' -e 's#^/usr/lib/postgresql/([0-9.]+)/bin$#\1#')
+    printf '%s\n' "$version" | grep -Eq '^[0-9]+([.][0-9]+)*$' || continue
+    printf '%s\t%s\n' "$version" "$dir"
+  done | sort -Vr | cut -f2-
+); do
+  PG_BIN=$candidate
+  break
 done
 PG_DUMP=${PG_BIN:+$PG_BIN/pg_dump}
 PG_DUMP=${PG_DUMP:-$(command -v pg_dump || true)}

@@ -6,7 +6,8 @@
       {"area": "panel", "path": "/hosts", "zh": "总览的上线检查多了一项「Agent 版本」：有主机的 Agent 落后面板时提示几台，点开到主机页用批量升级", "en": "The overview's launch checklist gains Agent versions: it says how many hosts run an Agent older than the panel and opens the hosts page for the batch upgrade"},
       {"area": "panel", "path": "/hosts", "zh": "主机页列出离线超过一天的主机，可以直接去排查，或停用它让告警和统计不再算它；提示可以收起 7 天", "en": "The hosts page lists hosts offline for over a day, with a way to look into each or disable it so alerts and counts leave it out; the notice can be put away for 7 days"},
       {"area": "panel", "zh": "域名解析、通知发送记录和软件包变更记录换成统一的列表：能排序、搜索、筛选、分页，手机上显示成卡片；表格里的加载和空状态也统一成一个样子", "en": "DNS records, the notification delivery log and package history use the shared list: sort, search, filter and page, with cards on phones; loading and empty rows in tables share one look"},
-      {"area": "panel", "zh": "新增接口如果有 AI 助手看不懂的参数，CI 会直接拦下，避免助手调用新功能时乱填", "en": "CI now stops a new endpoint whose parameters the AI assistant could not understand, so the assistant does not guess when calling new features"}
+      {"area": "panel", "zh": "新增接口如果有 AI 助手看不懂的参数，CI 会直接拦下，避免助手调用新功能时乱填", "en": "CI now stops a new endpoint whose parameters the AI assistant could not understand, so the assistant does not guess when calling new features"},
+      {"area": "panel", "zh": "修复：主机上同时装着旧版 PostgreSQL 客户端（如 Ubuntu 22.04 自带的 14）时，面板自动备份会选错 pg_dump，和面板自己的 PostgreSQL 16 版本不符而每次失败", "en": "Fixed: when a host also had an older PostgreSQL client (such as 14 on Ubuntu 22.04), the panel's own backup picked the wrong pg_dump and failed every time against the panel's PostgreSQL 16"}
     ]
   },
   {
