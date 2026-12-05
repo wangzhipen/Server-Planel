@@ -353,6 +353,12 @@ if [ -n "$DO_BROKER" ]; then
 fi
 restore() {
   install -o root -g root -m 0755 "$R.prev" "$BIN.new" && mv -f "$BIN.new" "$BIN"
+  # The previous Agent may not send watchdog beats: drop the watchdog this
+  # run added, or systemd would kill the restored Agent every five minutes.
+  if [ -n "$WATCHDOG_ADDED" ]; then
+    for u in $WATCHDOG_ADDED; do rm -f "/etc/systemd/system/$u.d/63-watchdog.conf"; done
+    systemctl daemon-reload
+  fi
   [ -z "$DO_BROKER" ] || { install -o root -g root -m 0755 "$R.prev-broker" "$BROKER.new" && mv -f "$BROKER.new" "$BROKER"; }
   systemctl restart $BROKER_UNITS_DONE $UNITS
 }
@@ -383,6 +389,16 @@ for u in $UNITS; do
   [ ! -L "$s" ] && install -d -o "${owner:-root}" -g "$(id -gn "${owner:-root}")" -m 0700 "$s" || { log "$u 的状态目录 $s 无法创建，审计日志不会上报"; continue; }
   mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nEnvironment=SERVER_PANEL_AGENT_STATE_DIR=%s\nReadWriteDirectories=%s\n' "$s" "$s" > "/etc/systemd/system/$u.d/62-state.conf" && systemctl daemon-reload && log "$u 使用状态目录 $s"
 done
+# Agents installed before the watchdog get it now: the Agent beats while its
+# report loop turns, and systemd restarts one whose loop is stuck. Only the
+# units that run the Agent itself; a unit that already sets a watchdog keeps it.
+WATCHDOG_ADDED=""
+for u in $UNITS; do
+  case "$(systemctl show -p ExecStart "$u" 2>/dev/null)" in *"argv[]=$BIN run "*) ;; *) continue ;; esac
+  systemctl cat "$u" 2>/dev/null | grep -q '^WatchdogSec=' && continue
+  mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nNotifyAccess=main\nWatchdogSec=300\n' > "/etc/systemd/system/$u.d/63-watchdog.conf" && WATCHDOG_ADDED="$WATCHDOG_ADDED $u" && log "$u 启用看门狗：Agent 卡住时自动重启"
+done
+[ -z "$WATCHDOG_ADDED" ] || systemctl daemon-reload
 # Brokers installed before root command execution get the same unit settings.
 for u in $UNITS; do
   case "$u" in *software-broker*)
