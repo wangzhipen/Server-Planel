@@ -873,7 +873,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                 }}
                 placeholder={t("tasks.searchPlaceholder")}
                 aria-label={t("core.search")}
-                className="h-9 min-w-[160px] flex-1 rounded-lg border bg-background px-3 text-sm"
+                className="h-9 min-w-[160px] flex-1 basis-full rounded-lg sm:basis-auto border bg-background px-3 text-sm"
               />
               <Select
                 value={source}
@@ -882,7 +882,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                   setLimit(50);
                 }}
                 aria-label={t("tasks.category")}
-                className="h-9 w-auto rounded-lg border bg-background px-2 text-sm"
+                className="h-9 w-auto min-w-0 flex-1 rounded-lg sm:flex-none border bg-background px-2 text-sm"
               >
                 <option value="">{t("tasks.allCategories")}</option>
                 {TASK_SOURCES.map((key) => (
@@ -898,7 +898,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                   setLimit(50);
                 }}
                 aria-label={t("tasks.host")}
-                className="h-9 w-auto max-w-[160px] rounded-lg border bg-background px-2 text-sm"
+                className="h-9 w-auto min-w-0 max-w-[160px] flex-1 rounded-lg sm:flex-none border bg-background px-2 text-sm"
               >
                 <option value="">{t("tasks.allHosts")}</option>
                 {hostRows.map((host) => (
@@ -914,7 +914,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                   setLimit(50);
                 }}
                 aria-label={t("tasks.allTime")}
-                className="h-9 w-auto rounded-lg border bg-background px-2 text-sm"
+                className="h-9 w-auto min-w-0 flex-1 rounded-lg sm:flex-none border bg-background px-2 text-sm"
               >
                 <option value="">{t("tasks.allTime")}</option>
                 <option value="24h">{t("tasks.last24h")}</option>
