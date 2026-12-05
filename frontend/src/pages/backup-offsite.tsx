@@ -1,4 +1,5 @@
 import { ErrorNotice } from "@/components/error-notice";
+import "@/i18n/pages/backup-polish";
 import { EmptyState } from "@/components/ui/states";
 import "@/i18n/pages/backup-offsite";
 import { useCallback, useEffect, useState } from "react";
@@ -187,9 +188,13 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
   }
 
   async function remove(target: V8BackupOffsiteTarget) {
-    const ok = await confirm(tx("移除异地存储「{name}」？已上传的副本会保留在对方存储中（如需一并删除，请在下一步确认）。", "Remove offsite storage \"{name}\"? Uploaded copies stay there (you can delete them in the next step).", { name: target.name }), { destructive: true, confirmLabel: tx("移除", "Remove") });
+    // No uploaded copies there: asking whether to delete "0 copies" is a
+    // question with no answer. While the list has not loaded, ask anyway.
+    const uploaded = copyItems.filter((item) => item.targetId === target.id && item.state === "uploaded").length;
+    const none = Boolean(copies.data) && !uploaded;
+    const ok = await confirm(none ? t("backupPolish.offsiteRemoveEmpty", { name: target.name }) : tx("移除异地存储「{name}」？已上传的副本会保留在对方存储中（如需一并删除，请在下一步确认）。", "Remove offsite storage \"{name}\"? Uploaded copies stay there (you can delete them in the next step).", { name: target.name }), { destructive: true, confirmLabel: tx("移除", "Remove") });
     if (!ok) return;
-    const removeCopies = await confirm(tx("同时删除它上面由面板上传的 {n} 份副本吗？选择「取消」则保留副本。", "Also delete the {n} copies the panel uploaded there? Cancel keeps them.", { n: copyItems.filter((item) => item.targetId === target.id && item.state === "uploaded").length }), { destructive: true, confirmLabel: tx("删除副本", "Delete copies") });
+    const removeCopies = none ? false : await confirm(tx("同时删除它上面由面板上传的 {n} 份副本吗？选择「取消」则保留副本。", "Also delete the {n} copies the panel uploaded there? Cancel keeps them.", { n: uploaded }), { destructive: true, confirmLabel: tx("删除副本", "Delete copies") });
     setActing(target.id);
     try {
       await v8Api.call("DELETE", `${base}/targets/${encodeURIComponent(target.id)}`, { removeCopies });
