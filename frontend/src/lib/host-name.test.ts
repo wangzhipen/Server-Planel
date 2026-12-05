@@ -32,4 +32,11 @@ describe("host names", () => {
     const offenders = files.filter((path) => fallback.test(readFileSync(path, "utf8")));
     expect(offenders).toEqual([]);
   });
+  it("tells two hosts with the same name apart", async () => {
+    const { hostChoice } = await import("@/lib/host-name");
+    const twins = [{ id: "host-aaaa1111", name: "web", address: "10.0.0.1" }, { id: "host-bbbb2222", name: "web" }, { id: "host-c", name: "db" }];
+    expect(hostChoice(twins[0], twins)).toBe("web · 10.0.0.1");
+    expect(hostChoice(twins[1], twins)).toBe("web · bbbb2222");
+    expect(hostChoice(twins[2], twins)).toBe("db");
+  });
 });

@@ -1,5 +1,6 @@
 import { CalendarClock } from "lucide-react";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/backup-polish";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -17,10 +18,13 @@ const tone: Record<string, string> = { ok: "text-success", low: "text-warning", 
 /** Backup forecast: what runs next, how big it will be, which policies are
  * failing or have missed their schedule, and how long storage lasts. */
 export function BackupForecastCard({ forecast }: { forecast?: BackupForecast }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   if (!forecast || (!forecast.policies.length && !forecast.storage.length)) return null;
   const policyStatus: Record<string, string> = { ok: tx("正常", "On schedule"), missed: tx("错过计划", "Missed"), failing: tx("连续失败", "Failing"), never: tx("尚未运行", "Not run yet"), manual: tx("手动", "Manual"), disabled: tx("已停用", "Disabled") };
-  const runway = (item: StorageForecast) => item.status === "unknown" ? tx("可用空间未知", "Free space unknown")
+  // Nothing has run yet: "next round about 0 B" would read as a real estimate.
+  const noData = (item: StorageForecast) => !forecast.policies.some((policy) => policy.storageId === item.storageId && policy.lastSuccessAt) && !item.nextRunBytes && !item.neededBytes;
+  const runway = (item: StorageForecast) => !forecast.policies.some((policy) => policy.storageId === item.storageId) ? t("backupPolish.forecastNoPolicy")
+    : item.status === "unknown" ? tx("可用空间未知", "Free space unknown")
     : item.status === "full" ? tx("空间不足：下次备份或保留份数放不下", "Not enough space for the next runs or the retained copies")
     : item.runwayDays < 0 ? tx("保留策略内空间充足", "Enough space within retention")
     : tx("约 {n} 天后写满", "Full in about {n} days", { n: Math.max(0, Math.floor(item.runwayDays)) });
@@ -37,7 +41,7 @@ export function BackupForecastCard({ forecast }: { forecast?: BackupForecast }) 
           <div key={item.storageId} className="rounded-lg border p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-sm font-medium">{item.name}</p><p className={`text-sm font-medium ${tone[item.status] || ""}`}>{runway(item)}</p></div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {tx("可用 {free} · 下一轮备份约 {next} · 达到保留上限还需 {need}", "{free} free · next round about {next} · {need} more to reach retention", { free: item.freeBytes < 0 ? "—" : formatBytes(item.freeBytes), next: formatBytes(item.nextRunBytes), need: formatBytes(item.neededBytes) })}
+              {noData(item) ? t("backupPolish.forecastNoData", { free: item.freeBytes < 0 ? "—" : formatBytes(item.freeBytes) }) : tx("可用 {free} · 下一轮备份约 {next} · 达到保留上限还需 {need}", "{free} free · next round about {next} · {need} more to reach retention", { free: item.freeBytes < 0 ? "—" : formatBytes(item.freeBytes), next: formatBytes(item.nextRunBytes), need: formatBytes(item.neededBytes) })}
               {item.dailyBytes > 0 ? tx(" · 无上限策略每天新增 {n}", " · unbounded policies add {n}/day", { n: formatBytes(item.dailyBytes) }) : ""}
             </p>
           </div>

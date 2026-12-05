@@ -1,5 +1,14 @@
 [
   {
+    "release": 509,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/backups/storage", "zh": "还没有备份策略或还没跑过备份时，备份预测直接说明，不再显示「下一轮备份约 0 B」；存储和策略的说明换成大白话", "en": "Before there is a policy or a finished backup, the forecast says so instead of showing \"next round about 0 B\"; storage and policy notes read in plain words"},
+      {"area": "panel", "path": "/backups", "zh": "两台主机同名时，备份的主机选择和「没有备份策略的主机」里会带上地址区分；页面加载出错时可以直接重试", "en": "Two hosts with the same name are told apart by address in the backup host pickers and the list of hosts without a policy; a loading error offers a retry"},
+      {"area": "panel", "path": "/backups/storage", "zh": "移除没有上传过副本的异地存储时只问一次，不再问「删除 0 份副本吗」", "en": "Removing offsite storage that holds no copies asks once, without asking whether to delete 0 copies"}
+    ]
+  },
+  {
     "release": 508,
     "date": "2026-12-06",
     "items": [
