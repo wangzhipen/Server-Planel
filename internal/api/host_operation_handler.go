@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -116,6 +117,11 @@ func writeHostOperationError(c *gin.Context, err error) {
 
 // hostOperationFailure carries the host's own reason to the browser, without
 // anything that looks like a credential.
+var (
+	helperLogStamp = regexp.MustCompile(`\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} `)
+	helperExitTail = regexp.MustCompile(`\s*operation failed: exit status \d+$`)
+)
+
 func hostOperationFailure(err error) string {
 	reason := strings.Join(strings.Fields(err.Error()), " ")
 	lower := strings.ToLower(reason)
@@ -123,6 +129,14 @@ func hostOperationFailure(err error) string {
 		if strings.Contains(lower, marker) {
 			return "host operation failed"
 		}
+	}
+	// The Agent's privileged helper ends its output with its own log line
+	// ("2026/12/05 16:35:04 operation failed: exit status 1"): the timestamp
+	// means nothing to the reader, and the exit status only repeats that the
+	// command failed when the command already said why.
+	reason = helperLogStamp.ReplaceAllString(reason, "")
+	if trimmed := strings.TrimSpace(helperExitTail.ReplaceAllString(reason, "")); trimmed != "" {
+		reason = trimmed
 	}
 	if runes := []rune(reason); len(runes) > 300 {
 		reason = string(runes[len(runes)-300:])

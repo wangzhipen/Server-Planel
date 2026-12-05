@@ -49,6 +49,8 @@ const phrases: Array<[string, string]> = [
   ["docker operation failed", "Docker 操作失败（主机上的 Docker 可能没装或没在运行）"],
   ["host service operation unavailable", "主机暂时无法执行这项服务操作"],
   ["host service unavailable", "主机服务暂时无法读取"],
+  ["conflicting enabled and disabled website configs", "这个网站同时有启用和停用两份配置，请在服务器上删掉其中一份后再试"],
+  ["website config not found", "找不到这个网站的配置文件，可能已在服务器上被删除；刷新列表后再试"],
   ["monitoring history is unavailable", "监控历史数据暂不可用：历史存储（Prometheus）没有在运行，实时数据不受影响"],
   ["process history is unavailable", "进程历史暂不可用：历史存储（Prometheus）没有在运行"],
   ["long-term history is unavailable", "长期历史数据暂不可用：长期存储没有在运行"],

@@ -902,8 +902,8 @@ export const enUS: TranslationTree = {
     start: "Start services",
     stop: "Stop services",
     restart: "Restart services",
-    runtimeReady: "Service available",
-    runtimeUnavailable: "Service unavailable",
+    runtimeReady: "Docker running",
+    runtimeUnavailable: "Docker isn't running",
     composeUnavailable: "Compose version unavailable",
   },
   ai: {
