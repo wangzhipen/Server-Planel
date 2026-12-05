@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
+import { inlineTokens } from "@/components/ai-message/parse";
 
 type DigestSettings = {
   enabled: boolean;
@@ -215,12 +216,44 @@ export function OpsDigestCard() {
                 {t("opsDigest.failedDrills")}: {snapshot.failedDrills}
               </Badge>
             </div>
-            <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs text-muted-foreground">
-              {snapshot.markdown}
-            </pre>
+            <DigestPreview markdown={snapshot.markdown} />
           </div>
         )}
       </CardContent>
     </Card>
   );
+}
+
+// The digest as it will read in a chat: headings and bullets, with **bold**
+// drawn as bold instead of showing the asterisks.
+function DigestPreview({ markdown }: { markdown: string }) {
+  const lines = markdown.split("\n").map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
+  return (
+    <div className="max-h-48 space-y-1 overflow-auto rounded bg-background p-2 text-xs text-muted-foreground">
+      {lines.map((line, index) => {
+        const heading = line.match(/^#{1,6}\s+(.*)$/);
+        const bullet = line.match(/^\s*[-*]\s+(.*)$/);
+        const text = heading?.[1] ?? bullet?.[1] ?? line;
+        return (
+          <p key={index} className={heading ? "font-semibold text-foreground" : bullet ? "pl-3 before:-ml-3 before:mr-1.5 before:content-['•']" : undefined}>
+            {digestInline(text)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function digestInline(text: string) {
+  return inlineTokens(text).map((token, index) => {
+    const bold = token.match(/^(?:\*\*|__)(.+)(?:\*\*|__)$/);
+    if (bold) return <strong key={index} className="font-medium text-foreground">{bold[1]}</strong>;
+    const code = token.match(/^`(.+)`$/);
+    if (code) return <code key={index} className="font-mono">{code[1]}</code>;
+    const link = token.match(/^\[([^\]]+)\]\([^)]+\)$/);
+    if (link) return <span key={index}>{link[1]}</span>;
+    const em = token.match(/^[*_](.+)[*_]$/);
+    if (em) return <em key={index}>{em[1]}</em>;
+    return <span key={index}>{token}</span>;
+  });
 }

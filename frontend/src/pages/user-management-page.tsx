@@ -1,5 +1,5 @@
 import { DataTable, type DataColumn } from "@/components/data-table";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ErrorNotice } from "@/components/error-notice";
 import { PageActions } from "@/components/page-shell";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRemembered } from "@/lib/remembered";
@@ -28,7 +28,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
-import { failed, outcomeLabel } from "@/pages/audit-describe";
+import { failed, outcomeLabel, readableAuditMessage } from "@/pages/audit-describe";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -372,6 +372,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
   const rank = (level: GrantLevel) => levels.findIndex((l) => l.value === level);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [logins, setLogins] = useState<LoginEvent[]>([]);
+  const loginEventLabel = (action: string) => action === "auth.logout" ? tx("退出", "Sign-out") : action === "auth.mfa" ? tx("两步验证", "Two-factor") : tx("登录", "Sign-in");
   const [hostFilter, setHostFilter] = useState("");
 
   async function run(action: () => Promise<unknown>, ok: string, after?: () => void) {
@@ -394,10 +395,17 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
       .call<{ tokens?: Array<{ id: string; name: string; userId?: string; username: string; readOnly: boolean; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string }> }>("GET", "/api/v8/account/api-tokens?all=1")
       .then((r) => setUserTokens((r.tokens || []).filter((tok) => tok.userId === user.id || tok.username === user.username)))
       .catch(() => setUserTokens([]));
+  // A grant list that failed to load would read as "no access" and invite
+  // granting what the user already has: say it failed and offer a retry.
+  const [accessError, setAccessError] = useState<unknown>(null);
+  const loadAccess = () => {
+    setAccessError(null);
+    v8Api.listHosts().then((r) => setHosts(((r as { hosts?: Array<{ id: string; name: string; address: string }> }).hosts || []))).catch(setAccessError);
+    userAdminApi.hosts(user.id).then((r) => setHostGrants(r.grants || (r.hostIds || []).map((hostId) => ({ hostId, level: "operate" as GrantLevel })))).catch(setAccessError);
+    userAdminApi.groups(user.id).then((r) => setGroupGrants(r.grants || (r.groupIds || []).map((groupId) => ({ groupId, level: "operate" as GrantLevel })))).catch(setAccessError);
+  };
   useEffect(() => {
-    v8Api.listHosts().then((r) => setHosts(((r as { hosts?: Array<{ id: string; name: string; address: string }> }).hosts || []))).catch(() => undefined);
-    userAdminApi.hosts(user.id).then((r) => setHostGrants(r.grants || (r.hostIds || []).map((hostId) => ({ hostId, level: "operate" as GrantLevel })))).catch(() => undefined);
-    userAdminApi.groups(user.id).then((r) => setGroupGrants(r.grants || (r.groupIds || []).map((groupId) => ({ groupId, level: "operate" as GrantLevel })))).catch(() => undefined);
+    loadAccess();
     void loadEffective();
     void loadSessions();
     void loadTokens();
@@ -559,6 +567,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
         </TabsContent>
 
         <TabsContent value="access" className="space-y-5 pt-4">
+          {accessError ? <ErrorNotice compact error={accessError} onRetry={loadAccess} /> : null}
           {user.role === "admin" ? (
             <p className="text-sm text-muted-foreground">{tx("管理员可以访问全部主机，无需单独授权。", "Admins can reach every host; no grants needed.")}</p>
           ) : user.role === "auditor" ? (
@@ -679,7 +688,10 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
                     {tok.readOnly ? <Badge variant="secondary">{t("usersExtra.readOnly")}</Badge> : <Badge variant="warning">{t("usersExtra.readWrite")}</Badge>}
                     {expired && <Badge variant="danger">{t("usersExtra.tokenExpired")}</Badge>}
                     <span className="min-w-0 flex-1 text-xs text-muted-foreground">{formatTimestamp(tok.createdAt)}{tok.lastUsedAt ? ` · ${formatTimestamp(tok.lastUsedAt)}` : ""}</span>
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => v8Api.call("DELETE", `/api/v8/account/api-tokens/${encodeURIComponent(tok.id)}`), t("usersExtra.tokenRevoked"), () => void loadTokens())}>
+                    <Button size="sm" variant="ghost" disabled={busy} aria-label={t("usersExtra.tokenRevokeLabel")} title={t("usersExtra.tokenRevokeLabel")} onClick={async () => {
+                      if (!(await confirm(t("usersExtra.tokenRevokeBody", { name: tok.name }), { title: t("usersExtra.tokenRevokeTitle", { user: user.username }), confirmLabel: t("usersExtra.tokenRevokeLabel"), destructive: true }))) return;
+                      await run(() => v8Api.call("DELETE", `/api/v8/account/api-tokens/${encodeURIComponent(tok.id)}`), t("usersExtra.tokenRevoked"), () => void loadTokens());
+                    }}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </li>
@@ -692,21 +704,19 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
         </TabsContent>
 
         <TabsContent value="logins" className="pt-4">
-          {logins.length ? (
-            <Table>
-              <TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("事件", "Event")}</TableHead><TableHead>{tx("结果", "Result")}</TableHead><TableHead>{tx("来源地址", "From")}</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {logins.map((event, index) => (
-                  <TableRow key={index}>
-                    <TableCell className="whitespace-nowrap">{formatTimestamp(event.at)}</TableCell>
-                    <TableCell>{event.action === "auth.logout" ? tx("退出", "Sign-out") : event.action === "auth.mfa" ? tx("两步验证", "Two-factor") : tx("登录", "Sign-in")}<span className="block text-xs text-muted-foreground">{event.message}</span></TableCell>
-                    <TableCell><Badge variant={event.outcome === "success" ? "success" : failed(event) ? "danger" : "secondary"}>{outcomeLabel(event.outcome)}</Badge></TableCell>
-                    <TableCell className="font-mono text-xs">{event.clientIp || "—"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : <p className="text-sm text-muted-foreground">{tx("暂无登录记录。", "No sign-in records yet.")}</p>}
+          <DataTable
+            id="user-logins"
+            rows={logins}
+            rowKey={(event) => `${event.at}-${event.action}-${event.clientIp || ""}`}
+            emptyTitle={tx("暂无登录记录。", "No sign-in records yet.")}
+            initialSort={{ key: "at", direction: "desc" }}
+            columns={[
+              { key: "at", header: tx("时间", "Time"), required: true, value: (event) => event.at, cell: (event) => <span className="whitespace-nowrap">{formatTimestamp(event.at)}</span> },
+              { key: "event", header: tx("事件", "Event"), value: (event) => loginEventLabel(event.action), cell: (event) => <>{loginEventLabel(event.action)}<span className="block text-xs text-muted-foreground">{readableAuditMessage(event.message || "", event.outcome)}</span></> },
+              { key: "outcome", header: tx("结果", "Result"), value: (event) => outcomeLabel(event.outcome), cell: (event) => <Badge variant={event.outcome === "success" ? "success" : failed(event) ? "danger" : "secondary"}>{outcomeLabel(event.outcome)}</Badge> },
+              { key: "from", header: tx("来源地址", "From"), value: (event) => event.clientIp || "", cell: (event) => <span className="font-mono text-xs">{event.clientIp || "—"}</span> },
+            ]}
+          />
         </TabsContent>
       </Tabs>
     </div>

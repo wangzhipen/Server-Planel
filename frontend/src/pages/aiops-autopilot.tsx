@@ -1,4 +1,5 @@
 import { ErrorNotice } from "@/components/error-notice";
+import { withoutHostSuffix } from "@/lib/alert-title";
 import { LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/autonomy";
 import { useEffect, useState } from "react";
@@ -120,7 +121,7 @@ export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }
             <li key={`${item.kind}-${index}`}>
               <PlainButton type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(itemPath(item))}>
                 <span className={cn("h-2 w-2 shrink-0 rounded-full", levelDot[item.level] || levelDot.info)} aria-hidden />
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm">{bilingualText(item.title)}</span>{item.detail && <span className="block truncate text-xs text-muted-foreground">{bilingualText(item.detail)}</span>}</span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm">{bilingualText(withoutHostSuffix(item.title, item.detail))}</span>{item.detail && <span className="block truncate text-xs text-muted-foreground">{bilingualText(item.detail)}</span>}</span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
               </PlainButton>
             </li>

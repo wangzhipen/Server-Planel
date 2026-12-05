@@ -10,8 +10,5 @@
  },
  "pages/k8s/k8s-resources.tsx": {
   "hand-list": 1
- },
- "pages/user-management-page.tsx": {
-  "hand-list": 1
  }
 }
