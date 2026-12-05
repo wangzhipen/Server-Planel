@@ -1,5 +1,13 @@
 [
   {
+    "release": 503,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "panel", "path": "/", "zh": "左侧导航按 6 大区分组：总览、主机、应用与网站、数据保护、安全、设置，每组有小标题；不常用的入口收进「更多」", "en": "The side navigation is grouped into six areas, Overview, Hosts, Apps and sites, Data protection, Security and Settings, each with a heading; less used entries sit under More"},
+      {"area": "panel", "path": "/alerts", "zh": "告警、通知、后台任务合成一个「待处理」入口，页面顶部切换三者", "en": "Alerts, notifications and background tasks share one Inbox entry, with tabs at the top to switch between them"}
+    ]
+  },
+  {
     "release": 502,
     "date": "2026-12-05",
     "items": [

@@ -2,6 +2,7 @@
 import { lazyNamed } from "@/lib/stale-bundle";
 import { appRelativePath, hostIdFromPath, settingsSectionFromPath, type RouteKey } from "@/app/routes";
 import { ModuleGate } from "@/components/module-gate";
+import { InboxFrame } from "@/components/inbox-tabs";
 // The overview is a page like the others: it loads on demand, so the shell
 // (navigation, header, tabs) is all the first download carries.
 const DashboardPage = lazyNamed(() => import("@/pages/dashboard-page"), "DashboardPage");
@@ -100,7 +101,7 @@ export function pageFor(
     return appRelativePath(pathname).startsWith("/agent-guide") ? <AgentGuidePage onNavigate={onNavigate} /> : <HostsPage onNavigate={onNavigate} />;
   if (route === "search") return <GlobalSearchPage onNavigate={onNavigate} />;
   if (route === "notifications")
-    return <NotificationsPage onNavigate={onNavigate} />;
+    return <InboxFrame active="notifications" onNavigate={onNavigate}><NotificationsPage onNavigate={onNavigate} /></InboxFrame>;
   if (route === "docker") return <DockerPage />;
   if (route === "compose") return <ComposePage />;
   // Inside the workbench the AI tab hosts the full conversation view; the
@@ -138,11 +139,11 @@ export function pageFor(
   if (route === "database") return <DatabaseManagementPage onBack={() => onNavigate("/hosts")} />;
   if (route === "backups")
     return <BackupCenterPage pathname={pathname} onNavigate={onNavigate} />;
-  if (route === "tasks") return <ProductTasksPage />;
+  if (route === "tasks") return <InboxFrame active="tasks" onNavigate={onNavigate}><ProductTasksPage /></InboxFrame>;
   if (route === "audit") return <ProductAuditPage />;
   if (route === "security") return <SecurityCenterPage />;
   if (route === "probe") return <ProbePage />;
-  if (route === "alerts") return <AlertCenterPage onNavigate={onNavigate} />;
+  if (route === "alerts" || route === "inbox") return <InboxFrame active="alerts" onNavigate={onNavigate}><AlertCenterPage onNavigate={onNavigate} /></InboxFrame>;
   if (route === "users") return <UserManagementPage />;
   if (route === "settings")
     return appRelativePath(pathname).startsWith("/setup") ? <SetupWizardPage onNavigate={onNavigate} /> : <SettingsPage section={settingsSectionFromPath(pathname)} />;
@@ -153,6 +154,6 @@ export function pageFor(
 export function preloadPage(route: RouteKey, pathname = "") {
   let element = pageFor(route, () => undefined, pathname);
   // An optional module's page sits inside its ModuleGate.
-  if (element.type === ModuleGate) element = (element.props as { children: typeof element }).children;
+  if (element.type === ModuleGate || element.type === InboxFrame) element = (element.props as { children: typeof element }).children;
   (element.type as { preload?: () => void }).preload?.();
 }

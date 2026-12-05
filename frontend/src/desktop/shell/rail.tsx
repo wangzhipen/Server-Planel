@@ -1,9 +1,9 @@
 // The shell's rail, panel switcher, saved layout and gateway health.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { forgetOffline } from "@/lib/ai-offline-cache";
 import { CircleUser, Languages, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Sun, UserRound } from "lucide-react";
-import { APP_ROUTES, type RouteKey } from "@/app/routes";
-import { NAV_GROUPS } from "@/components/sidebar";
+import { APP_ROUTES, navKeyOf, type RouteKey } from "@/app/routes";
+import { NAV_GROUPS, NAV_SECONDARY } from "@/components/sidebar";
 import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
 import { initials } from "@/hooks/use-shell-session";
 import { useI18n } from "@/i18n";
@@ -88,19 +88,22 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
   const [menu, setMenu] = useState<null | { kind: "more" | "user"; x: number; y: number }>(null);
   // Optional modules that are turned off are left out (lib/panel-modules.ts).
   const { modules } = usePanelModules();
-  const [main, more] = filterNavGroups(NAV_GROUPS, modules);
-  const primary = main.keys.filter((key) => key !== "settings" && routeByKey.has(key));
-  const moreKeys = more.keys.filter((key) => routeByKey.has(key));
+  // The six areas; wide, each under its heading. Narrow, the everyday
+  // entries stay as icons and the rest sit behind More.
+  const groups = filterNavGroups(NAV_GROUPS, modules).map((group) => ({ ...group, keys: group.keys.filter((key) => key !== "settings" && routeByKey.has(key)) })).filter((group) => group.keys.length);
+  const primary = groups.flatMap((group) => group.keys).filter((key) => !NAV_SECONDARY.includes(key));
+  const moreKeys = groups.flatMap((group) => group.keys).filter((key) => NAV_SECONDARY.includes(key));
+  const activeKey = navKeyOf(activeRoute);
   const item = (key: RouteKey) => {
     const route = routeByKey.get(key)!;
     const Icon = route.icon;
     const label = t(route.labelKey);
-    return <PlainButton key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onPointerEnter={() => preloadPage(key, route.path)} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px] shrink-0" />{wide && <span className="dt-rail-label">{label}</span>}</PlainButton>;
+    return <PlainButton key={key} type="button" className={cn("dt-rail-item", activeKey === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeKey === key ? "page" : undefined} onPointerEnter={() => preloadPage(key, route.path)} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px] shrink-0" />{wide && <span className="dt-rail-label">{label}</span>}</PlainButton>;
   };
   const moreEntries: MenuEntry[] = moreKeys.map((key) => {
     const route = routeByKey.get(key)!;
     const Icon = route.icon;
-    return { label: t(route.labelKey), icon: <Icon className="h-3.5 w-3.5" />, checked: activeRoute === key, onSelect: () => onNavigate(route.path) };
+    return { label: t(route.labelKey), icon: <Icon className="h-3.5 w-3.5" />, checked: activeKey === key, onSelect: () => onNavigate(route.path) };
   });
   const userEntries: MenuEntry[] = [
     { label: t("header.personalSettings"), icon: <UserRound className="h-3.5 w-3.5" />, onSelect: () => onNavigate("/settings/account") },
@@ -114,7 +117,7 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
     const box = event.currentTarget.getBoundingClientRect();
     setMenu({ kind, x: box.right + 6, y: kind === "more" ? box.top : box.bottom - 8 });
   };
-  const moreActive = moreKeys.includes(activeRoute);
+  const moreActive = moreKeys.includes(activeKey);
   // The sidebar's pages load their code while the client is idle, a few at a
   // time, so the first click on each opens it without a loading line.
   useEffect(() => {
@@ -142,10 +145,10 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
   const bottomSlider = useSlidingIndicator(bottomGroup, ".dt-rail-item-active", slide);
   return (
     <nav className={cn("dt-rail", wide && "dt-rail-wide")} style={{ width }} aria-label={t("app.workspace")}>
-      <div ref={topGroup} className="dt-rail-group" data-more={moreBelow || undefined}><span className="dt-rail-slider" style={topSlider} aria-hidden="true" />{primary.map(item)}
+      <div ref={topGroup} className="dt-rail-group" data-more={moreBelow || undefined}><span className="dt-rail-slider" style={topSlider} aria-hidden="true" />
         {wide
-          ? <><p className="dt-rail-heading">{tx(more.title, more.en)}</p>{moreKeys.map(item)}</>
-          : <PlainButton type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></PlainButton>}
+          ? groups.map((group) => <Fragment key={group.en}><p className="dt-rail-heading">{tx(group.title, group.en)}</p>{group.keys.map(item)}</Fragment>)
+          : <>{primary.map(item)}{moreKeys.length > 0 && <PlainButton type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></PlainButton>}</>}
       </div>
       <div ref={bottomGroup} className="dt-rail-group">
         <span className="dt-rail-slider" style={bottomSlider} aria-hidden="true" />

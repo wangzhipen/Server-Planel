@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type UIEvent } from "react";
 import { BarChart3, Bell, ChevronDown, Clock3, LayoutDashboard, MoreHorizontal, PackageCheck, Search, Server, TerminalSquare, X } from "lucide-react";
-import { APP_ROUTES, appRelativePath, type RouteKey } from "@/app/routes";
+import { APP_ROUTES, appRelativePath, navKeyOf, type RouteKey } from "@/app/routes";
 import { AUDITOR_NAV_GROUPS, useNavGroups } from "@/components/sidebar";
 import type { V8Host } from "@/api/v8";
 import { useI18n, localize } from "@/i18n";
@@ -211,7 +211,7 @@ export function MobileShell({
   const tile = (key: RouteKey) => {
     const item = routeByKey.get(key)!;
     const Icon = item.icon;
-    const active = activeRoute === key && !hostScoped;
+    const active = navKeyOf(activeRoute) === key && !hostScoped;
     return <PlainButton key={key} type="button" onClick={() => { tick(); onNavigate(item.path); }} className={cn("press flex flex-col items-center gap-1.5 rounded-2xl p-2.5 text-center text-xs", active ? "bg-primary/10 text-primary" : "text-foreground active:bg-muted")}>
       <span className={cn("grid h-11 w-11 place-items-center rounded-2xl", active ? "bg-primary text-primary-foreground" : "bg-muted")}><Icon className="h-5 w-5" /></span>
       <span className="line-clamp-2 leading-tight">{t(item.labelKey)}</span>
