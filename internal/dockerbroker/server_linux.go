@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -148,6 +149,7 @@ func removeStaleSocket(socket string) error {
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	uid, ok := r.Context().Value(peerUIDKey{}).(uint32)
 	if !ok || (uid != h.uid && uid != 0) {
+		log.Printf("docker broker: refused a request from uid %d", uid)
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -174,6 +176,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		(strings.HasPrefix(actionLower, "compose_") && actionLower != "compose_ls" && !safeAcceptanceComposePath(request.ComposeFile))) && uid != 0 {
 		pid, ok := r.Context().Value(peerPIDKey{}).(int32)
 		if !ok || h.agentProcess == nil || !h.agentProcess(r.Context(), pid) {
+			log.Printf("docker broker: refused %s from pid %d: not the Agent service's main process", actionLower, pid)
 			writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Project operations require the authenticated privileged product channel"})
 			return
 		}
