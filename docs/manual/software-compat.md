@@ -237,7 +237,7 @@ ARM64（aarch64）主机：大部分二进制和容器软件同样可用，以�
 
 | 软件 | 版本线 | CentOS 7 | Rocky / Alma 8 | Rocky / Alma 9 | OpenCloudOS 9 | Debian 11 | Debian 12 | Ubuntu 20.04 | Ubuntu 22.04 | Ubuntu 24.04 |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| DNS tools (dig) | repo | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| dig / nslookup | repo | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Git | repo | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | htop | repo | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | iftop | repo | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

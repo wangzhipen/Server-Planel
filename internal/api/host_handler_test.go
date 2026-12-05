@@ -144,6 +144,7 @@ func TestWriteServiceErrorExplainsDirectSSHRecoveryWithoutLeakingDetails(t *test
 		{name: "authentication", err: fmt.Errorf("%w: password=fixture-secret", remote.ErrSSHAuth), status: http.StatusBadGateway, message: "SSH authentication failed; verify the host credential and retry"},
 		{name: "credential missing", err: remote.ErrCredentialMissing, status: http.StatusFailedDependency, message: "SSH credential is unavailable; select or recreate the host credential"},
 		{name: "timeout", err: remote.ErrTimeout, status: http.StatusGatewayTimeout, message: "SSH connection timed out; verify the target and retry"},
+		{name: "host without systemd", err: errors.New("System has not been booted with systemd as init system (PID 1). Can't operate. Failed to connect to bus: Host is down"), status: http.StatusConflict, message: "这台主机没有使用 systemd（例如容器或 WSL 1），无法在这里管理系统服务"},
 		{name: "operation the Agent does not know", err: errors.New("operation is not allowed"), status: http.StatusConflict, message: "这台主机的 Agent 不支持这项操作（版本较旧，或操作系统不适用）"},
 		{name: "connection", err: fmt.Errorf("%w: target detail", remote.ErrSSHConnect), status: http.StatusBadGateway, message: "SSH connection failed; verify the address, port, and firewall"},
 	}

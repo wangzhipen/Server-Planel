@@ -56,7 +56,7 @@ export function MonitoringPage({
   const prometheusState = String(prometheus.state || "NOT_CONFIGURED").toUpperCase();
   const prometheusVariant = prometheusState === "RUNNING" ? "success" : prometheusState === "DEGRADED" || prometheusState === "ERROR" ? "danger" : "warning";
   const hostName = hostId ? hostDisplayName(hostId, hosts.data?.hosts, t) : tx("未选择", "None");
-  const historyBadge = <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>{monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus ${prometheusState}`}</Badge>;
+  const historyBadge = <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>{monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus · ${monitorStateText(prometheusState, prometheusState, tx)}`}</Badge>;
   return (
     <div className="space-y-6">
       {!compact ? <PageHeader

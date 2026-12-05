@@ -406,12 +406,24 @@ func writeServiceError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这台主机的 Agent 不支持这项操作（版本较旧，或操作系统不适用）"})
 		return
 	}
+	// Containers, WSL 1 and some minimal systems run without systemd:
+	// systemctl cannot work there, which is a fact about the host and not a
+	// panel failure.
+	if err != nil && noSystemd(err.Error()) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "NO_SYSTEMD", "message": "这台主机没有使用 systemd（例如容器或 WSL 1），无法在这里管理系统服务"})
+		return
+	}
 	if requestGone(c) {
 		return
 	}
 	// The response stays generic; the log keeps the reason.
 	logctx.Error(logctx.With(c.Request.Context(), logctx.Fields{Host: c.Param("hostId")}), "host service failed", "error", err)
 	c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host service unavailable"})
+}
+
+// noSystemd tells systemctl's own "there is no systemd here" answers.
+func noSystemd(text string) bool {
+	return strings.Contains(text, "not been booted with systemd") || strings.Contains(text, "systemctl: command not found") || strings.Contains(text, "Failed to connect to bus")
 }
 
 func writeHostError(c *gin.Context, err error) {

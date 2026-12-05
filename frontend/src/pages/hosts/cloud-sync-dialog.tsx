@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 
 type CloudAccount = {
@@ -72,6 +73,7 @@ export default function CloudSyncDialog({
 }) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [accounts, setAccounts] = useState<CloudAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -130,7 +132,9 @@ export default function CloudSyncDialog({
     }
   }
 
-  async function deleteAccount(id: string) {
+  async function deleteAccount(account: CloudAccount) {
+    const id = account.id;
+    if (!(await confirm(t("cloudSync.deleteConfirm", { name: account.name }), { destructive: true, consequences: [t("cloudSync.deleteConsequence")] }))) return;
     try {
       await v8Api.call("DELETE", `/api/v8/system/cloud-sync/accounts/${encodeURIComponent(id)}`);
       toast(t("cloudSync.deleted"));
@@ -163,6 +167,8 @@ export default function CloudSyncDialog({
   const canSave = draft.name.trim() && draft.accessSecret.trim() && (draft.provider === "cloudflare" || (draft.region.trim() && draft.accessKeyId.trim()));
 
   return (
+    <>
+    {confirmDialog}
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl">
         <DialogHeader>
@@ -241,7 +247,7 @@ export default function CloudSyncDialog({
                     <RefreshCw className={`h-3.5 w-3.5 ${syncingId === acc.id ? "animate-spin" : ""}`} />
                     {syncingId === acc.id ? t("cloudSync.syncing") : t("cloudSync.syncNow")}
                   </Button>
-                  <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => void deleteAccount(acc.id)}>
+                  <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label={t("cloudSync.deleteLabel", { name: acc.name })} title={t("cloudSync.deleteLabel", { name: acc.name })} onClick={() => void deleteAccount(acc)}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
@@ -317,5 +323,6 @@ export default function CloudSyncDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

@@ -28,6 +28,9 @@ var (
 	urlUserinfo = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:)[^@\s/]+@`)
 )
 
+// debianArch holds the architectures dpkg writes after a package name.
+var debianArch = map[string]bool{"amd64": true, "arm64": true, "armhf": true, "armel": true, "i386": true, "all": true, "ppc64el": true, "s390x": true, "riscv64": true, "mips64el": true}
+
 // Redact hides secret values in free text while keeping the rest readable,
 // so an event that mentions a secret ("Secret db-pass updated") is still
 // recorded instead of being dropped. Redacting its own output changes nothing:
@@ -41,6 +44,11 @@ func Redact(value string) string {
 	value = keyValue.ReplaceAllStringFunc(value, func(match string) string {
 		parts := keyValue.FindStringSubmatch(match)
 		if strings.Contains(parts[2], Placeholder) {
+			return match
+		}
+		// A Debian package and its architecture ("libsecret-1-0:amd64",
+		// "python3-keyring:all") names no secret.
+		if strings.HasSuffix(parts[1], ":") && debianArch[parts[2]] {
 			return match
 		}
 		return parts[1] + Placeholder
