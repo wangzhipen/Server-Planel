@@ -1,5 +1,12 @@
 [
   {
+    "release": 498,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "agent", "zh": "老主机的 Agent 在面板里升级后也会启用看门狗自愈（Agent 卡住 5 分钟自动重启）；之前只有新装的主机才有。升级失败回滚时会一并撤掉，旧版本不受影响", "en": "Hosts installed earlier now get the Agent watchdog (a stuck Agent restarts after five minutes) when the Agent is upgraded from the panel; before, only freshly installed hosts had it. A rollback removes it again so the older Agent is not affected"}
+    ]
+  },
+  {
     "release": 497,
     "date": "2026-12-04",
     "items": [
