@@ -13,9 +13,12 @@ import (
 //go:embed changelog.json
 var raw []byte
 
-// Item is one change. Area is panel, agent or client.
+// Item is one change. Area is panel, agent or client. Path, for a panel
+// change, is the in-panel address where the feature lives ("/websites"); the
+// panel's what's-new dialog links to it.
 type Item struct {
 	Area string `json:"area"`
+	Path string `json:"path,omitempty"`
 	ZH   string `json:"zh"`
 	EN   string `json:"en"`
 }

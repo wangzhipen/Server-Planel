@@ -1,5 +1,28 @@
 [
   {
+    "release": 501,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "panel", "path": "/websites", "zh": "网站列表每行多一个「防护」按钮，直接打开防护规则、只观察模式、按 IP 限速和拦截报告", "en": "Each site in the website list has a Protection button that opens its protection rules, observe mode, per-IP rate limit and block report"},
+      {"area": "panel", "path": "/apps/deployments", "zh": "Git 部署列表里没开预览的应用也显示「PR 预览」入口，点开就是开启它的设置", "en": "Git deploy apps without previews show a PR previews entry that opens the setting to turn them on"},
+      {"area": "panel", "path": "/files", "zh": "文件管理的右键菜单里也能直接「分发到多台主机」", "en": "The file manager's right-click menu offers Distribute to several hosts"}
+    ]
+  },
+  {
+    "release": 500,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "panel", "path": "/settings/notifications", "zh": "本机推送在面板还是自签名证书时直接说明现在用不了、为什么，并给出「去配置受信任证书」按钮，不用先点开启再报错", "en": "Push on this device now says up front when the panel's self-signed certificate rules it out, and why, with a button to set up a trusted certificate, instead of failing after you press Turn on"}
+    ]
+  },
+  {
+    "release": 499,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "panel", "zh": "升级后第一次打开面板会弹出「本次更新」：列出新增和改进的功能，每条点「去看看」直接打开它所在的页面；「设置 → 关于」里随时可以再看最近一周的更新", "en": "After an upgrade the panel opens What's new once: the new and improved features, each with Open to go straight to its page. Settings → About shows the last week's changes again at any time"}
+    ]
+  },
+  {
     "release": 498,
     "date": "2026-12-05",
     "items": [
@@ -17,14 +40,14 @@
     "release": 496,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "部署密钥可以放在外部密钥库：在部署页添加 HashiCorp Vault（KV v2，令牌或 AppRole 登录）或 Infisical（机器身份）后，Git 部署的变量值写成 secret://库名/路径#键，部署和 PR 预览开始时才去读取，面板只保存引用；读到的密钥在运行日志里会被隐藏，读取失败时这次部署直接失败并说明是哪个变量。密钥库的凭据加密保存、页面上不再显示，可一键测试连接，增删改都记入审计日志", "en": "Deploy secrets can live in an outside secret store: add HashiCorp Vault (KV v2, token or AppRole sign-in) or Infisical (machine identity) on the deployments page, then write a Git deploy variable as secret://store/path#key. It is read when a deploy or PR preview starts and the panel keeps only the reference; the secrets read are hidden in run logs, and a failed read fails the deploy and names the variable. Store credentials are stored encrypted and never shown again, connections can be tested in one click, and changes are in the audit log"}
+      {"area": "panel", "path": "/apps/deployments", "zh": "部署密钥可以放在外部密钥库：在部署页添加 HashiCorp Vault（KV v2，令牌或 AppRole 登录）或 Infisical（机器身份）后，Git 部署的变量值写成 secret://库名/路径#键，部署和 PR 预览开始时才去读取，面板只保存引用；读到的密钥在运行日志里会被隐藏，读取失败时这次部署直接失败并说明是哪个变量。密钥库的凭据加密保存、页面上不再显示，可一键测试连接，增删改都记入审计日志", "en": "Deploy secrets can live in an outside secret store: add HashiCorp Vault (KV v2, token or AppRole sign-in) or Infisical (machine identity) on the deployments page, then write a Git deploy variable as secret://store/path#key. It is read when a deploy or PR preview starts and the panel keeps only the reference; the secrets read are hidden in run logs, and a failed read fails the deploy and names the variable. Store credentials are stored encrypted and never shown again, connections can be tested in one click, and changes are in the audit log"}
     ]
   },
   {
     "release": 495,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "Git 部署支持 PR 预览环境：开启后，同仓库合入部署分支的 PR 会自动在主机上部署一份独立副本（独立目录和端口，最多 10 个），PR 有新推送会重新部署，关闭或合并后自动停止并删除；来自 fork 的 PR 不会部署。应用里新增“预览”列表，可打开链接、看日志、手动部署或删除", "en": "Git deploy PR previews: when turned on, a pull request from the same repository into the deploy branch gets its own copy on the host (own directory and port, up to 10). A new push deploys it again; closing or merging stops and removes it. Pull requests from forks are not deployed. Each app has a Previews list with links, logs, and deploy or delete by hand"},
+      {"area": "panel", "path": "/apps/deployments", "zh": "Git 部署支持 PR 预览环境：开启后，同仓库合入部署分支的 PR 会自动在主机上部署一份独立副本（独立目录和端口，最多 10 个），PR 有新推送会重新部署，关闭或合并后自动停止并删除；来自 fork 的 PR 不会部署。应用里新增“预览”列表，可打开链接、看日志、手动部署或删除", "en": "Git deploy PR previews: when turned on, a pull request from the same repository into the deploy branch gets its own copy on the host (own directory and port, up to 10). A new push deploys it again; closing or merging stops and removes it. Pull requests from forks are not deployed. Each app has a Previews list with links, logs, and deploy or delete by hand"},
       {"area": "panel", "zh": "修复：在页面里编辑 Git 部署应用时，“发布前备份 / 前置脚本”没有保存，保存后会被清空", "en": "Fix: editing a Git deploy app in the panel did not save the pre-deploy backup or hook, and saving cleared it"}
     ]
   },
@@ -32,7 +55,7 @@
     "release": 494,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "冷备恢复：在新服务器上一条命令 bash install.sh --restore 备份文件 就能装好面板并从面板备份恢复（账号、主机、设置和数据都来自备份），面板备份页的说明也改成这一步；CI 每次都演练一遍：装好、放数据、备份、清空服务器、从备份重装，检查账号、设置和数据都回来、本机 Agent 上线", "en": "Cold standby: on a new server, bash install.sh --restore BACKUP installs the panel and restores it from a panel backup in one command (accounts, hosts, settings and data come from the backup), and the panel backup page now says so; CI rehearses it every time: install, add data, back up, wipe the server, reinstall from the backup, and check the accounts, settings and data are back and this server's Agent is online"}
+      {"area": "panel", "path": "/backups", "zh": "冷备恢复：在新服务器上一条命令 bash install.sh --restore 备份文件 就能装好面板并从面板备份恢复（账号、主机、设置和数据都来自备份），面板备份页的说明也改成这一步；CI 每次都演练一遍：装好、放数据、备份、清空服务器、从备份重装，检查账号、设置和数据都回来、本机 Agent 上线", "en": "Cold standby: on a new server, bash install.sh --restore BACKUP installs the panel and restores it from a panel backup in one command (accounts, hosts, settings and data come from the backup), and the panel backup page now says so; CI rehearses it every time: install, add data, back up, wipe the server, reinstall from the backup, and check the accounts, settings and data are back and this server's Agent is online"}
     ]
   },
   {
@@ -46,7 +69,7 @@
     "release": 492,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "文件管理新增「分发到多台主机」：把一个文件或文件夹复制到多台 Linux 主机，可以手动运行或定时同步（15 分钟到 7 天），只复制新的和改过的文件，目标上的文件不会被删除，每台主机的结果分别显示，并记录在审计日志里", "en": "The file manager can Distribute to hosts: copy a file or folder to several Linux hosts, by hand or on a schedule (15 minutes to 7 days); only new and changed files are copied, nothing on the targets is deleted, each host's result is shown, and runs are in the audit log"}
+      {"area": "panel", "path": "/files", "zh": "文件管理新增「分发到多台主机」：把一个文件或文件夹复制到多台 Linux 主机，可以手动运行或定时同步（15 分钟到 7 天），只复制新的和改过的文件，目标上的文件不会被删除，每台主机的结果分别显示，并记录在审计日志里", "en": "The file manager can Distribute to hosts: copy a file or folder to several Linux hosts, by hand or on a schedule (15 minutes to 7 days); only new and changed files are copied, nothing on the targets is deleted, each host's result is shown, and runs are in the audit log"}
     ]
   },
   {
@@ -54,14 +77,14 @@
     "date": "2026-12-04",
     "items": [
       {"area": "client", "zh": "托盘菜单新增「待我处理」：告警、等你确认的 AI 修改和外部 AI 操作、Agent 升级批次都列在一处，每一项直接在菜单里确认告警、批准或拒绝、取消升级或继续升级剩下的主机，结果在托盘气泡里显示；高危 AI 修改仍要去主窗口确认两次", "en": "The tray menu has Waiting for me: alerts, AI changes and external AI actions waiting for you, and Agent upgrade batches in one place, each handled right from the menu (acknowledge, approve or decline, cancel an upgrade or upgrade the remaining hosts), with the result in a tray balloon; a high-risk AI change still goes to the main window to be confirmed twice"},
-      {"area": "panel", "zh": "通知铃铛里显示进行中和停在中途的 Agent 升级批次，可以直接取消，或继续升级剩下的主机", "en": "The notification bell lists Agent upgrade batches that are running or stopped partway, with Cancel or Upgrade the rest right there"}
+      {"area": "panel", "path": "/hosts", "zh": "通知铃铛里显示进行中和停在中途的 Agent 升级批次，可以直接取消，或继续升级剩下的主机", "en": "The notification bell lists Agent upgrade batches that are running or stopped partway, with Cancel or Upgrade the rest right there"}
     ]
   },
   {
     "release": 490,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "Docker 镜像页可以扫描镜像漏洞：选一个镜像点「扫描漏洞」，后台用 Trivy 扫描（主机没装 trivy 时用 Trivy 容器），镜像列表新增漏洞列，点开看每个漏洞的编号、软件包和修复版本", "en": "The Docker images page can scan an image for vulnerabilities: pick one and choose Scan, Trivy runs in the background (Trivy's container when the host has no trivy), and a new column in the image list opens each finding with its ID, package and fixed version"},
+      {"area": "panel", "path": "/apps/containers", "zh": "Docker 镜像页可以扫描镜像漏洞：选一个镜像点「扫描漏洞」，后台用 Trivy 扫描（主机没装 trivy 时用 Trivy 容器），镜像列表新增漏洞列，点开看每个漏洞的编号、软件包和修复版本", "en": "The Docker images page can scan an image for vulnerabilities: pick one and choose Scan, Trivy runs in the background (Trivy's container when the host has no trivy), and a new column in the image list opens each finding with its ID, package and fixed version"},
       {"area": "panel", "zh": "修复：批量任务在结束的同一刻被取消时，任务会一直停在「正在取消」", "en": "Fixed: a batch cancelled just as it finished stayed in 'cancelling' for good"}
     ]
   },
@@ -69,7 +92,7 @@
     "release": 489,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "通知渠道新增「本机推送」：在手机或电脑浏览器上一键开启，告警、任务失败、等你确认的 AI / MCP 修改直接推到这台设备，点开消息就到面板里对应页面去确认。需要面板有域名和受信任证书", "en": "Notification channels gain push on this device: turn it on in a phone or computer browser and alerts, failed tasks and AI or MCP changes waiting for you arrive there; tapping one opens the page to approve it. Needs the panel on a domain with a trusted certificate"},
+      {"area": "panel", "path": "/settings/notifications", "zh": "通知渠道新增「本机推送」：在手机或电脑浏览器上一键开启，告警、任务失败、等你确认的 AI / MCP 修改直接推到这台设备，点开消息就到面板里对应页面去确认。需要面板有域名和受信任证书", "en": "Notification channels gain push on this device: turn it on in a phone or computer browser and alerts, failed tasks and AI or MCP changes waiting for you arrive there; tapping one opens the page to approve it. Needs the panel on a domain with a trusted certificate"},
       {"area": "panel", "zh": "MCP 令牌发起需要审批的操作时，立刻通知管理员（含本机推送），消息直达 MCP 审批页", "en": "When an MCP token asks for an operation that needs approval, the admin is told at once (push included), with a link to the MCP approvals page"}
     ]
   },
@@ -77,7 +100,7 @@
     "release": 488,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "AI 助手的每张改动卡都显示「计划 → 预演 → 执行 → 回读」四步和每一步的状态：按规则自动执行的跳过预演，没有回读的会写明", "en": "Every AI change card shows its four steps, plan, preview, run and read-back, with each step's state; a change run by a rule shows the preview skipped, and a missing read-back is said"},
+      {"area": "panel", "path": "/ai", "zh": "AI 助手的每张改动卡都显示「计划 → 预演 → 执行 → 回读」四步和每一步的状态：按规则自动执行的跳过预演，没有回读的会写明", "en": "Every AI change card shows its four steps, plan, preview, run and read-back, with each step's state; a change run by a rule shows the preview skipped, and a missing read-back is said"},
       {"area": "panel", "zh": "AI 用量与预算新增近 6 个月的按月用量和估算费用", "en": "AI usage and budget shows tokens and estimated cost for each of the last 6 months"}
     ]
   },
@@ -85,9 +108,9 @@
     "release": 487,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "网站防护新增「只观察」模式：规则只记录会被拦截的请求、不真正拦截，适合新规则先试运行", "en": "Site protection gains an observe-only mode: the rules record what they would block without blocking it, to try new rules safely"},
-      {"area": "panel", "zh": "网站防护新增按 IP 限速（防 CC）：同一 IP 每秒请求超过设定值返回 429，可设允许突发的数量", "en": "Site protection gains a per-IP rate limit against CC attacks: requests above the set rate get 429, with an allowed burst"},
-      {"area": "panel", "zh": "每个网站都有拦截报告：最近 7 天的趋势、按规则统计、来源 IP 和被攻击路径排行、最近的拦截记录", "en": "Each site has a block report: the last 7 days, counts by rule, top source IPs and attacked paths, and the latest blocked requests"}
+      {"area": "panel", "path": "/websites", "zh": "网站防护新增「只观察」模式：规则只记录会被拦截的请求、不真正拦截，适合新规则先试运行", "en": "Site protection gains an observe-only mode: the rules record what they would block without blocking it, to try new rules safely"},
+      {"area": "panel", "path": "/websites", "zh": "网站防护新增按 IP 限速（防 CC）：同一 IP 每秒请求超过设定值返回 429，可设允许突发的数量", "en": "Site protection gains a per-IP rate limit against CC attacks: requests above the set rate get 429, with an allowed burst"},
+      {"area": "panel", "path": "/websites", "zh": "每个网站都有拦截报告：最近 7 天的趋势、按规则统计、来源 IP 和被攻击路径排行、最近的拦截记录", "en": "Each site has a block report: the last 7 days, counts by rule, top source IPs and attacked paths, and the latest blocked requests"}
     ]
   },
   {
@@ -96,14 +119,14 @@
     "items": [
       {"area": "agent", "zh": "Agent 卡住时由 systemd 看门狗自动重启：5 分钟没有心跳就重启服务", "en": "A stuck Agent is restarted by the systemd watchdog: no heartbeat for 5 minutes restarts the service"},
       {"area": "agent", "zh": "Agent 心跳带上隧道状态和最近的错误，离线诊断里能看到它最后为什么断开", "en": "The Agent's heartbeat carries its tunnel state and last error, so the offline diagnosis shows why it last dropped"},
-      {"area": "panel", "zh": "Agent 掉线时，管理员可以在主机页一键通过保存的 SSH 凭据重启或重装 Agent（Linux）", "en": "When an Agent is down, an admin can restart or reinstall it from the host page over the saved SSH credential (Linux)"}
+      {"area": "panel", "path": "/hosts", "zh": "Agent 掉线时，管理员可以在主机页一键通过保存的 SSH 凭据重启或重装 Agent（Linux）", "en": "When an Agent is down, an admin can restart or reinstall it from the host page over the saved SSH credential (Linux)"}
     ]
   },
   {
     "release": 485,
     "date": "2026-12-04",
     "items": [
-      {"area": "panel", "zh": "个人模式：导航主区只放日常用的网站、Docker、数据库、文件、备份、监控、安全和 AI；单点登录和审计保全也收进「高级功能」，新面板默认不显示，需要时一键打开", "en": "Personal mode: the main navigation keeps the everyday sites, Docker, databases, files, backups, monitoring, security and AI; single sign-on and audit keeping join the advanced features, hidden on a new panel and one click to turn on"},
+      {"area": "panel", "path": "/settings/advanced", "zh": "个人模式：导航主区只放日常用的网站、Docker、数据库、文件、备份、监控、安全和 AI；单点登录和审计保全也收进「高级功能」，新面板默认不显示，需要时一键打开", "en": "Personal mode: the main navigation keeps the everyday sites, Docker, databases, files, backups, monitoring, security and AI; single sign-on and audit keeping join the advanced features, hidden on a new panel and one click to turn on"},
       {"area": "panel", "zh": "升级后已经配置了单点登录或审计异地归档的面板会自动保持显示，不会被收起来", "en": "After the upgrade, a panel that already set up single sign-on or off-panel audit archiving keeps showing them"}
     ]
   },

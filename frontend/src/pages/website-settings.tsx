@@ -41,10 +41,12 @@ function lines(text: string) {
 }
 
 /** Domain aliases, a site-wide redirect and access rules for one site. */
-export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved }: { hostId: string; domain: string; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
+export type SiteSettingsTab = "aliases" | "redirect" | "rewrite" | "tuning" | "access" | "waf" | "balance" | "history";
+
+export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved, initialTab = "aliases" }: { hostId: string; domain: string; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void; initialTab?: SiteSettingsTab }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
-  const [tab, setTab] = useState<"aliases" | "redirect" | "rewrite" | "tuning" | "access" | "waf" | "balance" | "history">("aliases");
+  const [tab, setTab] = useState<SiteSettingsTab>(initialTab);
   const [tuning, setTuning] = useState<TuningState>(() => tuningFromSettings());
   const [sockets, setSockets] = useState<PHPSocket[]>([]);
   const [rewrite, setRewrite] = useState<RewriteState>(() => rewriteFromSettings());

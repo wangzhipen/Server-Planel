@@ -19,7 +19,8 @@ import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pag
 import { CertOverviewDialog } from "@/pages/website-ssl-extras";
 import { DnsManagerDialog } from "@/pages/dns-manager";
 import { useSession } from "@/pages/k8s/k8s-data";
-import { SiteSettingsDialog } from "@/pages/website-settings";
+import { SiteSettingsDialog, type SiteSettingsTab } from "@/pages/website-settings";
+import "@/i18n/pages/site-waf";
 import { SiteStagingDialog } from "@/pages/website-staging";
 import { SiteMoveDialog } from "@/pages/website-move";
 import "@/i18n/pages/site-move";
@@ -50,6 +51,7 @@ export function ProductWebsitePage({
   const [care, setCare] = useState<{ site: ManagedSite; kind: "speed" | "tamper" } | null>(null);
   const [sslSite, setSslSite] = useState<ManagedSite | null>(null);
   const [settingsSite, setSettingsSite] = useState<ManagedSite | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SiteSettingsTab>("aliases");
   const [backupSite, setBackupSite] = useState<ManagedSite | null>(null);
   const [accessSite, setAccessSite] = useState<ManagedSite | null>(null);
   const [statsSite, setStatsSite] = useState<ManagedSite | null>(null);
@@ -199,10 +201,11 @@ export function ProductWebsitePage({
         const siteButtons = (site: ManagedSite, look: "ghost" | "outline" = "ghost") => <>
           <Button size="sm" variant={look} onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? tx("这个站点由 K8s 模块管理，请在 K8s 的网络页修改", "Managed by the K8s module; change it on the K8s network page") : undefined}>{tx("编辑", "Edit")}</Button>
           {state.hostId && !windowsHost ? <Button size="sm" variant={look} onClick={() => setSslSite(site)}>HTTPS</Button> : null}
+          {state.hostId && !windowsHost && site.enabled && !site.k8s ? <Button size="sm" variant={look} onClick={() => { setSettingsTab("waf"); setSettingsSite(site); }} title={t("siteWaf.listHint")}><ShieldCheck className="h-4 w-4" />{t("siteWaf.listButton")}</Button> : null}
         </>;
         // Everything else a site can do: the row's menu and the drawer's buttons.
         const siteActions = (site: ManagedSite) => ([
-          state.hostId && !windowsHost && { icon: <Settings2 />, label: tx("设置", "Settings"), disabled: !site.enabled, title: !site.enabled ? tx("请先启用网站", "Enable the site first") : undefined, onSelect: () => setSettingsSite(site) },
+          state.hostId && !windowsHost && { icon: <Settings2 />, label: tx("设置", "Settings"), disabled: !site.enabled, title: !site.enabled ? tx("请先启用网站", "Enable the site first") : undefined, onSelect: () => { setSettingsTab("aliases"); setSettingsSite(site); } },
           state.hostId && !site.proxy && site.root && { icon: <Archive />, label: tx("备份", "Backup"), onSelect: () => setBackupSite(site) },
           state.hostId && !windowsHost && !site.proxy && site.root && site.kind !== "php" && !site.k8s && { icon: <Copy />, label: t("staging.menu"), disabled: !site.enabled, title: !site.enabled ? t("staging.enableFirst") : undefined, onSelect: () => setStagingSite(site) },
           state.hostId && !windowsHost && !site.k8s && { icon: <Truck />, label: t("siteMove.menu"), onSelect: () => setMovingSite(site) },
@@ -355,7 +358,7 @@ export function ProductWebsitePage({
             {stagingSite && state.hostId ? <SiteStagingDialog hostId={state.hostId} domain={stagingSite.domain} onClose={() => setStagingSite(null)} /> : null}
             {statsSite && state.hostId ? <WebsiteStatsDialog hostId={state.hostId} domain={statsSite.domain} onClose={() => setStatsSite(null)} /> : null}
             {backupSite && state.hostId ? <SiteBackupDialog hostId={state.hostId} domain={backupSite.domain} root={backupSite.root} open onOpenChange={(open) => { if (!open) setBackupSite(null); }} /> : null}
-            {settingsSite && state.hostId ? <SiteSettingsDialog hostId={state.hostId} domain={settingsSite.domain} open onOpenChange={(open) => { if (!open) setSettingsSite(null); }} onSaved={() => setCertTick((value) => value + 1)} /> : null}
+            {settingsSite && state.hostId ? <SiteSettingsDialog hostId={state.hostId} domain={settingsSite.domain} initialTab={settingsTab} open onOpenChange={(open) => { if (!open) setSettingsSite(null); }} onSaved={() => setCertTick((value) => value + 1)} /> : null}
             {sslSite && state.hostId ? <SiteSslDialog hostId={state.hostId} domain={sslSite.domain} open onOpenChange={(open) => { if (!open) { setSslSite(null); setCertTick((value) => value + 1); } }} onChanged={() => setCertTick((value) => value + 1)} /> : null}
             {care && state.hostId && care.kind === "speed" ? <SiteSpeedDialog hostId={state.hostId} site={care.site} open onOpenChange={(open) => !open && setCare(null)} /> : null}
             {care && state.hostId && care.kind === "tamper" ? <SiteTamperDialog hostId={state.hostId} site={care.site} open onOpenChange={(open) => !open && setCare(null)} /> : null}

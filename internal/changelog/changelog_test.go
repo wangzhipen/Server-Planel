@@ -1,6 +1,11 @@
 package changelog
 
-import "testing"
+import (
+	"regexp"
+	"testing"
+)
+
+var itemPath = regexp.MustCompile(`^/[a-z0-9/_-]*$`)
 
 func TestEntries(t *testing.T) {
 	list := Entries()
@@ -17,6 +22,9 @@ func TestEntries(t *testing.T) {
 		for _, item := range entry.Items {
 			if item.ZH == "" || item.EN == "" || (item.Area != "panel" && item.Area != "agent" && item.Area != "client") {
 				t.Fatalf("release %d: %+v", entry.Release, item)
+			}
+			if item.Path != "" && (item.Area != "panel" || !itemPath.MatchString(item.Path) || item.Path[:2] == "//") {
+				t.Fatalf("release %d: path %q", entry.Release, item.Path)
 			}
 		}
 	}

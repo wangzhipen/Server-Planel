@@ -242,6 +242,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                             : { label: t("core.edit"), icon: <Pencil className="h-4 w-4" />, disabled: !idle, onSelect: () => void openFile(entry) },
                           !entry.directory ? { label: t("core.download"), icon: <Download className="h-4 w-4" />, disabled: !idle, onSelect: () => download(entry) } : null,
                           !entry.directory && linuxTools && isAdmin && entry.path ? { label: t("fileShare.menu"), icon: <Link2 className="h-4 w-4" />, onSelect: () => setShareEntry({ path: entry.path || "", name: entry.name || "" }) } : null,
+                          linuxTools && isAdmin && entry.path && (host.hosts.data?.hosts.length || 0) > 1 ? { label: t("fileDist.menu"), icon: <Share2 className="h-4 w-4" />, onSelect: () => setDistSource(entry.path || "") } : null,
                           isDesktop() && !entry.directory && (entry.size === undefined || entry.size <= MAX_TEXT_BYTES) ? { label: localize("用本机程序打开", "Open on this computer"), icon: <MonitorUp className="h-4 w-4" />, disabled: !idle, onSelect: () => void editOnComputer(entry, false) } : null,
                           "separator",
                           { label: t("core.rename"), disabled: !idle || !canMove, onSelect: () => beginRename(entry) },

@@ -1,13 +1,16 @@
 // Turn push on or off for the device this page is open on (plan P-12).
 import "@/i18n/pages/web-push";
 import { useEffect, useState } from "react";
-import { BellRing, Loader2, Send, Smartphone } from "lucide-react";
+import { BellRing, Loader2, Send, ShieldCheck, Smartphone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { text } from "@/pages/system/shared";
-import { currentSubscription, deviceLabel, insecureRegistration, pushApi, pushSupport, subscribe, type PushSupport } from "@/pages/system/web-push";
+import { currentSubscription, deviceLabel, insecureRegistration, pushApi, pushSupport, subscribe, untrustedPanel, type PushSupport } from "@/pages/system/web-push";
+import { httpsApi } from "@/pages/system/panel-https";
+import { appPath } from "@/app/routes";
+import { openAppPath } from "@/lib/app-navigate";
 
 export function WebPushCard({ onChanged }: { onChanged: () => void }) {
   const { t } = useI18n();
@@ -15,6 +18,13 @@ export function WebPushCard({ onChanged }: { onChanged: () => void }) {
   const [support, setSupport] = useState<PushSupport>(() => pushSupport());
   const [endpoint, setEndpoint] = useState("");
   const [busy, setBusy] = useState("");
+
+  // A self-signed panel certificate makes the browser refuse the push worker:
+  // say so before the button is pressed, with the way to a trusted one.
+  useEffect(() => {
+    if (support !== "ok") return;
+    httpsApi.get().then((value) => { if (untrustedPanel(value.https?.certificate, window.location.hostname)) setSupport("insecure"); }).catch(() => undefined);
+  }, [support]);
 
   useEffect(() => {
     if (support !== "ok") return;
@@ -83,7 +93,12 @@ export function WebPushCard({ onChanged }: { onChanged: () => void }) {
         {support === "ok" && <Badge variant={endpoint ? "success" : "secondary"}>{endpoint ? t("webPush.on") : t("webPush.off")}</Badge>}
       </div>
       <p className="text-sm text-muted-foreground">{t("webPush.intro")}</p>
-      {support === "insecure" && <p className="text-sm text-warning">{t("webPush.insecure")}</p>}
+      {support === "insecure" && (
+        <div className="space-y-2">
+          <p className="text-sm text-warning">{t("webPush.insecure")}</p>
+          <Button size="sm" variant="outline" onClick={() => openAppPath(appPath("/settings/system"))}><ShieldCheck className="h-3.5 w-3.5" />{t("webPush.fixCertificate")}</Button>
+        </div>
+      )}
       {support === "unsupported" && <p className="text-sm text-warning">{t("webPush.unsupported")}</p>}
       {support === "ok" && (
         <div className="flex flex-wrap gap-2">
