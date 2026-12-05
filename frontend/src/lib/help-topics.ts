@@ -28,6 +28,7 @@ const topics: Record<RouteKey, HelpTopic> = {
   software: { doc: "system", anchor: "software" },
   monitor: { doc: "monitoring", anchor: "monitor" },
   alerts: { doc: "monitoring", anchor: "alerts" },
+  inbox: { doc: "monitoring", anchor: "alerts" },
   probe: { doc: "monitoring", anchor: "probe" },
   apps: { doc: "apps", anchor: "apps" },
   docker: { doc: "apps", anchor: "docker" },

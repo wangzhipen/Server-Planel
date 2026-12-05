@@ -46,6 +46,7 @@ export const zhCN = {
     audit: { label: "操作审计", description: "谁在什么时间、对哪台主机做了什么，结果如何" },
     security: { label: "安全中心", description: "威胁事件、登录安全与主机防护" },
     alerts: { label: "告警中心", description: "所有来源的告警、规则、静默与维护窗口" },
+    inbox: { label: "待处理", description: "告警、通知和后台任务都在这里" },
     probe: { label: "拨测", description: "从面板和你的服务器检测网站、端口、解析与证书，异常时告警" },
     users: { label: "用户", description: "用户与主机权限" },
     settings: { label: "设置", description: "系统设置与偏好" },

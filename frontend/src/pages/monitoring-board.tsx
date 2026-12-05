@@ -458,9 +458,9 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   return <div className="space-y-4">
     <GpuCards gpus={gpus} />
     <div ref={bar} className={cn("sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 px-1 py-1.5", stuck && "rounded-b-lg border-b bg-card/95 shadow-elev1 backdrop-blur")}>
-      <div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
+      <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
         {RANGES.map(({ id, zh, en }) => <PlainButton key={id} type="button" aria-pressed={!zoom && prefs.range === id}
-          className={`h-7 rounded-md px-2.5 text-xs transition-colors ${!zoom && prefs.range === id ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}
+          className={`h-7 shrink-0 whitespace-nowrap rounded-md px-2.5 text-xs transition-colors ${!zoom && prefs.range === id ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}
           onClick={() => { setZoom(null); update({ range: id }); refresh(); }}>{tx(zh, en)}</PlainButton>)}
       </div>
       {zoom ? <Button size="sm" variant="outline" onClick={resetZoom}><RotateCcw className="h-3.5 w-3.5" />{tx("退出缩放", "Reset zoom")}</Button> : null}

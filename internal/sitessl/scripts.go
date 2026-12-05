@@ -80,6 +80,7 @@ func inspectScript(slug string) string {
 	return fmt.Sprintf(`C=%[1]s; K=%[2]s/%[3]s
 if [ -f "$C" ]; then echo "site enabled"; elif [ -f "$C.disabled" ]; then echo "site disabled"; C="$C.disabled"; else echo "site missing"; fi
 if command -v nginx >/dev/null 2>&1; then nginx -v 2>&1 | sed -n 's#.*nginx/\([0-9.]*\).*#nginx \1#p'; else echo "nginx missing"; fi
+if ! command -v nginx >/dev/null 2>&1; then for u in apache2 httpd; do systemctl is-active --quiet "$u" 2>/dev/null && { echo "apache $u"; break; }; done; fi
 if [ -f "$C" ]; then
   sed -n 's/^[[:space:]]*server_name[[:space:]][[:space:]]*\([^;]*\);.*/names \1/p' "$C" | head -n 1
   sed -n 's/^[[:space:]]*listen[[:space:]][[:space:]]*\([0-9][0-9]*\).*/port \1/p' "$C" | head -n 1

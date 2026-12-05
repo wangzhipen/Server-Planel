@@ -63,7 +63,7 @@ func allPanelModules() []moduleCapability {
 	return []moduleCapability{
 		{Module: "dashboard", TitleZh: "总览与值班", TitleEn: "Dashboard & Duty", UIPath: "/", PrimaryTools: []string{"panel_overview", "list_hosts", "list_alerts", "list_tasks"}, PanelAPIModule: "dashboard", PanelAPIModules: []string{"dashboard"}, Capabilities: "全局健康、待决策值班项、告警汇总、任务进度"},
 		{Module: "hosts", TitleZh: "主机与监控", TitleEn: "Hosts & Monitoring", UIPath: "/hosts", PrimaryTools: []string{"list_hosts", "host_metrics", "host_metrics_history", "host_diagnose", "host_profile", "host_service_logs", "host_service_action"}, PanelAPIModule: "hosts", PanelAPIModules: []string{"hosts", "monitoring", "host_accounts", "hostapps", "storage"}, Capabilities: "主机状态、实时/历史指标、服务启停、故障诊断、系统日志"},
-		{Module: "websites", TitleZh: "网站与 SSL 证书", TitleEn: "Websites & SSL", UIPath: "/operations/websites", PrimaryTools: []string{"site_list", "site_logs", "site_config_diff", "site_proxy", "cert_list", "site_cert_issue", "cert_renew"}, PanelAPIModule: "sitessl", PanelAPIModules: []string{"sitessl"}, Capabilities: "Nginx/反代建站、HTTPS 证书申请续期、访问与错误日志"},
+		{Module: "websites", TitleZh: "网站与 SSL 证书", TitleEn: "Websites & SSL", UIPath: "/operations/websites", PrimaryTools: []string{"site_list", "site_logs", "site_config_diff", "site_proxy", "cert_list", "site_cert_issue", "cert_renew"}, PanelAPIModule: "sitessl", PanelAPIModules: []string{"sitessl"}, Capabilities: "Nginx/反代建站、HTTPS 证书申请续期、访问与错误日志；主机用 Apache 提供网站时 site_list 会返回 apache 字段，这些网站只读不接管"},
 		{Module: "databases", TitleZh: "数据库管理", TitleEn: "Databases", UIPath: "/operations/databases", PrimaryTools: []string{"db_list", "db_query", "db_explain", "db_slow_queries", "db_backup_now", "db_replication_status"}, PanelAPIModule: "database", PanelAPIModules: []string{"database", "dbreplica"}, Capabilities: "MySQL/PostgreSQL/Redis 实例管理、只读查询、慢查询、主从、备份"},
 		{Module: "security", TitleZh: "防火墙与安全中心", TitleEn: "Firewall & Security", UIPath: "/security", PrimaryTools: []string{"fw_rules", "fw_change", "port_reach", "security_overview", "security_events", "security_scan"}, PanelAPIModule: "security", PanelAPIModules: []string{"security"}, Capabilities: "端口放行/封禁、入侵事件、安全基线扫描"},
 		{Module: "backups", TitleZh: "备份与容灾演练", TitleEn: "Backups & Recovery", UIPath: "/backups", PrimaryTools: []string{"backup_status", "backup_run_policy", "backup_restore_plan", "backup_restore", "backup_drill_status", "backup_drill_run", "recovery_list"}, PanelAPIModule: "backup", PanelAPIModules: []string{"backup"}, Capabilities: "定时备份策略、立即备份、恢复预演、沙箱还原验证、回收站"},
@@ -88,7 +88,9 @@ func (d *Deps) panelAutomationTools() []ai.LocalTool {
 			Description: "获取整个服务器面板全部功能板块的完整能力地图（每个板块的首选专用工具、panel_api_catalog 里对应的模块名 panelApiModules 与前端页面路径）。" +
 				"当用户提出跨模块或任意面板操作需求时，先查此地图或调用 panel_automation_plan 确定最短自动化路径。",
 			Parameters: object(map[string]any{
-				"keyword": str("可选：按关键词过滤板块，留空返回全部板块"),
+				"keyword":  str("可选：按关键词过滤板块，留空返回全部板块"),
+				"page":     map[string]any{"type": "integer", "description": "页码，从 1 开始；结果里 hasMore 为 true 时读下一页"},
+				"pageSize": map[string]any{"type": "integer", "description": "每页板块数，默认 20，最多 40"},
 			}),
 			Run: d.runPanelModuleMap,
 		},
@@ -121,11 +123,26 @@ func (d *Deps) runPanelModuleMap(_ context.Context, call ai.LocalCall) (any, err
 		}
 		out = append(out, m)
 	}
-	return map[string]any{
-		"total":   len(out),
-		"modules": out,
-		"tip":     "任何未在专用工具中直接列出的面板功能，均可用 panel_api_catalog 按 panelApiModules 里的模块名（或板块名、operationPrefixes 里的前缀）查询，再用 panel_api_read / panel_api_call（自动带权限校验与确认卡片）操作。",
-	}, nil
+	// Paged so the whole map can always be read (it outgrew one tool result
+	// and was cut with no way to read the rest).
+	page := intArg(call.Arguments, "page", 1, 1, 1<<10)
+	size := intArg(call.Arguments, "pageSize", 20, 1, 40)
+	total := len(out)
+	start := min((page-1)*size, total)
+	end := min(start+size, total)
+	result := map[string]any{
+		"total":    total,
+		"page":     page,
+		"pageSize": size,
+		"hasMore":  end < total,
+		"complete": start == 0 && end == total,
+		"modules":  out[start:end],
+		"tip":      "任何未在专用工具中直接列出的面板功能，均可用 panel_api_catalog 按 panelApiModules 里的模块名（或板块名、operationPrefixes 里的前缀）查询，再用 panel_api_read / panel_api_call（自动带权限校验与确认卡片）操作。",
+	}
+	if end < total {
+		result["next"] = map[string]any{"page": page + 1, "pageSize": size}
+	}
+	return result, nil
 }
 
 func detectAutomationScenario(goal, explicit string) string {

@@ -7,11 +7,12 @@ import { TrendPanels } from "./monitoring-board";
 import { carrierLabel, HostStatusCard, isPanelHost, type HostItem, type HostLine, type LinesState } from "./dashboard-host-card";
 import { HostPlanDialog } from "./dashboard-host-plan";
 import { SetupReminder } from "./setup-reminder";
+import { DashboardReadiness } from "./dashboard-readiness";
 import { GettingStarted } from "@/components/guide/getting-started";
 import { NotifyHealthBanner } from "./notify-health";
 import { DashboardMetrics } from "./dashboard-metrics";
 import { useToast } from "@/components/ui/toast";
-import { CheckCircle2, ChevronDown, Plus, RefreshCw, Server, ShieldAlert } from "lucide-react";
+import { CheckCircle2, ChevronDown, Plus, RefreshCw, Server } from "lucide-react";
 import { accountApi } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -51,23 +52,15 @@ function num(value: unknown): number | undefined {
 
 /** A personal overview: servers first (with one-click terminal and files),
  * then the trends, then the duty card and the brief. */
-const mfaDismissKey = "server-panel-mfa-reminder-dismissed";
 
 /** Reminds an administrator without two-step verification to turn it on. */
+/** The low-recovery-codes note; turning two-step verification on at all is
+ * part of the readiness card above. */
 function MFAReminder({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const [dismissed, setDismissed] = useState(() => { try { return window.localStorage.getItem(mfaDismissKey) === "1"; } catch { return false; } });
   const profile = useV8Query((signal) => accountApi.profile({ signal }), [], { passSignal: true, dedupKey: "account-profile" });
   const data = profile.data?.profile;
   if (data?.mfaEnabled && data.recoveryCodesLeft !== undefined) return <RecoveryCodesLowNote left={data.recoveryCodesLeft} onNavigate={onNavigate} />;
-  if (dismissed || !data || data.mfaEnabled || data.role !== "admin") return null;
-  return (
-    <div role="note" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
-      <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
-      <span className="min-w-0 flex-1">{localize("管理员账号还没有开启两步验证。密码一旦泄露，别人就能直接登录面板并控制所有服务器。", "Your admin account has no two-step verification. A leaked password would give full control of every server.")}</span>
-      <Button size="sm" onClick={() => onNavigate("/settings/account")}>{localize("去开启", "Turn it on")}</Button>
-      <Button size="sm" variant="ghost" onClick={() => { setDismissed(true); try { window.localStorage.setItem(mfaDismissKey, "1"); } catch { /* preference only */ } }}>{localize("暂不", "Not now")}</Button>
-    </div>
-  );
+  return null;
 }
 
 export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -155,6 +148,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
 
       {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}
       {canReadProbes && <SetupReminder onNavigate={onNavigate} />}
+      {canReadProbes && <DashboardReadiness onNavigate={onNavigate} />}
       {canReadProbes && <NotifyHealthBanner onNavigate={onNavigate} />}
       <GettingStarted onNavigate={onNavigate} />
       <MFAReminder onNavigate={onNavigate} />

@@ -60,12 +60,12 @@ export function Summary({
   return (
     <Card>
       <CardContent className="flex items-center gap-4 pt-5">
-        <div className="rounded-lg bg-accent p-2.5 text-primary">
+        <div className="shrink-0 rounded-lg bg-accent p-2.5 text-primary">
           <Icon className="h-5 w-5" />
         </div>
         <div className="min-w-0">
           <p className="text-sm text-muted-foreground">{label}</p>
-          <p className="mt-1 truncate text-lg font-semibold">{value}</p>
+          <p className="mt-1 line-clamp-2 break-all text-lg font-semibold" title={value}>{value}</p>
         </div>
       </CardContent>
     </Card>

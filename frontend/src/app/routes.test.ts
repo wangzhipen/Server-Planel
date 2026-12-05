@@ -80,3 +80,13 @@ describe("where an address opens", () => {
     expect(currentPagePath(appPath("/docker"))).not.toBe(appPath("/docker"));
   });
 });
+
+describe("待处理", () => {
+  it("lights one entry for alerts, notifications and tasks", async () => {
+    const { navKeyOf } = await import("./routes");
+    expect(navKeyOf("alerts")).toBe("inbox");
+    expect(navKeyOf("notifications")).toBe("inbox");
+    expect(navKeyOf("tasks")).toBe("inbox");
+    expect(navKeyOf("hosts")).toBe("hosts");
+  });
+});

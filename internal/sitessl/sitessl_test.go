@@ -341,3 +341,14 @@ func TestSweepForgetsDeletedSites(t *testing.T) {
 		t.Fatalf("record of a deleted site must be dropped: %v", err)
 	}
 }
+
+// Audit 2026-12-05: an Apache host only heard "nginx is not installed".
+func TestApacheHostIsNamed(t *testing.T) {
+	site := parseInspect("site missing\nnginx missing\napache apache2\n")
+	if site.Apache != "apache2" || !site.NginxMissing {
+		t.Fatalf("%+v", site)
+	}
+	if _, err := checkSite(site, "example.com", true); err == nil || !strings.Contains(err.Error(), "Apache") {
+		t.Fatalf("want an Apache answer, got %v", err)
+	}
+}

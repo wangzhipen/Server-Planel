@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -164,7 +165,8 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 				"带 module 或 query 时返回操作名、方法、路径参数和请求字段。网站、数据库、计划任务、防火墙、存储、证书、备份恢复、虚拟机和用户已有专用工具（site_*、db_*、cron_*、fw_*、storage_*、cert_*、backup_restore*、vm_*、user_list，用 find_tools 加载），优先用它们；没有专用工具的功能先用它找到操作，再用 panel_api_read 读取或 panel_api_call 执行。",
 			Parameters: object(map[string]any{
 				"module": str("可选，模块名，例如 hosts（文件、终端、服务、进程等主机功能）、database、sitessl（网站与证书）、cron、docker、backup、software、security、workflows（审计与任务）、monitoring（监控与告警）。也接受 panel_module_map 的板块名（websites、files_terminal、audit、alerts_users 等）、常用别名（terminal、files、audit、alerts、网站、终端）和操作名前缀（terminal、files、audit）"),
-				"query":  str("可选，按操作名、路径或字段关键字过滤，例如 firewall、cron、ssl、snippet；中文关键词（终端、收藏、审计等）会自动换成英文"),
+				"query":  str("可选，按操作名、路径或字段关键字过滤，例如 firewall、cron、ssl、snippet；中文关键词（终端、收藏、审计等）会自动换成英文。完整操作名或带点的前缀（terminal.snippets）只返回这些操作"),
+				"page":   str("可选，结果带 hasMore=true 时用 page=2、3… 读后面的页"),
 			}),
 			Run: d.apiCatalog,
 		},
@@ -268,12 +270,24 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 	if module != "" {
 		prefixWords = append([]string{module}, catalogWords(module)...)
 	}
+	// An operation name or a dotted prefix of one ("terminal.snippets",
+	// "terminal.snippets.list") means exactly those operations: splitting it
+	// into words used to pull in every hosts operation, because "terminal" is
+	// an alias of the hosts module.
+	if exact := exactCatalogMatches(catalog, strings.TrimSpace(query)); len(exact) > 0 {
+		return catalogPage(exact, catalogPageArg(call)), nil
+	}
 	words := catalogWords(query)
 	type scored struct {
-		entry map[string]any
-		score int
+		entry  map[string]any
+		score  int
+		direct bool
+		hits   int
 	}
 	matches := []scored{}
+	// allHits: some operation names every word itself; then the search
+	// reads as AND and the partial matches are dropped.
+	anyDirect, allHits := false, false
 	for name, operations := range catalog.modules {
 		for _, operation := range operations {
 			prefixed := false
@@ -294,22 +308,50 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 				for _, param := range routeQueryParams[operation.Name] {
 					fields = append(fields, param.Name)
 				}
-				haystack := strings.ToLower(name + " " + strings.Join(moduleAliasesOf(name), " ") + " " + operation.Name + " " + operation.Path + " " + strings.Join(fields, " "))
+				// A word that names the operation itself (its name, path or
+				// fields) counts double; one that only names its module
+				// counts once and never alone when other operations match
+				// directly, so "terminal snippets" lists the snippet
+				// operations and not the whole hosts module.
+				own := strings.ToLower(operation.Name + " " + operation.Path + " " + strings.Join(fields, " "))
+				owner := strings.ToLower(name + " " + strings.Join(moduleAliasesOf(name), " "))
 				score = 0
+				direct, hits := false, 0
 				for _, word := range words {
-					if strings.Contains(haystack, word) {
+					switch {
+					case strings.Contains(own, word):
+						score += 2
+						direct = true
+						hits++
+					case strings.Contains(owner, word):
 						score++
 					}
 				}
 				if score == 0 {
 					continue
 				}
+				if prefixed {
+					score += 2
+				}
+				anyDirect = anyDirect || direct
+				allHits = allHits || (len(words) > 1 && hits == len(words))
+				matches = append(matches, scored{catalogEntry(operation), score, direct, hits})
+				continue
 			}
 			if prefixed {
 				score += 2
 			}
-			matches = append(matches, scored{catalogEntry(operation), score})
+			matches = append(matches, scored{catalogEntry(operation), score, true, 0})
 		}
+	}
+	if anyDirect {
+		kept := matches[:0]
+		for _, match := range matches {
+			if match.direct && (!allHits || match.hits == len(words)) {
+				kept = append(kept, match)
+			}
+		}
+		matches = kept
 	}
 	if len(matches) == 0 {
 		// Not a failure: tell the model what exists so its next call lands.
@@ -330,7 +372,7 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 	for i := range matches {
 		entries[i] = matches[i].entry
 	}
-	page := catalogPage(entries)
+	page := catalogPage(entries, catalogPageArg(call))
 	if module != "" && len(resolved) > 0 {
 		names := make([]string, 0, len(resolved))
 		for name := range resolved {
@@ -364,6 +406,9 @@ func catalogEntry(operation apiOperation) map[string]any {
 	}
 	if len(operation.Fields) > 0 {
 		entry["body"] = operation.Fields
+		if nested := nestedBody(operation.Request); nested != nil {
+			entry["bodyObjects"] = nested
+		}
 	}
 	if meaning := responseNotes[operation.Name]; meaning != "" {
 		entry["responseNote"] = meaning
@@ -405,21 +450,79 @@ var queryNotes = map[string]string{
 	"dbpitr.settings.engine":     "string，必填：mysql 或 postgresql",
 }
 
-func catalogPage(matches []map[string]any) map[string]any {
+// catalogPage returns one page of matches that fits the response budget.
+// Pages are cut by size, so page N starts where page N-1 stopped; a page
+// past the end says so instead of repeating the last one.
+func catalogPage(matches []map[string]any, page int) map[string]any {
 	const note = "字段类型后的 ? 表示可选；query 列出接口认识的查询参数，空对象表示不接受查询参数；readOnly 为 true 的用 panel_api_read"
-	shown, size := 0, 0
-	for _, entry := range matches {
-		data, _ := json.Marshal(entry)
-		if shown == 80 || size+len(data) > apiResponseBudget-2048 {
+	if page < 1 {
+		page = 1
+	}
+	start := 0
+	for current := 1; ; current++ {
+		end := catalogPageEnd(matches, start)
+		if current == page {
+			out := map[string]any{"operations": matches[start:end], "total": len(matches), "returned": end - start, "page": page, "note": note}
+			if end < len(matches) {
+				out["hasMore"], out["complete"], out["truncated"] = true, false, true
+				out["hint"] = fmt.Sprintf("按相关度排序，这一页列出第 %d 到 %d 个（共 %d 个）；用 page=%d 读下一页，或加 query 缩小范围，没列出的操作不代表不存在", start+1, end, len(matches), page+1)
+			} else {
+				out["hasMore"], out["complete"] = false, page == 1
+			}
+			return out
+		}
+		if end >= len(matches) {
+			return map[string]any{"operations": []map[string]any{}, "total": len(matches), "returned": 0, "page": page, "hasMore": false, "complete": false, "note": note, "hint": fmt.Sprintf("只有 %d 页", current)}
+		}
+		start = end
+	}
+}
+
+func catalogPageEnd(matches []map[string]any, start int) int {
+	size, end := 0, start
+	for end < len(matches) {
+		data, _ := json.Marshal(matches[end])
+		if end-start == 80 || (end > start && size+len(data) > apiResponseBudget-2048) {
 			break
 		}
 		size += len(data)
-		shown++
+		end++
 	}
-	if shown < len(matches) {
-		return map[string]any{"operations": matches[:shown], "total": len(matches), "returned": shown, "truncated": true, "complete": false, "note": note, "hint": fmt.Sprintf("结果太多，只列出最相关的 %d 个（共 %d 个）；请加 query 或 module 缩小范围，没列出的操作不代表不存在", shown, len(matches))}
+	return end
+}
+
+func catalogPageArg(call ai.LocalCall) int {
+	page, _ := strconv.Atoi(strings.TrimSpace(arg(call.Arguments, "page")))
+	return page
+}
+
+// exactCatalogMatches lists the operations a dotted operation name or name
+// prefix refers to: "terminal.snippets.list" itself, or every
+// "terminal.snippets.*" for "terminal.snippets". A single word is left to
+// the normal search.
+func exactCatalogMatches(catalog apiCatalog, query string) []map[string]any {
+	query = strings.ToLower(query)
+	if !strings.Contains(query, ".") || strings.ContainsAny(query, " ,，") {
+		return nil
 	}
-	return map[string]any{"operations": matches, "total": len(matches), "complete": true, "note": note}
+	query = strings.TrimSuffix(strings.TrimSuffix(query, "*"), ".")
+	names := []string{}
+	byName := map[string]apiOperation{}
+	for _, operations := range catalog.modules {
+		for _, operation := range operations {
+			name := strings.ToLower(operation.Name)
+			if name == query || strings.HasPrefix(name, query+".") {
+				names = append(names, operation.Name)
+				byName[operation.Name] = operation
+			}
+		}
+	}
+	sort.Strings(names)
+	out := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		out = append(out, catalogEntry(byName[name]))
+	}
+	return out
 }
 
 func moduleMatches(name, module string) bool {
@@ -723,6 +826,7 @@ func pageAPIResult(result map[string]any, arguments map[string]any, budget int) 
 	requested := arguments["page"] != nil || arguments["pageSize"] != nil || arg(arguments, "listField") != ""
 	if !requested && len(encoded) <= budget {
 		result["complete"] = true
+		markServerPages(result, result["result"], nil)
 		return result
 	}
 	field := arg(arguments, "listField")
@@ -730,6 +834,18 @@ func pageAPIResult(result map[string]any, arguments map[string]any, budget int) 
 	if list == nil {
 		if field != "" {
 			result["pageNote"] = fmt.Sprintf("结果里没有名为 %s 的列表", field)
+		}
+		// Nothing to page (an empty or absent list): a result that fits is
+		// whole, however the call asked for pages. Only one too large is cut.
+		if encoded, _ = json.Marshal(result); len(encoded) <= budget {
+			if object := asObject(result["result"]); object != nil && field != "" {
+				if value, present := object[field]; present && value == nil {
+					result["pageNote"] = fmt.Sprintf("%s 为空", field)
+				}
+			}
+			result["complete"] = true
+			markServerPages(result, result["result"], nil)
+			return result
 		}
 		return cutAPIResult(result, len(encoded), budget)
 	}
@@ -767,7 +883,41 @@ func pageAPIResult(result map[string]any, arguments map[string]any, budget int) 
 	if hasMore {
 		result["hint"] = "列表还有更多，按 page.next 继续读取；没读完之前不能断定某项不存在"
 	}
+	markServerPages(result, result["result"], container)
 	return result
+}
+
+// markServerPages: an interface that pages on its own ("hasMore": true or a
+// nextCursor) has more records than this
+// response holds, whatever the local paging says. The result then says so
+// in one place instead of contradicting itself (complete stays false).
+func markServerPages(result map[string]any, value any, container map[string]any) {
+	more := false
+	for _, object := range []map[string]any{container, asObject(value)} {
+		if object == nil {
+			continue
+		}
+		if flag, _ := object["hasMore"].(bool); flag {
+			more = true
+		}
+		if next, _ := object["nextCursor"].(string); next != "" {
+			more = true
+		}
+	}
+	if !more {
+		return
+	}
+	result["complete"] = false
+	result["serverHasMore"] = true
+	if info, ok := result["page"].(map[string]any); ok {
+		info["serverHasMore"] = true
+	}
+	result["hint"] = "接口本身还有下一页（hasMore 或 nextCursor），这次只拿到了第一页；用该接口自己的分页参数（如 before、cursor、offset、page）继续读取，没读完之前不能断定某项不存在"
+}
+
+func asObject(value any) map[string]any {
+	object, _ := value.(map[string]any)
+	return object
 }
 
 // cutAPIResult is the last resort when no list can be paged: the text is cut

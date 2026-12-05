@@ -8,7 +8,7 @@ import "@/i18n/pages/offline-data";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { useToast } from "@/components/ui/toast";
 import { ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, ArrowRight, Bell, Download, ListTodo, PanelLeftOpen, RefreshCw, Search, Sparkles, WifiOff, X } from "lucide-react";
-import { aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
+import { aiContextFromPath, appRelativePath, navKeyOf, type RouteKey } from "@/app/routes";
 import { v8Api } from "@/api/v8";
 import { AgentDock } from "@/desktop/shell/agent-dock";
 import { useTrayDuty, useTrayWaiting } from "@/desktop/shell/tray-waiting";
@@ -399,7 +399,7 @@ export function MainLayout({
   // A host's terminal and files pages light up the matching entry.
   const hostModule = appRelativePath(activePath).split(/[?#]/, 1)[0].match(/^\/hosts\/[^/]+\/(terminal|files)\/?$/)?.[1] as RouteKey | undefined;
   const railKeys = NAV_GROUPS.flatMap((group) => group.keys);
-  const railRoute: RouteKey = hostModule || (!hostScoped && railKeys.includes(activeRoute) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute);
+  const railRoute: RouteKey = hostModule || (!hostScoped && railKeys.includes(navKeyOf(activeRoute)) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute);
   const showTree = hostScoped && !native.detached;
 
   const onlineCount = Object.values(hostStatuses).filter((status) => status === "online").length;

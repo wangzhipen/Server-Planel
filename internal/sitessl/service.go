@@ -99,9 +99,11 @@ func (c Cert) options() Options {
 
 // Site is what the host reports about a panel-managed site.
 type Site struct {
-	State         string   `json:"state"` // enabled | disabled | missing
-	NginxVersion  string   `json:"nginxVersion,omitempty"`
-	NginxMissing  bool     `json:"nginxMissing,omitempty"`
+	State        string `json:"state"` // enabled | disabled | missing
+	NginxVersion string `json:"nginxVersion,omitempty"`
+	NginxMissing bool   `json:"nginxMissing,omitempty"`
+	// Apache is the running Apache unit on a host without nginx.
+	Apache        string   `json:"apache,omitempty"`
 	Names         []string `json:"names"`
 	Port          int      `json:"port"`
 	HTTPS         bool     `json:"https"`
@@ -246,6 +248,8 @@ func parseInspect(output string) Site {
 			} else {
 				site.NginxVersion = value
 			}
+		case "apache":
+			site.Apache = value
 		case "names":
 			for _, name := range strings.Fields(value) {
 				name = strings.ToLower(name)
@@ -358,6 +362,9 @@ func (s *Service) certNames(ctx context.Context, site Site, domain string, optio
 }
 
 func checkSite(site Site, domain string, needHTTP bool) ([]string, error) {
+	if site.NginxMissing && site.Apache != "" {
+		return nil, invalid("这台主机的网站由 Apache（%s）提供，占用 80/443 端口；面板的网站与证书功能基于 Nginx，不会在 Apache 旁边再装一套。请在 Apache 里配置证书，或先把网站迁到 Nginx", site.Apache)
+	}
 	if site.NginxMissing {
 		return nil, invalid("这台主机没有安装 Nginx")
 	}

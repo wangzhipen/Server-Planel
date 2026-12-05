@@ -16,6 +16,7 @@ import {
   HardDrive,
   Globe2,
   LayoutDashboard,
+  Inbox,
   ListTodo,
   Monitor,
   Network,
@@ -41,6 +42,7 @@ export type RouteKey =
   | "notifications"
   | "monitor"
   | "alerts"
+  | "inbox"
   | "terminal"
   | "files"
   | "transfers"
@@ -128,6 +130,15 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.notifications.description",
     path: "/notifications",
     icon: Bell,
+  },
+  {
+    // 待处理: alerts, notifications and tasks in one place; it opens the
+    // alert center and the three pages share a tab strip.
+    key: "inbox",
+    labelKey: "nav.inbox.label",
+    descriptionKey: "nav.inbox.description",
+    path: "/alerts",
+    icon: Inbox,
   },
   {
     key: "alerts",
@@ -414,6 +425,15 @@ export function mergedAppsPath(relative: string): string | undefined {
   if (!match) return undefined;
   const tab = match[1] === "docker" ? "containers" : match[1];
   return `/apps/${tab}${match[2]}`;
+}
+
+/** The pages the 待处理 entry stands for. */
+export const INBOX_KEYS: readonly RouteKey[] = ["alerts", "notifications", "tasks"];
+
+/** The navigation entry a page lights up: alerts, notifications and tasks
+ * share 待处理. */
+export function navKeyOf(route: RouteKey): RouteKey {
+  return INBOX_KEYS.includes(route) ? "inbox" : route;
 }
 
 export function hostIdFromPath(pathname: string): string | undefined {
