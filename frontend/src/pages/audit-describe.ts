@@ -219,10 +219,16 @@ export function isCommand(event: AuditEvent) {
 }
 
 export function usefulMessage(event: AuditEvent) {
-  const message = (event.message || "").trim();
+  return readableAuditMessage(event.message || "", event.outcome);
+}
+
+/** An audit message worth showing, in the interface language; "" when it
+ * only repeats what the title and the outcome already say. */
+export function readableAuditMessage(raw: string, outcome: string) {
+  const message = raw.trim();
   if (!message || routineMessage.test(message) || /^exit=-?\d+/.test(message)) return "";
   // "website create failed" only repeats the title and the Failed badge.
-  if (/^[a-z_]+ [a-z_]+ failed$/i.test(message) && event.outcome !== "success") return "";
+  if (/^[a-z_]+ [a-z_]+ failed$/i.test(message) && outcome !== "success") return "";
   const device = /^sign-in from a new device: (.+), ([0-9a-f.:/]+)$/i.exec(message);
   if (device) return translate("auditMessages.newDevice", { device: device[1], network: device[2] });
   if (message === "addresses masked") return translate("auditMessages.addressesMasked");

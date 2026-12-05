@@ -1,5 +1,15 @@
 [
   {
+    "release": 511,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/users", "zh": "吊销成员的 API 令牌前会先确认，避免误点；成员权限加载失败时显示原因和「重试」", "en": "Revoking a member's API token now asks first; when member access fails to load, the reason and a Retry button are shown"},
+      {"area": "panel", "path": "/users", "zh": "登录记录改成可搜索、可排序的列表，最新的在前，结果用中文说明", "en": "Sign-in records are a searchable, sortable list, newest first, with readable outcomes"},
+      {"area": "panel", "path": "/alerts", "zh": "告警列表和今日简报里，告警标题不再重复主机名和「告警触发」字样，主机名只在下一行出现一次", "en": "In the alert list and the daily brief, alert titles no longer repeat the host name and \"alert firing\"; the host appears once on the line below"},
+      {"area": "panel", "path": "/notifications", "zh": "运维摘要的预览按发出后的样子显示标题和列表，不再露出 ** 之类的符号", "en": "The ops digest preview shows headings and lists as they will be sent, without raw ** marks"}
+    ]
+  },
+  {
     "release": 510,
     "date": "2026-12-06",
     "items": [
