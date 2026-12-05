@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
@@ -13,16 +13,17 @@ export const onboardingApi = {
   set: (state: OnboardingState) => v8Api.call<{ success: boolean; state: OnboardingState }>("PUT", "/api/v8/onboarding", { state }),
 };
 
+/** The wizard's state, one request however many cards ask for it. */
+export function useOnboardingState(enabled = true) {
+  return useV8Query((signal) => v8Api.call<{ success: boolean; state: OnboardingState }>("GET", "/api/v8/onboarding", undefined, { signal }), [], { passSignal: true, dedupKey: "onboarding", enabled });
+}
+
 /** A reminder on the overview while an administrator has not finished or
  * skipped the wizard. */
 export function SetupReminder({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
-  const [pending, setPending] = useState(false);
-  useEffect(() => {
-    let live = true;
-    onboardingApi.get().then((r) => { if (live) setPending(r.state === "pending"); }).catch(() => undefined);
-    return () => { live = false; };
-  }, []);
+  const state = useOnboardingState();
+  const pending = state.data?.state === "pending";
   if (!pending) return null;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
 import { BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
 import type { Channel } from "./system-settings";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -26,12 +26,8 @@ export function notifyProblems(channels: Channel[], tx: Tx): string[] {
  * shows nothing to anyone who cannot read the channels. */
 export function NotifyHealthBanner({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
-  const [problems, setProblems] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    v8Api.call<{ channels: Channel[] }>("GET", "/api/v8/notifications/channels").then((r) => { if (live) setProblems(notifyProblems(r.channels || [], tx)); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [tx]);
+  const channels = useV8Query((signal) => v8Api.call<{ channels: Channel[] }>("GET", "/api/v8/notifications/channels", undefined, { signal }), [], { passSignal: true, dedupKey: "notification-channels" });
+  const problems = channels.data ? notifyProblems(channels.data.channels || [], tx) : [];
   if (!problems.length) return null;
   return (
     <div role="alert" className="flex flex-wrap items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">

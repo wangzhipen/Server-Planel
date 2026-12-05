@@ -2,7 +2,7 @@
 // person's role, ticked off as they are used (or found already done, such
 // as a verified email). Hidden for good with "Don't show again"; the user
 // menu's "Getting started" brings it back with the tour.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Circle, Compass, Sparkles, X } from "lucide-react";
 import { accountApi, type AccountProfile } from "@/api/account";
 import { v8Api } from "@/api/v8";
@@ -13,7 +13,8 @@ import { Progress } from "@/components/ui/progress";
 import { useI18n } from "@/i18n";
 import { openHelp } from "@/lib/help-open";
 import { guideApi, onGuideChanged, openCommandPalette, openGuideTour, type GuideState, type GuideStep } from "@/lib/guide";
-import { onboardingApi } from "@/pages/setup-reminder";
+import { useOnboardingState } from "@/pages/setup-reminder";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { cn } from "@/lib/utils";
 import "@/i18n/pages/guide";
 
@@ -30,27 +31,24 @@ export function guideStepsFor(role: string, mail: boolean): GuideStep[] {
 export function GettingStarted({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
   const [guide, setGuide] = useState<GuideState | null>(null);
-  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const profileQuery = useV8Query((signal) => accountApi.profile({ signal }), [], { passSignal: true, dedupKey: "account-profile" });
+  const profile: AccountProfile | null = profileQuery.data?.profile ?? null;
+  const reloadProfile = useRef(profileQuery.reload);
+  reloadProfile.current = profileQuery.reload;
   const [hostCount, setHostCount] = useState<number | null>(null);
-  const [setupDone, setSetupDone] = useState(true);
 
   useEffect(() => {
     let live = true;
     const load = () => {
       guideApi.get().then((state) => { if (live) setGuide(state); }).catch(() => undefined);
-      accountApi.profile().then((result) => { if (live) setProfile(result.profile); }).catch(() => undefined);
     };
     load();
     v8Api.listHosts().then((result) => { if (live) setHostCount(Array.isArray(result.hosts) ? result.hosts.length : 0); }).catch(() => undefined);
-    const off = onGuideChanged(load);
+    const off = onGuideChanged(() => { load(); reloadProfile.current(); });
     return () => { live = false; off(); };
   }, []);
-  useEffect(() => {
-    if (profile?.role !== "admin") return;
-    let live = true;
-    onboardingApi.get().then((result) => { if (live) setSetupDone(result.state !== "pending"); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [profile?.role]);
+  const onboarding = useOnboardingState(profile?.role === "admin");
+  const setupDone = onboarding.data ? onboarding.data.state !== "pending" : true;
 
   if (!guide || !profile || guide.dismissed) return null;
   // Accounts from before the guide only see it once they open it.
