@@ -1,7 +1,7 @@
 import { useV8Query } from "@/hooks/use-v8-query";
 
 /** One release in the panel's built-in changelog; area is panel, agent or client. */
-export type ChangelogEntry = { release: number; date: string; items: Array<{ area: string; zh: string; en: string }> };
+export type ChangelogEntry = { release: number; date: string; items: Array<{ area: string; zh: string; en: string; path?: string }> };
 
 /** The release number in a version: 325 in "v1.1.0-16fd5c87-r325" or "2.0.325". */
 export function releaseOf(version?: string) {

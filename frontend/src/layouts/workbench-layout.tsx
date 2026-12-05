@@ -28,6 +28,7 @@ const MobileShell = lazy(() => import("@/layouts/mobile-shell").then((module) =>
 const TaskTray = lazy(() => import("@/components/task-tray").then((module) => ({ default: module.TaskTray })));
 const SlowRequestIndicator = lazy(() => import("@/components/slow-request-indicator").then((module) => ({ default: module.SlowRequestIndicator })));
 const UnsentNotice = lazy(() => import("@/components/slow-request-indicator").then((module) => ({ default: module.UnsentNotice })));
+const WhatsNew = lazy(() => import("@/components/whats-new").then((module) => ({ default: module.WhatsNew })));
 const SelectionAskAI = lazy(() => import("@/components/selection-ask-ai").then((module) => ({ default: module.SelectionAskAI })));
 const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
 const ProductTransfersPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTransfersPage })));
@@ -388,7 +389,7 @@ export function WorkbenchLayout({
       hostScoped={mobileHostScoped}
       modules={workspaceModules}
       onNavigate={onNavigate}
-      floating={<><Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense><ContextMenuHost /><Suspense fallback={null}><SlowRequestIndicator /><UnsentNotice /><TaskTray onNavigate={onNavigate} className={activeRoute === "ai" ? "max-md:hidden" : undefined} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</Suspense></>}
+      floating={<><Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense><ContextMenuHost /><Suspense fallback={null}><WhatsNew onNavigate={onNavigate} /><SlowRequestIndicator /><UnsentNotice /><TaskTray onNavigate={onNavigate} className={activeRoute === "ai" ? "max-md:hidden" : undefined} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</Suspense></>}
     /></Suspense>;
   }
 
@@ -446,6 +447,7 @@ export function WorkbenchLayout({
         </div>
       </div>
       <Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense>
+      <Suspense fallback={null}><WhatsNew onNavigate={onNavigate} /></Suspense>
       <Suspense fallback={null}>{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}<SlowRequestIndicator /><UnsentNotice /></Suspense>
       <ContextMenuHost /><HostDropBar />
       <Suspense fallback={null}><TaskTray onNavigate={onNavigate} /></Suspense>

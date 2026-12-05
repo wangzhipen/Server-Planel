@@ -3,13 +3,15 @@ import { ErrorNotice } from "@/components/error-notice";
 import { ModuleTabs } from "@/components/ui/module-tabs";
 import { openAppPath } from "@/lib/app-navigate";
 import "@/i18n/pages/about-version";
+import "@/i18n/pages/whats-new";
+import { openWhatsNew } from "@/lib/whats-new";
 import { CredentialsCard } from "@/pages/credentials-card";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
 import { AppearancePreferences, ThemePicker, GeneralPreferences, LoginPageSettings, NotificationPreferences, SaveBar, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
 import { AISection, ChannelsSection, SystemSection } from "@/pages/system-settings";
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Loader2, RefreshCw } from "lucide-react";
+import { CheckCircle2, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -451,6 +453,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <SettingsInfoItem label={tx("当前用户", "Signed in as")} value={`${agentContext.session?.username || "—"}`} />
           <SettingsInfoItem label={tx("界面语言", "Language")} value={language === "en-US" ? "English" : tx("中文", "Chinese")} />
           <p className="text-sm text-muted-foreground sm:col-span-2">{t("aboutVersion.hint")}</p>
+          <div className="sm:col-span-2"><Button variant="outline" onClick={openWhatsNew}><Sparkles className="h-4 w-4" />{t("whatsNew.aboutButton")}</Button></div>
         </CardContent>
       </Card>}
       {currentSection === "runtime" && <>
