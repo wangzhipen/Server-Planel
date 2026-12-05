@@ -1,6 +1,8 @@
 // Settings: the sections and their navigation.
 import { ErrorNotice } from "@/components/error-notice";
 import { ModuleTabs } from "@/components/ui/module-tabs";
+import { groupSections, settingsGroupOf, SETTINGS_GROUPS } from "@/pages/settings-groups";
+import "@/i18n/pages/settings-groups";
 import { openAppPath } from "@/lib/app-navigate";
 import "@/i18n/pages/about-version";
 import "@/i18n/pages/whats-new";
@@ -73,6 +75,13 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   useEffect(() => {
     if (settings.data?.settings) setValue(settings.data.settings);
   }, [settings.data]);
+  // Old links to the members section open the Users page in its place.
+  useEffect(() => {
+    if (currentSection !== "members") return;
+    const path = appPath("/users");
+    window.history.replaceState(window.history.state, "", path);
+    window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path, newTab: false } }));
+  }, [currentSection]);
   useEffect(() => {
     if (currentSection !== "notifications" || !isAdmin) return;
     const controller = new AbortController();
@@ -222,18 +231,10 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       : currentSection === "runtime"
         ? settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays", "auditHistoryRetentionDays"].includes(field.key))
         : [];
-  const settingsSections: Array<{ key: SettingsSection; label: string }> = [
-    { key: "account", label: tx("我的账号", "My account") },
-    { key: "general", label: t("settings.sections.general") },
-    { key: "appearance", label: t("settings.sections.appearance") },
-    { key: "terminal", label: tx("终端", "Terminal") },
-    { key: "members", label: t("settings.sections.members") },
-    { key: "credentials", label: t("settings.sections.credentials") },
-    { key: "notifications", label: t("settings.sections.notifications") },
-    { key: "security", label: t("settings.sections.security") },
-    ...(isAdmin ? [{ key: "system" as const, label: tx("系统", "System") }, { key: "ai" as const, label: t("settings.sections.ai") }, { key: "advanced" as const, label: t("settings.sections.advanced") }] : []),
-    { key: "about", label: t("settings.sections.about") },
-  ];
+  const sectionLabel = (key: SettingsSection) => key === "account" ? tx("我的账号", "My account") : key === "terminal" ? tx("终端", "Terminal") : key === "system" ? tx("系统", "System") : t(`settings.sections.${key}`);
+  const currentGroup = settingsGroupOf(currentSection);
+  const groupTabs = SETTINGS_GROUPS.filter((group) => groupSections(group.key, isAdmin).length > 0);
+  const settingsSections = groupSections(currentGroup, isAdmin).map((key) => ({ key, label: sectionLabel(key) }));
   const runtimeState = runtime.data ? compareRuntimeContract(runtime.data) : undefined;
   const runtimeStatusLabel = runtimeState
     ? ({
@@ -321,7 +322,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         title={currentSection === "account" ? tx("我的账号", "My account") : currentSection === "system" ? tx("系统", "System") : currentSection === "terminal" ? tx("终端", "Terminal") : t(`settings.sections.${currentSection}`)}
         description={currentSection === "account" ? tx("个人资料、密码、两步验证和登录设备。", "Profile, password, two-factor authentication and signed-in devices.") : currentSection === "terminal" ? tx("Web 终端的字体、配色、光标、滚动缓冲和复制粘贴行为。", "Font, colours, cursor, scrollback and copy/paste of the web terminal.") : currentSection === "system" ? tx("对外地址、Relay、端口映射范围、更新检查和配置导入导出。", "Public address, Relay, port-mapping range, update check and configuration import/export.") : t(`settings.sectionDescriptions.${currentSection}`)}
       />
-      <ModuleTabs label={t("settings.navigation")} value={currentSection} onValueChange={(key) => openAppPath(appPath(`/settings/${key}`))} items={settingsSections.map((item) => ({ value: item.key, label: item.label }))} />
+      <ModuleTabs label={t("settingsGroups.label")} value={currentGroup} onValueChange={(key) => openAppPath(appPath(`/settings/${groupSections(key, isAdmin)[0]}`))} items={groupTabs.map((group) => ({ value: group.key, label: t(`settingsGroups.${group.key}`) }))} />
+      {settingsSections.length > 1 && <ModuleTabs label={t("settings.navigation")} value={currentSection} onValueChange={(key) => openAppPath(appPath(`/settings/${key}`))} items={settingsSections.map((item) => ({ value: item.key, label: item.label }))} />}
       {settings.error && currentSection !== "account" && currentSection !== "security" && <ErrorNotice error={settings.error} onRetry={settings.reload} />}
       {currentSection === "account" && <AccountSection />}
       {currentSection === "general" && <Card>
@@ -374,15 +376,6 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       </Card>}
       {currentSection === "appearance" && <AppearancePreferences />}
       {currentSection === "appearance" && <ThemePicker isAdmin={isAdmin} />}
-      {currentSection === "members" && <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.sections.members")}</CardTitle>
-          <CardDescription>{t("settings.sectionDescriptions.members")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/users")}>{t("settings.openMembers")}</a>
-        </CardContent>
-      </Card>}
       {currentSection === "credentials" && <CredentialsCard />}
       {currentSection === "notifications" && <Card>
         <CardHeader>
