@@ -406,6 +406,9 @@ func catalogEntry(operation apiOperation) map[string]any {
 	}
 	if len(operation.Fields) > 0 {
 		entry["body"] = operation.Fields
+		if nested := nestedBody(operation.Request); nested != nil {
+			entry["bodyObjects"] = nested
+		}
 	}
 	if meaning := responseNotes[operation.Name]; meaning != "" {
 		entry["responseNote"] = meaning

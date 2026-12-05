@@ -312,20 +312,23 @@ func buildCapabilityMatrix(host hosts.Host, agent AgentStatus, direct map[string
 
 func capabilityAdvertised(values map[string]struct{}, name string) bool {
 	aliases := map[string][]string{
-		"monitoring":            {"monitoring", "monitor.realtime"},
-		"terminal":              {"terminal", "terminal.open"},
-		"files":                 {"files", "files.list", "files.read", "files.write"},
-		"inventory":             {"inventory", "system.info"},
-		"transfers":             {"transfers", "transfer"},
-		"services":              {"services", "systemd", "service.list"},
-		"processes":             {"processes", "process.list"},
-		"ports":                 {"ports", "network.ports"},
+		"monitoring": {"monitoring", "monitor.realtime"},
+		"terminal":   {"terminal", "terminal.open"},
+		"files":      {"files", "files.list", "files.read", "files.write"},
+		"inventory":  {"inventory", "system.info"},
+		"transfers":  {"transfers", "transfer"},
+		"services":   {"services", "systemd", "service.list"},
+		"processes":  {"processes", "process.list"},
+		// The Linux Agent serves listening ports from its network area and
+		// advertised only "network" (audit 2026-12-05: ports read fine but
+		// the matrix said NOT_SUPPORTED).
+		"ports":                 {"ports", "network.ports", "network"},
 		"network":               {"network", "network.status"},
-		"software":              {"software", "software.list"},
+		"software":              {"software", "software.list", "inventory"},
 		"cron":                  {"cron", "cron.read"},
 		"websites":              {"websites", "website", "website.read"},
 		"docker":                {"docker", "docker_management", "docker.read"},
-		"compose":               {"compose", "docker.compose"},
+		"compose":               {"compose", "docker.compose", "docker_compose"},
 		"databases":             {"databases", "database", "database_management", "database.read"},
 		"backup":                {"backup"},
 		"restore":               {"restore", "backup.restore"},

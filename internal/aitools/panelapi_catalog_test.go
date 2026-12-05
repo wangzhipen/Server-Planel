@@ -97,3 +97,23 @@ func TestCatalogPagesWholeModule(t *testing.T) {
 		t.Fatalf("paged %d of %d operations", len(seen), total)
 	}
 }
+
+func TestCatalogDescribesProbeSpec(t *testing.T) {
+	result, err := (&Deps{}).apiCatalog(context.Background(), ai.LocalCall{Arguments: map[string]any{"query": "probe.checkCreate"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations := result.(map[string]any)["operations"].([]map[string]any)
+	if len(operations) != 1 {
+		t.Fatalf("%v", operations)
+	}
+	objects, _ := operations[0]["bodyObjects"].(map[string]any)
+	spec, _ := objects["spec"].(map[string]any)
+	kind, _ := spec["kind"].(string)
+	if !strings.Contains(kind, "http") || !strings.Contains(kind, "必填") || spec["target"] == nil {
+		t.Fatalf("spec not described: %v", objects)
+	}
+	if rules, _ := objects["rules"].(map[string]any); !strings.Contains(rules["quorum"].(string), "majority") {
+		t.Fatalf("rules: %v", rules)
+	}
+}

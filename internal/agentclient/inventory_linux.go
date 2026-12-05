@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -70,7 +71,7 @@ func InventoryCapabilities() []string {
 	// protocol as well as the inventory/metrics collectors. Advertise them at
 	// the identity boundary so the React capability gate does not hide working
 	// processes and ports views.
-	capabilities := []string{"inventory", "monitoring", "files", "terminal", "processes", "network", "cron", "website", "audit_logs", "command_ledger", "ops_logs", BlackboxCapability}
+	capabilities := []string{"inventory", "monitoring", "files", "terminal", "processes", "ports", "network", "software", "cron", "website", "audit_logs", "command_ledger", "ops_logs", BlackboxCapability}
 	if _, err := exec.LookPath("docker"); err == nil {
 		capabilities = append(capabilities, dockerservice.Capability)
 		if _, err := exec.LookPath("docker-compose"); err == nil {
@@ -248,7 +249,47 @@ func serviceInventory() []protocol.InventoryItem {
 type softwareProbe struct {
 	Name        string
 	Executables []string
-	Unit        string
+	// Units are the service names distributions use; the first one that
+	// exists decides the status.
+	Units []string
+}
+
+// softwareDirs hold daemons that are not on a service's PATH: RHEL puts
+// mysqld in /usr/libexec, and source or panel installs live under /usr/local
+// and /www/server (audit 2026-12-05: a running MySQL showed as unavailable).
+var softwareDirs = []string{"/usr/sbin", "/usr/libexec", "/usr/local/sbin", "/usr/local/bin", "/usr/local/mysql/bin", "/www/server/mysql/bin", "/usr/lib/postgresql"}
+
+func findSoftware(executable string) (string, bool) {
+	if path, err := exec.LookPath(executable); err == nil {
+		return path, true
+	}
+	for _, dir := range softwareDirs {
+		candidate := dir + "/" + executable
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return candidate, true
+		}
+	}
+	if matches, _ := filepath.Glob("/usr/lib/postgresql/*/bin/" + executable); len(matches) > 0 {
+		return matches[len(matches)-1], true
+	}
+	return "", false
+}
+
+// unitState is active, inactive or "" when none of the units exist.
+func unitState(units []string) string {
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return ""
+	}
+	state := ""
+	for _, unit := range units {
+		if exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil {
+			return "active"
+		}
+		if output, err := exec.Command("systemctl", "show", "-p", "LoadState", "--value", unit).Output(); err == nil && strings.TrimSpace(string(output)) == "loaded" {
+			state = "inactive"
+		}
+	}
+	return state
 }
 
 // softwareInventory is a bounded, read-only discovery catalog. It uses
@@ -256,49 +297,55 @@ type softwareProbe struct {
 // user-provided command crosses the Agent boundary.
 func softwareInventory() []protocol.InventoryItem {
 	probes := []softwareProbe{
-		{Name: "docker", Executables: []string{"docker"}, Unit: "docker.service"},
-		{Name: "nginx", Executables: []string{"nginx"}, Unit: "nginx.service"},
-		{Name: "mysql", Executables: []string{"mysqld", "mariadbd"}, Unit: "mysql.service"},
-		{Name: "redis", Executables: []string{"redis-server"}, Unit: "redis.service"},
+		{Name: "docker", Executables: []string{"docker"}, Units: []string{"docker.service"}},
+		{Name: "nginx", Executables: []string{"nginx"}, Units: []string{"nginx.service"}},
+		{Name: "apache", Executables: []string{"apache2", "httpd"}, Units: []string{"apache2.service", "httpd.service"}},
+		{Name: "mysql", Executables: []string{"mysqld", "mariadbd"}, Units: []string{"mysql.service", "mysqld.service", "mariadb.service"}},
+		{Name: "postgresql", Executables: []string{"postgres"}, Units: []string{"postgresql.service"}},
+		{Name: "redis", Executables: []string{"redis-server"}, Units: []string{"redis.service", "redis-server.service"}},
+		{Name: "pure-ftpd", Executables: []string{"pure-ftpd"}, Units: []string{"pure-ftpd.service"}},
 		{Name: "java", Executables: []string{"java"}},
 		{Name: "node", Executables: []string{"node"}},
 	}
 	items := make([]protocol.InventoryItem, 0, len(probes))
 	for _, probe := range probes {
-		installed := false
+		found := ""
 		for _, executable := range probe.Executables {
-			if _, err := exec.LookPath(executable); err == nil {
-				installed = true
+			if path, ok := findSoftware(executable); ok {
+				found = path
 				break
 			}
 		}
+		installed := found != ""
 		status := "unavailable"
-		if installed {
-			status = "installed"
-			if probe.Unit != "" {
-				if _, err := exec.LookPath("systemctl"); err == nil {
-					if err := exec.Command("systemctl", "is-active", "--quiet", probe.Unit).Run(); err == nil {
-						status = "active"
-					} else {
-						status = "inactive"
-					}
+		if len(probe.Units) > 0 {
+			// A running unit is installed software even when its binary
+			// sits somewhere this search does not look.
+			switch unitState(probe.Units) {
+			case "active":
+				installed, status = true, "active"
+			case "inactive":
+				if installed {
+					status = "inactive"
+				}
+			default:
+				if installed {
+					status = "installed"
 				}
 			}
+		} else if installed {
+			status = "installed"
+		}
+		if !installed {
+			status = "unavailable"
 		}
 		version := ""
-		if installed {
-			for _, executable := range probe.Executables {
-				if _, err := exec.LookPath(executable); err == nil {
-					version = softwareVersion(executable)
-					if version != "" {
-						break
-					}
-				}
-			}
+		if found != "" {
+			version = softwareVersion(found)
 		}
 		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status, "version": version, "source": "agent-inventory"})
 		items = append(items, protocol.InventoryItem{Category: "software", Key: probe.Name, Value: string(value)})
-		if probe.Unit != "" {
+		if len(probe.Units) > 0 {
 			items = append(items, protocol.InventoryItem{Category: "service", Key: probe.Name, Value: status})
 		}
 	}
