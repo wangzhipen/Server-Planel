@@ -4,6 +4,8 @@ import { definePageMessages } from "@/i18n";
 const zh = {
   mode: "防护模式",
   modeBlock: "拦截",
+  listButton: "防护",
+  listHint: "防护规则、只观察模式、按 IP 限速和拦截报告",
   modeBlockHint: "命中规则的请求返回 403/405，超过限速的返回 429",
   modeObserve: "只观察",
   modeObserveHint: "不拦截任何请求，只记下会被拦截的，适合新规则先试几天看有没有误伤",
@@ -39,6 +41,8 @@ const zh = {
 const en: typeof zh = {
   mode: "Protection mode",
   modeBlock: "Block",
+  listButton: "Protection",
+  listHint: "Protection rules, observe mode, per-IP rate limit and the block report",
   modeBlockHint: "Requests a rule hits get 403/405; requests over the rate limit get 429",
   modeObserve: "Observe only",
   modeObserveHint: "Blocks nothing and records what would have been blocked: try new rules for a few days to see whether they catch real visitors",

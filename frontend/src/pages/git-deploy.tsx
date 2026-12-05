@@ -164,7 +164,7 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
               <Button size="sm" onClick={() => void deploy(app)} disabled={app.lastRun?.status === "running"}><Play className="h-4 w-4" />{tx("部署", "Deploy")}</Button>
               <Button size="sm" variant="outline" onClick={() => setRunsFor(app)}><History className="h-4 w-4" />{tx("记录与回滚", "Runs")}</Button>
               <Button size="sm" variant="outline" onClick={() => setEnvFor(app)}><KeyRound className="h-4 w-4" />{tx("变量", "Variables")}</Button>
-              {app.previews && <Button size="sm" variant="outline" onClick={() => setPreviewsFor(app)}><GitPullRequest className="h-4 w-4" />{t("gitDeployPreview.button")}</Button>}
+              {app.previews ? <Button size="sm" variant="outline" onClick={() => setPreviewsFor(app)}><GitPullRequest className="h-4 w-4" />{t("gitDeployPreview.button")}</Button> : <Button size="sm" variant="ghost" onClick={() => setEditing(app)} title={t("gitDeployPreview.enableHint")}><GitPullRequest className="h-4 w-4" />{t("gitDeployPreview.enableButton")}</Button>}
               <Button size="sm" variant="ghost" onClick={() => setEditing(app)} aria-label={tx("编辑", "Edit")}><Pencil className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" onClick={() => void rotate(app)} aria-label="Webhook" title="Webhook"><Webhook className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" onClick={() => void remove(app)} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>

@@ -1,5 +1,14 @@
 [
   {
+    "release": 501,
+    "date": "2026-12-05",
+    "items": [
+      {"area": "panel", "path": "/websites", "zh": "网站列表每行多一个「防护」按钮，直接打开防护规则、只观察模式、按 IP 限速和拦截报告", "en": "Each site in the website list has a Protection button that opens its protection rules, observe mode, per-IP rate limit and block report"},
+      {"area": "panel", "path": "/apps/deployments", "zh": "Git 部署列表里没开预览的应用也显示「PR 预览」入口，点开就是开启它的设置", "en": "Git deploy apps without previews show a PR previews entry that opens the setting to turn them on"},
+      {"area": "panel", "path": "/files", "zh": "文件管理的右键菜单里也能直接「分发到多台主机」", "en": "The file manager's right-click menu offers Distribute to several hosts"}
+    ]
+  },
+  {
     "release": 500,
     "date": "2026-12-05",
     "items": [
