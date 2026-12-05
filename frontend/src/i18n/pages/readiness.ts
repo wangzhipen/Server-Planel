@@ -16,6 +16,8 @@ const zh = {
   channelBody: "还没有通知渠道，告警只能在面板里看到，不会发到手机或邮箱。",
   mfa: "两步验证",
   mfaBody: "你的账号还没开两步验证，密码泄露就能直接登录面板。",
+  agents: "主机 Agent 升级",
+  agentsBody: "{n} 台主机的 Agent 不是面板版本，看门狗自愈等新功能要升级后才生效。",
 };
 
 const en: typeof zh = {
@@ -32,6 +34,8 @@ const en: typeof zh = {
   channelBody: "No notification channel yet, so alerts stay inside the panel and never reach your phone or mail.",
   mfa: "Two-step verification",
   mfaBody: "Your account has no two-step verification, so a leaked password is enough to sign in.",
+  agents: "Agent upgrades",
+  agentsBody: "{n} hosts run an older Agent; the watchdog and other new features start once they are upgraded.",
 };
 
 definePageMessages("readiness", zh, en);
