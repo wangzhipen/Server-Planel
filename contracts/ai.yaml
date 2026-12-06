@@ -546,6 +546,12 @@ routes:
     request: V8IDEGitRequest
     response: V8IDEResult
     permission: authenticated
+  - name: ide.workspace.debug
+    method: POST
+    path: /api/v8/ide/workspaces/{workspaceId}/debug
+    request: V8IDEDebugRequest
+    response: V8IDEResult
+    permission: authenticated
   - name: ide.workspace.terminals
     method: GET
     path: /api/v8/ide/workspaces/{workspaceId}/terminals
@@ -1621,6 +1627,21 @@ schema:
       paths: string[]?
       message: string?
       branch: string?
+  V8IDEDebugRequest:
+    fields:
+      op: string
+      language: string?
+      program: string?
+      args: string[]?
+      cwd: string?
+      breakpoints: object?
+      path: string?
+      lines: integer[]?
+      threadId: integer?
+      frameId: integer?
+      ref: integer?
+      expression: string?
+      wait: integer?
   V8IDEResult:
     fields:
       success: boolean

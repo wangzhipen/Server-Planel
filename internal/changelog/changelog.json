@@ -1,5 +1,13 @@
 [
   {
+    "release": 516,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/ide", "zh": "代码编辑器可以调试 Go（Delve）和 Python（debugpy）程序：在行号左边点一下设断点，F5 开始或继续，F10/F11/Shift+F11 单步，看调用栈和变量，调试控制台里可以算表达式", "en": "The code editor can debug Go (Delve) and Python (debugpy) programs: click left of a line number to set a breakpoint, F5 starts or continues, F10, F11 and Shift+F11 step, the call stack and variables are shown, and the debug console evaluates expressions"},
+      {"area": "panel", "path": "/ide", "zh": "主机上还没装调试器时，调试面板会给出安装命令，点一下在终端里装好", "en": "When a host has no debugger yet, the debug panel shows the install command and can run it in a terminal"}
+    ]
+  },
+  {
     "release": 515,
     "date": "2026-12-06",
     "items": [

@@ -41,10 +41,13 @@ var (
 )
 
 // lspCandidate is one server that can serve a language. Args may hold
-// {data}: a folder the server keeps its index in.
+// {data}: a folder the server keeps its index in, and {sock}: the socket a
+// Bridge server listens on (one that does not speak on stdin and stdout,
+// like dlv dap); the run script then carries the bytes to the socket.
 type lspCandidate struct {
-	Name string   `json:"name"`
-	Args []string `json:"args,omitempty"`
+	Name   string   `json:"name"`
+	Args   []string `json:"args,omitempty"`
+	Bridge bool     `json:"-"`
 }
 
 type lspSpec struct {
@@ -143,6 +146,9 @@ type lspExchange struct {
 	Send    []byte
 	IDs     []int
 	Methods []string
+	// Pattern, when set, is the grep -E pattern that ends the round in
+	// place of the one IDs and Methods make (the debugger's protocol).
+	Pattern string
 	Timeout time.Duration
 }
 
@@ -160,6 +166,9 @@ var serverAsks = []string{"workspace/configuration", "client/registerCapability"
 type hostLSP struct {
 	lang   string
 	offset int64
+	// cwd is where the server runs when not the workspace's folder (Delve
+	// builds the program in the folder it runs in).
+	cwd string
 }
 
 func (h *hostLSP) dir(w workspaceCall) string {
@@ -186,13 +195,17 @@ func lspRunScript(spec lspSpec) string {
 	for index, candidate := range spec.Candidates {
 		args := []string{}
 		for _, value := range candidate.Args {
-			if value == "{data}" {
-				args = append(args, `"$L/data"`)
+			if strings.Contains(value, "{data}") || strings.Contains(value, "{sock}") {
+				args = append(args, `"`+strings.NewReplacer("{data}", "$L/data", "{sock}", "$L/dap.sock").Replace(value)+`"`)
 			} else {
 				args = append(args, shQuote(value))
 			}
 		}
-		cases = append(cases, "  "+strconv.Itoa(index)+") set -- "+strings.Join(args, " ")+" ;;")
+		bridge := ""
+		if candidate.Bridge {
+			bridge = "B=1; "
+		}
+		cases = append(cases, "  "+strconv.Itoa(index)+") "+bridge+"set -- "+strings.Join(args, " ")+" ;;")
 	}
 	return strings.Join([]string{
 		`L=$1; D=$2`,
@@ -204,18 +217,58 @@ func lspRunScript(spec lspSpec) string {
 		`  *) set -- ;;`,
 		`esac`,
 		`( while sleep 60; do if [ -n "$(find "$L/touch" -mmin +10 2>/dev/null)" ]; then echo idle > "$L/closed"; kill -TERM 0; fi; done ) > /dev/null 2>&1 &`,
-		`tail -c +1 -f "$L/in" 2>/dev/null | "$C" "$@" > "$L/out" 2> "$L/err"`,
+		`if [ "$B" = 1 ]; then`,
+		`  rm -f "$L/dap.sock"`,
+		`  "$C" "$@" > "$L/err" 2>&1 &`,
+		`  A=$!; i=0`,
+		`  while [ $i -lt 150 ] && [ ! -S "$L/dap.sock" ] && kill -0 $A 2>/dev/null; do sleep 0.1 2>/dev/null || sleep 1; i=$((i+1)); done`,
+		`  if [ ! -S "$L/dap.sock" ]; then echo 1 > "$L/exit"; kill -TERM 0; exit 1; fi`,
+		`  if command -v python3 > /dev/null 2>&1; then`,
+		`    tail -c +1 -f "$L/in" 2>/dev/null | python3 -u -c ` + shQuote(lspSocketBridge) + ` "$L/dap.sock" > "$L/out" 2>> "$L/err"`,
+		`  else`,
+		`    tail -c +1 -f "$L/in" 2>/dev/null | nc -U "$L/dap.sock" > "$L/out" 2>> "$L/err"`,
+		`  fi`,
+		`else`,
+		`  tail -c +1 -f "$L/in" 2>/dev/null | "$C" "$@" > "$L/out" 2> "$L/err"`,
+		`fi`,
 		`echo $? > "$L/exit"`,
 		`kill -TERM 0 2>/dev/null`,
 	}, "\n") + "\n"
 }
 
+// lspSocketBridge carries stdin to a unix socket and the socket's answers to
+// stdout (python3, which the hosts have; nc -U where it is missing).
+const lspSocketBridge = `import os, socket, sys, threading
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+def up():
+    while True:
+        b = os.read(0, 65536)
+        if not b:
+            break
+        s.sendall(b)
+    try:
+        s.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+threading.Thread(target=up, daemon=True).start()
+while True:
+    b = s.recv(65536)
+    if not b:
+        break
+    os.write(1, b)
+`
+
 // lspStopLines end a server the folder still has running.
 const lspStopLines = `if [ -s "$L/pid" ]; then P=$(cat "$L/pid"); if kill -0 "$P" 2>/dev/null; then G=$(ps -o pgid= -p "$P" 2>/dev/null | tr -d ' '); [ -n "$G" ] && kill -TERM -- "-$G" 2>/dev/null; kill -TERM "$P" 2>/dev/null; fi; fi
-rm -f "$L/pid" "$L/in" "$L/out" "$L/err" "$L/exit" "$L/closed" "$L/cmd" "$L/which"`
+rm -f "$L/pid" "$L/in" "$L/out" "$L/err" "$L/exit" "$L/closed" "$L/cmd" "$L/which" "$L/dap.sock"`
 
 func (h *hostLSP) start(ctx context.Context, d *Deps, w workspaceCall, spec lspSpec) (string, error) {
 	l := h.dir(w)
+	cwd := w.ws.Root
+	if h.cwd != "" {
+		cwd = h.cwd
+	}
 	chown := ""
 	if owner := w.ws.Owner; owner != "" && owner != "root" && ownerName.MatchString(owner) {
 		chown = "chown -R " + shQuote(owner) + " " + shQuote(strings.TrimRight(w.ws.Root, "/")+"/.server-panel/lsp") + " 2>/dev/null"
@@ -230,7 +283,7 @@ func (h *hostLSP) start(ctx context.Context, d *Deps, w workspaceCall, spec lspS
 		"F=$(" + asOwner(w.ws.Owner, "sh "+shQuote(l+"/find.sh")+" "+shQuote(w.ws.Root)+" "+shQuote(l)) + " 2>/dev/null | sed -n 's/^FOUND //p' | head -n 1)",
 		"[ -n \"$F\" ] || { echo MISSING; exit 0; }",
 		"DET=; command -v setsid >/dev/null 2>&1 && DET=setsid",
-		"$DET nohup " + asOwner(w.ws.Owner, "sh "+shQuote(l+"/run.sh")+" "+shQuote(l)+" "+shQuote(w.ws.Root)) + " > /dev/null 2>&1 < /dev/null &",
+		"$DET nohup " + asOwner(w.ws.Owner, "sh "+shQuote(l+"/run.sh")+" "+shQuote(l)+" "+shQuote(cwd)) + " > /dev/null 2>&1 < /dev/null &",
 		"i=0; while [ $i -lt 20 ] && [ ! -s \"$L/pid\" ]; do sleep 0.3 2>/dev/null || sleep 1; i=$((i+1)); done",
 		"if [ -s \"$L/pid\" ]; then echo \"STARTED $F\"; else echo 'ERR 语言服务器没有启动'; fi",
 	}, "\n")
@@ -269,6 +322,10 @@ func lspWaitPattern(ids []int, methods []string) string {
 
 func (h *hostLSP) exchange(ctx context.Context, d *Deps, w workspaceCall, x lspExchange) ([]byte, bool, string, error) {
 	seconds := max(0, min(int(x.Timeout/time.Second), lspRoundSeconds))
+	pattern := x.Pattern
+	if pattern == "" {
+		pattern = lspWaitPattern(x.IDs, x.Methods)
+	}
 	send := ":"
 	if len(x.Send) > 0 {
 		send = "printf %s " + shQuote(base64.StdEncoding.EncodeToString(x.Send)) + " | base64 -d >> \"$L/in\""
@@ -291,7 +348,7 @@ size=$(wc -c < "$L/out" | tr -d ' ')
 echo "ALIVE $alive"
 [ "$alive" = 0 ] && echo "ERRTAIL $(tail -c 600 "$L/err" 2>/dev/null | base64 | tr -d '\n')"
 echo "DATA $(tail -c +$((OFF+1)) "$L/out" | head -c $MAX | base64 | tr -d '\n')"
-`, shQuote(h.dir(w)), h.offset, seconds, lspReadLimit, shQuote(base64.StdEncoding.EncodeToString([]byte(lspWaitPattern(x.IDs, x.Methods)))), send)
+`, shQuote(h.dir(w)), h.offset, seconds, lspReadLimit, shQuote(base64.StdEncoding.EncodeToString([]byte(pattern))), send)
 	output, _, err := d.runInWorkspace(ctx, w, script, time.Duration(seconds+40)*time.Second)
 	if err != nil {
 		return nil, false, "", err
