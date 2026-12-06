@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting, type StreamParser } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
@@ -51,8 +51,10 @@ const highlight = HighlightStyle.define([
   { tag: tags.invalid, color: color("destructive") },
 ]);
 
-/** The language pack for a file, loaded on first use. */
+/** The language pack for a file, loaded on first use. Languages without a
+ * full parser use the legacy stream modes (highlighting only). */
 export async function loadLanguage(key: LanguageKey): Promise<Extension> {
+  const legacy = async <T,>(load: () => Promise<StreamParser<T>>) => StreamLanguage.define(await load());
   switch (key) {
     case "javascript":
     case "jsx":
@@ -62,6 +64,7 @@ export async function loadLanguage(key: LanguageKey): Promise<Extension> {
       return javascript({ typescript: key === "typescript" || key === "tsx", jsx: key === "jsx" || key === "tsx" });
     }
     case "html":
+    case "vue":
       return (await import("@codemirror/lang-html")).html();
     case "css":
       return (await import("@codemirror/lang-css")).css();
@@ -75,8 +78,87 @@ export async function loadLanguage(key: LanguageKey): Promise<Extension> {
       return (await import("@codemirror/lang-markdown")).markdown();
     case "yaml":
       return (await import("@codemirror/lang-yaml")).yaml();
+    case "java":
+      return (await import("@codemirror/lang-java")).java();
+    case "php":
+      return (await import("@codemirror/lang-php")).php();
+    case "rust":
+      return (await import("@codemirror/lang-rust")).rust();
+    case "cpp":
+      return (await import("@codemirror/lang-cpp")).cpp();
+    case "sql":
+      return (await import("@codemirror/lang-sql")).sql();
+    case "xml":
+      return (await import("@codemirror/lang-xml")).xml();
+    case "kotlin":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/clike")).kotlin);
+    case "csharp":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/clike")).csharp);
+    case "scala":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/clike")).scala);
+    case "dart":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/clike")).dart);
+    case "shell":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/shell")).shell);
+    case "powershell":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/powershell")).powerShell);
+    case "dockerfile":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/dockerfile")).dockerFile);
+    case "nginx":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/nginx")).nginx);
+    case "toml":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/toml")).toml);
+    case "properties":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/properties")).properties);
+    case "ruby":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/ruby")).ruby);
+    case "lua":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/lua")).lua);
+    case "perl":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/perl")).perl);
+    case "r":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/r")).r);
+    case "swift":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/swift")).swift);
+    case "diff":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/diff")).diff);
+    case "protobuf":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/protobuf")).protobuf);
+    case "groovy":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/groovy")).groovy);
+    case "haskell":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/haskell")).haskell);
+    case "erlang":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/erlang")).erlang);
+    case "elixir":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/ruby")).ruby);
+    case "clojure":
+      return legacy(async () => (await import("@codemirror/legacy-modes/mode/clojure")).clojure);
   }
   return [];
+}
+
+/** How the code editor (IDE) shows text: font size, indent and line wrapping. */
+export type EditorLook = { fontSize: number; tabSize: number; wrap: boolean };
+
+function lookExtensions(look?: EditorLook): Extension[] {
+  if (!look) return [];
+  return [
+    EditorView.theme({ "& .cm-scroller": { fontSize: `${look.fontSize}px` } }),
+    EditorState.tabSize.of(look.tabSize),
+    indentUnit.of(" ".repeat(look.tabSize)),
+    look.wrap ? EditorView.lineWrapping : [],
+  ];
+}
+
+/** Where the cursor is (1-based) and what is selected, for the status bar
+ * and the assistant. */
+export type EditorCursor = { line: number; column: number; selected: number; fromLine: number; toLine: number };
+
+function cursorOf(state: EditorState): EditorCursor {
+  const range = state.selection.main;
+  const line = state.doc.lineAt(range.head);
+  return { line: line.number, column: range.head - line.from + 1, selected: range.to - range.from, fromLine: state.doc.lineAt(range.from).number, toLine: state.doc.lineAt(range.to).number };
 }
 
 function baseExtensions(readOnly: boolean): Extension[] {
@@ -101,13 +183,18 @@ function baseExtensions(readOnly: boolean): Extension[] {
  * With lsp (DA8) it underlines problems, shows types on hover and jumps to
  * definitions; revision changing (a save) asks for problems again, and
  * reveal moves the cursor to a line and column. */
-export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; revision?: number; reveal?: { line: number; column: number; seq: number } }) {
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; revision?: number; reveal?: { line: number; column: number; seq: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
   const intelligence = useRef(new Compartment());
+  const looks = useRef(new Compartment());
+  const lookRef = useRef(look);
+  lookRef.current = look;
   const handlers = useRef({ onChange, onSave });
   handlers.current = { onChange, onSave };
+  const extra = useRef({ onView, onCursor });
+  extra.current = { onView, onCursor };
   const lspRef = useRef<EditorLSP | null>(lsp);
   lspRef.current = lsp;
   const lspOn = Boolean(lsp);
@@ -124,21 +211,26 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
           indentOnInput(),
           closeBrackets(),
           language.current.of([]),
+          looks.current.of(lookExtensions(lookRef.current)),
           intelligence.current.of(lspRef.current ? lspExtensions(lspRef) : []),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) handlers.current.onChange(update.state.doc.toString());
+            if (update.docChanged || update.selectionSet) extra.current.onCursor?.(cursorOf(update.state));
           }),
         ],
       }),
     });
     view.current = editor;
+    extra.current.onView?.(editor);
+    extra.current.onCursor?.(cursorOf(editor.state));
     let cancelled = false;
     void loadLanguage(languageOf(path)).then((extension) => {
       if (!cancelled) editor.dispatch({ effects: language.current.reconfigure(extension) });
     });
     return () => {
       cancelled = true;
+      extra.current.onView?.(null);
       editor.destroy();
       view.current = null;
     };
@@ -152,6 +244,11 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
       editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
     }
   }, [value]);
+
+  const lookKey = look ? `${look.fontSize}/${look.tabSize}/${look.wrap}` : "";
+  useEffect(() => {
+    view.current?.dispatch({ effects: looks.current.reconfigure(lookExtensions(lookRef.current)) });
+  }, [lookKey]);
 
   // The language server turned on or off.
   useEffect(() => {

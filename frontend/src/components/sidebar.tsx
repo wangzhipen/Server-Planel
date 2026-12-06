@@ -18,6 +18,7 @@ import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
 export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; folded?: boolean }> = [
   { title: "总览", en: "Overview", keys: ["ai", "dashboard", "inbox"] },
   { title: "主机", en: "Hosts", keys: ["hosts", "terminal", "files", "monitor", "probe"] },
+  { title: "开发", en: "Develop", keys: ["ide"] },
   { title: "应用与网站", en: "Apps & sites", keys: ["websites", "apps", "database", "k8s", "vmlab"] },
   { title: "数据保护", en: "Data protection", keys: ["backups"] },
   { title: "安全", en: "Security", keys: ["security", "penetration", "audit"] },

@@ -438,3 +438,8 @@ vmlab.instance.delete.reconcile
 vmlab.instance.ready
 vmlab.instance.reconcile
 vmlab.network.create
+ide.file.delete
+ide.file.move
+ide.settings.save
+ide.run
+ide.terminal.open

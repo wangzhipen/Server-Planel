@@ -327,7 +327,9 @@ func execSummary(arguments map[string]any) string {
 }
 
 func (d *Deps) hostAccess(ctx context.Context, hostID string) string {
-	if d.HostAccess == nil {
+	// The code editor is the person's own work: the setting limits the
+	// assistant only (the host level is still checked).
+	if d.HostAccess == nil || inIDE(ctx) {
 		return ai.HostAIFull
 	}
 	return d.HostAccess(ctx, hostID)

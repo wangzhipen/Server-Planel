@@ -13,6 +13,7 @@ import { errorMessage } from "@/errors";
 import { effectiveMode, groupByDate, traitsFor, type ChatMode, type DateBucket } from "@/lib/ai-chat";
 import { hostIdFromPath, routeFromPath } from "@/app/routes";
 import { askTaker, onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
+import { setWorkspaceChoice } from "@/lib/ai-workspace-choice";
 import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
 import { BUILTIN_SLASH, BUILTIN_SLASH_PREFIX, COMMAND_SLASH_PREFIX, SLASH_WITH_ARGS, slashEntries, type BuiltinSlash } from "@/lib/ai-slash";
@@ -427,6 +428,8 @@ export function useAIState(props: AIAssistantPageProps) {
       }
       newConversation();
       setScopeHost(request.hostId || "");
+      // From the code editor: the new conversation works in its project.
+      if (request.workspace?.id) setWorkspaceChoice("", request.workspace);
       setAsked(request);
     };
     takeRef.current = take;

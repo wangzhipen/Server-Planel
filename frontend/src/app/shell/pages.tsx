@@ -69,6 +69,8 @@ const RemoteDesktopPage = lazyNamed(() => import("@/pages/remote-desktop-page"),
 
 const TerminalPage = lazyNamed(() => import("@/pages/terminal-page"), "TerminalPage");
 
+const IDEPage = lazyNamed(() => import("@/pages/ide/ide-page"), "IDEPage");
+
 const FileManagerPage = lazyNamed(() => import("@/pages/file-manager-page"), "FileManagerPage");
 
 const DatabaseManagementPage = lazyNamed(() => import("@/pages/database-management-page"), "DatabaseManagementPage");
@@ -127,6 +129,7 @@ export function pageFor(
     return <MonitoringPage hostId={hostId} global={!pathname.includes("/hosts/") && !hostId} />;
   }
   if (route === "terminal") return <TerminalPage />;
+  if (route === "ide") return <IDEPage />;
   if (route === "files") return <FileManagerPage hostId={hostIdFromPath(pathname)} />;
   if (route === "transfers") return <ProductTransfersPage />;
   if (route === "processes") return <ProcessesPage />;
