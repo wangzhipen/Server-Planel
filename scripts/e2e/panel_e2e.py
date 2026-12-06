@@ -24,6 +24,12 @@ runs a local registry and creates and removes containers.
                    and checked again for leftovers: a cron job, a port
                    mapping, alert delivery to a webhook, and a read-only
                    user refused on every write it tries
+    ide            the code editor on a project on the panel host: browse
+                   folders, open the project, read, save (and refuse a stale
+                   save), create, move, delete, search, settings, Git status
+                   and commit, a terminal running the program, and debugging
+                   it with debugpy: stop at a breakpoint, read a variable,
+                   step, run to the end
 
 Sign-in: PANEL_E2E_URL (https://127.0.0.1:8443), PANEL_E2E_USER (admin),
 PANEL_E2E_PASSWORD_FILE. Nothing secret is printed.
@@ -559,6 +565,149 @@ def scenarios(_args):
     chains_intact(panel, host, "after the scenarios")
 
 
+# --- the code editor ---------------------------------------------------------
+
+IDE_ROOT = "/srv/ide-e2e"
+IDE_MAIN = """import sys
+
+
+def total(values):
+    result = 0
+    for value in values:
+        result += value
+    return result
+
+
+if __name__ == "__main__":
+    answer = total([1, 2, 3, 4])
+    print("answer", answer)
+    sys.exit(0)
+"""
+
+
+def ide(_args):
+    panel = signed_in()
+    host = panel_host(panel)
+    if not check("the panel host's Agent is online", host):
+        return
+    host = host["id"]
+    check("the Agent answers through its tunnel", agent_answers(panel, host))
+    shutil.rmtree(IDE_ROOT, ignore_errors=True)
+    os.makedirs(IDE_ROOT)
+    with open(f"{IDE_ROOT}/main.py", "w") as handle:
+        handle.write(IDE_MAIN)
+    with open(f"{IDE_ROOT}/README.md", "w") as handle:
+        handle.write("# ide e2e\nneedle-in-readme\n")
+    run("git", "-C", IDE_ROOT, "init", "-q", "-b", "main", check_rc=True)
+    run("git", "-C", IDE_ROOT, "config", "user.name", "e2e", check_rc=True)
+    run("git", "-C", IDE_ROOT, "config", "user.email", "e2e@example.com", check_rc=True)
+    run("git", "-C", IDE_ROOT, "-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "add", ".", check_rc=True)
+    run("git", "-C", IDE_ROOT, "-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-q", "-m", "first", check_rc=True)
+
+    status, reply = panel.get(f"/api/v8/ide/hosts/{host}/dirs?path=/srv")
+    listed = json.dumps(reply)
+    check("browse: /srv lists the project folder", status == 200 and "ide-e2e" in listed, (status, listed[:400]))
+    status, reply = panel.get(f"/api/v8/ide/hosts/{host}/dirs")
+    check("browse: the start page answers", status == 200 and reply.get("success"), (status, reply))
+
+    status, reply = panel.call("POST", "/api/v8/ide/workspaces", {"hostId": host, "root": IDE_ROOT})
+    workspace = (reply.get("workspace") or {}).get("id")
+    if not check("open the project", status == 200 and workspace, (status, reply)):
+        return
+    base = f"/api/v8/ide/workspaces/{workspace}"
+
+    status, reply = panel.get(f"{base}/tree")
+    check("tree lists main.py", status == 200 and "main.py" in json.dumps(reply), (status, str(reply)[:400]))
+    status, reply = panel.get(f"{base}/file?path=main.py")
+    file = reply.get("file") or {}
+    check("read main.py", status == 200 and "def total" in str(file.get("content", "")), (status, str(reply)[:400]))
+    digest = file.get("hash") or ""
+
+    edited = IDE_MAIN.replace('print("answer", answer)', 'print("answer", answer)\n    print("edited")')
+    status, reply = panel.call("PUT", f"{base}/file", {"path": "main.py", "content": edited, "expectedHash": digest})
+    check("save main.py", status == 200 and reply.get("success"), (status, reply))
+    check("the save is on the host's disk", open(f"{IDE_ROOT}/main.py").read() == edited)
+    status, reply = panel.call("PUT", f"{base}/file", {"path": "main.py", "content": IDE_MAIN, "expectedHash": digest})
+    check("a save over a changed file is refused", status >= 400 and open(f"{IDE_ROOT}/main.py").read() == edited, (status, reply))
+
+    for op, fields, probe in (("mkdir", {"path": "pkg"}, lambda: os.path.isdir(f"{IDE_ROOT}/pkg")),
+                              ("create", {"path": "pkg/new.txt"}, lambda: os.path.isfile(f"{IDE_ROOT}/pkg/new.txt")),
+                              ("move", {"path": "pkg/new.txt", "to": "pkg/moved.txt"}, lambda: os.path.isfile(f"{IDE_ROOT}/pkg/moved.txt") and not os.path.exists(f"{IDE_ROOT}/pkg/new.txt")),
+                              ("delete", {"path": "pkg"}, lambda: not os.path.exists(f"{IDE_ROOT}/pkg"))):
+        status, reply = panel.call("POST", f"{base}/fs", {"op": op, **fields})
+        check(f"file op {op}", status == 200 and probe(), (status, reply))
+    status, reply = panel.call("POST", f"{base}/fs", {"op": "create", "path": "../escape.txt"})
+    check("a path outside the project is refused", status >= 400 and not os.path.exists("/srv/escape.txt"), (status, reply))
+
+    status, reply = panel.get(f"{base}/search?q=needle-in-readme")
+    check("search finds text in README.md", status == 200 and "README.md" in json.dumps(reply), (status, str(reply)[:400]))
+
+    status, reply = panel.get(f"{base}/settings")
+    check("settings read", status == 200 and reply.get("success"), (status, reply))
+    runs = [{"name": "main", "command": "python3 main.py"}]
+    status, reply = panel.call("PUT", f"{base}/settings", {"runs": runs, "env": [{"name": "IDE_E2E", "value": "1"}]})
+    check("settings save", status == 200 and reply.get("success"), (status, reply))
+    status, reply = panel.get(f"{base}/settings")
+    check("settings kept", "python3 main.py" in json.dumps(reply), (status, reply))
+
+    status, reply = panel.call("POST", f"{base}/git", {"op": "status"})
+    check("git status shows main.py changed", status == 200 and "main.py" in json.dumps(reply), (status, str(reply)[:400]))
+    status, reply = panel.call("POST", f"{base}/git", {"op": "commit", "paths": ["main.py"], "message": "edit from the panel"})
+    log = run("git", "-C", IDE_ROOT, "log", "-1", "--format=%s").stdout.strip()
+    check("git commit lands in the repository", status == 200 and log == "edit from the panel", (status, reply, log))
+
+    status, reply = panel.call("POST", f"{base}/terminals", {"command": "python3 main.py", "name": "e2e"})
+    terminal = (reply.get("result") or {}).get("termId")
+    if check("terminal opens and runs the program", status == 200 and terminal, (status, reply)):
+        def output():
+            _, read = panel.get(f"{base}/terminals/{terminal}")
+            text = json.dumps(read)
+            return text if "answer 10" in text else None
+        check("terminal output shows the result", wait("the program's output", output, 60, 2), terminal)
+        status, reply = panel.call("DELETE", f"{base}/terminals/{terminal}")
+        check("terminal closes", status == 200, (status, reply))
+
+    installed = run("python3", "-m", "pip", "install", "--quiet", "--break-system-packages", "debugpy")
+    if installed.returncode != 0:
+        installed = run("python3", "-m", "pip", "install", "--quiet", "debugpy")
+    if not check("debugpy installed on the runner for the debugger check", installed.returncode == 0, installed.stderr[-400:]):
+        return
+    line = edited.splitlines().index("        result += value") + 1
+    status, reply = panel.call("POST", f"{base}/debug", {"op": "start", "language": "python", "program": "main.py", "breakpoints": {"main.py": [line]}}, timeout=200)
+    if not check("debug: start", status == 200 and reply.get("success"), (status, reply)):
+        return
+
+    def poll(wanted):
+        def probe():
+            _, result = panel.call("POST", f"{base}/debug", {"op": "poll", "wait": 10}, timeout=60)
+            state = (result.get("result") or {})
+            probe.last = state
+            return state if state.get("state") in wanted else None
+        probe.last = None
+        return probe
+
+    stopped_probe = poll({"stopped", "ended", "none"})
+    stopped = wait("the breakpoint", stopped_probe, 120, 1)
+    if not check("debug: stops at the breakpoint", stopped and stopped.get("state") == "stopped", stopped_probe.last):
+        panel.call("POST", f"{base}/debug", {"op": "stop"})
+        return
+    frames = (stopped.get("stopped") or {}).get("frames") or []
+    check("debug: the top frame is total() on the breakpoint line", frames and frames[0].get("line") == line and "total" in str(frames[0].get("name")), frames[:2])
+    frame = frames[0].get("id") if frames else 0
+    status, reply = panel.call("POST", f"{base}/debug", {"op": "evaluate", "frameId": frame, "expression": "values"})
+    check("debug: evaluate reads a variable", status == 200 and "[1, 2, 3, 4]" in json.dumps(reply), (status, reply))
+    status, reply = panel.call("POST", f"{base}/debug", {"op": "next"})
+    check("debug: step over", status == 200 and reply.get("success"), (status, reply))
+    panel.call("POST", f"{base}/debug", {"op": "breakpoints", "path": "main.py", "lines": []})
+    stopped_probe = poll({"stopped", "ended", "none"})
+    status, reply = panel.call("POST", f"{base}/debug", {"op": "continue"})
+    ended_probe = poll({"ended", "none"})
+    ended = wait("the program to end", ended_probe, 90, 1)
+    check("debug: runs to the end", ended, ended_probe.last)
+    panel.call("POST", f"{base}/debug", {"op": "stop"})
+    shutil.rmtree(IDE_ROOT, ignore_errors=True)
+
+
 # --- the upgrade drill -------------------------------------------------------
 
 def database_counts():
@@ -727,14 +876,14 @@ def ready(_args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade", "after-restore", "scenarios"])
+    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade", "after-restore", "scenarios", "ide"])
     parser.add_argument("--state", default="/root/panel-e2e-state.json")
     parser.add_argument("--label")
     parser.add_argument("--no-restart", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("run as root")
-    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade, "after-restore": after_restore, "scenarios": scenarios}[args.command.replace("_", "-")](args)
+    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade, "after-restore": after_restore, "scenarios": scenarios, "ide": ide}[args.command.replace("_", "-")](args)
     print(f"passed {passed} failed {failed}")
     sys.exit(1 if failed or not passed else 0)
 
