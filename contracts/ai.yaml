@@ -496,6 +496,11 @@ routes:
     request: V8IDEOpenRequest
     response: V8IDEWorkspace
     permission: authenticated
+  - name: ide.host.dirs
+    method: GET
+    path: /api/v8/ide/hosts/{hostId}/dirs
+    response: V8IDEResult
+    permission: authenticated
   - name: ide.workspace.tree
     method: GET
     path: /api/v8/ide/workspaces/{workspaceId}/tree

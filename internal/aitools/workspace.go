@@ -562,6 +562,8 @@ func (d *Deps) WorkspaceRead(ctx context.Context, userID, role, workspaceID, fil
 // written for the person (outside the workspace, binary file and so on).
 type hostTransportError struct{ error }
 
+var errHostUnreachable = errors.New("连不上这台主机：它可能离线了，或 Agent 没有响应。到「主机」页看看它的状态，恢复后再重试")
+
 func (e hostTransportError) Unwrap() error { return e.error }
 
 // UserFacingError is a workspace error whose text is meant for the person.
@@ -576,8 +578,9 @@ var errWorkspaceRootGone = errors.New("项目文件夹已经不存在了（可�
 func forPerson(result any, err error) (any, error) {
 	var transport hostTransportError
 	if errors.As(err, &transport) {
-		// The person sees why, not a bare "加载失败".
-		return nil, UserFacingError{fmt.Errorf("连不上这台主机（%v）：它可能离线了，或 Agent 没有响应。到「主机」页看看它的状态，恢复后再重试", transport.error)}
+		// The person sees what to do, not a bare "加载失败"; the transport's
+		// own text (addresses, ssh output) stays in the log.
+		return nil, UserFacingError{errHostUnreachable}
 	}
 	if err == nil || errors.Is(err, hosts.ErrDenied) || errors.Is(err, ai.ErrWorkspaceNotFound) {
 		return result, err

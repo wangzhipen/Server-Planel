@@ -331,8 +331,10 @@ func TestForPerson(t *testing.T) {
 	if _, err := forPerson(nil, errWorkspacePath); !errors.As(err, new(UserFacingError)) {
 		t.Fatalf("refusal: %v", err)
 	}
-	if _, err := forPerson(nil, hostTransportError{errors.New("ssh detail")}); errors.As(err, new(UserFacingError)) {
-		t.Fatal("a host failure was shown to the person")
+	// A host that cannot be reached: the person is told what to do, without
+	// the transport's own text.
+	if _, err := forPerson(nil, hostTransportError{errors.New("ssh detail")}); !errors.Is(err, errHostUnreachable) || strings.Contains(err.Error(), "ssh detail") {
+		t.Fatalf("a host failure was shown to the person: %v", err)
 	}
 	if _, err := forPerson(nil, ai.ErrWorkspaceNotFound); !errors.Is(err, ai.ErrWorkspaceNotFound) || errors.As(err, new(UserFacingError)) {
 		t.Fatalf("not found: %v", err)

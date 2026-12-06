@@ -7,7 +7,8 @@ import { isDesktop } from "@/lib/desktop";
 
 export type WorkspaceChoice = { id: string; root: string };
 export type AIFolder = { id: string; path: string };
-export type AIFolders = { deviceId: string; folders: AIFolder[]; bash: boolean };
+/** native: the client reads and writes files itself (r519), so Git Bash is only for git and sh. */
+export type AIFolders = { deviceId: string; folders: AIFolder[]; bash: boolean; native: boolean };
 
 const storageKey = "sp.ai.workspaceChoice";
 const listeners = new Set<() => void>();
@@ -100,7 +101,7 @@ export async function loadAIFolders(): Promise<AIFolders | null> {
     if (!response.ok) return null;
     const value = (await response.json()) as Partial<AIFolders>;
     device = typeof value.deviceId === "string" ? value.deviceId : "";
-    return { deviceId: device, folders: Array.isArray(value.folders) ? value.folders : [], bash: Boolean(value.bash) };
+    return { deviceId: device, folders: Array.isArray(value.folders) ? value.folders : [], bash: Boolean(value.bash), native: Boolean(value.native) };
   } catch {
     return null;
   }

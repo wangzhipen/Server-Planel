@@ -16,6 +16,7 @@ import (
 // a host folder, file operations, search, run configurations and terminals.
 type IDEFiles interface {
 	IDEOpen(ctx context.Context, userID, role, hostID, root string) (any, error)
+	IDEBrowse(ctx context.Context, userID, role, hostID, dir string) (any, error)
 	IDESearch(ctx context.Context, userID, role, workspaceID, pattern, glob, dir string, regex, ignoreCase bool) (any, error)
 	IDEFileOp(ctx context.Context, userID, role, workspaceID, op, file, to string) (any, error)
 	IDESettings(ctx context.Context, userID, role, workspaceID string) (any, error)
@@ -42,6 +43,7 @@ func RegisterIDERoutes(group *gin.RouterGroup, h *IDEHandler) {
 		}
 	}
 	group.POST(generated.GinPath("ide.workspace.open"), h.Open)
+	group.GET(generated.GinPath("ide.host.dirs"), h.Browse)
 	group.GET(generated.GinPath("ide.workspace.tree"), ws(h.Workspace.Tree))
 	group.GET(generated.GinPath("ide.workspace.file"), ws(h.Workspace.Raw))
 	group.PUT(generated.GinPath("ide.workspace.save"), ws(h.Workspace.Save))
@@ -72,6 +74,21 @@ func (h *IDEHandler) record(c *gin.Context, userID, role, action, target, messag
 		return
 	}
 	_ = h.Audit.Record(c.Request.Context(), audit.Event{UserID: userID, Role: role, Action: action, Target: target, Outcome: "success", Message: message})
+}
+
+// Browse lists a folder on a Linux host to pick a project from; with no
+// path it suggests where projects and websites are.
+func (h *IDEHandler) Browse(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.ready(c) {
+		return
+	}
+	result, err := h.IDE.IDEBrowse(c.Request.Context(), actor.ID, actor.Role, c.Param("hostId"), c.Query("path"))
+	if err != nil {
+		h.Workspace.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
 }
 
 // Open opens a folder on a Linux host as a workspace.

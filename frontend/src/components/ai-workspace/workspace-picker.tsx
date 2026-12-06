@@ -30,7 +30,7 @@ export function WorkspacePicker({ conversationId, disabled }: { conversationId: 
 
   const open = useCallback(async (path: string) => {
     if (!folders) return;
-    if (!folders.bash) {
+    if (!folders.bash && !folders.native) {
       toast(t("aiWorkspace.pickerFailed"), t("aiWorkspace.pickerNoBash"));
       return;
     }

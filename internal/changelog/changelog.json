@@ -1,5 +1,14 @@
 [
   {
+    "release": 519,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/ide", "zh": "代码编辑器打开主机项目时可以像文件对话框一样浏览：列出常用位置和自动找到的项目、网站，点进文件夹、面包屑、地址栏、筛选，每个文件夹标出项目类型，看到想要的点「打开」", "en": "Opening a host project in the code editor now works like a file dialog: common places and the projects and websites found there, click into folders, breadcrumbs, an address bar and a filter, each folder marked with its project type, then Open"},
+      {"area": "panel", "path": "/ide", "zh": "最近打开的项目打不开时说清原因（文件夹已不存在、主机连不上），可以重试、换项目，或从最近打开里移除", "en": "A recent project that cannot be opened now says why (the folder is gone, the host cannot be reached), with retry, another project, or remove from recent"},
+      {"area": "client", "zh": "客户端自己读写这台电脑上的项目文件：不装 Git 也能打开、编辑、保存、新建、移动、删除和搜索；没有 Git Bash 时终端用 PowerShell", "en": "The client reads and writes project files on this computer itself: open, edit, save, create, move, delete and search without installing Git; without Git Bash the terminal uses PowerShell"}
+    ]
+  },
+  {
     "release": 518,
     "date": "2026-12-06",
     "items": [

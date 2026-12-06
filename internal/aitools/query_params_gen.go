@@ -524,6 +524,7 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"hosts.workspace":                        {{Name: "refresh"}},
 	"hosttags.create":                        {},
 	"hosttags.delete":                        {},
+	"ide.host.dirs":                          {{Name: "path"}},
 	"ide.workspace.debug":                    {},
 	"ide.workspace.fs":                       {},
 	"ide.workspace.git":                      {},

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byPerson, cleanPrefs, configFiles, fuzzyScore, groupHits, joinPath, movedPath, parentOf, parseChanges, parseFileList, parseSearch, parseSettings, parseWorkspaces, newAIChanges, quickOpen, stripAnsi, validName } from "./ide";
+import { browseCrumbs, byPerson, cleanPrefs, configFiles, fuzzyScore, groupHits, joinPath, movedPath, parentOf, parseBrowse, parseChanges, parseFileList, parseSearch, parseSettings, parseWorkspaces, newAIChanges, quickOpen, stripAnsi, validName } from "./ide";
 
 describe("ide helpers", () => {
   it("parses search lines", () => {
@@ -76,5 +76,19 @@ describe("assistant changes", () => {
     expect(fresh.map((item) => item.id)).toEqual(["3"]);
     expect(paths).toEqual(["src/a.ts"]);
     expect(newAIChanges(parseChanges(data), new Set()).paths).toEqual(["src/a.ts", "old.ts", "new.ts"]);
+  });
+});
+
+describe("host folder browser", () => {
+  it("reads a listing and skips bad entries", () => {
+    const result = parseBrowse({ path: "/var/www", parent: "/var", open: true, markers: [".git"], dirs: [{ name: "shop", path: "/var/www/shop", markers: ["package.json"], open: true, enter: true }, { name: "bad", path: "relative" }], files: [{ name: "index.html", size: 12 }], truncated: false });
+    expect(result.dirs).toEqual([{ name: "shop", path: "/var/www/shop", markers: ["package.json"], hidden: false, open: true, enter: true }]);
+    expect(result.files).toEqual([{ name: "index.html", size: 12 }]);
+    expect(result.parent).toBe("/var");
+    expect(parseBrowse(null)).toMatchObject({ path: "", dirs: [], places: [], suggestions: [] });
+  });
+  it("splits a path into crumbs", () => {
+    expect(browseCrumbs("/var/www/my site")).toEqual([{ name: "", path: "/" }, { name: "var", path: "/var" }, { name: "www", path: "/var/www" }, { name: "my site", path: "/var/www/my site" }]);
+    expect(browseCrumbs("/")).toEqual([{ name: "", path: "/" }]);
   });
 });

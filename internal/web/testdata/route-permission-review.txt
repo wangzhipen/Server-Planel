@@ -248,6 +248,8 @@ POST /api/v8/blueprints/runs/{runId}/undo
 GET /api/v8/hosts/{hostId}/log-audit
 # LA3: the handler checks the host itself (canSee); PUT is admin only.
 GET /api/v8/hosts/{hostId}/log-sources
+# IDE folder browser: aitools.IDEBrowse checks host access and the operate level (linuxHostForAI), lists folder names only, never inside system folders.
+GET /api/v8/ide/hosts/{hostId}/dirs
 POST /api/v8/ide/workspaces
 PUT /api/v8/ide/workspaces/{workspaceId}/file
 POST /api/v8/ide/workspaces/{workspaceId}/fs

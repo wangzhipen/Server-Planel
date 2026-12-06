@@ -52,7 +52,7 @@ const CHANGES_EVERY = 4_000;
 const PROBLEMS_EVERY = 10_000;
 const GIT_EVERY = 15_000;
 
-export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWorkspace; place: string; onSwitch: () => void }) {
+export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspace: IDEWorkspace; place: string; onSwitch: () => void; onForget?: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -739,7 +739,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 </>
               )}
             </div>
-            {side === "files" && <FileTree workspaceId={workspace.id} version={treeVersion} active={active} expanded={expanded} marks={marks} git={gitFileMarks} onToggle={(path) => setExpanded((set) => { const next = new Set(set); if (next.has(path)) next.delete(path); else next.add(path); return next; })} actions={actions} />}
+            {side === "files" && <FileTree workspaceId={workspace.id} root={workspace.root} version={treeVersion} onSwitch={onSwitch} onForget={onForget} active={active} expanded={expanded} marks={marks} git={gitFileMarks} onToggle={(path) => setExpanded((set) => { const next = new Set(set); if (next.has(path)) next.delete(path); else next.add(path); return next; })} actions={actions} />}
             {side === "search" && <IDESearch workspaceId={workspace.id} onOpen={(path, line) => void openFile(path, line)} dirty={dirtyPath} onReplaced={(paths) => void reloadTabs(paths, []).then(() => setRevision((value) => value + 1))} />}
             {side === "git" && <IDEGit workspaceId={workspace.id} status={git} loading={gitLoading} unsaved={dirtyCount} onRefresh={() => setGitTick((value) => value + 1)} onOpen={(path) => void openFile(path)} onDiff={setGitDiffPath} onChanged={gitChanged} />}
             {side === "outline" && <IDEOutline path={current && !current.binary ? current.path : ""} running={lspRunning} version={revision} load={() => (currentPath ? lspCall(currentPath, "symbols") : Promise.resolve(null))} onJump={(line) => currentPath && setReveal({ path: currentPath, line, column: 1, seq: Date.now() })} />}
