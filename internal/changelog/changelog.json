@@ -1,5 +1,12 @@
 [
   {
+    "release": 512,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "zh": "面板没有附带离线安装包时，「安装客户端」和用户菜单里不再显示「下载离线安装包」，不会再点出「客户端不在此版本」的报错；在客户端里打开面板时也不再显示下载客户端的菜单项", "en": "When the panel has no offline package, the install dialog and the user menu no longer offer it, so the link no longer ends in \"not part of this release\"; inside the client the menu no longer offers to download the client"}
+    ]
+  },
+  {
     "release": 511,
     "date": "2026-12-06",
     "items": [

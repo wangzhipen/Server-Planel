@@ -8,6 +8,7 @@ import { useTheme } from "@/themes/theme-provider";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/install-client";
 import { isDesktop } from "@/lib/desktop";
+import { OFFLINE_PACKAGE_PATH, useOfflinePackage } from "@/lib/desktop-offline";
 import { PageHeader } from "@/components/page-header";
 // The inbox and preference effects load right after the first page.
 const PreferenceEffectsHost = lazy(() => import("@/components/preference-effects").then((module) => ({ default: module.HeaderPreferenceEffects })));
@@ -48,6 +49,8 @@ export function Header({
   const { language, setLanguage, t, tx } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  // Asked when the menu first opens; the answer is kept for the session.
+  const offlinePackage = useOfflinePackage(userMenuOpen && !isDesktop());
   const [installOpen, setInstallOpen] = useState(false);
   const { hosts, username, role } = useShellSession(title, onNavigate);
   return (
@@ -176,8 +179,8 @@ export function Header({
             <MenuItem icon={<Languages />} onSelect={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")} hint={language === "zh-CN" ? "EN" : "ZH"}>
               {language === "zh-CN" ? "English" : "中文"}
             </MenuItem>
-            <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel.exe">{tx("下载 Windows 客户端", "Download Windows client")}</MenuItem>
-            <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel-offline.zip">{tx("下载离线安装包（含 QEMU）", "Download offline package (with QEMU)")}</MenuItem>
+            {!isDesktop() && <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel.exe">{tx("下载 Windows 客户端", "Download Windows client")}</MenuItem>}
+            {!isDesktop() && offlinePackage && <MenuItem icon={<MonitorDown />} href={OFFLINE_PACKAGE_PATH}>{tx("下载离线安装包（含 QEMU）", "Download offline package (with QEMU)")}</MenuItem>}
             <MenuSeparator />
             <MenuItem icon={<LogOut />} href="/logout" destructive>
               {t("header.logout")}

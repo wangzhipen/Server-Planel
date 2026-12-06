@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Download, ExternalLink, MonitorDown, Package, ShieldCheck } from "lucide-react";
 import "@/i18n/pages/install-client";
 import { useI18n } from "@/i18n";
+import { OFFLINE_PACKAGE_PATH, useOfflinePackage } from "@/lib/desktop-offline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,6 +31,7 @@ export function InstallClientDialog({
   const [meta, setMeta] = useState<DesktopUpdateMeta | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [copied, setCopied] = useState(false);
+  const offline = useOfflinePackage(open);
 
   useEffect(() => {
     if (!open) return;
@@ -110,13 +112,15 @@ export function InstallClientDialog({
                 <Download className="h-4 w-4" />
                 {t("installClient.downloadExe")}
               </a>
+{offline && (
               <a
-                href="/desktop/ServerPanel-offline.zip"
+                href={OFFLINE_PACKAGE_PATH}
                 className="inline-flex h-9 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent"
               >
                 <Package className="h-3.5 w-3.5" />
                 {t("installClient.downloadOffline")}
               </a>
+              )}
             </div>
           </div>
 
