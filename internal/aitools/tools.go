@@ -97,6 +97,8 @@ type Deps struct {
 	gitForgeBase string
 	// clientExec stands in for the Windows client channel in tests.
 	clientExec func(ctx context.Context, userID, deviceID, op string, args, out any) error
+	// clientNative says, in tests, which native operations the client offers.
+	clientNative func(op string) bool
 }
 
 // Definitions is every tool the assistant can be offered to a user of role,

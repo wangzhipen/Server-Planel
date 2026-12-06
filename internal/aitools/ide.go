@@ -94,6 +94,12 @@ func (d *Deps) ideMkdir(ctx context.Context, call ai.LocalCall) (any, error) {
 	if strings.HasPrefix(abs, w.ws.Root+"/"+wsPanelDir) {
 		return nil, UserFacingError{errPanelArea}
 	}
+	if d.nativeFS(w) {
+		if err := d.clientFS(ctx, w, "mkdir", map[string]any{"path": relPath(w.ws.Root, abs)}, nil); err != nil {
+			return forPerson(nil, err)
+		}
+		return map[string]any{"path": relPath(w.ws.Root, abs), "created": true}, nil
+	}
 	body := fmt.Sprintf("inside %s\n[ -e \"$P\" ] && { echo 'ERR 已经有同名的文件或文件夹'; exit 3; }\nmkdir -p -- \"$P\" && echo MADE", shQuote(abs))
 	if w.ws.Owner != "" && w.ws.Owner != "root" && ownerName.MatchString(w.ws.Owner) && !w.onClient() {
 		body += "\nchown " + shQuote(w.ws.Owner) + " -- \"$P\" 2>/dev/null || true"
@@ -164,7 +170,8 @@ func (d *Deps) IDETerminalOpen(ctx context.Context, userID, role, workspaceID, c
 	if err != nil {
 		settings = ai.IDESettings{}
 	}
-	input := ideShellInput(settings.Env, command)
+	shell, _ := out["shell"].(string)
+	input := ideShellInput(settings.Env, command, shell)
 	if input != "" {
 		data := []byte(strings.ReplaceAll(input, "\n", "\r") + "\r")
 		if err := d.termWrite(ctx, w, id, data, data); err != nil {
@@ -175,15 +182,30 @@ func (d *Deps) IDETerminalOpen(ctx context.Context, userID, role, workspaceID, c
 }
 
 // ideShellInput is what is typed into a new terminal: the workspace's
-// environment, then the command. Values are quoted for sh (Git Bash on a
-// computer is sh too).
-func ideShellInput(env []ai.IDEEnv, command string) string {
+// environment, then the command. Values are quoted for the shell the
+// terminal runs: sh (a host, or Git Bash on a computer), PowerShell or cmd
+// (a computer without Git Bash).
+func ideShellInput(env []ai.IDEEnv, command, shell string) string {
 	parts := []string{}
 	for _, item := range env {
-		parts = append(parts, "export "+item.Name+"="+shQuote(item.Value))
+		switch shell {
+		case "powershell":
+			parts = append(parts, "$env:"+item.Name+" = '"+strings.ReplaceAll(item.Value, "'", "''")+"'")
+		case "cmd":
+			parts = append(parts, `set "`+item.Name+"="+strings.ReplaceAll(item.Value, `"`, "")+`"`)
+		default:
+			parts = append(parts, "export "+item.Name+"="+shQuote(item.Value))
+		}
 	}
 	if len(parts) > 0 {
-		parts = []string{strings.Join(parts, "; ") + "; clear"}
+		switch shell {
+		case "powershell":
+			parts = []string{strings.Join(parts, "; ") + "; Clear-Host"}
+		case "cmd":
+			parts = []string{strings.Join(parts, " & ") + " & cls"}
+		default:
+			parts = []string{strings.Join(parts, "; ") + "; clear"}
+		}
 	}
 	if command = strings.TrimSpace(command); command != "" {
 		parts = append(parts, command)

@@ -40,7 +40,8 @@ const (
 
 var (
 	errAIRoot       = errors.New("这个文件夹还没有交给 AI 使用：请用户点 AI 输入框下方的「工作目录」按钮选择这个文件夹（选过的文件夹才能打开），客户端没有其他授权入口 / this folder is not one you let the assistant work in: pick it with the Working folder button under the AI composer")
-	errNoGitBash    = errors.New("workspaces on this computer need Git for Windows (its bash runs the workspace tools); install it from git-scm.com and try again")
+	errNoGitBash    = errors.New("这一步要用 Git for Windows（Git 面板、运行命令和 AI 的部分代码工具靠它的 bash）；浏览、编辑、保存、搜索文件和终端不需要。需要时从 git-scm.com 安装后重试 / this step needs Git for Windows (git, run commands and some assistant tools use its bash); browsing, editing, saving, searching and terminals do not")
+	errAIRootGone   = errors.New("这个文件夹在电脑上已经不存在了（可能被删除、改名或移走了）/ the folder no longer exists on this computer")
 	errAIRootRefuse = errors.New("pick a project folder, not a drive, the Windows or Program Files folder, your whole user folder or the client's own folder")
 	msysPathPattern = regexp.MustCompile(`^/([a-zA-Z])(/.*)?$`)
 )
@@ -66,7 +67,7 @@ func init() {
 	clientOps["ws.sh"] = opWorkspaceScript
 	clientOps["ws.put"] = opWorkspacePut
 	clientOps["ws.roots"] = func(context.Context, *Gateway, json.RawMessage) (any, error) {
-		return map[string]any{"roots": listAIRoots(), "bash": gitBash() != ""}, nil
+		return map[string]any{"roots": listAIRoots(), "bash": gitBash() != "", "native": true}, nil
 	}
 }
 
@@ -103,6 +104,9 @@ func aiRootFor(path string) (string, error) {
 		return "", errAIRoot
 	}
 	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errAIRootGone
+	}
 	if err != nil {
 		return "", fmt.Errorf("the folder cannot be opened: %w", err)
 	}
@@ -439,5 +443,6 @@ func (a *App) removeAIRoot(w *Window, id string) {
 func (g *Gateway) serveAIFolders(writer http.ResponseWriter) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"deviceId": deviceID(), "folders": listAIRoots(), "bash": gitBash() != ""})
+	// native: the code editor reads and writes files here without Git Bash (r519).
+	_ = json.NewEncoder(writer).Encode(map[string]any{"deviceId": deviceID(), "folders": listAIRoots(), "bash": gitBash() != "", "native": true})
 }

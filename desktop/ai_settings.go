@@ -26,7 +26,8 @@ func setAIShell(choice string) { aiShellChoice.Store(choice) }
 // defaultAIShell is the shell a terminal opens with when none is named:
 // the person's choice, else Git Bash when installed, else PowerShell.
 func defaultAIShell() string {
-	if choice, _ := aiShellChoice.Load().(string); choice == "bash" || choice == "powershell" || choice == "cmd" {
+	choice, _ := aiShellChoice.Load().(string)
+	if choice == "powershell" || choice == "cmd" || choice == "bash" && gitBash() != "" {
 		return choice
 	}
 	if gitBash() != "" {

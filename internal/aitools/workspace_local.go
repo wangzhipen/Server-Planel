@@ -62,7 +62,13 @@ func (d *Deps) wsOpenLocal(ctx context.Context, call ai.LocalCall, deviceID, raw
 	}
 	probeWS := ai.Workspace{UserID: call.UserID, Backend: ai.WorkspaceOnClient, DeviceID: deviceID, HostID: ai.ClientWorkspaceHost(deviceID), Root: root}
 	w := newWorkspaceCall(probeWS, call)
-	output, _, err := d.runInWorkspace(ctx, w, probeScript, 60*time.Second)
+	var output string
+	if d.nativeFS(w) {
+		// The client looks at the folder itself: no Git Bash needed (r519).
+		output, _, err = d.nativeOutput(ctx, w, "probe", map[string]any{})
+	} else {
+		output, _, err = d.runInWorkspace(ctx, w, probeScript, 60*time.Second)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -323,9 +324,28 @@ func (d *Deps) codeMove(ctx context.Context, call ai.LocalCall) (any, error) {
 			return nil, errPanelArea
 		}
 	}
-	check := fmt.Sprintf("inside %s\nF=\"$P\"\ninside %s\n[ -e \"$F\" ] || { echo 'ERR 源路径不存在'; exit 3; }\n[ -e \"$P\" ] && { echo 'ERR 目标已存在，不覆盖'; exit 3; }\n[ -d \"$F\" ] && echo DIR || echo \"LINES $(wc -l < \"$F\")\"", shQuote(from), shQuote(to))
-	if _, _, err := d.runInWorkspace(ctx, w, check, 30*time.Second); err != nil {
-		return nil, err
+	native := d.nativeFS(w)
+	if native {
+		source, err := d.nativeStat(ctx, w, from, false, 0)
+		if err != nil {
+			return nil, err
+		}
+		target, err := d.nativeStat(ctx, w, to, false, 0)
+		if err != nil {
+			return nil, err
+		}
+		// Changing only the letters' case is a rename of the same file on Windows.
+		switch {
+		case source.Kind == "missing":
+			return nil, errors.New("源路径不存在")
+		case target.Kind != "missing" && !strings.EqualFold(from, to):
+			return nil, errors.New("目标已存在，不覆盖")
+		}
+	} else {
+		check := fmt.Sprintf("inside %s\nF=\"$P\"\ninside %s\n[ -e \"$F\" ] || { echo 'ERR 源路径不存在'; exit 3; }\n[ -e \"$P\" ] && { echo 'ERR 目标已存在，不覆盖'; exit 3; }\n[ -d \"$F\" ] && echo DIR || echo \"LINES $(wc -l < \"$F\")\"", shQuote(from), shQuote(to))
+		if _, _, err := d.runInWorkspace(ctx, w, check, 30*time.Second); err != nil {
+			return nil, err
+		}
 	}
 	run := workspaceRunID(ctx)
 	snap, err := d.snapshot(ctx, w, run, from, false)
@@ -334,6 +354,12 @@ func (d *Deps) codeMove(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	if _, err := d.snapshot(ctx, w, run, to, false); err != nil {
 		return nil, err
+	}
+	if native {
+		if err := d.clientFS(ctx, w, "move", map[string]any{"path": relPath(w.ws.Root, from), "to": relPath(w.ws.Root, to)}, nil); err != nil {
+			return nil, err
+		}
+		return d.recordChange(ctx, w, ai.WorkspaceChange{Path: cleanRel(w.ws.Root, from), Kind: "move", ToPath: cleanRel(w.ws.Root, to), BeforeHash: "", AfterHash: absentDigest, Snapshot: snap}, "")
 	}
 	move := fmt.Sprintf("inside %s\nF=\"$P\"\ninside %s\nmkdir -p -- \"$(dirname -- \"$P\")\" && mv -n -- \"$F\" \"$P\" && [ -e \"$P\" ] && [ ! -e \"$F\" ] && echo MOVED", shQuote(from), shQuote(to))
 	output, _, err := d.runInWorkspace(ctx, w, move, 60*time.Second)
@@ -363,12 +389,31 @@ func (d *Deps) codeDelete(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, errors.New("不能删除工作区根目录、.git 或面板目录")
 	}
 	recursive, _ := call.Arguments["recursive"].(bool)
-	check := fmt.Sprintf("inside %s\nif [ -d \"$P\" ] && [ ! -L \"$P\" ]; then echo DIR; elif [ -e \"$P\" ] || [ -L \"$P\" ]; then echo \"LINES $(wc -l < \"$P\" 2>/dev/null || echo 0) $(sha256sum < \"$P\" 2>/dev/null | cut -d' ' -f1)\"; else echo 'ERR 路径不存在'; exit 3; fi", shQuote(abs))
-	output, _, err := d.runInWorkspace(ctx, w, check, 30*time.Second)
-	if err != nil {
-		return nil, err
+	var fields []string
+	if d.nativeFS(w) {
+		entry, err := d.nativeStat(ctx, w, abs, false, 0)
+		if err != nil {
+			return nil, err
+		}
+		switch entry.Kind {
+		case "missing":
+			return nil, errors.New("路径不存在")
+		case "dir":
+			fields = []string{"DIR"}
+		default:
+			fields = []string{"LINES", strconv.Itoa(entry.Lines)}
+			if entry.Digest != "" {
+				fields = append(fields, entry.Digest)
+			}
+		}
+	} else {
+		check := fmt.Sprintf("inside %s\nif [ -d \"$P\" ] && [ ! -L \"$P\" ]; then echo DIR; elif [ -e \"$P\" ] || [ -L \"$P\" ]; then echo \"LINES $(wc -l < \"$P\" 2>/dev/null || echo 0) $(sha256sum < \"$P\" 2>/dev/null | cut -d' ' -f1)\"; else echo 'ERR 路径不存在'; exit 3; fi", shQuote(abs))
+		output, _, err := d.runInWorkspace(ctx, w, check, 30*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		fields = strings.Fields(lastLine(output))
 	}
-	fields := strings.Fields(lastLine(output))
 	removed, before := 0, ""
 	if len(fields) > 0 && fields[0] == "DIR" {
 		if !recursive {

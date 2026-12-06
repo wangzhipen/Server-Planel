@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
@@ -56,9 +57,16 @@ func (w workspaceCall) target(key string) (string, error) {
 
 // findPrune skips the usual build and dependency folders, and dot files
 // unless hidden.
-func findPrune(hidden bool) string {
-	names := make([]string, 0, len(workspaceSkipDirs)+1)
-	for _, name := range workspaceSkipDirs {
+func findPrune(hidden bool) string { return findPruneOf(workspaceSkipDirs, hidden) }
+
+// ideTreeSkip is what the code editor's file tree leaves out: only git's and
+// the panel's own folders (node_modules, vendor, dist are part of the
+// project the person looks at).
+var ideTreeSkip = []string{".git", wsPanelDir}
+
+func findPruneOf(skip []string, hidden bool) string {
+	names := make([]string, 0, len(skip)+1)
+	for _, name := range skip {
 		names = append(names, "-name "+shQuote(name))
 	}
 	if !hidden {
@@ -78,8 +86,20 @@ func (d *Deps) codeTree(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	hidden, _ := call.Arguments["showHidden"].(bool)
 	depth := intArg(call.Arguments, "depth", 3, 1, 8)
-	body := fmt.Sprintf("inside %s\ncd -- \"$P\" 2>/dev/null || { echo 'ERR not a directory'; exit 3; }\nfind . -mindepth 1 -maxdepth %d %s -o -printf '%%y %%s %%P\\n' 2>/dev/null | sort -k3 | head -n 1500", shQuote(target), depth, findPrune(hidden))
-	output, result, err := d.runInWorkspace(ctx, w, body, 60*time.Second)
+	skip := workspaceSkipDirs
+	if all, _ := call.Arguments["all"].(bool); all {
+		skip = ideTreeSkip
+	}
+	var output string
+	cut := false
+	if d.nativeFS(w) {
+		output, cut, err = d.nativeOutput(ctx, w, "tree", map[string]any{"path": relPath(w.ws.Root, target), "depth": depth, "hidden": hidden, "skip": skip})
+	} else {
+		body := fmt.Sprintf("inside %s\ncd -- \"$P\" 2>/dev/null || { echo 'ERR not a directory'; exit 3; }\nfind . -mindepth 1 -maxdepth %d %s -o -printf '%%y %%s %%P\\n' 2>/dev/null | sort -k3 | head -n 1500", shQuote(target), depth, findPruneOf(skip, hidden))
+		var result hostexec.Result
+		output, result, err = d.runInWorkspace(ctx, w, body, 60*time.Second)
+		cut = result.Truncated
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +119,7 @@ func (d *Deps) codeTree(ctx context.Context, call ai.LocalCall) (any, error) {
 		}
 	}
 	text, clipped := clip(strings.Join(lines, "\n"))
-	return map[string]any{"path": relPath(w.ws.Root, target), "depth": depth, "entries": len(lines), "tree": text, "truncated": clipped || len(lines) >= 1500 || result.Truncated}, nil
+	return map[string]any{"path": relPath(w.ws.Root, target), "depth": depth, "entries": len(lines), "tree": text, "truncated": clipped || len(lines) >= 1500 || cut}, nil
 }
 
 func sizeText(raw string) string {
@@ -217,9 +237,17 @@ func (d *Deps) codeGrep(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	rg = append(rg, "-e", shQuote(pattern), "--", shQuote(rel))
 	grep = append(grep, "-e", shQuote(pattern), "--", shQuote(rel))
-	body := fmt.Sprintf("inside %s\nif command -v rg >/dev/null 2>&1; then %s 2>/dev/null; else %s 2>/dev/null | cut -c1-400; fi | sed 's|^\\./||' | head -n %d",
-		shQuote(target), strings.Join(rg, " "), strings.Join(grep, " "), limit)
-	output, result, err := d.runInWorkspace(ctx, w, body, 90*time.Second)
+	var output string
+	timedOut := false
+	if d.nativeFS(w) {
+		output, timedOut, err = d.nativeOutput(ctx, w, "grep", map[string]any{"path": relPath(w.ws.Root, target), "pattern": pattern, "regex": regex, "ignoreCase": ignoreCase, "glob": glob, "filesOnly": filesOnly, "context": contextLines, "limit": limit, "skip": workspaceSkipDirs, "secret": secretFileGlobs})
+	} else {
+		body := fmt.Sprintf("inside %s\nif command -v rg >/dev/null 2>&1; then %s 2>/dev/null; else %s 2>/dev/null | cut -c1-400; fi | sed 's|^\\./||' | head -n %d",
+			shQuote(target), strings.Join(rg, " "), strings.Join(grep, " "), limit)
+		var result hostexec.Result
+		output, result, err = d.runInWorkspace(ctx, w, body, 90*time.Second)
+		timedOut = result.TimedOut
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +255,7 @@ func (d *Deps) codeGrep(ctx context.Context, call ai.LocalCall) (any, error) {
 	output = maskSecrets(dropSensitiveLines(output, manage))
 	text, clipped := clip(output)
 	lines := len(nonEmptyLines(output))
-	out := map[string]any{"path": relPath(w.ws.Root, target), "pattern": pattern, "matches": text, "lines": lines, "truncated": clipped || lines >= limit || result.TimedOut}
+	out := map[string]any{"path": relPath(w.ws.Root, target), "pattern": pattern, "matches": text, "lines": lines, "truncated": clipped || lines >= limit || timedOut}
 	if lines == 0 {
 		out["matches"] = "（没有匹配）"
 	}
