@@ -78,6 +78,7 @@ const LSP_EXTENSIONS: Record<string, string> = {
   rs: "rust",
   c: "c", h: "c", cc: "c", cpp: "c", cxx: "c", hpp: "c", hh: "c", hxx: "c",
   java: "java",
+  php: "php", phtml: "php",
 };
 
 /** The language-server language of a file, or "" when there is none. */

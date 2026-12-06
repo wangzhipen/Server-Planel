@@ -183,6 +183,22 @@ func (s *Service) TranslateReasoning(ctx context.Context, actor hosts.User, prov
 	return engine.TranslateReasoning(ctx, actor.ID, providerID, model, text)
 }
 
+type codeCompleter interface {
+	CompleteCode(context.Context, string, string, string, string, string) (string, error)
+}
+
+// CompleteCode is the code editor's inline suggestion at the cursor.
+func (s *Service) CompleteCode(ctx context.Context, actor hosts.User, path, language, before, after string) (string, error) {
+	if s == nil {
+		return "", core.ErrUnavailable
+	}
+	engine, ok := s.engine.(codeCompleter)
+	if !ok {
+		return "", core.ErrUnavailable
+	}
+	return engine.CompleteCode(ctx, actor.ID, path, language, before, after)
+}
+
 func (s *Service) ListMemory(ctx context.Context, actor hosts.User, hostID string, limit int) ([]core.MemoryEntry, error) {
 	if s == nil || s.engine == nil {
 		return nil, core.ErrUnavailable

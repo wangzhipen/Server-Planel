@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aitools"
@@ -20,6 +21,7 @@ type IDEFiles interface {
 	IDESettings(ctx context.Context, userID, role, workspaceID string) (any, error)
 	IDESaveSettings(ctx context.Context, userID, role, workspaceID string, input core.IDESettings) (any, error)
 	IDETerminalOpen(ctx context.Context, userID, role, workspaceID, cwd, name, command string) (any, error)
+	IDEGit(ctx context.Context, userID, role, workspaceID string, input aitools.EditorGitInput) (any, error)
 }
 
 // IDEHandler serves the code editor. Reads, saves, language servers and
@@ -47,6 +49,7 @@ func RegisterIDERoutes(group *gin.RouterGroup, h *IDEHandler) {
 	group.GET(generated.GinPath("ide.workspace.settings"), h.Settings)
 	group.PUT(generated.GinPath("ide.workspace.settings.save"), h.SaveSettings)
 	group.POST(generated.GinPath("ide.workspace.lsp"), ws(h.Workspace.LSP))
+	group.POST(generated.GinPath("ide.workspace.git"), h.Git)
 	group.GET(generated.GinPath("ide.workspace.terminals"), ws(h.Workspace.Terminals))
 	group.POST(generated.GinPath("ide.workspace.terminal.open"), h.OpenTerminal)
 	group.GET(generated.GinPath("ide.workspace.terminal.read"), ws(h.Workspace.TerminalRead))
@@ -189,5 +192,33 @@ func (h *IDEHandler) OpenTerminal(c *gin.Context) {
 		target = target[:500]
 	}
 	h.record(c, actor.ID, actor.Role, action, target, "workspace "+c.Param("workspaceId"))
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// Git is source control for the person: status, a file in HEAD, branches,
+// and commit, pull, push, switching branches and discarding changes.
+func (h *IDEHandler) Git(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.ready(c) {
+		return
+	}
+	var request generated.V8IDEGitRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	result, err := h.IDE.IDEGit(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), aitools.EditorGitInput{Op: request.Op, Path: request.Path, Paths: request.Paths, Message: request.Message, Branch: request.Branch})
+	if err != nil {
+		h.Workspace.fail(c, err)
+		return
+	}
+	switch request.Op {
+	case "commit", "pull", "push", "checkout", "create", "discard":
+		target := request.Branch
+		if request.Op == "discard" {
+			target = strings.Join(request.Paths, ", ")
+		}
+		h.record(c, actor.ID, actor.Role, "ide.git."+request.Op, target, "workspace "+c.Param("workspaceId"))
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
 }

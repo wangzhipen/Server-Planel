@@ -37,7 +37,7 @@ var (
 	errLSPWhere   = errors.New("要指出代码里的位置：给 line 和 symbol（这一行里的名字），或 line 和 column")
 	errLSPFileOps = errors.New("这次重命名还要新建、移动或删除文件，语言服务器的这种改法不支持；请用 code_move 和 code_edit 分步做")
 	errLSPBadEdit = errors.New("语言服务器给出的改动互相重叠或位置不对，没有写入")
-	errLSPNoLang  = errors.New("这种文件没有对应的语言服务器（支持 Go、TypeScript/JavaScript、Python、Rust、C/C++、Java）；改用 code_find_def、code_grep 或 code_outline")
+	errLSPNoLang  = errors.New("这种文件没有对应的语言服务器（支持 Go、TypeScript/JavaScript、Python、Rust、C/C++、Java、PHP）；改用 code_find_def、code_grep 或 code_outline")
 )
 
 // lspCandidate is one server that can serve a language. Args may hold
@@ -61,6 +61,7 @@ var lspSpecs = []lspSpec{
 	{Lang: "rust", Exts: map[string]string{".rs": "rust"}, Candidates: []lspCandidate{{Name: "rust-analyzer"}}, Install: "rustup component add rust-analyzer"},
 	{Lang: "c", Exts: map[string]string{".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp"}, Candidates: []lspCandidate{{Name: "clangd"}}, Install: "安装 clangd（apt install clangd / dnf install clang-tools-extra）"},
 	{Lang: "java", Exts: map[string]string{".java": "java"}, Candidates: []lspCandidate{{Name: "jdtls", Args: []string{"-data", "{data}"}}}, Install: "安装 JDK 17+ 和 Eclipse jdtls，并把 jdtls 放进 PATH"},
+	{Lang: "php", Exts: map[string]string{".php": "php", ".phtml": "php"}, Candidates: []lspCandidate{{Name: "intelephense", Args: []string{"--stdio"}}, {Name: "phpactor", Args: []string{"language-server"}}}, Install: "npm install -g intelephense（或安装 phpactor）"},
 }
 
 // lspSpecFor is the spec for a file, by its extension.

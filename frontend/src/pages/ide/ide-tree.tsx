@@ -10,6 +10,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { useI18n } from "@/i18n";
 import { parseTree, type TreeEntry } from "@/lib/ai-workspace";
 import { ideBase, type IDEChange } from "@/lib/ide";
+import { GIT_LETTER, GIT_TONE, type GitMarks } from "@/lib/ide-git";
 import { cn } from "@/lib/utils";
 
 export type TreeActions = {
@@ -22,15 +23,15 @@ export type TreeActions = {
   terminal: (dir: string) => void;
 };
 
-export function FileTree({ workspaceId, version, active, expanded, marks, onToggle, actions }: { workspaceId: string; version: number; active: string; expanded: Set<string>; marks: Map<string, IDEChange>; onToggle: (path: string) => void; actions: TreeActions }) {
+export function FileTree({ workspaceId, version, active, expanded, marks, git, onToggle, actions }: { workspaceId: string; version: number; active: string; expanded: Set<string>; marks: Map<string, IDEChange>; git?: GitMarks; onToggle: (path: string) => void; actions: TreeActions }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-3 text-xs" data-testid="ide-tree">
-      <TreeLevel workspaceId={workspaceId} dir="" depth={0} version={version} active={active} expanded={expanded} marks={marks} onToggle={onToggle} actions={actions} />
+      <TreeLevel workspaceId={workspaceId} dir="" depth={0} version={version} active={active} expanded={expanded} marks={marks} git={git} onToggle={onToggle} actions={actions} />
     </div>
   );
 }
 
-function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, onToggle, actions }: { workspaceId: string; dir: string; depth: number; version: number; active: string; expanded: Set<string>; marks: Map<string, IDEChange>; onToggle: (path: string) => void; actions: TreeActions }) {
+function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, git, onToggle, actions }: { workspaceId: string; dir: string; depth: number; version: number; active: string; expanded: Set<string>; marks: Map<string, IDEChange>; git?: GitMarks; onToggle: (path: string) => void; actions: TreeActions }) {
   const { t } = useI18n();
   const [entries, setEntries] = useState<TreeEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -52,6 +53,7 @@ function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, 
       {entries.map((entry) => {
         const open = expanded.has(entry.path);
         const marked = entry.dir ? [...marks.keys()].some((path) => path.startsWith(entry.path + "/")) : marks.has(entry.path);
+        const gitState = entry.dir ? git?.dirs.get(entry.path) : git?.files.get(entry.path);
         const here = entry.dir ? entry.path : dir;
         const items: DropdownItem[] = [
           { label: t("ide.newFileIn"), icon: <FilePlus2 />, onSelect: () => actions.newFile(here) },
@@ -69,14 +71,15 @@ function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, 
               <PlainButton type="button" style={pad} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-0.5 text-left md:min-h-0" onClick={() => (entry.dir ? onToggle(entry.path) : actions.open(entry.path))} title={entry.path}>
                 {entry.dir ? (open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />) : <span className="w-3 shrink-0" />}
                 {entry.dir ? <Folder className="h-3.5 w-3.5 shrink-0 text-primary/70" /> : <File className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-                <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", marked && "text-primary")}>{entry.name}</span>
+                <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", gitState && GIT_TONE[gitState], marked && "text-primary")}>{entry.name}</span>
                 {marked && <Bot className="h-3 w-3 shrink-0 text-primary" aria-label={t("ide.aiMark")} />}
+                {gitState && <span className={cn("w-3 shrink-0 text-center font-mono text-micro font-semibold", GIT_TONE[gitState])} aria-hidden>{entry.dir ? "•" : GIT_LETTER[gitState]}</span>}
               </PlainButton>
               <span className="shrink-0 opacity-0 focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">
                 <DropdownMenu label={t("ide.more")} items={items} trigger={<MoreHorizontal className="h-3.5 w-3.5" />} />
               </span>
             </div>
-            {entry.dir && open && <TreeLevel workspaceId={workspaceId} dir={entry.path} depth={depth + 1} version={version} active={active} expanded={expanded} marks={marks} onToggle={onToggle} actions={actions} />}
+            {entry.dir && open && <TreeLevel workspaceId={workspaceId} dir={entry.path} depth={depth + 1} version={version} active={active} expanded={expanded} marks={marks} git={git} onToggle={onToggle} actions={actions} />}
           </li>
         );
       })}

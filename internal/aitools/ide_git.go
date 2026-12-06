@@ -1,0 +1,422 @@
+package aitools
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
+)
+
+// Source control in the code editor: the project's git status (marks in the
+// tree, the changed files), a file as it is in HEAD for the diff, and the
+// person's own commit, pull, push, branch switch and discard. Commands run as
+// the folder's owner, like the person's terminals; a commit uses the git
+// name and email set on that machine (never the panel's AI identity), so it
+// is refused until they are set.
+
+// EditorGitInput is one source-control request from the editor.
+type EditorGitInput struct {
+	Op      string
+	Path    string
+	Paths   []string
+	Message string
+	Branch  string
+}
+
+const (
+	gitStatusMax    = 2000
+	gitShowMax      = 2 << 20
+	gitNetSeconds   = 120
+	gitLocalSeconds = 60
+)
+
+var gitNoPrompt = "export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new'; "
+
+// IDEGit runs one source-control request for the person.
+func (d *Deps) IDEGit(ctx context.Context, userID, role, workspaceID string, in EditorGitInput) (any, error) {
+	ctx = ideContext(ctx)
+	write := map[string]bool{"commit": true, "pull": true, "push": true, "checkout": true, "create": true, "discard": true}[in.Op]
+	read := map[string]bool{"status": true, "head": true, "branches": true}[in.Op]
+	if !write && !read {
+		return nil, UserFacingError{errors.New("不认识的 Git 操作")}
+	}
+	w, err := d.personWorkspace(ctx, userID, role, workspaceID, write)
+	if err != nil {
+		return forPerson(nil, err)
+	}
+	switch in.Op {
+	case "status":
+		return d.gitEditorStatus(ctx, w)
+	case "head":
+		return d.gitEditorHead(ctx, userID, role, w, in.Path)
+	case "branches":
+		return d.gitEditorBranches(ctx, w)
+	case "commit":
+		return d.gitEditorCommit(ctx, w, in)
+	case "pull":
+		return d.gitEditorRun(ctx, w, gitNoPrompt+"git pull --ff-only 2>&1", gitNetSeconds, "pull")
+	case "push":
+		return d.gitEditorRun(ctx, w, gitNoPrompt+"if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then git push 2>&1; else git push -u origin HEAD 2>&1; fi", gitNetSeconds, "push")
+	case "checkout", "create":
+		branch := strings.TrimSpace(in.Branch)
+		if branch == "" || strings.HasPrefix(branch, "-") || strings.ContainsAny(branch, " \t\n~^:?*[\\") || strings.Contains(branch, "..") {
+			return nil, UserFacingError{errors.New("分支名不合法")}
+		}
+		command := "git switch -q " + shQuote(branch) + " 2>&1"
+		if in.Op == "create" {
+			command = "git check-ref-format --branch " + shQuote(branch) + " >/dev/null 2>&1 || { echo '分支名不合法'; exit 2; }; git switch -q -c " + shQuote(branch) + " 2>&1"
+		}
+		return d.gitEditorRun(ctx, w, command, gitLocalSeconds, "switch")
+	default: // discard
+		paths, err := gitEditorPaths(w.ws.Root, in.Paths)
+		if err != nil {
+			return nil, err
+		}
+		checks := []string{}
+		for _, path := range paths {
+			checks = append(checks, "git cat-file -e HEAD:./"+shQuote(path)+" 2>/dev/null || { echo "+shQuote("新文件没有可以恢复的版本："+path)+"; exit 2; }")
+		}
+		command := strings.Join(checks, "; ") + "; git restore --source=HEAD --staged --worktree -- " + quoteAll(paths) + " 2>&1"
+		out, err := d.gitEditorRun(ctx, w, command, gitLocalSeconds, "discard")
+		if err == nil {
+			out["paths"] = paths
+		}
+		return out, err
+	}
+}
+
+func quoteAll(paths []string) string {
+	quoted := make([]string, len(paths))
+	for index, path := range paths {
+		quoted[index] = shQuote(path)
+	}
+	return strings.Join(quoted, " ")
+}
+
+// gitEditorPaths are workspace-relative paths, inside the workspace and
+// outside the panel's own folder.
+func gitEditorPaths(root string, raw []string) ([]string, error) {
+	if len(raw) == 0 || len(raw) > 500 {
+		return nil, UserFacingError{errors.New("要选 1 到 500 个文件")}
+	}
+	out := []string{}
+	for _, item := range raw {
+		abs, err := workspacePath(root, item)
+		if err != nil || abs == root {
+			return nil, UserFacingError{errWorkspacePath}
+		}
+		rel := relPath(root, abs)
+		if rel == wsPanelDir || strings.HasPrefix(rel, wsPanelDir+"/") {
+			return nil, UserFacingError{errPanelArea}
+		}
+		out = append(out, rel)
+	}
+	return out, nil
+}
+
+// gitEditorRun runs a git command in the workspace and reports its output;
+// a failure becomes the person's error with git's own last lines.
+func (d *Deps) gitEditorRun(ctx context.Context, w workspaceCall, command string, seconds int, failed string) (map[string]any, error) {
+	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, gitInRepo+command, seconds)
+	if err != nil {
+		return nil, forPersonErr(err)
+	}
+	output := strings.TrimSpace(result.output)
+	if strings.Contains(output, "@@SP-NOGIT") {
+		return nil, UserFacingError{errors.New("这里没有装 git")}
+	}
+	if strings.Contains(output, "@@SP-NOREPO") {
+		return nil, UserFacingError{errors.New("这个文件夹不是 git 仓库")}
+	}
+	if result.timedOut {
+		return nil, UserFacingError{errors.New("Git 操作超时了（网络或远端没有响应）")}
+	}
+	if result.exitCode != 0 {
+		return nil, UserFacingError{gitFailure(failed, gitProblem(output))}
+	}
+	return map[string]any{"output": truncate(output, 4000)}, nil
+}
+
+// gitFailure says which step failed, with git's words (written out per step
+// so each has its English).
+func gitFailure(step, detail string) error {
+	switch step {
+	case "pull":
+		return fmt.Errorf("拉取失败：%s", detail)
+	case "push":
+		return fmt.Errorf("推送失败：%s", detail)
+	case "switch":
+		return fmt.Errorf("切换分支失败：%s", detail)
+	case "discard":
+		return fmt.Errorf("撤销改动失败：%s", detail)
+	default:
+		return fmt.Errorf("提交失败：%s", detail)
+	}
+}
+
+func forPersonErr(err error) error {
+	_, out := forPerson(nil, err)
+	return out
+}
+
+// gitProblem is the part of git's output that says what went wrong.
+func gitProblem(output string) string {
+	lines := []string{}
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "hint:") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) > 6 {
+		lines = lines[len(lines)-6:]
+	}
+	if len(lines) == 0 {
+		return "git 没有说明原因"
+	}
+	return truncate(strings.Join(lines, "\n"), 600)
+}
+
+const gitInRepo = "command -v git >/dev/null 2>&1 || { echo @@SP-NOGIT; exit 0; }; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo @@SP-NOREPO; exit 0; }; "
+
+// GitFile is one changed file in the status.
+type GitFile struct {
+	Path   string `json:"path"`
+	Index  string `json:"index"`
+	Work   string `json:"work"`
+	Status string `json:"status"`
+}
+
+func (d *Deps) gitEditorStatus(ctx context.Context, w workspaceCall) (any, error) {
+	command := strings.Join([]string{
+		"command -v git >/dev/null 2>&1 || { echo @@SP-NOGIT; exit 0; }",
+		"git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo @@SP-NOREPO; exit 0; }",
+		"git status --porcelain=v1 --untracked-files=all -z -- . 2>/dev/null | tr '\\000' '\\n' | head -n " + strconv.Itoa(gitStatusMax*2+10),
+		"echo \"@@SP-PREFIX $(git rev-parse --show-prefix 2>/dev/null)\"",
+		"echo \"@@SP-BRANCH $(git branch --show-current 2>/dev/null)\"",
+		"echo \"@@SP-HEAD $(git rev-parse --short HEAD 2>/dev/null)\"",
+		"echo \"@@SP-TRACK $(git rev-list --left-right --count '@{u}...HEAD' 2>/dev/null)\"",
+		"echo \"@@SP-UPSTREAM $(git rev-parse --abbrev-ref '@{u}' 2>/dev/null)\"",
+		"echo \"@@SP-NAME $(git config user.name >/dev/null 2>&1 && git config user.email >/dev/null 2>&1 && echo yes)\"",
+	}, "\n")
+	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
+	if err != nil {
+		return forPerson(nil, err)
+	}
+	return parseGitStatus(result.output, result.size > commandOutputBytes), nil
+}
+
+func parseGitStatus(output string, cut bool) map[string]any {
+	if strings.Contains(output, "@@SP-NOGIT") {
+		return map[string]any{"git": false, "repo": false}
+	}
+	if strings.Contains(output, "@@SP-NOREPO") {
+		return map[string]any{"git": true, "repo": false}
+	}
+	out := map[string]any{"git": true, "repo": true}
+	prefix := ""
+	files := []GitFile{}
+	lines := strings.Split(output, "\n")
+	skip := false
+	for _, line := range lines {
+		if strings.HasPrefix(line, "@@SP-") {
+			key, value, _ := strings.Cut(strings.TrimPrefix(line, "@@SP-"), " ")
+			value = strings.TrimSpace(value)
+			switch key {
+			case "PREFIX":
+				prefix = value
+			case "BRANCH":
+				out["branch"] = value
+			case "HEAD":
+				out["head"] = value
+			case "UPSTREAM":
+				out["upstream"] = value
+			case "NAME":
+				out["identity"] = value == "yes"
+			case "TRACK":
+				fields := strings.Fields(value)
+				if len(fields) == 2 {
+					behind, _ := strconv.Atoi(fields[0])
+					ahead, _ := strconv.Atoi(fields[1])
+					out["behind"], out["ahead"] = behind, ahead
+				}
+			}
+		}
+	}
+	for _, line := range lines {
+		if skip {
+			// The old name of a rename or copy.
+			skip = false
+			continue
+		}
+		if strings.HasPrefix(line, "@@SP-") || len(line) < 4 || line[2] != ' ' {
+			continue
+		}
+		index, work, path := line[0:1], line[1:2], line[3:]
+		if index == "R" || index == "C" {
+			skip = true
+		}
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		path = strings.TrimPrefix(path, prefix)
+		if path == "" || path == wsPanelDir || strings.HasPrefix(path, wsPanelDir+"/") {
+			continue
+		}
+		if len(files) >= gitStatusMax {
+			cut = true
+			break
+		}
+		files = append(files, GitFile{Path: path, Index: index, Work: work, Status: gitStatusWord(index, work)})
+	}
+	out["files"] = files
+	if cut {
+		out["truncated"] = true
+	}
+	return out
+}
+
+// gitStatusWord is one word for a file's state: what the tree and the list show.
+func gitStatusWord(index, work string) string {
+	switch {
+	case index == "?" && work == "?":
+		return "untracked"
+	case index == "U" || work == "U" || index == "A" && work == "A" || index == "D" && work == "D":
+		return "conflict"
+	case index == "A":
+		return "added"
+	case index == "D" || work == "D":
+		return "deleted"
+	case index == "R" || index == "C":
+		return "renamed"
+	default:
+		return "modified"
+	}
+}
+
+func (d *Deps) gitEditorBranches(ctx context.Context, w workspaceCall) (any, error) {
+	command := gitInRepo + "echo \"@@SP-CURRENT $(git branch --show-current 2>/dev/null)\"; git for-each-ref --format='%(refname)' refs/heads refs/remotes 2>/dev/null | head -n 400"
+	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
+	if err != nil {
+		return forPerson(nil, err)
+	}
+	if strings.Contains(result.output, "@@SP-NOGIT") || strings.Contains(result.output, "@@SP-NOREPO") {
+		return nil, UserFacingError{errors.New("这个文件夹不是 git 仓库")}
+	}
+	current, local, remote := "", []string{}, []string{}
+	for _, line := range strings.Split(result.output, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "@@SP-CURRENT"):
+			current = strings.TrimSpace(strings.TrimPrefix(line, "@@SP-CURRENT"))
+		case strings.HasPrefix(line, "refs/heads/"):
+			local = append(local, strings.TrimPrefix(line, "refs/heads/"))
+		case strings.HasPrefix(line, "refs/remotes/") && !strings.HasSuffix(line, "/HEAD"):
+			remote = append(remote, strings.TrimPrefix(line, "refs/remotes/"))
+		}
+	}
+	return map[string]any{"current": current, "local": local, "remote": remote}, nil
+}
+
+func (d *Deps) gitEditorCommit(ctx context.Context, w workspaceCall, in EditorGitInput) (any, error) {
+	message := strings.TrimSpace(in.Message)
+	if message == "" || len(message) > 4000 {
+		return nil, UserFacingError{errors.New("需要提交说明（不超过 4000 字符）")}
+	}
+	pathspec := "."
+	if len(in.Paths) > 0 {
+		paths, err := gitEditorPaths(w.ws.Root, in.Paths)
+		if err != nil {
+			return nil, err
+		}
+		pathspec = quoteAll(paths)
+	}
+	command := strings.Join([]string{
+		"{ git config user.name >/dev/null 2>&1 && git config user.email >/dev/null 2>&1; } || { echo @@SP-NOIDENTITY; exit 0; }",
+		"git add -A -- " + pathspec + " 2>&1 || exit 1",
+		"git diff --cached --quiet -- " + pathspec + " && { echo @@SP-NOTHING; exit 0; }",
+		"git commit -q -m " + shQuote(message) + " -- " + pathspec + " 2>&1 || exit 1",
+		"echo \"@@SP-COMMIT $(git rev-parse --short HEAD)\"",
+	}, "; ")
+	out, err := d.gitEditorRun(ctx, w, command, gitLocalSeconds, "commit")
+	if err != nil {
+		return nil, err
+	}
+	output, _ := out["output"].(string)
+	switch {
+	case strings.Contains(output, "@@SP-NOIDENTITY"):
+		return nil, UserFacingError{errors.New("这台机器上的 git 还没设置提交者：在终端里用 git config --global user.name 和 git config --global user.email 设好名字和邮箱后再提交")}
+	case strings.Contains(output, "@@SP-NOTHING"):
+		return nil, UserFacingError{errors.New("没有需要提交的改动")}
+	}
+	if _, rest, ok := strings.Cut(output, "@@SP-COMMIT "); ok {
+		return map[string]any{"commit": strings.TrimSpace(strings.Split(rest, "\n")[0])}, nil
+	}
+	return nil, UserFacingError{gitFailure("commit", gitProblem(output))}
+}
+
+// gitEditorHead is a file as it is in HEAD, for the diff against the
+// working copy: absent when HEAD does not have it.
+func (d *Deps) gitEditorHead(ctx context.Context, userID, role string, w workspaceCall, file string) (any, error) {
+	paths, err := gitEditorPaths(w.ws.Root, []string{file})
+	if err != nil {
+		return nil, err
+	}
+	rel := paths[0]
+	abs, _ := workspacePath(w.ws.Root, rel)
+	if err := d.checkReadable(ai.LocalCall{UserID: userID, Role: role}, w.ws.HostID, abs); err != nil {
+		return forPerson(nil, err)
+	}
+	// Read as the owner: git refuses a repository someone else owns.
+	size, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, gitInRepo+"git cat-file -s HEAD:./"+shQuote(rel)+" 2>/dev/null || echo @@SP-ABSENT", gitLocalSeconds)
+	if err != nil {
+		return forPerson(nil, err)
+	}
+	text := strings.TrimSpace(size.output)
+	out := map[string]any{"path": rel}
+	switch {
+	case strings.Contains(text, "@@SP-NOGIT"), strings.Contains(text, "@@SP-NOREPO"):
+		return nil, UserFacingError{errors.New("这个文件夹不是 git 仓库")}
+	case strings.Contains(text, "@@SP-ABSENT"):
+		out["exists"], out["content"] = false, ""
+		return out, nil
+	}
+	total, err := strconv.Atoi(text)
+	if err != nil {
+		return nil, UserFacingError{errors.New("读不到这个文件在 HEAD 里的版本")}
+	}
+	if total > gitShowMax {
+		return nil, UserFacingError{errFileTooLarge}
+	}
+	const chunk = 40 << 10
+	var data bytes.Buffer
+	for offset := 0; offset < total; offset += chunk {
+		// Straight from the shell, not through the command runner: its secret
+		// masking must never touch the encoded file.
+		command := "cd " + shQuote(w.ws.Root) + " && git show HEAD:./" + shQuote(rel) + " 2>/dev/null | dd bs=" + strconv.Itoa(chunk) + " skip=" + strconv.Itoa(offset/chunk) + " count=1 iflag=fullblock 2>/dev/null | base64 | tr -d '\\n'"
+		encoded, _, err := d.runInWorkspace(ctx, w, asOwner(w.ws.Owner, command), 60*time.Second)
+		if err != nil {
+			return forPerson(nil, err)
+		}
+		piece, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+		if err != nil {
+			return nil, UserFacingError{errors.New("读不到这个文件在 HEAD 里的版本")}
+		}
+		data.Write(piece)
+	}
+	out["exists"] = true
+	if isBinary(data.Bytes()) || !utf8.Valid(data.Bytes()) {
+		out["binary"], out["content"] = true, ""
+		return out, nil
+	}
+	out["content"] = data.String()
+	return out, nil
+}

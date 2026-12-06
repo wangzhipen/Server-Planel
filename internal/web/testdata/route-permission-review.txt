@@ -71,6 +71,7 @@ POST /api/v8/ai/actions/{actionToken}/reject
 POST /api/v8/ai/chat
 POST /api/v8/ai/draft
 POST /api/v8/ai/reasoning/translate
+POST /api/v8/ai/code/complete
 POST /api/v8/ai/waiting/{actionId}/confirm
 POST /api/v8/ai/waiting/{actionId}/reject
 POST /api/v8/ai/conversations
@@ -250,6 +251,7 @@ GET /api/v8/hosts/{hostId}/log-sources
 POST /api/v8/ide/workspaces
 PUT /api/v8/ide/workspaces/{workspaceId}/file
 POST /api/v8/ide/workspaces/{workspaceId}/fs
+POST /api/v8/ide/workspaces/{workspaceId}/git
 POST /api/v8/ide/workspaces/{workspaceId}/lsp
 PUT /api/v8/ide/workspaces/{workspaceId}/settings
 POST /api/v8/ide/workspaces/{workspaceId}/terminals

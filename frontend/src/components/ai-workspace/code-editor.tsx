@@ -13,6 +13,7 @@ import { tags } from "@lezer/highlight";
 import { languageOf, type LanguageKey } from "@/lib/ai-workspace";
 import { lspOffset, minimalChange } from "@/lib/ai-lsp";
 import { lspExtensions, relint, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
+import { inlineSuggest, type InlineFetcher } from "@/components/ai-workspace/inline-suggest";
 
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
 
@@ -189,7 +190,7 @@ function baseExtensions(readOnly: boolean): Extension[] {
  * With lsp (DA8) it underlines problems, shows types on hover and jumps to
  * definitions; revision changing (a save) asks for problems again, and
  * reveal moves the cursor to a line and column. */
-export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; revision?: number; reveal?: { line: number; column: number; seq: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void }) {
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
@@ -204,6 +205,8 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
   const lspRef = useRef<EditorLSP | null>(lsp);
   lspRef.current = lsp;
   const lspOn = Boolean(lsp);
+  const inlineRef = useRef<InlineFetcher | null>(inline);
+  inlineRef.current = inline;
 
   useEffect(() => {
     if (!host.current) return;
@@ -219,6 +222,7 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
           language.current.of([]),
           looks.current.of(lookExtensions(lookRef.current)),
           intelligence.current.of(lspRef.current ? lspExtensions(lspRef) : []),
+          readOnly ? [] : inlineSuggest(inlineRef),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) handlers.current.onChange(update.state.doc.toString());
