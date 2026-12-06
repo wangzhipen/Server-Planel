@@ -14,6 +14,7 @@ import { languageOf, type LanguageKey } from "@/lib/ai-workspace";
 import { lspOffset, minimalChange } from "@/lib/ai-lsp";
 import { lspExtensions, relint, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import { inlineSuggest, type InlineFetcher } from "@/components/ai-workspace/inline-suggest";
+import { breakpointGutter, setDebugMarks } from "@/components/ai-workspace/breakpoints";
 
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
 
@@ -190,7 +191,7 @@ function baseExtensions(readOnly: boolean): Extension[] {
  * With lsp (DA8) it underlines problems, shows types on hover and jumps to
  * definitions; revision changing (a save) asks for problems again, and
  * reveal moves the cursor to a line and column. */
-export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void }) {
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null, breakpoints, debugLine = null, onBreakpoint }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void; breakpoints?: number[]; debugLine?: number | null; onBreakpoint?: (line: number) => void }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
@@ -207,6 +208,10 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
   const lspOn = Boolean(lsp);
   const inlineRef = useRef<InlineFetcher | null>(inline);
   inlineRef.current = inline;
+  const debugging = useRef(new Compartment());
+  const breakpointRef = useRef<((line: number) => void) | null>(onBreakpoint || null);
+  breakpointRef.current = onBreakpoint || null;
+  const canBreak = Boolean(onBreakpoint);
 
   useEffect(() => {
     if (!host.current) return;
@@ -223,6 +228,7 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
           looks.current.of(lookExtensions(lookRef.current)),
           intelligence.current.of(lspRef.current ? lspExtensions(lspRef) : []),
           readOnly ? [] : inlineSuggest(inlineRef),
+          debugging.current.of(breakpointRef.current ? breakpointGutter(breakpointRef) : []),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) handlers.current.onChange(update.state.doc.toString());
@@ -270,6 +276,17 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
   useEffect(() => {
     if (lspOn) relint(view.current);
   }, [revision, lspOn]);
+
+  // Breakpoints and the stopped line, when the file can be debugged.
+  useEffect(() => {
+    view.current?.dispatch({ effects: debugging.current.reconfigure(canBreak ? breakpointGutter(breakpointRef) : []) });
+  }, [canBreak]);
+  const marksKey = `${canBreak}|${(breakpoints || []).join(",")}|${debugLine ?? ""}`;
+  useEffect(() => {
+    if (canBreak) view.current?.dispatch({ effects: setDebugMarks.of({ breakpoints: breakpoints || [], line: debugLine }) });
+    // marksKey stands for breakpoints and debugLine.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marksKey, path]);
 
   useEffect(() => {
     const editor = view.current;

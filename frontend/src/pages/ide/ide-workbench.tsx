@@ -9,7 +9,7 @@
 // side by side.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
-import { AlertTriangle, Bot, Circle, Columns2, GitBranch, FileSearch, Files, ListTree, Loader2, Pencil, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Bug, Circle, Columns2, GitBranch, FileSearch, Files, ListTree, Loader2, Pencil, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -40,9 +40,11 @@ import { IDESearch } from "@/pages/ide/ide-search";
 import { IDESettingsPanel } from "@/pages/ide/ide-settings-panel";
 import { IDETerminals, useIDETerminals } from "@/pages/ide/ide-terminals";
 import { FileTree, type TreeActions } from "@/pages/ide/ide-tree";
+import { IDEDebugConsole, IDEDebugPanel, useIDEDebug } from "@/pages/ide/ide-debug";
+import { debugLanguageOf, defaultProgram } from "@/lib/ide-debug";
 
-type Side = "files" | "search" | "git" | "outline" | "settings" | "ai";
-type PanelMode = "terminal" | "problems" | "references";
+type Side = "files" | "search" | "git" | "outline" | "debug" | "settings" | "ai";
+type PanelMode = "terminal" | "problems" | "references" | "debug";
 type RawFile = { path: string; content: string; hash: string; binary?: boolean; exists?: boolean };
 
 const CHANGES_EVERY = 4_000;
@@ -416,6 +418,22 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
   const counts = problems ? problemCounts(problems) : null;
   const openAt = (path: string, line: number, column: number) => void openFile(path).then(() => setReveal({ path, line, column, seq: Date.now() }));
 
+  // Debugging (Go and Python, on a host).
+  const canDebug = workspace.backend !== "client";
+  const debug = useIDEDebug(workspace.id, (frame) => openAt(frame.path, frame.line, frame.column));
+  const debugFrame = debug.stop?.frames.find((frame) => frame.id === debug.frameId) || null;
+  const startDebug = () => {
+    const language = debugLanguageOf(currentPath);
+    const config = debug.config || (language ? { language, program: defaultProgram(currentPath, language), args: "" } : null);
+    if (!config) {
+      setSide("debug");
+      return;
+    }
+    setSide("debug");
+    showPanel("debug");
+    void debug.start(config);
+  };
+
   // Source control: the status is read while the page shows, and again
   // after a save or a change on disk.
   const [git, setGit] = useState<GitStatus | null>(null);
@@ -577,6 +595,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
         setTabs((list) => list.map((tab) => (underPath(tab.path, entry.path) ? { ...tab, path: movedPath(tab.path, entry.path, to), text: tab.saved } : tab)));
         setActive((value) => movedPath(value, entry.path, to));
         setTreeVersion((value) => value + 1);
+        debug.moved(entry.path, to);
         toast(t("ide.moved", { path: to }));
       } catch (error) {
         toast(t("ide.actionFailed"), errorMessage(error, t));
@@ -590,6 +609,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
         setTabs(left);
         setActive((value) => (underPath(value, entry.path) ? left[left.length - 1]?.path || "" : value));
         setTreeVersion((value) => value + 1);
+        debug.moved(entry.path, null);
         toast(t("ide.deleted", { path: entry.path }));
       } catch (error) {
         toast(t("ide.actionFailed"), errorMessage(error, t));
@@ -625,11 +645,36 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
         showPanel("problems");
       }
     };
+    // Debugging: F5 start or continue, Shift+F5 stop, F10 step over, F11
+    // step into (Shift: out), F9 a breakpoint on the cursor's line.
+    const onDebugKey = (event: KeyboardEvent) => {
+      if (!canDebug || event.ctrlKey || event.metaKey || event.altKey) return;
+      const paused = debug.state === "stopped";
+      if (event.key === "F5") {
+        event.preventDefault();
+        if (event.shiftKey) void debug.control("stop");
+        else if (paused) void debug.control("continue");
+        else if (!debug.active) startDebug();
+      } else if (event.key === "F10" && paused) {
+        event.preventDefault();
+        void debug.control("next");
+      } else if (event.key === "F11" && paused) {
+        event.preventDefault();
+        void debug.control(event.shiftKey ? "stepOut" : "stepIn");
+      } else if (event.key === "F9" && currentPath && debugLanguageOf(currentPath) && cursor) {
+        event.preventDefault();
+        void debug.toggleBreakpoint(currentPath, cursor.line);
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // toggleSplit reads the current tab.
+    window.addEventListener("keydown", onDebugKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onDebugKey);
+    };
+    // toggleSplit reads the current tab; the debug keys read the session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, focused, current?.path]);
+  }, [visible, focused, current?.path, debug.state, debug.active, debug.config, cursor?.line, debug.points]);
 
   const [diff, setDiff] = useState<IDEChange | null>(null);
   const config = useMemo(() => (files ? configFiles(files) : null), [files]);
@@ -639,6 +684,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
     { key: "search", label: t("ide.search"), icon: Search },
     { key: "git", label: t("ide.git"), icon: GitBranch },
     { key: "outline", label: t("ide.outline"), icon: ListTree },
+    ...(canDebug ? [{ key: "debug" as const, label: t("ide.debug"), icon: Bug }] : []),
     { key: "settings", label: t("ide.settings"), icon: Settings2 },
     { key: "ai", label: t("ide.ai"), icon: Bot },
   ];
@@ -661,6 +707,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
             <span className="hidden text-xs text-muted-foreground lg:inline">{t("ide.runNone")}</span>
           )}
           <Button size="sm" className="h-7" disabled={!run || starting} loading={starting} title={run?.command} onClick={() => run && void openTerminal({ cwd: run.cwd, name: run.name, command: run.command })} data-testid="ide-run"><Play className="h-3.5 w-3.5" />{t("ide.run")}</Button>
+          {canDebug && <Button size="sm" variant="outline" className="h-7" disabled={debug.busy === "start"} title={`${t("ide.debugStart")} (F5)`} onClick={() => (debug.state === "stopped" ? void debug.control("continue") : debug.active ? setSide("debug") : startDebug())} data-testid="ide-debug-button"><Bug className="h-3.5 w-3.5" /><span className="max-sm:hidden">{debug.active ? t("ide.debugging") : t("ide.debugShort")}</span></Button>}
           <Button size="sm" variant="outline" className="h-7" disabled={starting} onClick={() => void openTerminal({})}><SquareTerminal className="h-3.5 w-3.5" /><span className="max-sm:hidden">{t("ide.newTerminal")}</span></Button>
           <Button size="sm" variant="ghost" className="h-7" title={t("ide.quickOpen")} aria-label={t("ide.quickOpen")} onClick={() => setQuickOpenShown(true)}><FileSearch className="h-3.5 w-3.5" /></Button>
           <Button size="sm" variant="ghost" className="h-7" onClick={() => void switchProject()}><Repeat className="h-3.5 w-3.5" /><span className="max-sm:hidden">{t("ide.switchProject")}</span></Button>
@@ -672,6 +719,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
             <PlainButton key={key} type="button" aria-pressed={side === key} title={label} aria-label={label} className={cn("relative rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", side === key && "bg-background text-foreground shadow-sm")} onClick={() => setSide((value) => (value === key ? null : key))} data-testid={`ide-side-${key}`}>
               <Icon className="h-4 w-4" />
               {key === "ai" && changes.length > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />}
+              {key === "debug" && debug.active && <span className={cn("absolute right-1 top-1 h-1.5 w-1.5 rounded-full", debug.state === "stopped" ? "bg-warning" : "bg-success")} aria-hidden />}
               {key === "git" && git?.repo && git.files.length > 0 && <span className="absolute -right-0.5 top-0.5 min-w-[1rem] rounded-full bg-primary px-0.5 text-center text-micro leading-4 text-primary-foreground" aria-hidden>{git.files.length > 99 ? "99+" : git.files.length}</span>}
             </PlainButton>
           ))}
@@ -693,6 +741,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
             {side === "search" && <IDESearch workspaceId={workspace.id} onOpen={(path, line) => void openFile(path, line)} dirty={dirtyPath} onReplaced={(paths) => void reloadTabs(paths, []).then(() => setRevision((value) => value + 1))} />}
             {side === "git" && <IDEGit workspaceId={workspace.id} status={git} loading={gitLoading} unsaved={dirtyCount} onRefresh={() => setGitTick((value) => value + 1)} onOpen={(path) => void openFile(path)} onDiff={setGitDiffPath} onChanged={gitChanged} />}
             {side === "outline" && <IDEOutline path={current && !current.binary ? current.path : ""} running={lspRunning} version={revision} load={() => (currentPath ? lspCall(currentPath, "symbols") : Promise.resolve(null))} onJump={(line) => currentPath && setReveal({ path: currentPath, line, column: 1, seq: Date.now() })} />}
+            {side === "debug" && <IDEDebugPanel debug={debug} currentPath={currentPath} dirty={dirtyCount} onOpen={openAt} onInstall={(command) => void openTerminal({ name: t("ide.debugInstallName"), command })} />}
             {side === "settings" && <IDESettingsPanel workspaceId={workspace.id} settings={settings} suggested={suggested} onSaved={setSettings} prefs={prefs} onPrefs={setPrefs} configFiles={config} onOpen={(path) => void openFile(path)} />}
             {side === "ai" && <IDEAIPanel workspace={workspace} path={current && !current.binary ? current.path : ""} cursor={cursor} changes={changes} onOpen={(path) => void openFile(path)} onDiff={setDiff} />}
           </aside>
@@ -766,6 +815,9 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 look={prefs}
                 onView={(view) => { viewRef.current = view; }}
                 onCursor={setCursor}
+                breakpoints={debug.points[current.path]}
+                debugLine={debugFrame && debugFrame.path === current.path ? debugFrame.line : null}
+                onBreakpoint={canDebug && debugLanguageOf(current.path) ? (line) => void debug.toggleBreakpoint(current.path, line) : undefined}
               />
             )}
             </div>
@@ -786,6 +838,9 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                       onChange={(text) => setTabs((list) => updateTab(list, splitTab.path, { text }))}
                       onSave={() => void save(tabsRef.current.find((tab) => tab.path === splitTab.path))}
                       lsp={splitLsp}
+                      breakpoints={debug.points[splitTab.path]}
+                      debugLine={debugFrame && debugFrame.path === splitTab.path ? debugFrame.line : null}
+                      onBreakpoint={canDebug && debugLanguageOf(splitTab.path) ? (line) => void debug.toggleBreakpoint(splitTab.path, line) : undefined}
                       revision={revision}
                       reveal={reveal?.path === splitTab.path ? reveal : undefined}
                       look={prefs}
@@ -798,7 +853,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
           {panelOpen && (
             <div className="flex min-h-[9rem] flex-[2] flex-col border-t">
               <div className="flex shrink-0 items-center gap-0.5 border-b px-1 text-xs">
-                {([["terminal", t("ide.panelTerminal")], ["problems", counts ? `${t("ide.panelProblems")} ${counts.errors + counts.warnings || ""}`.trim() : t("ide.panelProblems")], ["references", t("ide.panelReferences")]] as const).map(([mode, label]) => (
+                {([["terminal", t("ide.panelTerminal")], ["problems", counts ? `${t("ide.panelProblems")} ${counts.errors + counts.warnings || ""}`.trim() : t("ide.panelProblems")], ["references", t("ide.panelReferences")], ...(canDebug ? [["debug", t("ide.panelDebug")] as const] : [])] as const).map(([mode, label]) => (
                   <PlainButton key={mode} type="button" aria-pressed={panelMode === mode} className={cn("rounded px-2 py-1 md:min-h-0", panelMode === mode ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60")} onClick={() => setPanelMode(mode)} data-testid={`ide-panel-${mode}`}>{label}</PlainButton>
                 ))}
                 <PlainButton type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-muted md:min-h-0 md:min-w-0" aria-label={t("ide.hidePanel")} title={t("ide.hidePanel")} onClick={() => setPanelOpen(false)}><X className="h-3.5 w-3.5" /></PlainButton>
@@ -807,6 +862,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 {panelMode === "terminal" && <IDETerminals workspaceId={workspace.id} terminals={terminals} current={terminalId} onPick={setTerminalId} onNew={() => void openTerminal({})} onHide={() => setPanelOpen(false)} onChanged={() => setTerminalTick((value) => value + 1)} />}
                 {panelMode === "problems" && <IDEProblems problems={problems} running={Boolean(runningLanguages)} truncated={problemsTruncated} onOpen={openAt} />}
                 {panelMode === "references" && <IDEReferences list={references} onOpen={openAt} />}
+                {panelMode === "debug" && <IDEDebugConsole debug={debug} />}
               </div>
             </div>
           )}

@@ -22,6 +22,7 @@ type IDEFiles interface {
 	IDESaveSettings(ctx context.Context, userID, role, workspaceID string, input core.IDESettings) (any, error)
 	IDETerminalOpen(ctx context.Context, userID, role, workspaceID, cwd, name, command string) (any, error)
 	IDEGit(ctx context.Context, userID, role, workspaceID string, input aitools.EditorGitInput) (any, error)
+	IDEDebug(ctx context.Context, userID, role, workspaceID string, input aitools.EditorDebugInput) (any, error)
 }
 
 // IDEHandler serves the code editor. Reads, saves, language servers and
@@ -50,6 +51,7 @@ func RegisterIDERoutes(group *gin.RouterGroup, h *IDEHandler) {
 	group.PUT(generated.GinPath("ide.workspace.settings.save"), h.SaveSettings)
 	group.POST(generated.GinPath("ide.workspace.lsp"), ws(h.Workspace.LSP))
 	group.POST(generated.GinPath("ide.workspace.git"), h.Git)
+	group.POST(generated.GinPath("ide.workspace.debug"), h.Debug)
 	group.GET(generated.GinPath("ide.workspace.terminals"), ws(h.Workspace.Terminals))
 	group.POST(generated.GinPath("ide.workspace.terminal.open"), h.OpenTerminal)
 	group.GET(generated.GinPath("ide.workspace.terminal.read"), ws(h.Workspace.TerminalRead))
@@ -219,6 +221,44 @@ func (h *IDEHandler) Git(c *gin.Context) {
 			target = strings.Join(request.Paths, ", ")
 		}
 		h.record(c, actor.ID, actor.Role, "ide.git."+request.Op, target, "workspace "+c.Param("workspaceId"))
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// Debug drives the person's debugging session: start the program under the
+// debugger, wait for it, step, read the stack and variables, evaluate, set
+// breakpoints and stop.
+func (h *IDEHandler) Debug(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.ready(c) {
+		return
+	}
+	var request generated.V8IDEDebugRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	input := aitools.EditorDebugInput{Op: request.Op, Language: request.Language, Program: request.Program, Args: request.Args, Cwd: request.Cwd, Path: request.Path, Lines: request.Lines, ThreadID: request.ThreadId, FrameID: request.FrameId, Ref: request.Ref, Expression: request.Expression, Wait: request.Wait}
+	if len(request.Breakpoints) > 0 {
+		input.Breakpoints = map[string][]int{}
+		for file, raw := range request.Breakpoints {
+			list, _ := raw.([]any)
+			lines := []int{}
+			for _, value := range list {
+				if number, ok := value.(float64); ok && number > 0 && number < 1e7 {
+					lines = append(lines, int(number))
+				}
+			}
+			input.Breakpoints[file] = lines
+		}
+	}
+	result, err := h.IDE.IDEDebug(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), input)
+	if err != nil {
+		h.Workspace.fail(c, err)
+		return
+	}
+	if request.Op == "start" {
+		h.record(c, actor.ID, actor.Role, "ide.debug.start", request.Program, "workspace "+c.Param("workspaceId"))
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
 }

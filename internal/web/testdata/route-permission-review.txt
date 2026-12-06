@@ -252,6 +252,7 @@ POST /api/v8/ide/workspaces
 PUT /api/v8/ide/workspaces/{workspaceId}/file
 POST /api/v8/ide/workspaces/{workspaceId}/fs
 POST /api/v8/ide/workspaces/{workspaceId}/git
+POST /api/v8/ide/workspaces/{workspaceId}/debug
 POST /api/v8/ide/workspaces/{workspaceId}/lsp
 PUT /api/v8/ide/workspaces/{workspaceId}/settings
 POST /api/v8/ide/workspaces/{workspaceId}/terminals
