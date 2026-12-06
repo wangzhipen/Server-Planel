@@ -9,6 +9,7 @@ import "@/i18n/pages/whats-new";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { releaseOf, useChangelog } from "@/lib/changelog";
+import { ALL_MODULES, pathShown } from "@/lib/panel-modules";
 import { WHATS_NEW_OPEN_EVENT, readSeenRelease, whatsNewItems, writeSeenRelease } from "@/lib/whats-new";
 
 const SHOWN = 12;
@@ -21,7 +22,8 @@ export function WhatsNew({ onNavigate }: { onNavigate: (path: string) => void })
   const [recent, setRecent] = useState(false);
   const wanted = current > 0 && (recent || seen < current);
   const changelog = useChangelog(wanted);
-  const items = useMemo(() => whatsNewItems(changelog.data ?? [], current, recent ? 0 : seen), [changelog.data, current, recent, seen]);
+  // News of a page only the Windows client has (the code editor) stays out of a browser's list.
+  const items = useMemo(() => whatsNewItems(changelog.data ?? [], current, recent ? 0 : seen).filter((item) => !item.path || pathShown(item.path, ALL_MODULES)), [changelog.data, current, recent, seen]);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {

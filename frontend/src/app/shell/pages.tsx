@@ -2,6 +2,7 @@
 import { lazyNamed } from "@/lib/stale-bundle";
 import { appRelativePath, hostIdFromPath, settingsSectionFromPath, type RouteKey } from "@/app/routes";
 import { ModuleGate } from "@/components/module-gate";
+import { isDesktop } from "@/lib/desktop";
 import { InboxFrame } from "@/components/inbox-tabs";
 // The overview is a page like the others: it loads on demand, so the shell
 // (navigation, header, tabs) is all the first download carries.
@@ -70,6 +71,7 @@ const RemoteDesktopPage = lazyNamed(() => import("@/pages/remote-desktop-page"),
 const TerminalPage = lazyNamed(() => import("@/pages/terminal-page"), "TerminalPage");
 
 const IDEPage = lazyNamed(() => import("@/pages/ide/ide-page"), "IDEPage");
+const DesktopOnlyNotice = lazyNamed(() => import("@/components/desktop-only-notice"), "DesktopOnlyNotice");
 
 const FileManagerPage = lazyNamed(() => import("@/pages/file-manager-page"), "FileManagerPage");
 
@@ -129,7 +131,8 @@ export function pageFor(
     return <MonitoringPage hostId={hostId} global={!pathname.includes("/hosts/") && !hostId} />;
   }
   if (route === "terminal") return <TerminalPage />;
-  if (route === "ide") return <IDEPage />;
+  // The code editor is the Windows client's; a browser or a phone says so.
+  if (route === "ide") return isDesktop() ? <IDEPage /> : <DesktopOnlyNotice />;
   if (route === "files") return <FileManagerPage hostId={hostIdFromPath(pathname)} />;
   if (route === "transfers") return <ProductTransfersPage />;
   if (route === "processes") return <ProcessesPage />;

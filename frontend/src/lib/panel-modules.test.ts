@@ -6,6 +6,7 @@ vi.mock("@/api/v8", () => ({ v8Api: { call: (...args: unknown[]) => call(...args
 import {
   ALL_MODULES,
   DEFAULT_MODULES,
+  DESKTOP_ONLY_ROUTES,
   OPTIONAL_MODULES,
   filterNavGroups,
   loadPanelModules,
@@ -32,14 +33,14 @@ describe("optional modules", () => {
 
   it("leave the navigation while off and come back when on", () => {
     const all = NAV_GROUPS.flatMap((group) => group.keys);
-    const keys = (modules: typeof DEFAULT_MODULES) => filterNavGroups(NAV_GROUPS, modules).flatMap((group) => group.keys);
+    const keys = (modules: typeof DEFAULT_MODULES) => filterNavGroups(NAV_GROUPS, modules, true).flatMap((group) => group.keys);
     // Everything else stays, in the same order.
     expect(keys(DEFAULT_MODULES)).toEqual(all.filter((key) => key !== "k8s" && key !== "vmlab"));
     expect(keys(ALL_MODULES)).toEqual(all);
     expect(keys({ ...DEFAULT_MODULES, vmlab: true })).toContain("vmlab");
     expect(keys({ ...DEFAULT_MODULES, vmlab: true })).not.toContain("k8s");
     // The groups themselves (and the folded "More") stay.
-    expect(filterNavGroups(NAV_GROUPS, DEFAULT_MODULES).map((group) => [group.en, group.folded])).toEqual(NAV_GROUPS.map((group) => [group.en, group.folded]));
+    expect(filterNavGroups(NAV_GROUPS, DEFAULT_MODULES, true).map((group) => [group.en, group.folded])).toEqual(NAV_GROUPS.map((group) => [group.en, group.folded]));
   });
 
   it("decide which routes and addresses are shown", () => {
@@ -52,6 +53,19 @@ describe("optional modules", () => {
     for (const path of ["/k8s", "/k8s/clusters/a?tab=nodes", "/app/vmlab", "/mcp#tools", "/plugins"]) expect(pathShown(path, DEFAULT_MODULES)).toBe(false);
     expect(pathShown("/plugins", { ...DEFAULT_MODULES, plugins: true })).toBe(true);
     for (const path of ["/", "", "/hosts", "/apps/stacks", "/settings/advanced", "/ai"]) expect(pathShown(path, DEFAULT_MODULES)).toBe(true);
+  });
+
+  it("keep the code editor to the Windows client", () => {
+    expect(DESKTOP_ONLY_ROUTES).toEqual(["ide"]);
+    expect(routeShown("ide", ALL_MODULES, false)).toBe(false);
+    expect(routeShown("ide", DEFAULT_MODULES, true)).toBe(true);
+    expect(pathShown("/ide", ALL_MODULES, false)).toBe(false);
+    expect(pathShown("/app/ide", ALL_MODULES, true)).toBe(true);
+    // In a browser (as in these tests) the default is the browser.
+    expect(routeShown("ide", ALL_MODULES)).toBe(false);
+    const web = filterNavGroups(NAV_GROUPS, ALL_MODULES, false).flatMap((group) => group.keys);
+    expect(web).not.toContain("ide");
+    expect(filterNavGroups(NAV_GROUPS, ALL_MODULES, true).flatMap((group) => group.keys)).toContain("ide");
   });
 
   it("read anything missing or malformed from the server as off", () => {

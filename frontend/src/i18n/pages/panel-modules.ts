@@ -24,6 +24,9 @@ const zh = {
   settingsDescription: "个人使用的面板用不到的大模块默认关闭。关闭只是不在导航、搜索、快捷操作和仪表盘里显示；数据、任务和接口都保留，随时可以再打开。对所有设备和客户端生效。",
   show: "显示「{name}」",
   saveFailed: "模块设置保存失败",
+  desktopOnlyTitle: "代码编辑器在 Windows 桌面客户端里",
+  desktopOnlyBody: "代码编辑器为桌面端打造：打开这台电脑或主机上的项目，在本机调试、用本机的语言服务。网页和手机上不提供。",
+  installClient: "安装桌面客户端",
 };
 
 const en: typeof zh = {
@@ -48,6 +51,9 @@ const en: typeof zh = {
   settingsDescription: "Large modules a personal panel rarely needs are off by default. Off only leaves them out of navigation, search, quick actions and the dashboard; their data, tasks and APIs are kept, and you can turn them back on at any time. Applies on every device and in the client.",
   show: "Show {name}",
   saveFailed: "Could not save the module settings",
+  desktopOnlyTitle: "The code editor is in the Windows desktop client",
+  desktopOnlyBody: "The code editor is built for the desktop: open projects on this computer or a host, debug on this computer and use its language servers. It isn't offered in the browser or on a phone.",
+  installClient: "Install the desktop client",
 };
 
 definePageMessages("panelModules", zh, en);

@@ -12,6 +12,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { v8Api } from "@/api/v8";
 import type { V8PanelModules, V8PanelModulesResult } from "@/api/generated/v8";
 import { appRelativePath, routeFromPath, type RouteKey } from "@/app/routes";
+import { isDesktop } from "@/lib/desktop";
 
 export const OPTIONAL_MODULES = ["k8s", "vmlab", "mcp", "plugins"] as const satisfies readonly RouteKey[];
 export type OptionalModule = (typeof OPTIONAL_MODULES)[number];
@@ -35,22 +36,34 @@ export function isOptionalModule(route: string): route is OptionalModule {
   return (OPTIONAL_MODULES as readonly string[]).includes(route);
 }
 
-/** Whether a route's page is shown with these switches. */
-export function routeShown(route: RouteKey | string, modules: ModuleSwitches): boolean {
+/** Pages only the Windows client shows: the code editor is built for the
+ * desktop (this computer's folders, its debuggers and language servers).
+ * In a browser or on a phone it is left out of the navigation, search,
+ * links and what's new, and its address says where to find it. */
+export const DESKTOP_ONLY_ROUTES = ["ide"] as const satisfies readonly RouteKey[];
+
+export function isDesktopOnly(route: RouteKey | string): boolean {
+  return (DESKTOP_ONLY_ROUTES as readonly string[]).includes(route);
+}
+
+/** Whether a route's page is shown with these switches (and, for the
+ * client's own pages, only inside the client). */
+export function routeShown(route: RouteKey | string, modules: ModuleSwitches, desktop = isDesktop()): boolean {
+  if (!desktop && isDesktopOnly(route)) return false;
   return !isOptionalModule(route) || modules[route];
 }
 
 /** Whether an address (app-relative or with the /app prefix) leads to a shown page. */
-export function pathShown(path: string, modules: ModuleSwitches): boolean {
+export function pathShown(path: string, modules: ModuleSwitches, desktop = isDesktop()): boolean {
   const relative = appRelativePath((path || "/").split(/[?#]/, 1)[0]);
   // routeFromPath sends every unknown address to the overview; only the
-  // optional modules' own prefixes are of interest here.
-  return routeShown(routeFromPath(relative), modules);
+  // optional modules' and the client's own prefixes are of interest here.
+  return routeShown(routeFromPath(relative), modules, desktop);
 }
 
 /** Navigation groups without the entries of modules that are off. */
-export function filterNavGroups<T extends { keys: readonly RouteKey[] }>(groups: readonly T[], modules: ModuleSwitches): T[] {
-  return groups.map((group) => ({ ...group, keys: group.keys.filter((key) => routeShown(key, modules)) }));
+export function filterNavGroups<T extends { keys: readonly RouteKey[] }>(groups: readonly T[], modules: ModuleSwitches, desktop = isDesktop()): T[] {
+  return groups.map((group) => ({ ...group, keys: group.keys.filter((key) => routeShown(key, modules, desktop)) }));
 }
 
 /** The switches as the server sent them; anything missing is off. */

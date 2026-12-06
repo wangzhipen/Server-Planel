@@ -1,5 +1,12 @@
 [
   {
+    "release": 517,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "zh": "代码编辑器改为只在 Windows 桌面客户端里提供：网页和手机上不再显示入口，打开它的地址会提示安装客户端", "en": "The code editor is now offered only in the Windows desktop client: the browser and phones no longer show it, and its address suggests installing the client"}
+    ]
+  },
+  {
     "release": 516,
     "date": "2026-12-06",
     "items": [
