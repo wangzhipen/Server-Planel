@@ -168,7 +168,7 @@ func (d *Deps) uiLinkTool() ai.LocalTool {
 			"建议用户去某处操作或查看时调用，然后把返回的 markdown 原样写进回答。不能替用户点击或提交。",
 		Parameters: object(map[string]any{
 			"label":   str("按钮文字，简短，如「打开 nginx 容器」"),
-			"page":    str("页面：全局页面如 alerts、tasks、k8s、settings/general；带 hostId 时为主机页面如 docker、websites、cron、monitoring、files、terminal"),
+			"page":    str("页面：全局页面如 alerts、tasks、k8s、settings/general；带 hostId 时为主机页面如 docker、websites、cron、monitoring、files、terminal。ide（代码编辑器）只在 Windows 桌面客户端里有，网页和手机上打开只会看到安装客户端的提示"),
 			"hostId":  str("主机页面的主机 ID"),
 			"search":  str("可选，列表的搜索词"),
 			"filters": map[string]any{"type": "object", "description": "可选，列表筛选，键为筛选项（如 status），值为选项值，多个用逗号", "additionalProperties": map[string]any{"type": "string"}},
