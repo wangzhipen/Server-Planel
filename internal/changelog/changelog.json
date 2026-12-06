@@ -1,5 +1,15 @@
 [
   {
+    "release": 513,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/ide", "zh": "新增「开发 → 代码」：在浏览器里打开 Linux 主机上的项目文件夹（客户端里也能打开本机文件夹），有文件树、多标签编辑、Ctrl+P 搜文件名、全文搜索、新建/重命名/删除文件", "en": "New Develop → Code: open a project folder on a Linux host in the browser (or a folder on this computer in the client), with a file tree, tabbed editing, Ctrl+P to find files, full-text search, and new, rename and delete"},
+      {"area": "panel", "path": "/ide", "zh": "代码编辑器支持约 40 种语言的高亮，包括 Java、PHP、Rust、C/C++、C#、Kotlin、SQL、Shell、Dockerfile、Nginx 配置等；可以开语言服务器看错误、跳到定义", "en": "The code editor highlights about 40 languages, including Java, PHP, Rust, C/C++, C#, Kotlin, SQL, Shell, Dockerfile and Nginx config; a language server can show errors and jump to definitions"},
+      {"area": "panel", "path": "/ide", "zh": "项目可以保存运行配置和环境变量（会自动建议 package.json、Makefile、go.mod 等里的命令），点 ▶ 运行在下方终端里执行", "en": "Projects keep run configurations and environment variables (suggested from package.json, Makefile, go.mod and more); Run executes them in a terminal below"},
+      {"area": "panel", "path": "/ide", "zh": "AI 助手融入代码编辑器：一键让 AI 解释、修 bug、写测试、重构当前文件或选中的代码，AI 的改动直接写进项目，打开的文件自动刷新、文件树标出改过的文件、可以对比改动前后；AI 回复里的代码块可以「插入到编辑器」", "en": "The assistant works inside the code editor: one tap to explain, fix, test or refactor the open file or selection; its changes go straight into the project, open files refresh, changed files are marked and can be compared; code blocks in its replies can be inserted into the editor"}
+    ]
+  },
+  {
     "release": 512,
     "date": "2026-12-06",
     "items": [

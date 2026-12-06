@@ -458,7 +458,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
           <Button size="sm" variant="ghost" className="h-7" onClick={() => void switchProject()}><Repeat className="h-3.5 w-3.5" /><span className="max-sm:hidden">{t("ide.switchProject")}</span></Button>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <nav className="flex w-10 shrink-0 flex-col items-center gap-1 border-r bg-muted/30 py-2" aria-label={t("ide.files")}>
           {sideItems.map(({ key, label, icon: Icon }) => (
             <PlainButton key={key} type="button" aria-pressed={side === key} title={label} aria-label={label} className={cn("relative rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", side === key && "bg-background text-foreground shadow-sm")} onClick={() => setSide((value) => (value === key ? null : key))} data-testid={`ide-side-${key}`}>

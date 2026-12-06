@@ -23,7 +23,7 @@ import (
 
 // panelPages are the first path segments of the panel's pages
 // (frontend/src/app/routes.ts).
-var panelPages = []string{"", "hosts", "search", "notifications", "alerts", "monitor", "terminal", "files", "transfers", "services", "accounts", "processes", "ports", "software", "cron", "network", "storage", "penetration", "docker", "compose", "websites", "database", "backups", "deployments", "apps", "k8s", "vmlab", "plugins", "ai", "remote-desktop", "diagnostic", "mcp", "tasks", "security", "probe", "audit", "users", "settings"}
+var panelPages = []string{"", "hosts", "search", "notifications", "alerts", "monitor", "terminal", "files", "transfers", "services", "accounts", "processes", "ports", "software", "cron", "network", "storage", "penetration", "docker", "compose", "websites", "database", "backups", "deployments", "apps", "k8s", "vmlab", "plugins", "ai", "remote-desktop", "diagnostic", "mcp", "tasks", "security", "probe", "audit", "users", "settings", "ide"}
 
 // hostSections are the sections of a host's workspace.
 var hostSections = []string{"overview", "monitoring", "terminal", "files", "transfers", "services", "accounts", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop"}
