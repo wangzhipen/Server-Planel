@@ -393,7 +393,7 @@ func (l *Lab) installEngine(gateway *Gateway) (*labJob, error) {
 			return err
 		}
 		installer := filepath.Join(cache, "qemu-w64-setup-"+qemuInstallerVersion+".exe")
-		if err := fetchVerified(ctx, []string{qemuInstallerURL}, sameSum(qemuInstallerSHA512), installer, func(done, total int64, _ string) {
+		if err := fetchVerified(ctx, qemuInstallerSources(), sameSum(qemuInstallerSHA512), installer, func(done, total int64, _ string) {
 			if total > 0 {
 				l.report(job, 0.9*float64(done)/float64(total), fmt.Sprintf("Downloading QEMU (%d / %d MB)", done>>20, total>>20))
 			}
