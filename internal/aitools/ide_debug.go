@@ -697,12 +697,17 @@ func (d *Deps) debugStep(ctx context.Context, w workspaceCall, s *dapSession, op
 	if s.state != "stopped" {
 		return nil, UserFacingError{errDebugNotPaused}
 	}
-	if _, err := s.request(ctx, d, w, op, map[string]any{"threadId": s.threadID()}, dapCallTimeout); err != nil {
+	// The adapter often sends the next stopped event together with its
+	// answer, so the session is marked running before the request: marking
+	// it after would throw that stop away and leave the program looking
+	// busy while it waits at the next line.
+	thread, previous := s.threadID(), s.stop
+	s.state, s.stop = "running", nil
+	if _, err := s.request(ctx, d, w, op, map[string]any{"threadId": thread}, dapCallTimeout); err != nil {
+		if s.state == "running" && !s.dead {
+			s.state, s.stop = "stopped", previous
+		}
 		return nil, UserFacingError{err}
-	}
-	if s.state == "stopped" {
-		s.state = "running"
-		s.stop = nil
 	}
 	// A step usually stops again at once.
 	wait := 3

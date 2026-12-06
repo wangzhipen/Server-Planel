@@ -93,7 +93,7 @@ const labErrors: { match: RegExp; zh: string; en: string }[] = [
   { match: /^could not download (\S+) from any source \(([\s\S]*)\)$/, zh: "镜像 $1 从所有下载源都没能下载成功：可以用浏览器或下载工具自己下载这个文件，放进「下载」文件夹（实验室会自动识别），或在「系统镜像」里导入；各下载源的情况：$2", en: "$&" },
   { match: /^could not download (\S+): no source gave its checksum \(([\s\S]*)\)$/, zh: "镜像 $1 的校验值从所有下载源都没有取到，网络可能不通：检查网络或代理后重试，也可以自己下载这个文件在「系统镜像」里导入；详情：$2", en: "$&" },
   { match: /^QEMU did not start: ([\s\S]*)$/, zh: "QEMU 没有启动：$1", en: "$&" },
-  { match: /^could not download QEMU: ([\s\S]*)$/, zh: "QEMU 下载失败：可以从 qemu.weilnetz.de 自己下载安装包安装，或使用带 QEMU 的离线安装包；详情：$1", en: "$&" },
+  { match: /^could not download QEMU: ([\s\S]*)$/, zh: "QEMU 下载失败：检查网络或代理后再点一次；也可以用浏览器打开 qemu.weilnetz.de/w64/2026/ 下载 qemu-w64-setup-20260811.exe 自己安装到 C:\\Program Files\\qemu，再点「重新检测」；详情：$1", en: "$&" },
   { match: /^the file does not match the published checksum|^the file matches no published checksum/, zh: "文件与官方发布的校验值不一致：可能没有下载完整，重新下载或换一个文件。", en: "$&" },
   { match: /^that file is not a disk image/, zh: "这个文件不是磁盘镜像，或者没有下载完整。", en: "$&" },
   { match: /^no source has a published checksum/, zh: "所有下载源都取不到官方校验值：检查网络或代理后再试。", en: "$&" },

@@ -77,10 +77,20 @@ sum=$(sha256sum "$file" | cut -d' ' -f1)
 # shellcheck disable=SC2029  # the names were checked above
 ssh panel "install -d -m 700 '$dest' && rm -f '$dest/$name' '$dest/$name'.part*"
 
+# With rsync on both sides a piece that ran over its time limit goes on from
+# where it stopped on the next try (--partial --append-verify, which checks
+# the whole piece at the end); scp starts every try from the first byte, so
+# on a slow line the same first part of a piece is sent again and again.
+resume=0
+if command -v rsync >/dev/null && ssh panel "command -v rsync >/dev/null"; then resume=1; fi
 send() {
   local part=$1 try
   for try in $(seq 1 "$tries"); do
-    if timeout "$limit" scp -q "$part" "panel:$dest/"; then return 0; fi
+    if [ "$resume" = 1 ]; then
+      if timeout "$limit" rsync -q --partial --append-verify --timeout=60 -e ssh "$part" "panel:$dest/"; then return 0; fi
+    elif timeout "$limit" scp -q "$part" "panel:$dest/"; then
+      return 0
+    fi
     echo "::warning::$(basename "$part"): try $try of $tries did not finish within ${limit}s"
   done
   return 1

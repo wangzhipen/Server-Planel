@@ -205,10 +205,32 @@ func fetchVerified(ctx context.Context, sources []string, sumOf func(source stri
 	if len(failures) == 0 {
 		return errors.New("no source has a published checksum")
 	}
-	if len(failures) > 6 {
-		failures = failures[len(failures)-6:]
+	return errors.New(joinFailures(failures))
+}
+
+// joinFailures lists each distinct failure once, in the order first seen,
+// with how many times it happened when more than once (every source is
+// tried three times, and the same answer three times says nothing new).
+func joinFailures(failures []string) string {
+	counts := map[string]int{}
+	var order []string
+	for _, failure := range failures {
+		if counts[failure] == 0 {
+			order = append(order, failure)
+		}
+		counts[failure]++
 	}
-	return errors.New(strings.Join(failures, "; "))
+	if len(order) > 6 {
+		order = order[len(order)-6:]
+	}
+	out := make([]string, len(order))
+	for index, failure := range order {
+		out[index] = failure
+		if counts[failure] > 1 {
+			out[index] = fmt.Sprintf("%s (×%d)", failure, counts[failure])
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // rankSources fetches the first 512 KB of every source at once and orders
@@ -331,6 +353,9 @@ func fetchOne(ctx context.Context, source, sum, target string, progress func(don
 		return err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
+		return fmt.Errorf("HTTP %d: the file is not there (moved or removed)", response.StatusCode)
+	}
 	if isWebPage(response) {
 		return fmt.Errorf("HTTP %d: a web page instead of the file", response.StatusCode)
 	}
