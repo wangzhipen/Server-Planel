@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, isDirty, languageOf, openTab, parseTree, previewHref, updateTab, type EditorTab } from "@/lib/ai-workspace";
+import { closeTab, isDirty, languageName, languageOf, openTab, parseTree, previewHref, updateTab, type EditorTab } from "@/lib/ai-workspace";
 
 describe("workspace window", () => {
   it("reads one level of the tree, folders first", () => {
@@ -15,8 +15,27 @@ describe("workspace window", () => {
     expect(languageOf("src/App.tsx")).toBe("tsx");
     expect(languageOf("server/main.go")).toBe("go");
     expect(languageOf("a/b.yml")).toBe("yaml");
-    expect(languageOf("Makefile")).toBe("");
+    expect(languageOf("Makefile")).toBe("shell");
     expect(languageOf("vite.config.mts")).toBe("typescript");
+    expect(languageOf("notes.txt")).toBe("");
+  });
+
+  it("knows many languages", () => {
+    expect(languageOf("src/Main.java")).toBe("java");
+    expect(languageOf("app/Http/Kernel.php")).toBe("php");
+    expect(languageOf("src/lib.rs")).toBe("rust");
+    expect(languageOf("a/b.cpp")).toBe("cpp");
+    expect(languageOf("db/init.sql")).toBe("sql");
+    expect(languageOf("Program.cs")).toBe("csharp");
+    expect(languageOf("deploy/Dockerfile")).toBe("dockerfile");
+    expect(languageOf("Dockerfile.prod")).toBe("dockerfile");
+    expect(languageOf(".env.production")).toBe("shell");
+    expect(languageOf("conf/nginx.conf")).toBe("nginx");
+    expect(languageOf("Cargo.toml")).toBe("toml");
+    expect(languageOf("run.ps1")).toBe("powershell");
+    expect(languageOf("App.vue")).toBe("vue");
+    expect(languageName(languageOf("x.kt"))).toBe("Kotlin");
+    expect(languageName("")).toBe("Text");
   });
 
   it("keeps editor tabs", () => {

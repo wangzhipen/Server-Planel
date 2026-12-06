@@ -4,6 +4,19 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["命令太长或含有控制字符", "The command is too long or has control characters"],
+  ["终端没有打开", "The terminal did not open"],
+  ["先选一台主机", "Pick a host first"],
+  ["电脑上的文件夹请在客户端里用「本机文件夹」打开", "Open folders on your computer from the desktop client with Local folder"],
+  ["不认识的文件操作", "Unknown file operation"],
+  ["新建文件夹失败", "Creating the folder failed"],
+  ["已经有同名的文件或文件夹", "A file or folder with that name already exists"],
+  ["每个运行配置都要有名字（最多 40 个字），名字不能重复", "Each run configuration needs a unique name of up to 40 characters"],
+  ["运行配置的命令不能为空，最多 2000 个字符，不能有换行以外的控制字符", "A run command cannot be empty, is at most 2000 characters and has no control characters other than newlines"],
+  ["运行目录要写工作区里的相对路径，不能用 .. 跳出去", "The run folder must be a path inside the workspace, without .."],
+  ["环境变量名只能用字母、数字和下划线，不能以数字开头，不能重复", "Environment variable names use letters, digits and underscores, cannot start with a digit and must be unique"],
+  ["环境变量的值最多 4000 个字符，不能有换行", "Environment variable values are at most 4000 characters with no newlines"],
+  ["运行配置最多 30 个，环境变量最多 50 个", "Up to 30 run configurations and 50 environment variables"],
   ["来源文件夹是空的", "The source folder is empty"],
   ["来源超过 2 GB，请分成几个分发", "The source is over 2 GB; split it into several distributions"],
   ["读取来源失败：%s", "Reading the source failed: $1"],

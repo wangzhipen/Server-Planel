@@ -1,9 +1,10 @@
 // Drawing markdown: inline text, lists and code blocks.
 import { useState } from "react";
 import "@/i18n/pages/ai-terminal-insert";
-import { ArrowUpRight, BookOpen, Check, Copy, Download, Eye, SquareTerminal } from "lucide-react";
+import { ArrowUpRight, BookOpen, Check, Copy, Download, Eye, FileCode2, SquareTerminal } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { isShellBlock, useTerminalTarget } from "@/lib/terminal-target";
+import { insertableCode, useEditorTarget } from "@/lib/ide-target";
 import { PlainButton } from "@/components/ui/plain-button";
 import { entityTarget, panelLinkPath } from "@/lib/panel-links";
 import { EntityTag } from "@/components/ai-message/entity-tag";
@@ -125,6 +126,28 @@ function InsertIntoTerminal({ text }: { text: string }) {
   );
 }
 
+/** "Insert into editor": the code goes to the cursor of the file open in the
+ * code editor (IDE), unsaved. */
+function InsertIntoEditor({ text }: { text: string }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const target = useEditorTarget();
+  if (!target) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="h-7 text-slate-300 hover:text-white"
+      title={t("aiTerminalInsert.editorInsertTitle", { label: target.label })}
+      onClick={() => toast(target.insert(insertableCode(text)) ? t("aiTerminalInsert.editorInserted", { label: target.label }) : t("aiTerminalInsert.editorGone"))}
+    >
+      <FileCode2 className="h-3.5 w-3.5" />
+      {t("aiTerminalInsert.editorInsert")}
+    </Button>
+  );
+}
+
 export function CodeBlock({ language, text }: { language: string; text: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -154,6 +177,7 @@ export function CodeBlock({ language, text }: { language: string; text: string }
         <span>{language}</span>
         <span className="flex items-center gap-1">
           {isShellBlock(language, text) && <InsertIntoTerminal text={text} />}
+          <InsertIntoEditor text={text} />
           {canPreview && (
             <Button
               type="button"

@@ -24,7 +24,7 @@ export function auditCategory(action: string): AuditCategory {
   const code = action.toLowerCase();
   if (/^(auth|user|session|mfa|account)\./.test(code)) return "account";
   if (/^(terminal|remote_desktop|desktop)\./.test(code)) return "terminal";
-  if (/^(file|transfer)\./.test(code)) return "files";
+  if (/^(file|transfer|ide)\./.test(code)) return "files";
   if (/^(website\.|host_operation\.website\.)/.test(code)) return "website";
   if (/^(software|docker|compose|app|market)\.|^host_operation\.market\./.test(code)) return "software";
   if (/^(security|firewall)\./.test(code)) return "security";
@@ -127,6 +127,11 @@ const phrases: Record<string, Pair> = {
   "ai.git_token.save": ["保存 Git 平台访问令牌 {t}", "Saved a git platform token for {t}"],
   "ai.git_token.delete": ["删除 Git 平台访问令牌 {t}", "Removed the git platform token for {t}"],
   "ai.worktree.merge": ["合并 AI 的 worktree", "Merged an AI worktree"],
+  "ide.file.delete": ["在代码编辑器里删除 {t}", "Deleted {t} in the code editor"],
+  "ide.file.move": ["在代码编辑器里移动 {t}", "Moved {t} in the code editor"],
+  "ide.settings.save": ["保存代码编辑器的运行配置", "Saved the code editor's run settings"],
+  "ide.run": ["在代码编辑器里运行 {t}", "Ran {t} in the code editor"],
+  "ide.terminal.open": ["在代码编辑器里打开终端 {t}", "Opened a terminal in the code editor at {t}"],
   "ai.worktree.discard": ["丢弃 AI 的 worktree", "Discarded an AI worktree"],
   "ai.workspace.sandbox": ["修改 AI 工作区的命令沙箱 {t}", "Changed the command sandbox of AI workspace {t}"],
   "ai.run.headless": ["运行无界面 AI 任务 {t}", "Ran a headless AI task {t}"],

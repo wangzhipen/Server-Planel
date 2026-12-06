@@ -82,6 +82,7 @@ export const enUS: TranslationTree = {
     security: { label: "Security", description: "Threats, login security and host protection" },
     alerts: { label: "Alerts", description: "Alerts from every source, rules, silences and maintenance windows" },
     inbox: { label: "Inbox", description: "Alerts, notifications and background tasks in one place" },
+    ide: { label: "Code", description: "A light code editor: open a project on a host or this computer to edit, run, and manage files and settings" },
     probe: { label: "Probes", description: "Check sites, ports, DNS and certificates from the panel and your servers, with alerts" },
     users: { label: "Users", description: "Users and host access" },
     settings: { label: "Settings", description: "System settings and preferences" },

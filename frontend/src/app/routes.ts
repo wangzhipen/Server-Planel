@@ -12,6 +12,7 @@ import {
   Cpu,
   Database,
   Files,
+  FileCode2,
   Gauge,
   HardDrive,
   Globe2,
@@ -45,6 +46,7 @@ export type RouteKey =
   | "inbox"
   | "terminal"
   | "files"
+  | "ide"
   | "transfers"
   | "services"
   | "accounts"
@@ -167,6 +169,14 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.files.description",
     path: "/files",
     icon: Files,
+  },
+  {
+    key: "ide",
+    labelKey: "nav.ide.label",
+    descriptionKey: "nav.ide.description",
+    path: "/ide",
+    icon: FileCode2,
+    requiresHost: false,
   },
   {
     key: "transfers",
@@ -454,6 +464,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/alerts")) return "alerts";
   if (pathname.startsWith("/terminal")) return "terminal";
   if (pathname.startsWith("/files")) return "files";
+  if (pathname.startsWith("/ide")) return "ide";
   if (pathname.startsWith("/transfers")) return "transfers";
   if (pathname.startsWith("/processes")) return "processes";
   if (pathname.startsWith("/ports")) return "ports";

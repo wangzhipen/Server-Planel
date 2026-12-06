@@ -14,6 +14,7 @@
 # AI interjections: the run is looked up in the caller's own live runs (liveRunFor checks run.userID); a finished or another person's run is refused
 # AI language servers (editor): the workspace is owner-scoped (aitools.personWorkspace); diagnostics, hover and definition only use a running server; starting one needs manage level and AI access on the host
 # AI extensions (skills, commands, MCP servers from files): workspaces are owner-scoped (Workspace, ConversationWorkspaces by user id); approvals are stored per user and key and need the fingerprint the user saw (ApproveMCP); read-only accounts cannot approve; a client server runs only when the client re-reads its own file and the fingerprint matches
+# code editor (IDE): wraps the AI workspace handlers (aitools.WithIDE) and skips only the per-host AI access setting; workspaces are owner-scoped (aitools.personWorkspace), opening one checks host access (wsOpen), writes, file operations, settings and language servers need manage level on the host, terminals and their input go through the owner-scoped workspace terminals and refuse read-only accounts
 # AI waiting changes: owner-scoped by user id in internal/ai (Waiting, ConfirmWaiting, RejectWaiting); confirming re-checks host AI access and L3 needs highRisk
 # alert center: events and rules filtered to hosts the caller can see (AlertCenterHandler.visible)
 # backups: policies and artifacts owner- and host-checked in internal/backupcenter
@@ -246,3 +247,11 @@ POST /api/v8/blueprints/runs/{runId}/undo
 GET /api/v8/hosts/{hostId}/log-audit
 # LA3: the handler checks the host itself (canSee); PUT is admin only.
 GET /api/v8/hosts/{hostId}/log-sources
+POST /api/v8/ide/workspaces
+PUT /api/v8/ide/workspaces/{workspaceId}/file
+POST /api/v8/ide/workspaces/{workspaceId}/fs
+POST /api/v8/ide/workspaces/{workspaceId}/lsp
+PUT /api/v8/ide/workspaces/{workspaceId}/settings
+POST /api/v8/ide/workspaces/{workspaceId}/terminals
+POST /api/v8/ide/workspaces/{workspaceId}/terminals/{termId}/input
+DELETE /api/v8/ide/workspaces/{workspaceId}/terminals/{termId}

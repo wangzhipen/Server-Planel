@@ -484,6 +484,83 @@ routes:
     request: V8AIWorkspaceApproveRequest
     response: V8AIResult
     permission: authenticated
+  - name: ide.workspace.open
+    method: POST
+    path: /api/v8/ide/workspaces
+    request: V8IDEOpenRequest
+    response: V8IDEWorkspace
+    permission: authenticated
+  - name: ide.workspace.tree
+    method: GET
+    path: /api/v8/ide/workspaces/{workspaceId}/tree
+    response: V8AIWorkspaceTree
+    permission: authenticated
+  - name: ide.workspace.file
+    method: GET
+    path: /api/v8/ide/workspaces/{workspaceId}/file
+    response: V8AIWorkspaceFile
+    permission: authenticated
+  - name: ide.workspace.save
+    method: PUT
+    path: /api/v8/ide/workspaces/{workspaceId}/file
+    request: V8AIWorkspaceSaveRequest
+    response: V8AIWorkspaceFile
+    permission: authenticated
+  - name: ide.workspace.fs
+    method: POST
+    path: /api/v8/ide/workspaces/{workspaceId}/fs
+    request: V8IDEFileOpRequest
+    response: V8IDEResult
+    permission: authenticated
+  - name: ide.workspace.search
+    method: GET
+    path: /api/v8/ide/workspaces/{workspaceId}/search
+    response: V8IDEResult
+    permission: authenticated
+  - name: ide.workspace.settings
+    method: GET
+    path: /api/v8/ide/workspaces/{workspaceId}/settings
+    response: V8IDESettings
+    permission: authenticated
+  - name: ide.workspace.settings.save
+    method: PUT
+    path: /api/v8/ide/workspaces/{workspaceId}/settings
+    request: V8IDESettingsRequest
+    response: V8IDESettings
+    permission: authenticated
+  - name: ide.workspace.lsp
+    method: POST
+    path: /api/v8/ide/workspaces/{workspaceId}/lsp
+    request: V8AIWorkspaceLSPRequest
+    response: V8AIWorkspaceLSP
+    permission: authenticated
+  - name: ide.workspace.terminals
+    method: GET
+    path: /api/v8/ide/workspaces/{workspaceId}/terminals
+    response: V8AIWorkspaceTerminals
+    permission: authenticated
+  - name: ide.workspace.terminal.open
+    method: POST
+    path: /api/v8/ide/workspaces/{workspaceId}/terminals
+    request: V8IDETerminalOpenRequest
+    response: V8IDEResult
+    permission: authenticated
+  - name: ide.workspace.terminal.read
+    method: GET
+    path: /api/v8/ide/workspaces/{workspaceId}/terminals/{termId}
+    response: V8AIWorkspaceTerminalRead
+    permission: authenticated
+  - name: ide.workspace.terminal.input
+    method: POST
+    path: /api/v8/ide/workspaces/{workspaceId}/terminals/{termId}/input
+    request: V8AIWorkspaceTerminalInputRequest
+    response: V8AIResult
+    permission: authenticated
+  - name: ide.workspace.terminal.close
+    method: DELETE
+    path: /api/v8/ide/workspaces/{workspaceId}/terminals/{termId}
+    response: V8AIResult
+    permission: authenticated
   - name: ai.permissions
     method: GET
     path: /api/v8/ai/permissions
@@ -1502,3 +1579,35 @@ schema:
       success: boolean
       investigation: object?
       message: string?
+  V8IDEOpenRequest:
+    fields:
+      hostId: string
+      root: string
+  V8IDEWorkspace:
+    fields:
+      success: boolean
+      workspace: object
+  V8IDEFileOpRequest:
+    fields:
+      op: string
+      path: string
+      to: string?
+  V8IDEResult:
+    fields:
+      success: boolean
+      result: object
+  V8IDESettings:
+    fields:
+      success: boolean
+      settings: object
+      suggested: object[]?
+      workspace: object?
+  V8IDESettingsRequest:
+    fields:
+      runs: object[]
+      env: object[]
+  V8IDETerminalOpenRequest:
+    fields:
+      cwd: string?
+      name: string?
+      command: string?

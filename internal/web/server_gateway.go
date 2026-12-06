@@ -691,7 +691,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDutyRoutes(gateway.API(), &v8api.DutyHandler{Duty: s.services.Duty, Audit: s.services.Audit, CanHost: s.dutyCanHost, Handovers: dutyHandovers(&s.services)})
 	v8api.RegisterBlackboxRoutes(gateway.API(), &v8api.BlackboxHandler{Store: s.blackboxStore(), Hosts: s.services.Hosts, RequestSeal: s.requestBlackboxSeal})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
-	v8api.RegisterAIWorkspaceRoutes(gateway.API(), &v8api.AIWorkspaceHandler{Core: s.services.AI, Files: s.services.AIWorkspaceFiles, Audit: s.services.Audit})
+	aiWorkspaces := &v8api.AIWorkspaceHandler{Core: s.services.AI, Files: s.services.AIWorkspaceFiles, Audit: s.services.Audit}
+	v8api.RegisterAIWorkspaceRoutes(gateway.API(), aiWorkspaces)
+	// The code editor works on the same workspaces (when they are available).
+	ideFiles, _ := s.services.AIWorkspaceFiles.(v8api.IDEFiles)
+	v8api.RegisterIDERoutes(gateway.API(), &v8api.IDEHandler{Workspace: aiWorkspaces, IDE: ideFiles, Audit: s.services.Audit})
 	if s.services.Database != nil {
 		aiauto.SetIncidentDB(s.services.Database)
 		terminal.SetSnippetDB(s.services.Database)

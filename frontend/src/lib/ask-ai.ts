@@ -13,6 +13,8 @@ export interface AskAIRequest {
   draft?: boolean;
   /** Pictures for the composer (a screenshot from the quick-ask window). */
   images?: string[];
+  /** The project folder the new conversation works in (the code editor). */
+  workspace?: { id: string; root: string };
 }
 
 const EVENT = "panel:ask-ai";
@@ -21,7 +23,7 @@ let pending: AskAIRequest | null = null;
 export function askAI(request: AskAIRequest) {
   const prompt = request.prompt.trim();
   if (!prompt) return;
-  pending = { prompt, hostId: request.hostId || undefined };
+  pending = { prompt, hostId: request.hostId || undefined, ...(request.workspace?.id ? { workspace: request.workspace } : {}) };
   window.dispatchEvent(new CustomEvent(EVENT));
 }
 
