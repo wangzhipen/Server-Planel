@@ -267,3 +267,44 @@ export function replaceAllIn(text: string, pattern: RegExp, replacement: string,
   });
   return { text: next, count };
 }
+
+/** A folder in the host browser (GET /api/v8/ide/hosts/{id}/dirs). */
+export type BrowseEntry = { name: string; path: string; markers: string[]; hidden: boolean; open: boolean; enter: boolean };
+/** A listing; path "" is the start page (common places and suggestions). */
+export type BrowseResult = { path: string; parent: string; open: boolean; markers: string[]; dirs: BrowseEntry[]; files: { name: string; size: number }[]; truncated: boolean; places: string[]; suggestions: BrowseEntry[] };
+
+const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+
+function parseEntry(value: unknown): BrowseEntry | null {
+  const item = record(value);
+  if (typeof item.path !== "string" || !item.path.startsWith("/")) return null;
+  return { name: String(item.name || item.path), path: item.path, markers: strings(item.markers), hidden: Boolean(item.hidden), open: Boolean(item.open), enter: item.enter !== false };
+}
+
+export function parseBrowse(value: unknown): BrowseResult {
+  const item = record(value);
+  const entries = (list: unknown) => (Array.isArray(list) ? list.map(parseEntry).filter((entry): entry is BrowseEntry => Boolean(entry)) : []);
+  const files = Array.isArray(item.files) ? item.files.map(record).filter((file) => typeof file.name === "string").map((file) => ({ name: String(file.name), size: Number(file.size) || 0 })) : [];
+  return {
+    path: typeof item.path === "string" ? item.path : "",
+    parent: typeof item.parent === "string" ? item.parent : "",
+    open: Boolean(item.open),
+    markers: strings(item.markers),
+    dirs: entries(item.dirs),
+    files,
+    truncated: Boolean(item.truncated),
+    places: strings(item.places),
+    suggestions: entries(item.suggestions),
+  };
+}
+
+/** The breadcrumb of an absolute path: "/" (named by the caller), then each folder. */
+export function browseCrumbs(path: string): { name: string; path: string }[] {
+  const out = [{ name: "", path: "/" }];
+  let at = "";
+  for (const part of path.split("/").filter(Boolean)) {
+    at += "/" + part;
+    out.push({ name: part, path: at });
+  }
+  return out;
+}

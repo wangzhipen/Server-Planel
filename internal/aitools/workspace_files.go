@@ -80,6 +80,9 @@ func (d *Deps) readWorkspaceFile(ctx context.Context, w workspaceCall, abs strin
 // readWorkspaceFileAt reads a file; allowPanel lets the panel read its own
 // snapshots under .server-panel/.
 func (d *Deps) readWorkspaceFileAt(ctx context.Context, w workspaceCall, abs string, allowPanel bool) (fileState, error) {
+	if d.nativeFS(w) {
+		return d.nativeReadFile(ctx, w, abs, allowPanel)
+	}
 	state := fileState{rel: relPath(w.ws.Root, abs), digest: absentDigest}
 	body := fmt.Sprintf("inside %s\nif [ ! -e \"$P\" ] && [ ! -L \"$P\" ]; then echo MISSING; elif [ -d \"$P\" ]; then echo DIR; elif [ ! -f \"$P\" ]; then echo NOTFILE; else echo \"FILE $(wc -c < \"$P\") $(sha256sum < \"$P\" | cut -d' ' -f1)\"; fi\necho \"PATH $P\"", shQuote(abs))
 	output, _, err := d.runInWorkspace(ctx, w, body, 30*time.Second)
@@ -151,6 +154,9 @@ func (d *Deps) writeWorkspaceFile(ctx context.Context, w workspaceCall, abs stri
 	if len(data) > maxWorkspaceEdit {
 		return errFileTooLarge
 	}
+	if d.nativeFS(w) {
+		return d.nativeWrite(ctx, w, abs, data, expected)
+	}
 	staging := w.ws.Root + "/" + wsPanelDir + "/tmp/" + randomHex(8)
 	prepare := fmt.Sprintf("inside %s\nmkdir -p %s && chmod 700 %s && echo READY", shQuote(abs), shQuote(staging), shQuote(w.ws.Root+"/"+wsPanelDir))
 	if output, _, err := d.runInWorkspace(ctx, w, prepare, 30*time.Second); err != nil || !strings.Contains(output, "READY") {
@@ -218,11 +224,17 @@ func snapshotScript(root, run, abs string, move bool) string {
 // snapshot keeps abs before its first change in this run and returns the
 // snapshot's place relative to the root ("" when abs did not exist).
 func (d *Deps) snapshot(ctx context.Context, w workspaceCall, run, abs string, move bool) (string, error) {
-	output, _, err := d.runInWorkspace(ctx, w, snapshotScript(w.ws.Root, run, abs, move), 120*time.Second)
+	place := wsPanelDir + "/snapshots/" + run + "/" + relPath(w.ws.Root, abs)
+	var output string
+	var err error
+	if d.nativeFS(w) {
+		output, err = d.nativeState(ctx, w, "snapshot", map[string]any{"path": relPath(w.ws.Root, abs), "snap": place, "move": move})
+	} else {
+		output, _, err = d.runInWorkspace(ctx, w, snapshotScript(w.ws.Root, run, abs, move), 120*time.Second)
+	}
 	if err != nil {
 		return "", err
 	}
-	place := wsPanelDir + "/snapshots/" + run + "/" + relPath(w.ws.Root, abs)
 	switch strings.TrimSpace(lastLine(output)) {
 	case "SAVED", "KEPT":
 		return place, nil
@@ -350,24 +362,24 @@ func (d *Deps) revertChanges(ctx context.Context, w workspaceCall, changes []ai.
 		sort.Slice(group, func(i, j int) bool { return group[i].CreatedAt < group[j].CreatedAt })
 		first, last := group[0], group[len(group)-1]
 		abs := w.ws.Root + "/" + k.path
-		lines := []string{"inside " + shQuote(abs)}
-		if !force && last.Kind != "delete" && last.Kind != "move" && last.AfterHash != "" && last.AfterHash != absentDigest {
-			lines = append(lines, "if [ -f \"$P\" ] && [ \"$(sha256sum < \"$P\" | cut -d' ' -f1)\" != "+shQuote(last.AfterHash)+" ]; then echo CHANGED; exit 0; fi")
-		}
-		// Whatever is there now goes to the trash, never lost.
-		lines = append(lines, "if [ -e \"$P\" ] || [ -L \"$P\" ]; then mkdir -p -- \"$(dirname -- "+shQuote(w.ws.Root+"/"+trash+"/"+k.path)+")\" && mv -- \"$P\" "+shQuote(w.ws.Root+"/"+trash+"/"+k.path)+"; fi")
-		if first.Snapshot != "" {
-			lines = append(lines, "mkdir -p -- \"$(dirname -- \"$P\")\" && cp -pR -- "+shQuote(w.ws.Root+"/"+first.Snapshot)+" \"$P\" && echo RESTORED")
-		} else {
-			lines = append(lines, "echo RESTORED")
-		}
-		for _, change := range group {
-			if change.Kind == "move" && change.ToPath != "" {
-				to := w.ws.Root + "/" + change.ToPath
-				lines = append(lines, "if [ -e "+shQuote(to)+" ]; then mkdir -p -- \"$(dirname -- "+shQuote(w.ws.Root+"/"+trash+"/"+change.ToPath)+")\" && mv -- "+shQuote(to)+" "+shQuote(w.ws.Root+"/"+trash+"/"+change.ToPath)+"; fi")
+		var output string
+		var err error
+		if d.nativeFS(w) {
+			args := map[string]any{"path": k.path, "snap": first.Snapshot, "trash": trash}
+			if !force && last.Kind != "delete" && last.Kind != "move" && last.AfterHash != "" && last.AfterHash != absentDigest {
+				args["expected"] = last.AfterHash
 			}
+			also := []string{}
+			for _, change := range group {
+				if change.Kind == "move" && change.ToPath != "" {
+					also = append(also, change.ToPath)
+				}
+			}
+			args["also"] = also
+			output, err = d.nativeState(ctx, w, "restore", args)
+		} else {
+			output, err = d.runRestoreScript(ctx, w, abs, k.path, trash, first, last, group, force)
 		}
-		output, _, err := d.runInWorkspace(ctx, w, strings.Join(lines, "\n"), 120*time.Second)
 		switch {
 		case err != nil:
 			skipped = append(skipped, map[string]any{"path": k.path, "reason": err.Error()})
@@ -396,6 +408,29 @@ func (d *Deps) revertChanges(ctx context.Context, w workspaceCall, changes []ai.
 		out["note"] = "没有可撤销的改动"
 	}
 	return out, nil
+}
+
+// runRestoreScript puts one path back on a host (or with Git Bash).
+func (d *Deps) runRestoreScript(ctx context.Context, w workspaceCall, abs, rel, trash string, first, last ai.WorkspaceChange, group []ai.WorkspaceChange, force bool) (string, error) {
+	lines := []string{"inside " + shQuote(abs)}
+	if !force && last.Kind != "delete" && last.Kind != "move" && last.AfterHash != "" && last.AfterHash != absentDigest {
+		lines = append(lines, "if [ -f \"$P\" ] && [ \"$(sha256sum < \"$P\" | cut -d' ' -f1)\" != "+shQuote(last.AfterHash)+" ]; then echo CHANGED; exit 0; fi")
+	}
+	// Whatever is there now goes to the trash, never lost.
+	lines = append(lines, "if [ -e \"$P\" ] || [ -L \"$P\" ]; then mkdir -p -- \"$(dirname -- "+shQuote(w.ws.Root+"/"+trash+"/"+rel)+")\" && mv -- \"$P\" "+shQuote(w.ws.Root+"/"+trash+"/"+rel)+"; fi")
+	if first.Snapshot != "" {
+		lines = append(lines, "mkdir -p -- \"$(dirname -- \"$P\")\" && cp -pR -- "+shQuote(w.ws.Root+"/"+first.Snapshot)+" \"$P\" && echo RESTORED")
+	} else {
+		lines = append(lines, "echo RESTORED")
+	}
+	for _, change := range group {
+		if change.Kind == "move" && change.ToPath != "" {
+			to := w.ws.Root + "/" + change.ToPath
+			lines = append(lines, "if [ -e "+shQuote(to)+" ]; then mkdir -p -- \"$(dirname -- "+shQuote(w.ws.Root+"/"+trash+"/"+change.ToPath)+")\" && mv -- "+shQuote(to)+" "+shQuote(w.ws.Root+"/"+trash+"/"+change.ToPath)+"; fi")
+		}
+	}
+	output, _, err := d.runInWorkspace(ctx, w, strings.Join(lines, "\n"), 120*time.Second)
+	return output, err
 }
 
 // cleanRel is a workspace path for the change record.

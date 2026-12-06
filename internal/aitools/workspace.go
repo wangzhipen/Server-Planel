@@ -255,6 +255,9 @@ func (d *Deps) runInWorkspace(ctx context.Context, w workspaceCall, body string,
 	output := strings.TrimRight(result.Output, "\r\n")
 	if strings.HasPrefix(output, "ERR ") {
 		line, _, _ := strings.Cut(output, "\n")
+		if line == "ERR workspace root is missing" {
+			return "", result, errWorkspaceRootGone
+		}
 		return "", result, errors.New(strings.TrimPrefix(line, "ERR "))
 	}
 	return output, result, nil
@@ -546,7 +549,9 @@ func workspaceError(what string, result hostexec.Result) error {
 // WorkspaceTree and WorkspaceRead serve the workspace window (AG3 API): the
 // same checks as the AI's code_tree and code_read, for the person.
 func (d *Deps) WorkspaceTree(ctx context.Context, userID, role, workspaceID, dir string, depth int) (any, error) {
-	return forPerson(d.codeTree(ctx, ai.LocalCall{UserID: userID, Role: role, Arguments: map[string]any{"workspaceId": workspaceID, "path": dir, "depth": float64(depth), "showHidden": true}}))
+	// One level at a time is the file tree a person browses: it shows
+	// node_modules, vendor and dist too; deeper lists (quick open) skip them.
+	return forPerson(d.codeTree(ctx, ai.LocalCall{UserID: userID, Role: role, Arguments: map[string]any{"workspaceId": workspaceID, "path": dir, "depth": float64(depth), "showHidden": true, "all": depth == 1}}))
 }
 
 func (d *Deps) WorkspaceRead(ctx context.Context, userID, role, workspaceID, file string, start, lines int) (any, error) {
@@ -557,6 +562,8 @@ func (d *Deps) WorkspaceRead(ctx context.Context, userID, role, workspaceID, fil
 // written for the person (outside the workspace, binary file and so on).
 type hostTransportError struct{ error }
 
+var errHostUnreachable = errors.New("连不上这台主机：它可能离线了，或 Agent 没有响应。到「主机」页看看它的状态，恢复后再重试")
+
 func (e hostTransportError) Unwrap() error { return e.error }
 
 // UserFacingError is a workspace error whose text is meant for the person.
@@ -564,9 +571,18 @@ type UserFacingError struct{ error }
 
 func (e UserFacingError) Unwrap() error { return e.error }
 
+// errWorkspaceRootGone: the project's folder was deleted, renamed or moved
+// (found by Joan, r518: the tree only said "加载失败").
+var errWorkspaceRootGone = errors.New("项目文件夹已经不存在了（可能被删除、改名或移走了）：可以从最近打开里移除它，或重新选择文件夹")
+
 func forPerson(result any, err error) (any, error) {
 	var transport hostTransportError
-	if err == nil || errors.As(err, &transport) || errors.Is(err, hosts.ErrDenied) || errors.Is(err, ai.ErrWorkspaceNotFound) {
+	if errors.As(err, &transport) {
+		// The person sees what to do, not a bare "加载失败"; the transport's
+		// own text (addresses, ssh output) stays in the log.
+		return nil, UserFacingError{errHostUnreachable}
+	}
+	if err == nil || errors.Is(err, hosts.ErrDenied) || errors.Is(err, ai.ErrWorkspaceNotFound) {
 		return result, err
 	}
 	return nil, UserFacingError{err}

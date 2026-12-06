@@ -9,15 +9,22 @@ import (
 )
 
 func TestIDEShellInput(t *testing.T) {
-	got := ideShellInput([]ai.IDEEnv{{Name: "PORT", Value: "3000"}, {Name: "MSG", Value: "it's"}}, "  npm run dev ")
+	got := ideShellInput([]ai.IDEEnv{{Name: "PORT", Value: "3000"}, {Name: "MSG", Value: "it's"}}, "  npm run dev ", "bash")
 	if !strings.HasPrefix(got, "export PORT='3000'; export MSG=") || !strings.HasSuffix(got, "; clear\nnpm run dev") {
 		t.Fatalf("input = %q", got)
 	}
-	if ideShellInput(nil, "") != "" {
+	if ideShellInput(nil, "", "") != "" {
 		t.Fatal("empty input should type nothing")
 	}
-	if ideShellInput(nil, "ls") != "ls" {
+	if ideShellInput(nil, "ls", "") != "ls" {
 		t.Fatal("command alone")
+	}
+	// A computer without Git Bash opens PowerShell.
+	if got := ideShellInput([]ai.IDEEnv{{Name: "MSG", Value: "it's"}}, "npm run dev", "powershell"); got != "$env:MSG = 'it''s'; Clear-Host\nnpm run dev" {
+		t.Fatalf("powershell input = %q", got)
+	}
+	if got := ideShellInput([]ai.IDEEnv{{Name: "PORT", Value: "3000"}}, "", "cmd"); got != `set "PORT=3000" & cls` {
+		t.Fatalf("cmd input = %q", got)
 	}
 }
 
