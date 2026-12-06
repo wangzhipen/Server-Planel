@@ -9,7 +9,7 @@
 // side by side.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
-import { AlertTriangle, Bot, Circle, Columns2, FileSearch, Files, ListTree, Loader2, Pencil, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Circle, Columns2, GitBranch, FileSearch, Files, ListTree, Loader2, Pencil, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,6 +19,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { CodeEditor, DiffView, type EditorCursor } from "@/components/ai-workspace/code-editor";
 import { wordAt, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
+import type { InlineFetcher } from "@/components/ai-workspace/inline-suggest";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { useWorkbenchFocused, useWorkbenchVisible } from "@/layouts/workbench-context";
@@ -27,8 +28,10 @@ import { closeTab, isDirty, languageName, languageOf, openTab, updateTab, type E
 import { copyText } from "@/lib/clipboard";
 import { registerEditorTarget } from "@/lib/ide-target";
 import { configFiles, DEFAULT_PREFS, folderLabel, ideBase, joinPath, loadPrefs, movedPath, newAIChanges, parseChanges, parseFileList, parseSettings, savePrefs, underPath, validName, type EditorPrefs, type IDEChange, type IDERun, type IDESettings, type IDEWorkspace } from "@/lib/ide";
+import { gitMarks, parseGitStatus, type GitStatus } from "@/lib/ide-git";
 import { cn } from "@/lib/utils";
 import { IDEAIPanel } from "@/pages/ide/ide-ai-panel";
+import { GitDiff, IDEGit, gitCall } from "@/pages/ide/ide-git";
 import { IDEOutline } from "@/pages/ide/ide-outline";
 import { IDEProblems, IDEReferences, type ReferenceList } from "@/pages/ide/ide-problems";
 import { usePromptText } from "@/pages/ide/ide-prompt";
@@ -38,12 +41,13 @@ import { IDESettingsPanel } from "@/pages/ide/ide-settings-panel";
 import { IDETerminals, useIDETerminals } from "@/pages/ide/ide-terminals";
 import { FileTree, type TreeActions } from "@/pages/ide/ide-tree";
 
-type Side = "files" | "search" | "outline" | "settings" | "ai";
+type Side = "files" | "search" | "git" | "outline" | "settings" | "ai";
 type PanelMode = "terminal" | "problems" | "references";
 type RawFile = { path: string; content: string; hash: string; binary?: boolean; exists?: boolean };
 
 const CHANGES_EVERY = 4_000;
 const PROBLEMS_EVERY = 10_000;
+const GIT_EVERY = 15_000;
 
 export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWorkspace; place: string; onSwitch: () => void }) {
   const { t } = useI18n();
@@ -353,6 +357,13 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
   }, [lspCall, openFile, t, toast, formatText]);
   const editorLsp = useMemo<EditorLSP | null>(() => (currentPath && lspRunning ? makeLsp(currentPath) : null), [currentPath, lspRunning, makeLsp]);
 
+  // AI inline suggestions, when turned on in the settings.
+  const inlineFor = useCallback((path: string): InlineFetcher => async (before, after, signal) => {
+    const response = await v8Api.call<{ text?: string }>("POST", "/api/v8/ai/code/complete", { path, language: languageName(languageOf(path)), before, after }, { signal });
+    return response.text || "";
+  }, []);
+  const inline = useMemo(() => (prefs.aiInline && currentPath ? inlineFor(currentPath) : null), [prefs.aiInline, currentPath, inlineFor]);
+
   // The second pane.
   const [splitPath, setSplitPath] = useState("");
   const splitTab = tabs.find((tab) => tab.path === splitPath && !tab.binary);
@@ -404,6 +415,47 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
   }, [visible, runningLanguages, revision, lspCall]);
   const counts = problems ? problemCounts(problems) : null;
   const openAt = (path: string, line: number, column: number) => void openFile(path).then(() => setReveal({ path, line, column, seq: Date.now() }));
+
+  // Source control: the status is read while the page shows, and again
+  // after a save or a change on disk.
+  const [git, setGit] = useState<GitStatus | null>(null);
+  const [gitLoading, setGitLoading] = useState(false);
+  const [gitTick, setGitTick] = useState(0);
+  const [gitDiffPath, setGitDiffPath] = useState("");
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    let timer = 0;
+    async function load() {
+      if (document.visibilityState !== "hidden") {
+        setGitLoading(true);
+        try {
+          const status = parseGitStatus(await gitCall(workspace.id, { op: "status" }));
+          if (!cancelled) setGit(status);
+        } catch {
+          // Keep what was shown.
+        } finally {
+          if (!cancelled) setGitLoading(false);
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(() => void load(), GIT_EVERY);
+    }
+    void load();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [visible, workspace.id, revision, treeVersion, gitTick]);
+  const gitFileMarks = useMemo(() => gitMarks(git?.repo ? git.files : []), [git]);
+  const gitChanged = (paths?: string[]) => {
+    void reloadTabs(paths || tabsRef.current.map((tab) => tab.path), []).then(() => setRevision((value) => value + 1));
+    setTreeVersion((value) => value + 1);
+  };
+  const currentText = useCallback(async (path: string) => {
+    const tab = tabsRef.current.find((item) => item.path === path);
+    if (tab && !tab.binary) return tab.text;
+    return (await readFile(path)).content || "";
+  }, [readFile]);
 
   // Saving.
   async function save(tab: EditorTab | undefined, overwrite = false) {
@@ -585,6 +637,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
   const sideItems: Array<{ key: Side; label: string; icon: typeof Files }> = [
     { key: "files", label: t("ide.files"), icon: Files },
     { key: "search", label: t("ide.search"), icon: Search },
+    { key: "git", label: t("ide.git"), icon: GitBranch },
     { key: "outline", label: t("ide.outline"), icon: ListTree },
     { key: "settings", label: t("ide.settings"), icon: Settings2 },
     { key: "ai", label: t("ide.ai"), icon: Bot },
@@ -619,6 +672,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
             <PlainButton key={key} type="button" aria-pressed={side === key} title={label} aria-label={label} className={cn("relative rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", side === key && "bg-background text-foreground shadow-sm")} onClick={() => setSide((value) => (value === key ? null : key))} data-testid={`ide-side-${key}`}>
               <Icon className="h-4 w-4" />
               {key === "ai" && changes.length > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />}
+              {key === "git" && git?.repo && git.files.length > 0 && <span className="absolute -right-0.5 top-0.5 min-w-[1rem] rounded-full bg-primary px-0.5 text-center text-micro leading-4 text-primary-foreground" aria-hidden>{git.files.length > 99 ? "99+" : git.files.length}</span>}
             </PlainButton>
           ))}
           <PlainButton type="button" aria-pressed={panelOpen} title={panelOpen ? t("ide.hidePanel") : t("ide.showPanel")} aria-label={panelOpen ? t("ide.hidePanel") : t("ide.showPanel")} className={cn("mt-auto rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", panelOpen && "text-foreground")} onClick={() => setPanelOpen((value) => !value)}><SquareTerminal className="h-4 w-4" /></PlainButton>
@@ -635,8 +689,9 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 </>
               )}
             </div>
-            {side === "files" && <FileTree workspaceId={workspace.id} version={treeVersion} active={active} expanded={expanded} marks={marks} onToggle={(path) => setExpanded((set) => { const next = new Set(set); if (next.has(path)) next.delete(path); else next.add(path); return next; })} actions={actions} />}
+            {side === "files" && <FileTree workspaceId={workspace.id} version={treeVersion} active={active} expanded={expanded} marks={marks} git={gitFileMarks} onToggle={(path) => setExpanded((set) => { const next = new Set(set); if (next.has(path)) next.delete(path); else next.add(path); return next; })} actions={actions} />}
             {side === "search" && <IDESearch workspaceId={workspace.id} onOpen={(path, line) => void openFile(path, line)} dirty={dirtyPath} onReplaced={(paths) => void reloadTabs(paths, []).then(() => setRevision((value) => value + 1))} />}
+            {side === "git" && <IDEGit workspaceId={workspace.id} status={git} loading={gitLoading} unsaved={dirtyCount} onRefresh={() => setGitTick((value) => value + 1)} onOpen={(path) => void openFile(path)} onDiff={setGitDiffPath} onChanged={gitChanged} />}
             {side === "outline" && <IDEOutline path={current && !current.binary ? current.path : ""} running={lspRunning} version={revision} load={() => (currentPath ? lspCall(currentPath, "symbols") : Promise.resolve(null))} onJump={(line) => currentPath && setReveal({ path: currentPath, line, column: 1, seq: Date.now() })} />}
             {side === "settings" && <IDESettingsPanel workspaceId={workspace.id} settings={settings} suggested={suggested} onSaved={setSettings} prefs={prefs} onPrefs={setPrefs} configFiles={config} onOpen={(path) => void openFile(path)} />}
             {side === "ai" && <IDEAIPanel workspace={workspace} path={current && !current.binary ? current.path : ""} cursor={cursor} changes={changes} onOpen={(path) => void openFile(path)} onDiff={setDiff} />}
@@ -705,6 +760,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 onChange={(text) => setTabs((list) => updateTab(list, current.path, { text }))}
                 onSave={() => void save(tabsRef.current.find((tab) => tab.path === current.path))}
                 lsp={editorLsp}
+                inline={inline}
                 revision={revision}
                 reveal={reveal?.path === current.path ? reveal : undefined}
                 look={prefs}
@@ -770,11 +826,19 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 <span className={cn("flex items-center gap-0.5", counts.warnings > 0 && "text-warning")}><AlertTriangle className="h-3 w-3" />{counts.warnings}</span>
               </PlainButton>
             )}
+            {git?.repo && (
+              <PlainButton type="button" className="flex min-w-0 items-center gap-1 rounded px-1 hover:bg-muted md:min-h-0" title={t("ide.git")} onClick={() => setSide("git")} data-testid="ide-git-branch">
+                <GitBranch className="h-3 w-3 shrink-0" /><span className="truncate">{git.branch || git.head}</span>
+                {git.behind ? <span>↓{git.behind}</span> : null}
+                {git.ahead ? <span>↑{git.ahead}</span> : null}
+              </PlainButton>
+            )}
             <span className="ml-auto truncate">{place}</span>
           </footer>
         </section>
       </div>
       <QuickOpen open={quickOpenShown} onOpenChange={setQuickOpenShown} files={files} truncated={filesTruncated} onPick={(path) => void openFile(path)} />
+      <GitDiff workspaceId={workspace.id} path={gitDiffPath} current={currentText} onClose={() => setGitDiffPath("")} />
       <ChangeDiff change={diff} onClose={() => setDiff(null)} readFile={readFile} />
     </div>
   );

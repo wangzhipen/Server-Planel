@@ -53,7 +53,7 @@ describe("ide helpers", () => {
 
   it("finds config files and cleans prefs", () => {
     expect(configFiles(["package.json", "src/a.ts", ".env", "deploy/nginx.conf", "a/b/c/d.conf"])).toEqual([".env", "package.json", "deploy/nginx.conf"]);
-    expect(cleanPrefs({ fontSize: 40, tabSize: 3, wrap: true })).toEqual({ fontSize: 13, tabSize: 2, wrap: true, formatOnSave: false });
+    expect(cleanPrefs({ fontSize: 40, tabSize: 3, wrap: true })).toEqual({ fontSize: 13, tabSize: 2, wrap: true, formatOnSave: false, aiInline: false });
   });
 });
 

@@ -1,5 +1,14 @@
 [
   {
+    "release": 515,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/ide", "zh": "代码编辑器侧栏新增 Git：看改动、分支切换和新建、提交、拉取和推送，文件树按状态标颜色，点文件看和上次提交的对比，也能撤销单个文件的改动", "en": "The code editor's side bar has Git: see changes, switch or create branches, commit, pull and push; the file tree is colored by status, a tap on a file shows its diff against the last commit, and a file's changes can be discarded"},
+      {"area": "panel", "path": "/ide", "zh": "语言服务支持 PHP（intelephense 或 phpactor），装好后就能补全、跳转和查问题", "en": "The language service supports PHP (intelephense or phpactor): once installed you get completion, go to definition and problems"},
+      {"area": "panel", "path": "/ide", "zh": "新增 AI 行内补全：在设置里打开后，停下打字时会以灰字给出接下来的代码，Tab 采纳、Esc 关掉", "en": "New AI inline suggestions: turn them on in settings, and when you pause typing the editor shows the next lines in grey; Tab accepts, Esc dismisses"}
+    ]
+  },
+  {
     "release": 514,
     "date": "2026-12-06",
     "items": [

@@ -47,6 +47,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.conversation.compression"), handler.Compression)
 	group.POST(generated.GinPath("ai.conversation.compress"), handler.Compression)
 	group.POST(generated.GinPath("ai.reasoning.translate"), handler.TranslateReasoning)
+	group.POST(generated.GinPath("ai.code.complete"), handler.CompleteCode)
 	group.GET(generated.GinPath("ai.conversation.ratings"), handler.Ratings)
 	group.GET(generated.GinPath("ai.conversation.usage"), handler.Usage)
 	group.POST(generated.GinPath("ai.conversation.rate"), handler.Rate)
@@ -436,6 +437,30 @@ func (h *AIHandler) TranslateReasoning(c *gin.Context) {
 	text, err := h.service.TranslateReasoning(c.Request.Context(), actor, strings.TrimSpace(input.ProviderID), strings.TrimSpace(input.Model), input.Text)
 	if errors.Is(err, core.ErrNothingToTranslate) || errors.Is(err, core.ErrEmptyAnswer) {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "text": text})
+}
+
+// CompleteCode is the code editor's inline suggestion at the cursor: the
+// light model continues the code; the text around the cursor is not stored.
+func (h *AIHandler) CompleteCode(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8AICodeCompleteInput
+	if c.ShouldBindJSON(&input) != nil || len(input.Before) > 64<<10 || len(input.After) > 32<<10 || len(input.Path) > 1024 || len(input.Language) > 40 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	text, err := h.service.CompleteCode(c.Request.Context(), actor, input.Path, input.Language, input.Before, input.After)
+	if errors.Is(err, core.ErrNothingToComplete) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "text": ""})
 		return
 	}
 	if err != nil {

@@ -72,6 +72,12 @@ routes:
     request: V8AIReasoningTranslateInput
     response: V8AIReasoningTranslation
     permission: authenticated
+  - name: ai.code.complete
+    method: POST
+    path: /api/v8/ai/code/complete
+    request: V8AICodeCompleteInput
+    response: V8AIReasoningTranslation
+    permission: authenticated
   - name: ai.conversation.ratings
     method: GET
     path: /api/v8/ai/conversations/{conversationId}/ratings
@@ -533,6 +539,12 @@ routes:
     path: /api/v8/ide/workspaces/{workspaceId}/lsp
     request: V8AIWorkspaceLSPRequest
     response: V8AIWorkspaceLSP
+    permission: authenticated
+  - name: ide.workspace.git
+    method: POST
+    path: /api/v8/ide/workspaces/{workspaceId}/git
+    request: V8IDEGitRequest
+    response: V8IDEResult
     permission: authenticated
   - name: ide.workspace.terminals
     method: GET
@@ -1000,6 +1012,12 @@ schema:
       text: string
       providerId: string?
       model: string?
+  V8AICodeCompleteInput:
+    fields:
+      path: string
+      language: string?
+      before: string
+      after: string?
   V8AIReasoningTranslation:
     fields:
       success: boolean
@@ -1596,6 +1614,13 @@ schema:
       op: string
       path: string
       to: string?
+  V8IDEGitRequest:
+    fields:
+      op: string
+      path: string?
+      paths: string[]?
+      message: string?
+      branch: string?
   V8IDEResult:
     fields:
       success: boolean

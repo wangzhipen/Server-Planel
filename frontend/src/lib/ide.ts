@@ -6,7 +6,7 @@ export type IDERun = { name: string; command: string; cwd?: string };
 export type IDEEnv = { name: string; value: string };
 export type IDESettings = { runs: IDERun[]; env: IDEEnv[] };
 export type SearchHit = { path: string; line: number; text: string };
-export type EditorPrefs = { fontSize: number; tabSize: number; wrap: boolean; formatOnSave: boolean };
+export type EditorPrefs = { fontSize: number; tabSize: number; wrap: boolean; formatOnSave: boolean; aiInline: boolean };
 
 export const ideBase = (id: string) => `/api/v8/ide/workspaces/${encodeURIComponent(id)}`;
 
@@ -156,7 +156,7 @@ export function configFiles(files: string[]): string[] {
 }
 
 const PREFS_KEY = "sp.ide.prefs";
-export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, tabSize: 2, wrap: false, formatOnSave: false };
+export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, tabSize: 2, wrap: false, formatOnSave: false, aiInline: false };
 
 export function cleanPrefs(value: unknown): EditorPrefs {
   const item = record(value);
@@ -167,6 +167,7 @@ export function cleanPrefs(value: unknown): EditorPrefs {
     tabSize: [2, 4, 8].includes(tabSize) ? tabSize : DEFAULT_PREFS.tabSize,
     wrap: typeof item.wrap === "boolean" ? item.wrap : DEFAULT_PREFS.wrap,
     formatOnSave: typeof item.formatOnSave === "boolean" ? item.formatOnSave : DEFAULT_PREFS.formatOnSave,
+    aiInline: typeof item.aiInline === "boolean" ? item.aiInline : DEFAULT_PREFS.aiInline,
   };
 }
 
