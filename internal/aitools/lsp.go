@@ -446,6 +446,8 @@ func (d *Deps) lspSession(ctx context.Context, w workspaceCall, spec lspSpec) (*
 				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"definition":         map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
+				"completion":         map[string]any{"completionItem": map[string]any{"snippetSupport": false, "documentationFormat": []string{"plaintext"}}, "contextSupport": true},
+				"formatting":         map[string]any{},
 				"documentSymbol":     map[string]any{"hierarchicalDocumentSymbolSupport": true},
 				"rename":             map[string]any{"prepareSupport": false},
 				"publishDiagnostics": map[string]any{"relatedInformation": false},

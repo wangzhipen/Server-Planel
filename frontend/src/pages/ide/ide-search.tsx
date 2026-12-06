@@ -1,18 +1,27 @@
 // Search in the project's files (rg on the host, grep where rg is missing):
 // text or a regular expression, optionally only some files; a hit opens the
-// file at its line.
+// file at its line. Replace all rewrites the files listed, each checked
+// against the version read so nobody's newer change is lost; files with
+// unsaved edits in a tab are skipped.
 import { useState } from "react";
-import { FileText, Loader2, Search } from "lucide-react";
+import { FileText, Loader2, Replace, Search } from "lucide-react";
 import { v8Api } from "@/api/v8";
+import { useConfirm } from "@/components/confirm-dialog";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
-import { groupHits, ideBase, parseSearch, type SearchHit } from "@/lib/ide";
+import { groupHits, ideBase, parseSearch, replaceAllIn, searchPattern, type SearchHit } from "@/lib/ide";
 
-export function IDESearch({ workspaceId, onOpen }: { workspaceId: string; onOpen: (path: string, line: number) => void }) {
+export function IDESearch({ workspaceId, onOpen, dirty, onReplaced }: { workspaceId: string; onOpen: (path: string, line: number) => void; dirty?: (path: string) => boolean; onReplaced?: (paths: string[]) => void }) {
   const { t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [replacement, setReplacement] = useState("");
+  const [replacing, setReplacing] = useState(false);
   const [query, setQuery] = useState("");
   const [glob, setGlob] = useState("");
   const [regex, setRegex] = useState(false);
@@ -37,11 +46,51 @@ export function IDESearch({ workspaceId, onOpen }: { workspaceId: string; onOpen
     }
   }
 
+  async function replaceAll() {
+    if (!result || result.hits.length === 0) return;
+    const pattern = searchPattern(query, { regex, matchCase });
+    if (!pattern) return toast(t("ide.replaceBadRegex"));
+    const paths = groupHits(result.hits).map((group) => group.path);
+    const ask = `${t("ide.replaceConfirm", { files: paths.length, n: result.hits.length })}${result.truncated ? ` ${t("ide.replaceTruncated")}` : ""}`;
+    if (!(await confirm(ask))) return;
+    setReplacing(true);
+    const base = ideBase(workspaceId);
+    const changed: string[] = [];
+    let count = 0;
+    let skipped = 0;
+    try {
+      for (const path of paths) {
+        if (dirty?.(path)) {
+          skipped += 1;
+          continue;
+        }
+        const response = await v8Api.call<{ file: { content: string; hash: string; binary?: boolean } }>("GET", `${base}/file?${new URLSearchParams({ path }).toString()}`);
+        if (response.file.binary) continue;
+        const next = replaceAllIn(response.file.content || "", pattern, replacement, regex);
+        if (next.count === 0) continue;
+        await v8Api.call("PUT", `${base}/file`, { path, content: next.text, expectedHash: response.file.hash });
+        changed.push(path);
+        count += next.count;
+      }
+      toast(t("ide.replaceDone", { files: changed.length, n: count }), skipped ? t("ide.replaceSkipped", { n: skipped }) : undefined);
+    } catch (error) {
+      toast(t("ide.replaceFailed"), errorMessage(error, t));
+    } finally {
+      setReplacing(false);
+      if (changed.length) onReplaced?.(changed);
+      void run();
+    }
+  }
+
   const groups = result ? groupHits(result.hits) : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="ide-search">
       <form className="grid shrink-0 gap-1.5 px-2 pb-2" onSubmit={(event) => { event.preventDefault(); void run(); }}>
         <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("ide.searchPlaceholder")} aria-label={t("ide.search")} spellCheck={false} className="h-8 font-mono text-xs" autoFocus />
+        <div className="flex items-center gap-1">
+          <Input value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder={t("ide.replacePlaceholder")} aria-label={t("ide.replacePlaceholder")} spellCheck={false} className="h-8 flex-1 font-mono text-xs" />
+          <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 px-2" disabled={!result || result.hits.length === 0 || busy || replacing} loading={replacing} title={t("ide.replaceAll")} aria-label={t("ide.replaceAll")} onClick={() => void replaceAll()} data-testid="ide-replace-all"><Replace className="h-3.5 w-3.5" /></Button>
+        </div>
         <Input value={glob} onChange={(event) => setGlob(event.target.value)} placeholder={t("ide.searchGlob")} aria-label={t("ide.searchGlob")} spellCheck={false} className="h-8 font-mono text-xs" />
         <div className="flex items-center gap-3 text-xs">
           <label className="flex items-center gap-1"><Checkbox checked={regex} onChange={(event) => setRegex(event.target.checked)} />{t("ide.searchRegex")}</label>
@@ -75,6 +124,7 @@ export function IDESearch({ workspaceId, onOpen }: { workspaceId: string; onOpen
           </>
         )}
       </div>
+      {confirmDialog}
     </div>
   );
 }

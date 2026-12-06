@@ -3,7 +3,7 @@
 
 export type LSPProblem = { path: string; line: number; column: number; severity: "error" | "warning" | "info" | "hint"; message: string; source?: string; code?: string };
 
-export type LSPPlace = { path: string; line: number; column: number };
+export type LSPPlace = { path: string; line: number; column: number; text?: string };
 
 export type LSPStatus = {
   supported: boolean;
@@ -17,9 +17,58 @@ export type LSPStatus = {
   problems?: LSPProblem[];
   hover?: string;
   definitions?: LSPPlace[];
+  /** completion */
+  items?: LSPCompletion[];
+  incomplete?: boolean;
+  /** format */
+  formatted?: string;
+  changed?: boolean;
+  formatUnsupported?: boolean;
+  /** references */
+  references?: LSPPlace[];
+  /** symbols (the outline) */
+  symbols?: LSPSymbol[];
+  /** rename: the files changed, and the one that failed (if any) */
+  renamed?: Array<{ path: string; edits: number }>;
+  failed?: string;
+  truncated?: boolean;
 };
 
-export type LSPOp = "status" | "start" | "diagnostics" | "hover" | "definition";
+/** A completion: what to show, what to insert, and the 1-based column the
+ * insert starts at (0: the word before the cursor). */
+export type LSPCompletion = { label: string; kind?: string; detail?: string; insert: string; from?: number };
+
+/** A symbol in the outline (depth 0 is the top). */
+export type LSPSymbol = { name: string; kind: string; line: number; detail?: string; container?: string; depth?: number };
+
+export type LSPOp = "status" | "start" | "diagnostics" | "hover" | "definition" | "completion" | "format" | "references" | "symbols" | "problems" | "rename";
+
+/** What some operations send besides the place: the unsaved document
+ * (completion, format), the new name (rename) and indentation (format). */
+export type LSPExtra = { text?: string; newName?: string; tabSize?: number; insertSpaces?: boolean };
+
+/** The problems found, by severity, for the status bar. */
+export function problemCounts(problems: LSPProblem[]): { errors: number; warnings: number } {
+  let errors = 0;
+  let warnings = 0;
+  for (const problem of problems) {
+    if (problem.severity === "error") errors++;
+    else if (problem.severity === "warning") warnings++;
+  }
+  return { errors, warnings };
+}
+
+/** The smallest change that turns before into after: the common start and
+ * end are kept, so the cursor and the scroll stay where they were. */
+export function minimalChange(before: string, after: string): { from: number; to: number; insert: string } | null {
+  if (before === after) return null;
+  let start = 0;
+  const shortest = Math.min(before.length, after.length);
+  while (start < shortest && before.charCodeAt(start) === after.charCodeAt(start)) start++;
+  let end = 0;
+  while (end < shortest - start && before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)) end++;
+  return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
+}
 
 /** The languages the panel has a server for (the same list as aitools/lsp.go). */
 const LSP_EXTENSIONS: Record<string, string> = {

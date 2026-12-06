@@ -3,7 +3,7 @@
 // panel's theme variables, so light and dark both follow the panel.
 import { useEffect, useRef } from "react";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { EditorView, crosshairCursor, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting, type StreamParser } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
@@ -11,7 +11,7 @@ import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { tags } from "@lezer/highlight";
 import { languageOf, type LanguageKey } from "@/lib/ai-workspace";
-import { lspOffset } from "@/lib/ai-lsp";
+import { lspOffset, minimalChange } from "@/lib/ai-lsp";
 import { lspExtensions, relint, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
 
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
@@ -172,6 +172,12 @@ function baseExtensions(readOnly: boolean): Extension[] {
     bracketMatching(),
     syntaxHighlighting(highlight),
     search({ top: true }),
+    // Several cursors: Alt+click adds one, Shift+Alt+drag selects a column,
+    // Ctrl+D adds the next match (Ctrl+click is go to definition).
+    EditorState.allowMultipleSelections.of(true),
+    EditorView.clickAddsSelectionRange.of((event) => event.altKey),
+    rectangularSelection({ eventFilter: (event) => event.altKey && event.shiftKey }),
+    crosshairCursor({ key: "Alt" }),
     panelTheme,
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
@@ -240,9 +246,11 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
 
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.doc.toString() !== value) {
-      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
-    }
+    if (!editor) return;
+    // Only what changed, so the cursor and the scroll stay (another pane
+    // typing in the same file, a reload, formatting).
+    const change = minimalChange(editor.state.doc.toString(), value);
+    if (change) editor.dispatch({ changes: change });
   }, [value]);
 
   const lookKey = look ? `${look.fontSize}/${look.tabSize}/${look.wrap}` : "";

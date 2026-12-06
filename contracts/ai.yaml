@@ -1455,6 +1455,10 @@ schema:
       path: string
       line: integer?
       column: integer?
+      text: string?
+      newName: string?
+      tabSize: integer?
+      insertSpaces: boolean?
   V8AIWorkspaceLSP:
     fields:
       success: boolean

@@ -6,7 +6,7 @@ export type IDERun = { name: string; command: string; cwd?: string };
 export type IDEEnv = { name: string; value: string };
 export type IDESettings = { runs: IDERun[]; env: IDEEnv[] };
 export type SearchHit = { path: string; line: number; text: string };
-export type EditorPrefs = { fontSize: number; tabSize: number; wrap: boolean };
+export type EditorPrefs = { fontSize: number; tabSize: number; wrap: boolean; formatOnSave: boolean };
 
 export const ideBase = (id: string) => `/api/v8/ide/workspaces/${encodeURIComponent(id)}`;
 
@@ -156,7 +156,7 @@ export function configFiles(files: string[]): string[] {
 }
 
 const PREFS_KEY = "sp.ide.prefs";
-export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, tabSize: 2, wrap: false };
+export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, tabSize: 2, wrap: false, formatOnSave: false };
 
 export function cleanPrefs(value: unknown): EditorPrefs {
   const item = record(value);
@@ -166,6 +166,7 @@ export function cleanPrefs(value: unknown): EditorPrefs {
     fontSize: Number.isFinite(fontSize) && fontSize >= 10 && fontSize <= 24 ? Math.round(fontSize) : DEFAULT_PREFS.fontSize,
     tabSize: [2, 4, 8].includes(tabSize) ? tabSize : DEFAULT_PREFS.tabSize,
     wrap: typeof item.wrap === "boolean" ? item.wrap : DEFAULT_PREFS.wrap,
+    formatOnSave: typeof item.formatOnSave === "boolean" ? item.formatOnSave : DEFAULT_PREFS.formatOnSave,
   };
 }
 
@@ -239,4 +240,29 @@ export function newAIChanges(changes: IDEChange[], seen: Set<string>): { fresh: 
     if (change.toPath) paths.add(change.toPath);
   }
   return { fresh, paths: [...paths] };
+}
+
+/** The pattern search and replace use: the text as typed, or a regular
+ * expression; null when the expression does not compile. */
+export function searchPattern(query: string, options: { regex: boolean; matchCase: boolean }): RegExp | null {
+  if (!query) return null;
+  try {
+    return new RegExp(options.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), options.matchCase ? "gu" : "giu");
+  } catch {
+    return null;
+  }
+}
+
+/** Every match of pattern in text replaced; with a regular expression, $1…
+ * in the replacement are its groups. */
+export function replaceAllIn(text: string, pattern: RegExp, replacement: string, regex: boolean): { text: string; count: number } {
+  let count = 0;
+  const next = text.replace(pattern, (...args) => {
+    count++;
+    if (!regex) return replacement;
+    const offset = args.findIndex((value, index) => index > 0 && typeof value === "number");
+    const groups = args.slice(1, offset) as Array<string | undefined>;
+    return replacement.replace(/\$(\d+|&)/g, (whole, which: string) => (which === "&" ? String(args[0]) : groups[Number(which) - 1] ?? whole));
+  });
+  return { text: next, count };
 }
