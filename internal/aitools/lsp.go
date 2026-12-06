@@ -149,6 +149,9 @@ type lspExchange struct {
 	// Pattern, when set, is the grep -E pattern that ends the round in
 	// place of the one IDs and Methods make (the debugger's protocol).
 	Pattern string
+	// Seqs and Events are the same wait for the client (desktop/ai_dap.go).
+	Seqs    []int
+	Events  []string
 	Timeout time.Duration
 }
 

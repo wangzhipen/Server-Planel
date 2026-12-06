@@ -2,12 +2,17 @@ package aitools
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 )
@@ -181,5 +186,90 @@ func TestDebugMissingDebugpy(t *testing.T) {
 	}
 	if state := out.(map[string]any); state["state"] != "missing" || state["install"] != "pip install debugpy" {
 		t.Fatalf("%+v", state)
+	}
+}
+
+func TestDebugClientFramePath(t *testing.T) {
+	for file, want := range map[string]struct {
+		path     string
+		external bool
+	}{
+		`D:\code\shop\main.go`:           {"main.go", false},
+		`d:\Code\Shop\pkg\a.go`:          {"pkg/a.go", false},
+		`d:/code/shop/cmd/x/main.go`:     {"cmd/x/main.go", false},
+		`C:\Program Files\Go\src\fmt.go`: {`C:\Program Files\Go\src\fmt.go`, true},
+		`D:\code\shopping\main.go`:       {`D:\code\shopping\main.go`, true},
+	} {
+		got, external := debugClientFramePath("/d/code/shop", file)
+		if got != want.path || external != want.external {
+			t.Errorf("%s: got %q %v", file, got, external)
+		}
+	}
+}
+
+func TestDebugClientTransport(t *testing.T) {
+	ctx := context.Background()
+	var calls []string
+	var sent map[string]any
+	answer := map[string]any{"server": "dlv", "scratch": `C:\Users\joan\AppData\Roaming\ServerPanel\dap\ab`}
+	deps := &Deps{}
+	deps.clientExec = func(_ context.Context, userID, deviceID, op string, args, out any) error {
+		calls = append(calls, userID+"/"+deviceID+"/"+op)
+		encoded, _ := json.Marshal(args)
+		sent = map[string]any{}
+		_ = json.Unmarshal(encoded, &sent)
+		if op == "dap.start" && answer == nil {
+			return errors.New("this client cannot run dap.start; update the Server Panel client")
+		}
+		reply := answer
+		if op == "dap.exchange" {
+			reply = map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("frame")), "alive": true}
+		}
+		if out != nil {
+			encoded, _ := json.Marshal(reply)
+			_ = json.Unmarshal(encoded, out)
+		}
+		return nil
+	}
+	w := workspaceCall{ws: ai.Workspace{Backend: ai.WorkspaceOnClient, DeviceID: "device-0001", Root: "/d/code/shop"}, call: ai.LocalCall{UserID: "u1"}, winRoot: `D:\code\shop`}
+	client := &clientDAP{lang: "debug-go", cwd: windowsFromBash("/d/code/shop/cmd")}
+	server, err := client.start(ctx, deps, w, lspSpec{Lang: "debug-go", Candidates: []lspCandidate{{Name: "dlv"}}})
+	if err != nil || server != "dlv" || !strings.HasSuffix(client.scratch, `\dap\ab`) {
+		t.Fatalf("start: %q %q %v", server, client.scratch, err)
+	}
+	if sent["root"] != `D:\code\shop` || sent["cwd"] != `D:\code\shop\cmd` || sent["lang"] != "debug-go" {
+		t.Fatalf("start args: %v", sent)
+	}
+	data, alive, _, err := client.exchange(ctx, deps, w, lspExchange{Send: []byte("x"), Seqs: []int{3}, Events: []string{"stopped"}, Timeout: 5 * time.Second})
+	if err != nil || !alive || string(data) != "frame" {
+		t.Fatalf("exchange: %q %v %v", data, alive, err)
+	}
+	if fmt.Sprint(sent["seqs"]) != "[3]" || fmt.Sprint(sent["events"]) != "[stopped]" || sent["data"] != base64.StdEncoding.EncodeToString([]byte("x")) {
+		t.Fatalf("exchange args: %v", sent)
+	}
+	if err := client.stop(ctx, deps, w); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(calls, ",") != "u1/device-0001/dap.start,u1/device-0001/dap.exchange,u1/device-0001/dap.stop" {
+		t.Fatalf("calls: %v", calls)
+	}
+	// Python asks for the interpreter by the names Windows uses.
+	py := &clientDAP{lang: "debug-python"}
+	if _, err := py.start(ctx, deps, w, lspSpec{Lang: "debug-python"}); err != nil || fmt.Sprint(sent["candidates"]) != "[debugpy-adapter python py]" {
+		t.Fatalf("python: %v %v", sent, err)
+	}
+	// Nothing installed, an adapter that quit, and a client too old to debug.
+	answer = map[string]any{"missing": true}
+	var missing lspMissing
+	if _, err := client.start(ctx, deps, w, lspSpec{Lang: "debug-go"}); !errors.As(err, &missing) {
+		t.Fatalf("missing: %v", err)
+	}
+	answer = map[string]any{"server": "dlv", "exited": true, "errTail": "could not launch"}
+	if _, err := client.start(ctx, deps, w, lspSpec{Lang: "debug-go"}); !errors.Is(err, errDebugAdapterExited) || !strings.Contains(err.Error(), "could not launch") {
+		t.Fatalf("exited: %v", err)
+	}
+	answer = nil
+	if _, err := client.start(ctx, deps, w, lspSpec{Lang: "debug-go"}); !errors.Is(err, errDebugClientOld) {
+		t.Fatalf("old client: %v", err)
 	}
 }
