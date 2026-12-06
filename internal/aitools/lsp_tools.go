@@ -543,8 +543,9 @@ func (d *Deps) lspAfterEdit(ctx context.Context, w workspaceCall, abs string) ma
 // language has a server and whether it runs; "start" starts it (the person
 // asked); "diagnostics", "hover" and "definition" use a running server and
 // never start one. Line and column are 1-based (column in characters).
-func (d *Deps) WorkspaceLSP(ctx context.Context, userID, role, workspaceID, op, file string, line, column int) (any, error) {
-	w, err := d.personWorkspace(ctx, userID, role, workspaceID, false)
+func (d *Deps) WorkspaceLSP(ctx context.Context, userID, role, workspaceID string, in EditorLSPInput) (any, error) {
+	op, file, line, column := in.Op, in.Path, in.Line, in.Column
+	w, err := d.personWorkspace(ctx, userID, role, workspaceID, op == "rename")
 	if err != nil {
 		return nil, err
 	}
@@ -591,7 +592,7 @@ func (d *Deps) WorkspaceLSP(ctx context.Context, userID, role, workspaceID, op, 
 		}
 		status["running"], status["server"] = true, s.server
 		return status, nil
-	case "diagnostics", "hover", "definition":
+	case "diagnostics", "hover", "definition", "completion", "format", "references", "symbols", "problems", "rename":
 	default:
 		return nil, UserFacingError{errors.New("不支持的操作")}
 	}
@@ -608,12 +609,24 @@ func (d *Deps) WorkspaceLSP(ctx context.Context, userID, role, workspaceID, op, 
 	status["running"], status["server"] = true, s.server
 	seen := s.published[abs]
 	_, known := s.diags[abs]
-	content, changed, err := s.sync(ctx, d, w, abs, languageID)
-	if err != nil {
-		return forPerson(nil, err)
+	var content string
+	var changed bool
+	if in.Text != nil && (op == "completion" || op == "format") {
+		// The editor's document as it is now, saved or not.
+		if len(*in.Text) > maxWorkspaceEdit {
+			return nil, UserFacingError{errFileTooLarge}
+		}
+		content, changed = s.syncText(abs, languageID, *in.Text)
+	} else {
+		content, changed, err = s.sync(ctx, d, w, abs, languageID)
+		if err != nil {
+			return forPerson(nil, err)
+		}
 	}
 	t := lspTarget{w: w, s: s, abs: abs, rel: relPath(w.ws.Root, abs), uri: lspURI(abs, w.onClient()), languageID: languageID, content: content}
 	switch op {
+	case "completion", "format", "references", "symbols", "problems", "rename":
+		return d.editorLSP(ctx, userID, role, workspaceID, in, t, call, changed, seen, status)
 	case "diagnostics":
 		if changed || !known {
 			s.waitDiagnostics(ctx, d, w, abs, seen, 5*time.Second)

@@ -19,7 +19,7 @@ import type { PanelFile, PanelWorkspace } from "@/lib/ai-side-panel";
 import { cn } from "@/lib/utils";
 import { CodeEditor, DiffView } from "@/components/ai-workspace/code-editor";
 import type { EditorLSP } from "@/components/ai-workspace/editor-lsp";
-import { lspLanguage, type LSPOp, type LSPStatus } from "@/lib/ai-lsp";
+import { lspLanguage, type LSPExtra, type LSPOp, type LSPStatus } from "@/lib/ai-lsp";
 
 export type WorkspaceView = "code" | "diff" | "preview";
 
@@ -79,8 +79,8 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
 
   const current = tabs.find((tab) => tab.path === active);
 
-  const lspCall = useCallback(async (path: string, op: LSPOp, line?: number, column?: number) => {
-    const response = await v8Api.call<{ result: LSPStatus }>("POST", `${base(workspace.id)}/lsp`, { op, path, ...(line ? { line, column } : {}) });
+  const lspCall = useCallback(async (path: string, op: LSPOp, line?: number, column?: number, extra?: LSPExtra) => {
+    const response = await v8Api.call<{ result: LSPStatus }>("POST", `${base(workspace.id)}/lsp`, { op, path, ...(line ? { line, column } : {}), ...(extra || {}) });
     return response.result;
   }, [workspace.id]);
   const activeLanguage = lspLanguage(active);
@@ -113,8 +113,8 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
     if (!currentPath || !lspRunning) return null;
     const language = lspLanguage(currentPath);
     return {
-      query: async (op, line, column) => {
-        const status = await lspCall(currentPath, op, line, column);
+      query: async (op, line, column, extra) => {
+        const status = await lspCall(currentPath, op, line, column, extra);
         // The server stopped (idle): the button comes back.
         if (status && status.running === false) setLspState((state) => ({ ...state, [language]: status }));
         return status;

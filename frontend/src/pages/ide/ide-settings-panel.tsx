@@ -108,6 +108,12 @@ export function IDESettingsPanel({ workspaceId, settings, suggested, onSaved, pr
           <span>{t("ide.wrap")}</span>
           <Switch size="sm" checked={prefs.wrap} onCheckedChange={(wrap) => onPrefs({ ...prefs, wrap })} aria-label={t("ide.wrap")} />
         </div>
+        <div className="flex items-center justify-between gap-2">
+          <span title={t("ide.formatOnSaveHint")}>{t("ide.formatOnSave")}<span className="block text-micro text-muted-foreground">{t("ide.formatOnSaveHint")}</span></span>
+          <Switch size="sm" checked={prefs.formatOnSave} onCheckedChange={(formatOnSave) => onPrefs({ ...prefs, formatOnSave })} aria-label={t("ide.formatOnSave")} />
+        </div>
+        <p className="pt-1 text-micro font-medium">{t("ide.shortcuts")}</p>
+        <p className="text-micro leading-relaxed text-muted-foreground">{t("ide.shortcutsList")}</p>
       </section>
       <section className="space-y-1 border-t pt-4">
         <h3 className="text-xs font-semibold">{t("ide.projectFiles")}</h3>

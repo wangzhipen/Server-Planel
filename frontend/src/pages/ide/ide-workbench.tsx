@@ -3,10 +3,13 @@
 // and terminals below. The assistant's changes are watched: open files it
 // changed reload by themselves (unless they have unsaved edits), and the
 // files it touched are marked in the tree. A code block in its replies can
-// go straight into the open file at the cursor.
+// go straight into the open file at the cursor. With a language service
+// running: completion, formatting (also on save), references, rename, the
+// outline and the project's problems; a second pane shows another file
+// side by side.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
-import { Bot, Circle, FileSearch, Files, Loader2, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, X } from "lucide-react";
+import { AlertTriangle, Bot, Circle, Columns2, FileSearch, Files, ListTree, Loader2, Pencil, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,17 +18,19 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { CodeEditor, DiffView, type EditorCursor } from "@/components/ai-workspace/code-editor";
-import type { EditorLSP } from "@/components/ai-workspace/editor-lsp";
+import { wordAt, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { useWorkbenchFocused, useWorkbenchVisible } from "@/layouts/workbench-context";
-import { lspLanguage, type LSPOp, type LSPStatus } from "@/lib/ai-lsp";
+import { lspLanguage, problemCounts, type LSPExtra, type LSPOp, type LSPProblem, type LSPStatus } from "@/lib/ai-lsp";
 import { closeTab, isDirty, languageName, languageOf, openTab, updateTab, type EditorTab, type TreeEntry } from "@/lib/ai-workspace";
 import { copyText } from "@/lib/clipboard";
 import { registerEditorTarget } from "@/lib/ide-target";
 import { configFiles, DEFAULT_PREFS, folderLabel, ideBase, joinPath, loadPrefs, movedPath, newAIChanges, parseChanges, parseFileList, parseSettings, savePrefs, underPath, validName, type EditorPrefs, type IDEChange, type IDERun, type IDESettings, type IDEWorkspace } from "@/lib/ide";
 import { cn } from "@/lib/utils";
 import { IDEAIPanel } from "@/pages/ide/ide-ai-panel";
+import { IDEOutline } from "@/pages/ide/ide-outline";
+import { IDEProblems, IDEReferences, type ReferenceList } from "@/pages/ide/ide-problems";
 import { usePromptText } from "@/pages/ide/ide-prompt";
 import { QuickOpen } from "@/pages/ide/ide-quick-open";
 import { IDESearch } from "@/pages/ide/ide-search";
@@ -33,10 +38,12 @@ import { IDESettingsPanel } from "@/pages/ide/ide-settings-panel";
 import { IDETerminals, useIDETerminals } from "@/pages/ide/ide-terminals";
 import { FileTree, type TreeActions } from "@/pages/ide/ide-tree";
 
-type Side = "files" | "search" | "settings" | "ai";
+type Side = "files" | "search" | "outline" | "settings" | "ai";
+type PanelMode = "terminal" | "problems" | "references";
 type RawFile = { path: string; content: string; hash: string; binary?: boolean; exists?: boolean };
 
 const CHANGES_EVERY = 4_000;
+const PROBLEMS_EVERY = 10_000;
 
 export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWorkspace; place: string; onSwitch: () => void }) {
   const { t } = useI18n();
@@ -216,8 +223,8 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
   // Language servers.
   const [lspState, setLspState] = useState<Record<string, LSPStatus>>({});
   const [lspBusy, setLspBusy] = useState(false);
-  const lspCall = useCallback(async (path: string, op: LSPOp, line?: number, column?: number) => {
-    const response = await v8Api.call<{ result: LSPStatus }>("POST", `${base}/lsp`, { op, path, ...(line ? { line, column } : {}) });
+  const lspCall = useCallback(async (path: string, op: LSPOp, line?: number, column?: number, extra?: LSPExtra) => {
+    const response = await v8Api.call<{ result: LSPStatus }>("POST", `${base}/lsp`, { op, path, ...(line ? { line, column } : {}), ...(extra || {}) });
     return response.result;
   }, [base]);
   const activeLanguage = lspLanguage(currentPath);
@@ -242,19 +249,90 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
     }
   }
   const lspRunning = Boolean(lspStatus?.running);
-  const editorLsp = useMemo<EditorLSP | null>(() => {
-    if (!currentPath || !lspRunning) return null;
-    const language = lspLanguage(currentPath);
+  const lspStateRef = useRef(lspState);
+  lspStateRef.current = lspState;
+  const runningFor = (path: string) => Boolean(lspStateRef.current[lspLanguage(path)]?.running);
+  const dirtyPath = (path: string) => {
+    const tab = tabsRef.current.find((item) => item.path === path);
+    return Boolean(tab && isDirty(tab));
+  };
+
+  // The bottom panel: terminals, problems and references.
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelMode, setPanelMode] = useState<PanelMode>("terminal");
+  const showPanel = (mode: PanelMode) => {
+    setPanelMode(mode);
+    setPanelOpen(true);
+  };
+
+  /** The file formatted by its language service, or null (not running,
+   * cannot format, or nothing changed). */
+  const formatText = useCallback(async (path: string, text: string, quiet: boolean): Promise<string | null> => {
+    if (!runningFor(path)) {
+      if (!quiet) toast(t("ide.formatNoLsp"));
+      return null;
+    }
+    try {
+      const status = await lspCall(path, "format", 0, 0, { text, tabSize: prefs.tabSize, insertSpaces: true });
+      if (status.formatUnsupported) {
+        if (!quiet) toast(t("ide.formatUnsupported"));
+        return null;
+      }
+      return status.changed && typeof status.formatted === "string" ? status.formatted : null;
+    } catch (error) {
+      if (!quiet) toast(t("ide.formatFailed"), errorMessage(error, t));
+      return null;
+    }
+    // runningFor reads a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lspCall, prefs.tabSize, t, toast]);
+  async function formatTab(path: string) {
+    const tab = tabsRef.current.find((item) => item.path === path);
+    if (!tab || tab.binary) return;
+    const formatted = await formatText(path, tab.text, false);
+    if (formatted !== null) setTabs((list) => updateTab(list, path, { text: formatted }));
+  }
+
+  const [references, setReferences] = useState<ReferenceList | null>(null);
+  async function findReferences(path: string, line: number, column: number, word: string) {
+    if (dirtyPath(path)) return toast(t("ide.saveFirst"));
+    showPanel("references");
+    setReferences({ word, places: null });
+    try {
+      const status = await lspCall(path, "references", line, column);
+      setReferences({ word, places: status.references || [], truncated: status.truncated });
+    } catch (error) {
+      setReferences({ word, places: [] });
+      toast(t("ide.lspFailed"), errorMessage(error, t));
+    }
+  }
+
+  async function renameSymbol(path: string, line: number, column: number, word: string) {
+    if (dirtyPath(path)) return toast(t("ide.saveFirst"));
+    const answer = (await askText(t("ide.renamePromptSymbol", { word }), word))?.trim();
+    if (!answer || answer === word) return;
+    try {
+      const status = await lspCall(path, "rename", line, column, { newName: answer });
+      const renamed = status.renamed || [];
+      await reloadTabs(renamed.map((item) => item.path), []);
+      setRevision((value) => value + 1);
+      const places = renamed.reduce((sum, item) => sum + item.edits, 0);
+      if (status.failed) toast(t("ide.renameFailed"), t("ide.renamePartial", { path: status.failed, files: renamed.length }));
+      else toast(t("ide.renameDone", { files: renamed.length, n: places }));
+    } catch (error) {
+      toast(t("ide.renameFailed"), errorMessage(error, t));
+    }
+  }
+
+  const makeLsp = useCallback((path: string): EditorLSP => {
+    const language = lspLanguage(path);
     return {
-      query: async (op, line, column) => {
-        const status = await lspCall(currentPath, op, line, column);
+      query: async (op, line, column, extra) => {
+        const status = await lspCall(path, op, line, column, extra);
         if (status && status.running === false) setLspState((state) => ({ ...state, [language]: status }));
         return status;
       },
-      clean: () => {
-        const tab = tabsRef.current.find((item) => item.path === currentPath);
-        return Boolean(tab) && !isDirty(tab as EditorTab);
-      },
+      clean: () => !dirtyPath(path),
       onDefinition: (target) => {
         if (!target) {
           toast(t("ide.lspNoDefinition"));
@@ -262,16 +340,84 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
         }
         void openFile(target.path, target.line).then(() => setReveal({ ...target, seq: Date.now() }));
       },
+      onReferences: (line, column) => {
+        const view = viewRef.current;
+        const word = view ? wordAt(view.state.doc, view.state.selection.main.head).text : "";
+        void findReferences(path, line, column, word);
+      },
+      onRename: (line, column, word) => void renameSymbol(path, line, column, word),
+      onFormat: () => void formatTab(path),
     };
-  }, [currentPath, lspRunning, lspCall, openFile, t, toast]);
+    // The handlers read refs and the latest functions through closures made here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lspCall, openFile, t, toast, formatText]);
+  const editorLsp = useMemo<EditorLSP | null>(() => (currentPath && lspRunning ? makeLsp(currentPath) : null), [currentPath, lspRunning, makeLsp]);
+
+  // The second pane.
+  const [splitPath, setSplitPath] = useState("");
+  const splitTab = tabs.find((tab) => tab.path === splitPath && !tab.binary);
+  const splitRunning = Boolean(splitTab && lspState[lspLanguage(splitTab.path)]?.running);
+  const splitLsp = useMemo<EditorLSP | null>(() => (splitTab && splitRunning ? makeLsp(splitTab.path) : null), [splitTab?.path, splitRunning, makeLsp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleSplit = () => setSplitPath((value) => (value ? "" : current && !current.binary ? current.path : ""));
+
+  // The project's problems, from every running language service.
+  const [problems, setProblems] = useState<LSPProblem[] | null>(null);
+  const [problemsTruncated, setProblemsTruncated] = useState(false);
+  const runningLanguages = Object.keys(lspState).filter((language) => lspState[language]?.running).sort().join(",");
+  useEffect(() => {
+    if (!visible || !runningLanguages) {
+      setProblems(null);
+      return;
+    }
+    let cancelled = false;
+    let timer = 0;
+    async function load() {
+      if (document.visibilityState !== "hidden") {
+        const languages = runningLanguages.split(",");
+        const found: LSPProblem[] = [];
+        let truncated = false;
+        for (const language of languages) {
+          const path = [currentPath, ...tabsRef.current.map((tab) => tab.path)].find((item) => item && lspLanguage(item) === language);
+          if (!path) continue;
+          try {
+            const status = await lspCall(path, "problems");
+            found.push(...(status.problems || []));
+            truncated = truncated || Boolean(status.truncated);
+          } catch {
+            // Keep the others.
+          }
+        }
+        if (cancelled) return;
+        const rank = { error: 0, warning: 1, info: 2, hint: 3 } as const;
+        setProblems(found.sort((a, b) => rank[a.severity] - rank[b.severity]));
+        setProblemsTruncated(truncated);
+      }
+      if (!cancelled) timer = window.setTimeout(() => void load(), PROBLEMS_EVERY);
+    }
+    void load();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // currentPath is read when loading; a save (revision) loads again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, runningLanguages, revision, lspCall]);
+  const counts = problems ? problemCounts(problems) : null;
+  const openAt = (path: string, line: number, column: number) => void openFile(path).then(() => setReveal({ path, line, column, seq: Date.now() }));
 
   // Saving.
   async function save(tab: EditorTab | undefined, overwrite = false) {
     if (!tab || tab.binary || (!isDirty(tab) && !overwrite && !tab.missing)) return;
     setSaving(tab.path);
     try {
-      const response = await v8Api.call<{ file: { hash: string } }>("PUT", `${base}/file`, { path: tab.path, content: tab.text, expectedHash: overwrite ? "" : tab.hash });
-      setTabs((list) => updateTab(list, tab.path, { saved: tab.text, hash: response.file.hash, missing: false }));
+      let content = tab.text;
+      if (prefs.formatOnSave) {
+        const formatted = await formatText(tab.path, content, true);
+        if (formatted !== null) content = formatted;
+      }
+      const response = await v8Api.call<{ file: { hash: string } }>("PUT", `${base}/file`, { path: tab.path, content, expectedHash: overwrite ? "" : tab.hash });
+      // Typing during the save stays; the formatted text replaces only what was saved.
+      setTabs((list) => updateTab(list, tab.path, { ...(list.find((item) => item.path === tab.path)?.text === tab.text ? { text: content } : {}), saved: content, hash: response.file.hash, missing: false }));
       setRevision((value) => value + 1);
       setConflict((value) => (value === tab.path ? "" : value));
       if (tab.missing) setTreeVersion((value) => value + 1);
@@ -316,17 +462,16 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
   }, [dirtyCount]);
 
   // Terminals and runs.
-  const [panelOpen, setPanelOpen] = useState(false);
   const [terminalTick, setTerminalTick] = useState(0);
   const [terminalId, setTerminalId] = useState("");
   const [starting, setStarting] = useState(false);
-  const terminals = useIDETerminals(workspace.id, panelOpen && visible, terminalTick);
+  const terminals = useIDETerminals(workspace.id, panelOpen && panelMode === "terminal" && visible, terminalTick);
   async function openTerminal(input: { cwd?: string; name?: string; command?: string }) {
     setStarting(true);
     try {
       const response = await v8Api.call<{ result?: { termId?: string } }>("POST", `${base}/terminals`, { cwd: input.cwd || "", name: input.name || "", command: input.command || "" });
       setTerminalId(String(response.result?.termId || ""));
-      setPanelOpen(true);
+      showPanel("terminal");
       setTerminalTick((value) => value + 1);
       if (input.command) toast(t("ide.runStarted", { name: input.name || input.command }));
     } catch (error) {
@@ -418,12 +563,21 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
         setSide("search");
       } else if (key === "`") {
         event.preventDefault();
+        setPanelMode("terminal");
         setPanelOpen((value) => !value);
+      } else if (key === "\\" && !event.shiftKey) {
+        event.preventDefault();
+        toggleSplit();
+      } else if (key === "m" && event.shiftKey) {
+        event.preventDefault();
+        showPanel("problems");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [visible, focused]);
+    // toggleSplit reads the current tab.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, focused, current?.path]);
 
   const [diff, setDiff] = useState<IDEChange | null>(null);
   const config = useMemo(() => (files ? configFiles(files) : null), [files]);
@@ -431,6 +585,7 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
   const sideItems: Array<{ key: Side; label: string; icon: typeof Files }> = [
     { key: "files", label: t("ide.files"), icon: Files },
     { key: "search", label: t("ide.search"), icon: Search },
+    { key: "outline", label: t("ide.outline"), icon: ListTree },
     { key: "settings", label: t("ide.settings"), icon: Settings2 },
     { key: "ai", label: t("ide.ai"), icon: Bot },
   ];
@@ -481,7 +636,8 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
               )}
             </div>
             {side === "files" && <FileTree workspaceId={workspace.id} version={treeVersion} active={active} expanded={expanded} marks={marks} onToggle={(path) => setExpanded((set) => { const next = new Set(set); if (next.has(path)) next.delete(path); else next.add(path); return next; })} actions={actions} />}
-            {side === "search" && <IDESearch workspaceId={workspace.id} onOpen={(path, line) => void openFile(path, line)} />}
+            {side === "search" && <IDESearch workspaceId={workspace.id} onOpen={(path, line) => void openFile(path, line)} dirty={dirtyPath} onReplaced={(paths) => void reloadTabs(paths, []).then(() => setRevision((value) => value + 1))} />}
+            {side === "outline" && <IDEOutline path={current && !current.binary ? current.path : ""} running={lspRunning} version={revision} load={() => (currentPath ? lspCall(currentPath, "symbols") : Promise.resolve(null))} onJump={(line) => currentPath && setReveal({ path: currentPath, line, column: 1, seq: Date.now() })} />}
             {side === "settings" && <IDESettingsPanel workspaceId={workspace.id} settings={settings} suggested={suggested} onSaved={setSettings} prefs={prefs} onPrefs={setPrefs} configFiles={config} onOpen={(path) => void openFile(path)} />}
             {side === "ai" && <IDEAIPanel workspace={workspace} path={current && !current.binary ? current.path : ""} cursor={cursor} changes={changes} onOpen={(path) => void openFile(path)} onDiff={setDiff} />}
           </aside>
@@ -503,6 +659,21 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 <Button size="sm" variant="ghost" className="ml-auto h-7 shrink-0" loading={lspBusy} title={lspStatus?.available === false && lspStatus.install ? `${t("ide.lspMissing")} · ${t("ide.lspInstall", { command: lspStatus.install })}` : t("ide.lspStartHint")} onClick={() => void startLsp()}><Sparkles className="h-3.5 w-3.5" />{t("ide.lspStart")}</Button>
               )
             )}
+            {current && !current.binary && lspRunning && (
+              <>
+                <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2" title={`${t("ide.format")} (Shift+Alt+F)`} aria-label={t("ide.format")} onClick={() => void formatTab(current.path)}><Wand2 className="h-3.5 w-3.5" /></Button>
+                <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 max-sm:hidden" title={`${t("ide.references")} (Shift+F12)`} aria-label={t("ide.references")} onClick={() => editorLsp?.onReferences?.(cursor?.line || 1, cursor?.column || 1)}><Search className="h-3.5 w-3.5" /></Button>
+                <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 max-sm:hidden" title={`${t("ide.renameSymbol")} (F2)`} aria-label={t("ide.renameSymbol")} onClick={() => {
+                  const view = viewRef.current;
+                  if (!view) return;
+                  const word = wordAt(view.state.doc, view.state.selection.main.head);
+                  void renameSymbol(current.path, cursor?.line || 1, cursor?.column || 1, word.text);
+                }}><Pencil className="h-3.5 w-3.5" /></Button>
+              </>
+            )}
+            {current && !current.binary && (
+              <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 max-md:hidden" aria-pressed={Boolean(splitPath)} title={`${splitPath ? t("ide.splitClose") : t("ide.split")} (Ctrl+\\)`} aria-label={splitPath ? t("ide.splitClose") : t("ide.split")} onClick={toggleSplit}><Columns2 className="h-3.5 w-3.5" /></Button>
+            )}
             {current && !current.binary && (
               <Button size="sm" variant="ghost" className={cn("h-7 shrink-0", !activeLanguage && "ml-auto")} disabled={(!isDirty(current) && !current.missing) || Boolean(saving)} loading={saving === current.path} onClick={() => void save(current)} title="Ctrl+S"><Save className="h-3.5 w-3.5" />{t("ide.save")}</Button>
             )}
@@ -514,7 +685,8 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
               <Button size="sm" variant="outline" className="h-7" onClick={() => void save(current, true)}>{t("ide.overwrite")}</Button>
             </div>
           )}
-          <div className={cn("min-h-0", panelOpen ? "flex-[3]" : "flex-1")}>
+          <div className={cn("flex min-h-0", panelOpen ? "flex-[3]" : "flex-1")}>
+            <div className="min-h-0 min-w-0 flex-1">
             {loading && loading === active && !current ? (
               <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t("ide.loading")}</p>
             ) : !current ? (
@@ -540,10 +712,46 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
                 onCursor={setCursor}
               />
             )}
+            </div>
+            {splitPath && (
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l max-md:hidden" data-testid="ide-split">
+                <div className="flex shrink-0 items-center gap-1 border-b px-1 py-0.5">
+                  <Select value={splitTab?.path || ""} onChange={(event) => setSplitPath(event.target.value)} className="h-7 flex-1 text-xs" aria-label={t("ide.splitPick")}>
+                    {!splitTab && <option value="">{t("ide.splitPick")}</option>}
+                    {tabs.filter((tab) => !tab.binary).map((tab) => <option key={tab.path} value={tab.path}>{tab.path}</option>)}
+                  </Select>
+                  <PlainButton type="button" className="rounded p-1 text-muted-foreground hover:bg-muted md:min-h-0 md:min-w-0" aria-label={t("ide.splitClose")} title={t("ide.splitClose")} onClick={() => setSplitPath("")}><X className="h-3.5 w-3.5" /></PlainButton>
+                </div>
+                <div className="min-h-0 flex-1">
+                  {splitTab ? (
+                    <CodeEditor
+                      path={splitTab.path}
+                      value={splitTab.text}
+                      onChange={(text) => setTabs((list) => updateTab(list, splitTab.path, { text }))}
+                      onSave={() => void save(tabsRef.current.find((tab) => tab.path === splitTab.path))}
+                      lsp={splitLsp}
+                      revision={revision}
+                      reveal={reveal?.path === splitTab.path ? reveal : undefined}
+                      look={prefs}
+                    />
+                  ) : <p className="p-4 text-xs text-muted-foreground">{t("ide.splitPick")}</p>}
+                </div>
+              </div>
+            )}
           </div>
           {panelOpen && (
-            <div className="min-h-[9rem] flex-[2] border-t">
-              <IDETerminals workspaceId={workspace.id} terminals={terminals} current={terminalId} onPick={setTerminalId} onNew={() => void openTerminal({})} onHide={() => setPanelOpen(false)} onChanged={() => setTerminalTick((value) => value + 1)} />
+            <div className="flex min-h-[9rem] flex-[2] flex-col border-t">
+              <div className="flex shrink-0 items-center gap-0.5 border-b px-1 text-xs">
+                {([["terminal", t("ide.panelTerminal")], ["problems", counts ? `${t("ide.panelProblems")} ${counts.errors + counts.warnings || ""}`.trim() : t("ide.panelProblems")], ["references", t("ide.panelReferences")]] as const).map(([mode, label]) => (
+                  <PlainButton key={mode} type="button" aria-pressed={panelMode === mode} className={cn("rounded px-2 py-1 md:min-h-0", panelMode === mode ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60")} onClick={() => setPanelMode(mode)} data-testid={`ide-panel-${mode}`}>{label}</PlainButton>
+                ))}
+                <PlainButton type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-muted md:min-h-0 md:min-w-0" aria-label={t("ide.hidePanel")} title={t("ide.hidePanel")} onClick={() => setPanelOpen(false)}><X className="h-3.5 w-3.5" /></PlainButton>
+              </div>
+              <div className="min-h-0 flex-1">
+                {panelMode === "terminal" && <IDETerminals workspaceId={workspace.id} terminals={terminals} current={terminalId} onPick={setTerminalId} onNew={() => void openTerminal({})} onHide={() => setPanelOpen(false)} onChanged={() => setTerminalTick((value) => value + 1)} />}
+                {panelMode === "problems" && <IDEProblems problems={problems} running={Boolean(runningLanguages)} truncated={problemsTruncated} onOpen={openAt} />}
+                {panelMode === "references" && <IDEReferences list={references} onOpen={openAt} />}
+              </div>
             </div>
           )}
           <footer className="flex shrink-0 items-center gap-3 border-t bg-muted/30 px-3 py-0.5 text-micro text-muted-foreground" data-testid="ide-status">
@@ -556,6 +764,12 @@ export function IDEWorkbench({ workspace, place, onSwitch }: { workspace: IDEWor
               </>
             ) : <span>{name}</span>}
             {dirtyCount > 0 && <span className="text-warning">{t("ide.unsaved")} · {dirtyCount}</span>}
+            {counts && (
+              <PlainButton type="button" className="flex items-center gap-2 rounded px-1 hover:bg-muted md:min-h-0" title={t("ide.panelProblems")} onClick={() => showPanel("problems")} data-testid="ide-problem-count">
+                <span className={cn("flex items-center gap-0.5", counts.errors > 0 && "text-destructive")}><XCircle className="h-3 w-3" />{counts.errors}</span>
+                <span className={cn("flex items-center gap-0.5", counts.warnings > 0 && "text-warning")}><AlertTriangle className="h-3 w-3" />{counts.warnings}</span>
+              </PlainButton>
+            )}
             <span className="ml-auto truncate">{place}</span>
           </footer>
         </section>

@@ -9,6 +9,7 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["先选一台主机", "Pick a host first"],
   ["电脑上的文件夹请在客户端里用「本机文件夹」打开", "Open folders on your computer from the desktop client with Local folder"],
   ["不认识的文件操作", "Unknown file operation"],
+  ["新名字不能为空，也不能换行", "The new name cannot be empty or span lines"],
   ["新建文件夹失败", "Creating the folder failed"],
   ["已经有同名的文件或文件夹", "A file or folder with that name already exists"],
   ["每个运行配置都要有名字（最多 40 个字），名字不能重复", "Each run configuration needs a unique name of up to 40 characters"],

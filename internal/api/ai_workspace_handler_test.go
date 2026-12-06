@@ -71,8 +71,8 @@ func (s workspaceFilesStub) WorkspaceStagedDecide(context.Context, string, strin
 	return map[string]any{}, nil
 }
 
-func (s workspaceFilesStub) WorkspaceLSP(_ context.Context, _, _, _, op, file string, line, column int) (any, error) {
-	return map[string]any{"op": op, "path": file, "line": line, "column": column}, nil
+func (s workspaceFilesStub) WorkspaceLSP(_ context.Context, _, _, _ string, input aitools.EditorLSPInput) (any, error) {
+	return map[string]any{"op": input.Op, "path": input.Path, "line": input.Line, "column": input.Column}, nil
 }
 
 func (s workspaceFilesStub) WorkspaceTerminalClose(context.Context, string, string, string, string) error {

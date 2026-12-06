@@ -1,18 +1,69 @@
 // The editor's language features (DA8): problems underlined from the
 // workspace's language server, types on hover, and Ctrl+click or F12 to a
 // definition. They use the file as saved, so an unsaved file keeps the last
-// problems and asks nothing.
+// problems and asks nothing. Completion works on the document as typed. In
+// the code editor also Shift+F12 (references), F2 (rename) and
+// Shift+Alt+F (format).
 import { EditorView, hoverTooltip, keymap, type Tooltip } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
+import { autocompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { forceLinting, lintGutter, linter, type Diagnostic } from "@codemirror/lint";
-import { lspWhere, problemRange, type LSPOp, type LSPPlace, type LSPStatus } from "@/lib/ai-lsp";
+import { lspWhere, problemRange, type LSPExtra, type LSPOp, type LSPPlace, type LSPStatus } from "@/lib/ai-lsp";
 
 export type EditorLSP = {
-  query: (op: LSPOp, line?: number, column?: number) => Promise<LSPStatus | null>;
+  query: (op: LSPOp, line?: number, column?: number, extra?: LSPExtra) => Promise<LSPStatus | null>;
   /** The document is as saved. */
   clean: () => boolean;
   onDefinition: (place: LSPPlace | null) => void;
+  /** Shift+F12, F2 and Shift+Alt+F, where the editor offers them. */
+  onReferences?: (line: number, column: number) => void;
+  onRename?: (line: number, column: number, word: string) => void;
+  onFormat?: () => void;
 };
+
+const COMPLETION_TYPES: Record<string, string> = {
+  method: "method", function: "function", constructor: "function", field: "property", property: "property", variable: "variable",
+  class: "class", struct: "class", interface: "interface", module: "namespace", enum: "enum", enumMember: "enum", constant: "constant",
+  keyword: "keyword", typeParameter: "type", snippet: "text", text: "text", value: "variable", unit: "variable", file: "text", folder: "text",
+};
+
+const IDENT = /[\p{L}\p{N}_$]*/u;
+
+/** The word at pos: its start, end and text. */
+function wordAt(doc: { lineAt(pos: number): { from: number; text: string } }, pos: number): { from: number; to: number; text: string } {
+  const line = doc.lineAt(pos);
+  const at = pos - line.from;
+  let start = at;
+  let end = at;
+  const word = /[\p{L}\p{N}_$]/u;
+  while (start > 0 && word.test(line.text[start - 1])) start--;
+  while (end < line.text.length && word.test(line.text[end])) end++;
+  return { from: line.from + start, to: line.from + end, text: line.text.slice(start, end) };
+}
+
+/** Completion from the language server, on the document as typed: after a
+ * letter or a dot while typing, or Ctrl+Space. */
+function completionSource(lsp: { current: EditorLSP | null }) {
+  return async (context: CompletionContext): Promise<CompletionResult | null> => {
+    const current = lsp.current;
+    if (!current) return null;
+    const word = context.matchBefore(IDENT);
+    const from = word ? word.from : context.pos;
+    const before = context.state.sliceDoc(Math.max(0, from - 1), from);
+    if (!context.explicit && from === context.pos && before !== ".") return null;
+    const { line, column } = lspWhere(context.state.doc, context.pos);
+    const answer = await current.query("completion", line, column, { text: context.state.doc.toString() }).catch(() => null);
+    if (context.aborted || !answer?.items?.length) return null;
+    const options: Completion[] = answer.items.map((item, index) => ({
+      label: item.label,
+      detail: item.detail,
+      type: COMPLETION_TYPES[item.kind || ""] || "text",
+      apply: item.insert,
+      boost: -Math.floor(index / 10),
+    }));
+    return { from, options, validFor: answer.incomplete ? undefined : /^[\p{L}\p{N}_$]*$/u };
+  };
+}
 
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
 
@@ -77,7 +128,19 @@ export function lspExtensions(lsp: { current: EditorLSP | null }): Extension[] {
     current.onDefinition(answer?.definitions?.[0] || null);
     return true;
   };
+  const at = (view: EditorView) => lspWhere(view.state.doc, view.state.selection.main.head);
+  const action = (run: (lsp: EditorLSP, view: EditorView) => boolean) => (view: EditorView) => {
+    const current = lsp.current;
+    return current ? run(current, view) : false;
+  };
   return [
+    autocompletion({ override: [completionSource(lsp)], activateOnTypingDelay: 250, maxRenderedOptions: 80 }),
+    keymap.of([
+      ...completionKeymap,
+      { key: "Shift-F12", run: action((current, view) => { if (!current.onReferences) return false; const { line, column } = at(view); current.onReferences(line, column); return true; }) },
+      { key: "F2", run: action((current, view) => { if (!current.onRename) return false; const { line, column } = at(view); current.onRename(line, column, wordAt(view.state.doc, view.state.selection.main.head).text); return true; }) },
+      { key: "Shift-Alt-f", preventDefault: true, run: action((current) => { if (!current.onFormat) return false; current.onFormat(); return true; }) },
+    ]),
     linter(source, { delay: 700 }),
     lintGutter(),
     hover,
@@ -95,6 +158,8 @@ export function lspExtensions(lsp: { current: EditorLSP | null }): Extension[] {
     keymap.of([{ key: "F12", run: (view) => { if (!lsp.current) return false; void jump(view, view.state.selection.main.head); return true; } }]),
   ];
 }
+
+export { wordAt };
 
 /** Asks the linter again (the file was saved or the server started). */
 export function relint(view: EditorView | null) {

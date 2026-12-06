@@ -1,5 +1,14 @@
 [
   {
+    "release": 514,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/ide", "zh": "代码编辑器开了语言服务后，打字会弹出代码补全（Ctrl+Space 也能叫出来），Shift+Alt+F 格式化，也可以在设置里打开「保存时自动格式化」", "en": "With a language service on, the code editor suggests completions as you type (or on Ctrl+Space), Shift+Alt+F formats the file, and Format on save can be turned on in settings"},
+      {"area": "panel", "path": "/ide", "zh": "新增问题面板：列出整个项目的错误和警告，状态栏显示数量，点一下跳到那一行；Shift+F12 查找引用，F2 跨文件重命名，侧栏新增「大纲」", "en": "New Problems panel lists the project's errors and warnings, with counts in the status bar and a tap to jump there; Shift+F12 finds references, F2 renames across files, and the side bar has an Outline"},
+      {"area": "panel", "path": "/ide", "zh": "全文搜索可以「全部替换」（支持正则和 $1 分组，有未保存修改的文件会跳过）；Alt+点击加多个光标、Shift+Alt+拖动列选择，Ctrl+\\ 左右分屏看两个文件", "en": "Full-text search can Replace all (regular expressions and $1 groups too; files with unsaved edits are skipped); Alt+click adds cursors, Shift+Alt+drag selects a column, and Ctrl+\\ shows two files side by side"}
+    ]
+  },
+  {
     "release": 513,
     "date": "2026-12-06",
     "items": [
