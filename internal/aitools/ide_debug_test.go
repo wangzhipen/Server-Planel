@@ -160,3 +160,26 @@ func stateOut(state map[string]any) string {
 	text, _ := state["output"].(string)
 	return text
 }
+
+// TestDebugMissingDebugpy: a host whose Python has no debugpy gets the
+// install prompt, not an error, whichever way Python words it.
+func TestDebugMissingDebugpy(t *testing.T) {
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("no setsid: the host scripts run only on Linux")
+	}
+	bin := t.TempDir()
+	fake := "#!/bin/sh\necho \"/usr/bin/python3: Error while finding module specification for 'debugpy.adapter' (ModuleNotFoundError: No module named 'debugpy')\" >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	deps, ws, dir := editDeps(t)
+	_ = os.WriteFile(filepath.Join(dir, "app.py"), []byte("print(1)\n"), 0o644)
+	out, err := deps.IDEDebug(ai.WithRequestID(context.Background(), "run-missing"), "u1", "admin", ws.ID, EditorDebugInput{Op: "start", Language: "python", Program: "app.py"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := out.(map[string]any); state["state"] != "missing" || state["install"] != "pip install debugpy" {
+		t.Fatalf("%+v", state)
+	}
+}

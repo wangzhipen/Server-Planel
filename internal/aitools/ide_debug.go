@@ -495,7 +495,7 @@ func (s *dapSession) round(ctx context.Context, d *Deps, w workspaceCall, seqs [
 			s.state = "ended"
 		}
 		if tail = strings.TrimSpace(maskSecrets(tail)); tail != "" && !s.initialized {
-			if strings.Contains(tail, "No module named debugpy") {
+			if strings.Contains(strings.ReplaceAll(tail, "'", ""), "No module named debugpy") {
 				return errDebugNoDebugpy
 			}
 			return fmt.Errorf("调试器 %s 退出了：%s", s.adapter, truncate(tail, 600))
