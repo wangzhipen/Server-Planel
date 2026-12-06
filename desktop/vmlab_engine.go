@@ -25,13 +25,26 @@ import (
 // installed; failing both it installs the official Windows build
 // (qemu.weilnetz.de, linked from qemu.org) at a pinned version whose published
 // SHA-512 is checked before it runs.
+//
+// qemu.weilnetz.de keeps only the last few builds in /w64/ and moves older
+// ones into a folder per year (/w64/2026/), where they stay. The pinned build
+// is fetched from its year folder first, which does not move, and from /w64/
+// as long as it is still there (qemu_installer_source_test.go checks both
+// against the published checksum).
 
 const (
 	qemuInstallerVersion = "20260811"
-	qemuInstallerURL     = "https://qemu.weilnetz.de/w64/qemu-w64-setup-20260811.exe"
+	qemuInstallerURL     = "https://qemu.weilnetz.de/w64/" + qemuInstallerYear + "/qemu-w64-setup-" + qemuInstallerVersion + ".exe"
+	qemuInstallerYear    = "2026"
 	qemuInstallerSHA512  = "5bcf9eed634e8575a37b74f445af41a2fe4106da512d0c30c368301d4c105037fdfab40a5287367a28a957624cddebbc8c07e16c88ab6634f554cdf3d16bf543"
 	qemuInstallerSizeMB  = 197
 )
+
+// qemuInstallerSources are the places the pinned installer is fetched from,
+// in order.
+func qemuInstallerSources() []string {
+	return []string{qemuInstallerURL, "https://qemu.weilnetz.de/w64/qemu-w64-setup-" + qemuInstallerVersion + ".exe"}
+}
 
 type labEngine struct {
 	Found     bool   `json:"found"`

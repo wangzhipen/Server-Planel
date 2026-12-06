@@ -63,6 +63,14 @@ jobs:
       - name: Desktop client tests
         shell: bash
         run: cd desktop && go vet -unsafeptr=false . && go test -count=1 .
+      # What "Install QEMU" in the VM lab does when no panel offers the QEMU
+      # pack: download the official installer, check its SHA-512, install it
+      # silently and find qemu-system-x86_64.exe afterwards.
+      - name: Install QEMU the way the VM lab does
+        shell: bash
+        env:
+          SP_QEMU_INSTALL_E2E: "1"
+        run: cd desktop && go test -count=1 -run 'TestQEMUInstallEndToEnd' -v .
       - uses: actions/setup-node@v5
         with:
           node-version: 24

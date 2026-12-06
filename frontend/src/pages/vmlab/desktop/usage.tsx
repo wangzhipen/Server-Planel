@@ -15,7 +15,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 
 // Terminal colour and cursor sequences, which a log shows as noise.
-export const terminalCodes = new RegExp(String.fromCharCode(27) + "(\[[0-9;?]*[A-Za-z]|[()][0-9A-Za-z]|[=>])|\r", "g");
+export const terminalCodes = new RegExp(String.fromCharCode(27) + "(\\[[0-9;?]*[A-Za-z]|[()][0-9A-Za-z]|[=>])|\r", "g");
 
 function rate(bytesPerSecond: number) {
   if (bytesPerSecond >= 1 << 20) return `${(bytesPerSecond / (1 << 20)).toFixed(1)} MB/s`;

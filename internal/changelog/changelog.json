@@ -1,5 +1,14 @@
 [
   {
+    "release": 520,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "client", "zh": "虚拟机实验室「安装 QEMU」修好了：QEMU 官网把旧安装包挪进了按年份的文件夹，原来的下载地址返回 404；现在先从年份文件夹下载同一个版本，校验值不变", "en": "Install QEMU in the VM lab works again: the QEMU site moved older installers into a folder per year and the old address answered 404; the same version is now fetched from its year folder, with the same checksum"},
+      {"area": "client", "zh": "下载失败的提示不再重复同一句三遍，也不再指向已经下架的离线安装包，改为写明去哪里手动下载、装到哪个文件夹", "en": "A failed download no longer repeats the same reason three times or points to the withdrawn offline package; it says where to download QEMU by hand and which folder to install it in"},
+      {"area": "client", "zh": "实验室说明里的路径 C:\\Program Files\\qemu 显示时丢了反斜杠，已修正", "en": "The path C:\\Program Files\\qemu in the lab's help text lost its backslashes; fixed"}
+    ]
+  },
+  {
     "release": 519,
     "date": "2026-12-06",
     "items": [
