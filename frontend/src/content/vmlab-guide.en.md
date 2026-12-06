@@ -15,7 +15,7 @@ Five steps; the first time takes about 30 minutes, most of it waiting for downlo
 
 ### 2. Install the client and sign in to the panel (5 minutes)
 
-1. In the panel's top-right menu choose "Download offline package (with QEMU)", unzip it and run ServerPanel.exe. "Download Windows client" works too; QEMU is then downloaded from the panel in step 3.
+1. In the panel's top-right menu choose "Download Windows client" and run ServerPanel.exe (or, where the panel offers it, "Download offline package (with QEMU)", unzipped). QEMU is installed in step 3.
 2. Choose Yes to install it on this computer (no administrator rights needed; it adds Start menu and desktop shortcuts).
 3. Enter the panel's address and sign in. Scenarios and joining the panel need a panel administrator account.
 4. Open "VM lab" on the left.
@@ -26,7 +26,7 @@ On the Machines tab press "Open the checklist" (also under Settings → Preparat
 
 | Item | What to do | Notes |
 | --- | --- | --- |
-| Install QEMU | Press Install QEMU | Unpacked from the offline package, or about 52 MB from the panel. No administrator prompt either way |
+| Install QEMU | Press Install QEMU | Unpacked from the offline package or the panel's QEMU pack (about 52 MB) where there is one, with no administrator prompt; otherwise the official QEMU installer for Windows (about 197 MB), with one administrator prompt |
 | Hardware acceleration | Press Turn on and restart when asked | Turns on the Windows Hypervisor Platform. The lab works without it but much more slowly; a first boot takes 5–10 minutes |
 | Client starts with Windows | Turn it on | After a restart, machines set to Autostart start again |
 | Defender exclusion (optional) | Press Exclude | Virus scans of machine disks slow them down |

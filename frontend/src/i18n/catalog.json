@@ -12011,10 +12011,10 @@
    ]
   },
   {
-   "zh": "从面板下载 QEMU {v}（约 {mb} MB），校验后解压到客户端目录，不需要管理员确认。面板没有提供时改用 QEMU 官方 Windows 安装包（约 {imb} MB，Windows 会弹出一次管理员确认）。也可以自己安装到 C:Program Filesqemu 后点「重新检测」。",
+   "zh": "从面板下载 QEMU {v}（约 {mb} MB），校验后解压到客户端目录，不需要管理员确认。面板没有提供时改用 QEMU 官方 Windows 安装包（约 {imb} MB，Windows 会弹出一次管理员确认）。也可以自己安装到 C:\\Program Files\\qemu 后点「重新检测」。",
    "en": [
     {
-     "en": "Downloads QEMU {v} (about {mb} MB) from the panel, checks it and unpacks it into the client's folder, with no administrator prompt. If the panel does not offer it, the official QEMU installer for Windows is used instead (about {imb} MB; Windows asks once for administrator approval). Or install QEMU yourself in C:Program Filesqemu and press Check again.",
+     "en": "Downloads QEMU {v} (about {mb} MB) from the panel, checks it and unpacks it into the client's folder, with no administrator prompt. If the panel does not offer it, the official QEMU installer for Windows is used instead (about {imb} MB; Windows asks once for administrator approval). Or install QEMU yourself in C:\\Program Files\\qemu and press Check again.",
      "files": [
       "pages/vmlab/desktop/lab-page.tsx"
      ]

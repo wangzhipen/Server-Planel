@@ -273,3 +273,46 @@ func TestDebugClientTransport(t *testing.T) {
 		t.Fatalf("old client: %v", err)
 	}
 }
+
+// stepTransport answers each request at once; a step's answer comes with
+// the next stopped event in the same read, as debugpy sends it.
+type stepTransport struct{ seq int }
+
+func (f *stepTransport) start(context.Context, *Deps, workspaceCall, lspSpec) (string, error) {
+	return "fake", nil
+}
+func (f *stepTransport) stop(context.Context, *Deps, workspaceCall) error { return nil }
+func (f *stepTransport) exchange(_ context.Context, _ *Deps, _ workspaceCall, x lspExchange) ([]byte, bool, string, error) {
+	messages, _ := dapParse(x.Send)
+	out := []byte{}
+	for _, message := range messages {
+		f.seq++
+		body := map[string]any{}
+		if message.Command == "stackTrace" {
+			body = map[string]any{"stackFrames": []any{map[string]any{"id": 1, "name": "total", "line": 9, "source": map[string]any{"path": "/srv/p/main.py"}}}}
+		}
+		out = append(out, lspFrame(map[string]any{"seq": f.seq, "type": "response", "request_seq": message.Seq, "command": message.Command, "success": true, "body": body})...)
+		if message.Command == "next" {
+			f.seq++
+			out = append(out, lspFrame(map[string]any{"seq": f.seq, "type": "event", "event": "stopped", "body": map[string]any{"reason": "step", "threadId": 1}})...)
+		}
+	}
+	return out, true, "", nil
+}
+
+func TestDebugStepKeepsTheStopThatCameWithTheAnswer(t *testing.T) {
+	s := &dapSession{seq: 5, state: "stopped", stop: &dapStop{Reason: "breakpoint", ThreadID: 1}, transport: &stepTransport{}, breakpoints: map[string][]int{}, answers: map[int]dapMessage{}, root: "/srv/p"}
+	w := workspaceCall{ws: ai.Workspace{ID: "w1", Root: "/srv/p"}}
+	got, err := (&Deps{}).debugStep(context.Background(), w, s, "next")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, _ := got.(map[string]any)
+	if s.state != "stopped" || s.stop == nil || s.stop.Reason != "step" || snap["state"] != "stopped" {
+		t.Fatalf("the stop that came with the answer was lost: state %q stop %+v snapshot %v", s.state, s.stop, snap)
+	}
+	// And the program can go on from there.
+	if _, err := (&Deps{}).debugStep(context.Background(), w, s, "continue"); err != nil {
+		t.Fatalf("continue after a step: %v", err)
+	}
+}

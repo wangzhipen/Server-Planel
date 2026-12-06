@@ -5,6 +5,8 @@
     "items": [
       {"area": "client", "zh": "虚拟机实验室「安装 QEMU」修好了：QEMU 官网把旧安装包挪进了按年份的文件夹，原来的下载地址返回 404；现在先从年份文件夹下载同一个版本，校验值不变", "en": "Install QEMU in the VM lab works again: the QEMU site moved older installers into a folder per year and the old address answered 404; the same version is now fetched from its year folder, with the same checksum"},
       {"area": "client", "zh": "下载失败的提示不再重复同一句三遍，也不再指向已经下架的离线安装包，改为写明去哪里手动下载、装到哪个文件夹", "en": "A failed download no longer repeats the same reason three times or points to the withdrawn offline package; it says where to download QEMU by hand and which folder to install it in"},
+      {"area": "client", "zh": "实验室使用说明改正：只有面板提供 QEMU 包或离线安装包时才是免管理员的 52 MB 解压，否则下载 QEMU 官方安装包（约 197 MB）并确认一次管理员权限", "en": "The lab guide is corrected: the 52 MB unpack with no administrator prompt is only where the panel offers the QEMU pack or the offline package; otherwise the official QEMU installer (about 197 MB) is downloaded, with one administrator prompt"},
+      {"area": "panel", "path": "/ide", "zh": "代码编辑器调试时单步执行后停在下一行，不再显示成「运行中」而无法继续：调试器把停下的消息和单步的回应一起发来时，面板会把这次停下丢掉", "en": "In the code editor's debugger a step now stops on the next line instead of showing as running and refusing to continue: when the debugger sent the stop together with its answer to the step, the panel threw the stop away"},
       {"area": "client", "zh": "实验室说明里的路径 C:\\Program Files\\qemu 显示时丢了反斜杠，已修正", "en": "The path C:\\Program Files\\qemu in the lab's help text lost its backslashes; fixed"}
     ]
   },
