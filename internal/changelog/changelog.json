@@ -1,5 +1,14 @@
 [
   {
+    "release": 518,
+    "date": "2026-12-06",
+    "items": [
+      {"area": "panel", "path": "/ide", "zh": "代码编辑器也能调试这台电脑上的项目：Go 用 Delve，Python 用 debugpy，调试器在本机运行，Go 编译出的程序放在客户端自己的文件夹里，不进项目", "en": "The code editor can now debug projects on this computer too: Go with Delve and Python with debugpy, run locally; the Go build goes to the client's own folder, not the project"},
+      {"area": "panel", "path": "/ide", "zh": "本机项目的文件树右键菜单新增「在资源管理器中显示」", "en": "Files and folders of a project on this computer can be shown in Explorer from the file tree menu"},
+      {"area": "client", "zh": "客户端只启动认识的调试器（dlv、debugpy），只在你交给 AI 的文件夹里运行；Delve 只连本机 127.0.0.1", "en": "The client starts only known debuggers (dlv, debugpy) and only in folders you gave the assistant; Delve connects to 127.0.0.1 only"}
+    ]
+  },
+  {
     "release": 517,
     "date": "2026-12-06",
     "items": [

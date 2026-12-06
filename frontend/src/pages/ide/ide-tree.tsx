@@ -3,7 +3,7 @@
 // terminal here). Expanded folders are kept by the page, so a refresh keeps
 // them open.
 import { useEffect, useState } from "react";
-import { Bot, ChevronDown, ChevronRight, Copy, File, FilePlus2, Folder, FolderPlus, Loader2, MoreHorizontal, Pencil, SquareTerminal, Trash2 } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, Copy, File, FilePlus2, Folder, FolderOpen, FolderPlus, Loader2, MoreHorizontal, Pencil, SquareTerminal, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { DropdownMenu, type DropdownItem } from "@/components/ui/dropdown-menu";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -20,6 +20,8 @@ export type TreeActions = {
   rename: (entry: TreeEntry) => void;
   remove: (entry: TreeEntry) => void;
   copyPath: (path: string) => void;
+  /** Only for a folder on this computer, in the Windows client. */
+  reveal?: (path: string) => void;
   terminal: (dir: string) => void;
 };
 
@@ -61,6 +63,7 @@ function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, 
           { separator: true },
           { label: t("ide.rename"), icon: <Pencil />, onSelect: () => actions.rename(entry) },
           { label: t("ide.copyPath"), icon: <Copy />, onSelect: () => actions.copyPath(entry.path) },
+          ...(actions.reveal ? [{ label: t("ide.revealInExplorer"), icon: <FolderOpen />, onSelect: () => actions.reveal?.(entry.path) }] : []),
           { label: t("ide.openTerminalHere"), icon: <SquareTerminal />, onSelect: () => actions.terminal(here) },
           { separator: true },
           { label: t("ide.delete"), icon: <Trash2 />, destructive: true, onSelect: () => actions.remove(entry) },

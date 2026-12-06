@@ -161,6 +161,16 @@ func lspJob() windows.Handle {
 	return job
 }
 
+// joinLSPJob puts a started server in the job, so the client closing ends it.
+func joinLSPJob(command *exec.Cmd) {
+	if job := lspJob(); job != 0 {
+		if process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(command.Process.Pid)); err == nil {
+			_ = windows.AssignProcessToJobObject(job, process)
+			_ = windows.CloseHandle(process)
+		}
+	}
+}
+
 func opLSPStart(_ context.Context, _ *Gateway, raw json.RawMessage) (any, error) {
 	var args lspStartArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
@@ -203,12 +213,7 @@ func opLSPStart(_ context.Context, _ *Gateway, raw json.RawMessage) (any, error)
 	if err := command.Start(); err != nil {
 		return nil, err
 	}
-	if job := lspJob(); job != 0 {
-		if process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(command.Process.Pid)); err == nil {
-			_ = windows.AssignProcessToJobObject(job, process)
-			_ = windows.CloseHandle(process)
-		}
-	}
+	joinLSPJob(command)
 	aiLSPs.Lock()
 	aiLSPs.items[key] = l
 	aiLSPs.Unlock()
@@ -269,6 +274,25 @@ func (l *aiLSP) pump(stdout io.Reader) {
 // lspFrames walks the whole messages in data from offset: where they end,
 // and whether one is what the panel waits for.
 func lspFrames(data []byte, from int, ids map[string]bool, methods map[string]bool) (int, bool) {
+	return walkFrames(data, from, func(body []byte) bool {
+		var message struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if json.Unmarshal(body, &message) != nil {
+			return false
+		}
+		if message.Method == "" && len(message.ID) > 0 && ids[strings.Trim(string(message.ID), `"`)] {
+			return true
+		}
+		return message.Method != "" && methods[message.Method]
+	})
+}
+
+// walkFrames walks the Content-Length framed messages in data from offset
+// (the language server and the debug adapter protocols frame alike): where
+// the whole ones end, and whether wanted said yes to one.
+func walkFrames(data []byte, from int, wanted func(body []byte) bool) (int, bool) {
 	at, found := from, false
 	for {
 		rest := data[at:]
@@ -294,17 +318,8 @@ func lspFrames(data []byte, from int, ids map[string]bool, methods map[string]bo
 		if len(rest) < head+4+length {
 			return at, found
 		}
-		var message struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-		}
-		if json.Unmarshal(rest[head+4:head+4+length], &message) == nil {
-			if message.Method == "" && len(message.ID) > 0 && ids[strings.Trim(string(message.ID), `"`)] {
-				found = true
-			}
-			if message.Method != "" && methods[message.Method] {
-				found = true
-			}
+		if wanted != nil && wanted(rest[head+4:head+4+length]) {
+			found = true
 		}
 		at += head + 4 + length
 	}

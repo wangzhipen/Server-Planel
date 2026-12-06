@@ -121,6 +121,20 @@ func aiRootFor(path string) (string, error) {
 	return "", errAIRoot
 }
 
+// revealAIPath shows a file or folder in Explorer for the code editor: only
+// one inside a folder the person gave the assistant, so the page cannot
+// point Explorer anywhere else.
+func revealAIPath(path string) {
+	if converted, ok := windowsPath(path); ok {
+		path = converted
+	}
+	real, err := aiRootFor(path)
+	if err != nil {
+		return
+	}
+	revealFile(real)
+}
+
 // windowsPath turns Git Bash's /d/code/shop into D:\code\shop.
 func windowsPath(path string) (string, bool) {
 	match := msysPathPattern.FindStringSubmatch(path)

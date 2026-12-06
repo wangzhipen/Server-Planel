@@ -3,6 +3,7 @@ package aitools
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,14 +60,15 @@ var dapSpecs = map[string]lspSpec{
 }
 
 var (
-	errDebugOp        = errors.New("不认识的调试操作")
-	errDebugLanguage  = errors.New("调试目前支持 Go 和 Python")
-	errDebugOnClient  = errors.New("调试目前只能在 Linux 主机上的项目里用")
-	errDebugNone      = errors.New("现在没有在调试")
-	errDebugNotPaused = errors.New("程序在运行，先暂停或等它停在断点上")
-	errDebugProgram   = errors.New("要选一个要调试的文件或文件夹")
-	errDebugTooMany   = errors.New("断点太多了")
-	errDebugNoDebugpy = errors.New("这台机器上的 Python 没有装 debugpy：运行 pip install debugpy 后再试")
+	errDebugOp            = errors.New("不认识的调试操作")
+	errDebugLanguage      = errors.New("调试目前支持 Go 和 Python")
+	errDebugClientOld     = errors.New("这台电脑上的 Server Panel 客户端版本太旧，更新客户端后就能在本机调试")
+	errDebugNone          = errors.New("现在没有在调试")
+	errDebugNotPaused     = errors.New("程序在运行，先暂停或等它停在断点上")
+	errDebugProgram       = errors.New("要选一个要调试的文件或文件夹")
+	errDebugTooMany       = errors.New("断点太多了")
+	errDebugAdapterExited = errors.New("调试器还没连上就退出了")
+	errDebugNoDebugpy     = errors.New("这台机器上的 Python 没有装 debugpy：运行 pip install debugpy 后再试")
 )
 
 // dapMessage is one Debug Adapter Protocol message.
@@ -183,6 +185,18 @@ type dapSession struct {
 	dead        bool
 	breakpoints map[string][]int
 	answers     map[int]dapMessage
+	// onClient: the adapter runs on the person's computer, which names
+	// files the Windows way (D:\code\shop\main.go); the session keeps
+	// the workspace's own (/d/code/shop/main.go).
+	onClient bool
+}
+
+// adapterPath is a workspace path as the adapter names it.
+func (s *dapSession) adapterPath(abs string) string {
+	if s.onClient {
+		return windowsFromBash(abs)
+	}
+	return abs
 }
 
 var dapSessions = struct {
@@ -204,9 +218,6 @@ func (d *Deps) IDEDebug(ctx context.Context, userID, role, workspaceID string, i
 		return forPerson(nil, err)
 	}
 	if in.Op == "start" {
-		if w.onClient() {
-			return nil, UserFacingError{errDebugOnClient}
-		}
 		return d.debugStart(ctx, w, in)
 	}
 	dapSessions.Lock()
@@ -363,9 +374,16 @@ func (d *Deps) debugStart(ctx context.Context, w workspaceCall, in EditorDebugIn
 		old.mu.Unlock()
 	}
 
-	transport := &hostLSP{lang: spec.Lang}
-	if in.Language == "go" {
-		transport.cwd = cwd
+	var transport lspTransport
+	host := &hostLSP{lang: spec.Lang}
+	client := &clientDAP{lang: spec.Lang, cwd: windowsFromBash(cwd)}
+	if w.onClient() {
+		transport = client
+	} else {
+		if in.Language == "go" {
+			host.cwd = cwd
+		}
+		transport = host
 	}
 	adapter, err := transport.start(ctx, d, w, spec)
 	if err != nil {
@@ -375,7 +393,7 @@ func (d *Deps) debugStart(ctx context.Context, w workspaceCall, in EditorDebugIn
 		}
 		return forPerson(nil, err)
 	}
-	s := &dapSession{key: key, lang: in.Language, adapter: adapter, root: w.ws.Root, transport: transport, seq: 1, state: "starting", used: time.Now(), breakpoints: breakpoints, answers: map[int]dapMessage{}}
+	s := &dapSession{key: key, lang: in.Language, adapter: adapter, root: w.ws.Root, transport: transport, seq: 1, state: "starting", used: time.Now(), breakpoints: breakpoints, answers: map[int]dapMessage{}, onClient: w.onClient()}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fail := func(err error) (any, error) {
@@ -400,11 +418,16 @@ func (d *Deps) debugStart(ctx context.Context, w workspaceCall, in EditorDebugIn
 	}, dapCallTimeout); err != nil {
 		return fail(err)
 	}
-	launch := map[string]any{"name": "Server Panel", "request": "launch", "program": program, "args": args, "cwd": cwd, "stopOnEntry": false}
+	launch := map[string]any{"name": "Server Panel", "request": "launch", "program": s.adapterPath(program), "args": args, "cwd": s.adapterPath(cwd), "stopOnEntry": false}
 	if in.Language == "go" {
 		launch["type"] = "go"
 		launch["mode"] = "debug"
-		launch["output"] = transport.dir(w) + "/__debug_bin"
+		if s.onClient {
+			// The client's own folder, so the build stays out of the project.
+			launch["output"] = client.scratch + `\__debug_bin.exe`
+		} else {
+			launch["output"] = host.dir(w) + "/__debug_bin"
+		}
 		launch["outputMode"] = "remote"
 	} else {
 		launch["type"] = "python"
@@ -484,7 +507,7 @@ func (s *dapSession) send(command string, arguments any) int {
 func (s *dapSession) round(ctx context.Context, d *Deps, w workspaceCall, seqs []int, events []string, timeout time.Duration) error {
 	send := s.outbox
 	s.outbox = nil
-	data, alive, tail, err := s.transport.exchange(ctx, d, w, lspExchange{Send: send, Pattern: dapWaitPattern(seqs, events), Timeout: timeout})
+	data, alive, tail, err := s.transport.exchange(ctx, d, w, lspExchange{Send: send, Pattern: dapWaitPattern(seqs, events), Seqs: seqs, Events: events, Timeout: timeout})
 	if err != nil {
 		return err
 	}
@@ -715,11 +738,27 @@ func (s *dapSession) frames(ctx context.Context, d *Deps, w workspaceCall, threa
 	for _, frame := range trace.StackFrames {
 		item := DebugFrame{ID: frame.ID, Name: truncate(frame.Name, 300), Line: frame.Line, Column: frame.Column}
 		if frame.Source != nil && frame.Source.Path != "" {
-			item.Path, item.External = debugFramePath(s.root, frame.Source.Path)
+			if s.onClient {
+				item.Path, item.External = debugClientFramePath(s.root, frame.Source.Path)
+			} else {
+				item.Path, item.External = debugFramePath(s.root, frame.Source.Path)
+			}
 		}
 		frames = append(frames, item)
 	}
 	return frames, nil
+}
+
+// debugClientFramePath is debugFramePath for a file the person's computer
+// names (D:\code\shop\main.go or d:/code/shop/main.go); Windows paths
+// are compared without case.
+func debugClientFramePath(root, file string) (string, bool) {
+	msys := msysPath(file)
+	root = strings.TrimRight(root, "/")
+	if len(msys) > len(root)+1 && strings.EqualFold(msys[:len(root)+1], root+"/") {
+		return relPath(root, root+msys[len(root):]), false
+	}
+	return file, true
 }
 
 // debugFramePath names a frame's file in the workspace; one outside it (the
@@ -822,7 +861,7 @@ func (s *dapSession) setBreakpoints(ctx context.Context, d *Deps, w workspaceCal
 	for index, line := range lines {
 		points[index] = map[string]any{"line": line}
 	}
-	body, err := s.request(ctx, d, w, "setBreakpoints", map[string]any{"source": map[string]any{"path": abs, "name": path.Base(abs)}, "breakpoints": points, "lines": lines}, dapCallTimeout)
+	body, err := s.request(ctx, d, w, "setBreakpoints", map[string]any{"source": map[string]any{"path": s.adapterPath(abs), "name": path.Base(abs)}, "breakpoints": points, "lines": lines}, dapCallTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -882,4 +921,73 @@ func lastBytes(text string, limit int) string {
 		text = text[index+1:]
 	}
 	return strings.ToValidUTF8(text, "")
+}
+
+// clientDAP runs the debug adapter on the person's computer, in a folder
+// they opened in the Windows client (desktop/ai_dap.go): the client starts
+// only adapters it knows (dlv, debugpy), carries the bytes and says when
+// the answer the panel waits for has come.
+type clientDAP struct {
+	lang string
+	cwd  string
+	// scratch is the client's own folder for this project's debugging
+	// (where Go builds the program).
+	scratch string
+}
+
+func (c *clientDAP) start(ctx context.Context, d *Deps, w workspaceCall, spec lspSpec) (string, error) {
+	var out struct {
+		Server  string `json:"server"`
+		Missing bool   `json:"missing"`
+		Scratch string `json:"scratch"`
+		Exited  bool   `json:"exited"`
+		ErrTail string `json:"errTail"`
+	}
+	names := []string{}
+	for _, candidate := range spec.Candidates {
+		names = append(names, candidate.Name)
+	}
+	if spec.Lang == "debug-python" {
+		// Windows names the interpreter python or py.
+		names = []string{"debugpy-adapter", "python", "py"}
+	}
+	err := d.clientOp(ctx, w.call.UserID, w.ws.DeviceID, "dap.start", map[string]any{"root": w.winRoot, "lang": c.lang, "cwd": c.cwd, "candidates": names}, &out)
+	if err != nil {
+		if strings.Contains(err.Error(), "cannot run dap.") {
+			return "", UserFacingError{errDebugClientOld}
+		}
+		return "", err
+	}
+	if out.Missing {
+		return "", lspMissing{spec}
+	}
+	if out.Exited {
+		// Delve stopped before it connected: its own words say why.
+		return "", UserFacingError{fmt.Errorf("%w\n%s", errDebugAdapterExited, lastBytes(maskSecrets(out.ErrTail), 2000))}
+	}
+	c.scratch = out.Scratch
+	return out.Server, nil
+}
+
+func (c *clientDAP) exchange(ctx context.Context, d *Deps, w workspaceCall, x lspExchange) ([]byte, bool, string, error) {
+	var out struct {
+		Data    string `json:"data"`
+		Alive   bool   `json:"alive"`
+		ErrTail string `json:"errTail"`
+		Missing bool   `json:"missing"`
+	}
+	seconds := max(0, min(int(x.Timeout/time.Second), lspRoundSeconds))
+	err := d.clientOp(ctx, w.call.UserID, w.ws.DeviceID, "dap.exchange", map[string]any{"root": w.winRoot, "lang": c.lang, "data": base64.StdEncoding.EncodeToString(x.Send), "seqs": x.Seqs, "events": x.Events, "timeout": seconds}, &out)
+	if err != nil {
+		return nil, false, "", err
+	}
+	if out.Missing {
+		return nil, false, "", nil
+	}
+	data, _ := base64.StdEncoding.DecodeString(out.Data)
+	return data, out.Alive, out.ErrTail, nil
+}
+
+func (c *clientDAP) stop(ctx context.Context, d *Deps, w workspaceCall) error {
+	return d.clientOp(ctx, w.call.UserID, w.ws.DeviceID, "dap.stop", map[string]any{"root": w.winRoot, "lang": c.lang}, nil)
 }
