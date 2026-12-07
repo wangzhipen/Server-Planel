@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 import { aiEntryBlock, useHostAIAccess } from "@/lib/ai-access";
-import { askAI, askPrompts, clip } from "@/lib/ask-ai";
+import { askAI, clip } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { copyText } from "@/lib/clipboard";
 import { lastErrorLine } from "@/lib/terminal-errors";
 

@@ -5,7 +5,8 @@ import { Copy, FolderOpen, Sparkles, SquareArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
-import { askAI, askPrompts, handToAgent } from "@/lib/ask-ai";
+import { askAI, handToAgent } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { copyText } from "@/lib/clipboard";
 import { isLocalShell } from "@/lib/local-shell";
 

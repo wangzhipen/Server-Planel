@@ -3,7 +3,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { readDismissed, writeDismissed } from "@/lib/notification-storage";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { AskAIButton } from "@/components/ask-ai-button";
-import { askPrompts } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, Check, CheckCircle2, Loader2, RotateCcw, Trash2, RefreshCw, Send, Server, XCircle } from "lucide-react";
 

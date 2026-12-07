@@ -47177,7 +47177,7 @@
     {
      "en": "Investigate this alert: find the cause, judge the impact and suggest what to do:",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -75318,7 +75318,7 @@
     {
      "en": "Write a postmortem for the alert \"{title}\": from the timeline below (changes in the 30 minutes before, other alerts on the host), adding evidence with read-only tools if needed, give Markdown: **Impact**, **Timeline**, **Root cause** (with evidence), **Trigger** (related to a change?), **Response**, **Follow-ups** (monitoring, runbooks, configuration). Timeline:",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -75522,7 +75522,7 @@
     {
      "en": "Analyse this text from the clipboard (a log, an error or a configuration, perhaps): what it is, any errors or anomalies, likely causes and what to do next.",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -75533,7 +75533,7 @@
     {
      "en": "Analyse this log ({source}): errors and anomalies, likely causes and what to check next.",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -75599,7 +75599,7 @@
     {
      "en": "Run the runbook \"{name}\" on this host: check the current state with read-only tools and report what you find; batch the changes into one plan_submit confirmation; verify and summarise afterwards. Steps:",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -75847,7 +75847,7 @@
     {
      "en": "Review the file {path}: explain what it does, point out errors or risky settings and suggest changes (use config_edit for a confirmed change).",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -80409,7 +80409,7 @@
     {
      "en": "This task failed: {name}. Find the cause and how to fix it (propose confirmed actions if the host needs changes). Task details and logs:",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -81368,7 +81368,7 @@
     {
      "en": "These are the recent error logs of {host}, grouped by message (count, first and last time, a sample). Say which are real problems, their likely causes and priority, and which can be ignored:",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]
@@ -81445,7 +81445,7 @@
     {
      "en": "This is recent terminal output. Explain what happened; for errors, give the cause and the fix:",
      "files": [
-      "lib/ask-ai.ts"
+      "lib/ask-prompts.ts"
      ]
     }
    ]

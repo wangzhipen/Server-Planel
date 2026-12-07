@@ -1,7 +1,7 @@
 // Progress, results and the file manager's dialogs.
 import { Suspense, lazy, useState } from "react";
 import { AskAIButton } from "@/components/ask-ai-button";
-import { askPrompts } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { History, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogBody, DialogFooter, DialogTitle } from "@/components/ui/dialog";

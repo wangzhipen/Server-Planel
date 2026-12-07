@@ -4,7 +4,7 @@ import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { useRemembered } from "@/lib/remembered";
-import { askPrompts } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, RefreshCw, RotateCcw, ShieldCheck, Square, Play, Clipboard, Download, Search, EyeOff, Eye, Layers, Pause, Plus, Settings2, TerminalSquare } from "lucide-react";
 import "@/i18n/pages/services-craft";

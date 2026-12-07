@@ -14,7 +14,8 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { errorMessage } from "@/errors";
 import { bilingualText } from "@/pages/task-format";
 import { useI18n } from "@/i18n";
-import { askAI, askPrompts } from "@/lib/ask-ai";
+import { askAI } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { cn } from "@/lib/utils";
 import { HostLink } from "@/components/host-link";
 import { Checkbox } from "@/components/ui/checkbox";
