@@ -171,6 +171,9 @@ const flows = {
     await confirmDialog(page, "执行", "Run");
     const ran = await until(() => fs.existsSync(marker), 60000);
     if (!ran) throw new Error(`running the task now made no ${marker}`);
+    // Running it opens its log; close that before going back to the list.
+    const log = page.getByRole("dialog").last();
+    if (await log.isVisible().catch(() => false)) await log.getByRole("button", { name: exact("关闭", "Close") }).last().click();
     await item.getByRole("button", { name: exact("删除", "Delete") }).click();
     await confirmDialog(page, "删除", "Delete");
     const gone = await until(async () => (await item.count()) === 0, 30000);
