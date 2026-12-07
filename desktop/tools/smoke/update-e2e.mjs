@@ -9,7 +9,7 @@
 //      cut halfway and resumes, the file is verified, swapped in and started,
 //      and the new version proves itself, keeping 90.0.1 to go back to.
 //   2. The panel then requires 90.0.3, which ends at once: the client takes
-//      it back by itself, starts 90.0.2 again and keeps the bad file aside.
+//      it back by itself, starts 90.0.2 again and removes the bad file.
 //   3. 90.0.3 is not taken again by itself, though the panel still requires it.
 //
 // Run from desktop/ after build.sh (the interface archive ui/app.zip must
@@ -251,7 +251,9 @@ async function main() {
     const back = await until(() => starts("90.0.2") === 2, 60_000);
     record("goes back to 90.0.2 and starts it again", back);
     record("the program file is 90.0.2 again", existsSync(exe) && digest(exe) === releases.v2.sha256);
-    record("keeps the bad version aside", existsSync(exe + ".bad") && digest(exe + ".bad") === releases.bad.sha256);
+    // The version that could not start is set aside, then removed once 90.0.2 is up again.
+    const cleared = await until(() => !existsSync(exe + ".bad"), 30_000);
+    record("removes the version that could not start", cleared);
     record("skips 90.0.3 from now on", config().skipVersion === "90.0.3", String(config().skipVersion));
     record("leaves no update waiting to prove itself", !existsSync(join(dataDir, "update-pending")));
     const window = await signIn(debugPort).then(() => true, () => false);
