@@ -2,7 +2,7 @@
 // own menu (new file or folder inside, rename or move, delete, copy path,
 // terminal here). Expanded folders are kept by the page, so a refresh keeps
 // them open.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { Bot, ChevronDown, ChevronRight, Copy, File, FilePlus2, Folder, FolderOpen, FolderPlus, Loader2, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,12 @@ import { GIT_LETTER, GIT_TONE, type GitMarks } from "@/lib/ide-git";
 import { cn } from "@/lib/utils";
 
 export type TreeActions = {
+  /** One click: the file in the preview tab. */
   open: (path: string) => void;
+  /** Double click: a tab of its own. */
+  pin?: (path: string) => void;
+  /** Right click: the row's menu at the pointer. */
+  menu?: (event: MouseEvent, items: DropdownItem[]) => void;
   newFile: (dir: string) => void;
   newFolder: (dir: string) => void;
   rename: (entry: TreeEntry) => void;
@@ -101,7 +106,7 @@ function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, 
         return (
           <li key={entry.path} role="treeitem" aria-expanded={entry.dir ? open : undefined} aria-selected={active === entry.path}>
             <div className={cn("group flex items-center rounded hover:bg-muted", active === entry.path && "bg-muted font-medium")}>
-              <PlainButton type="button" style={pad} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-0.5 text-left md:min-h-0" onClick={() => (entry.dir ? onToggle(entry.path) : actions.open(entry.path))} title={entry.path}>
+              <PlainButton type="button" style={pad} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-0.5 text-left md:min-h-0" onClick={() => (entry.dir ? onToggle(entry.path) : actions.open(entry.path))} onDoubleClick={() => { if (!entry.dir) actions.pin?.(entry.path); }} onContextMenu={actions.menu ? (event) => actions.menu?.(event, entry.dir ? items : [{ label: t("ide.openPinned"), icon: <File />, onSelect: () => actions.pin?.(entry.path) }, { separator: true }, ...items]) : undefined} title={entry.path}>
                 {entry.dir ? (open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />) : <span className="w-3 shrink-0" />}
                 {entry.dir ? <Folder className="h-3.5 w-3.5 shrink-0 text-primary/70" /> : <File className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                 <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", gitState && GIT_TONE[gitState], marked && "text-primary")}>{entry.name}</span>

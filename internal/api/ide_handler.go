@@ -232,7 +232,7 @@ func (h *IDEHandler) Git(c *gin.Context) {
 		return
 	}
 	switch request.Op {
-	case "commit", "pull", "push", "checkout", "create", "discard":
+	case "commit", "pull", "push", "checkout", "create", "discard", "init":
 		target := request.Branch
 		if request.Op == "discard" {
 			target = strings.Join(request.Paths, ", ")

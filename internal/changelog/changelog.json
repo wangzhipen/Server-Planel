@@ -1,5 +1,18 @@
 [
   {
+    "release": 524,
+    "date": "2026-12-07",
+    "items": [
+      {"area": "client", "zh": "代码编辑器关标签、切换项目或关页面前会问“保存 / 不保存 / 取消”；没保存的改动自动存草稿，重新打开时连同打开的文件一起恢复", "en": "The code editor asks Save / Don't save / Cancel before a tab, the project or the page closes; unsaved edits are kept as drafts and come back with the open files next time"},
+      {"area": "client", "zh": "代码编辑器里 F5、Ctrl+W、Ctrl+Tab、Ctrl+B 交给编辑器，不再刷新或关掉客户端窗口；新增 Ctrl+J 面板、Ctrl+Alt+S 全部保存、Ctrl+Shift+F 搜索", "en": "In the code editor F5, Ctrl+W, Ctrl+Tab and Ctrl+B go to the editor instead of reloading or closing the client window; Ctrl+J toggles the panel, Ctrl+Alt+S saves all, Ctrl+Shift+F searches"},
+      {"area": "client", "zh": "代码编辑器：单击预览、双击固定的标签，标签右键菜单，同名文件显示所在目录，中键关闭", "en": "Code editor: single-click preview tabs that stay when edited or double-clicked, a tab right-click menu, folder names on tabs with the same name, middle-click to close"},
+      {"area": "client", "zh": "代码编辑器搜索：自己的计时和停止按钮，高亮匹配并跳到匹配处，替换前提示真实数量", "en": "Code editor search: its own timer and stop button, highlighted matches that open at the match, and the real count before replacing"},
+      {"area": "client", "zh": "代码编辑器 Git：初始化仓库、提交历史、按文件勾选提交；保存冲突时可以对比磁盘版本", "en": "Code editor Git: create a repository, commit history and choosing which files to commit; a save conflict can be compared with the disk version"},
+      {"area": "client", "zh": "代码编辑器：运行当前文件（先自动保存）、语言服务没装时一键安装、没有语言服务时的简易大纲（含 C/C++）", "en": "Code editor: run the current file (saved first), install a missing language server in one step, and a plain outline without a language server (C/C++ included)"},
+      {"area": "client", "zh": "本机文件夹已移除时最近打开会说清楚并可重新添加；选择文件夹的对话框会出现在最前面", "en": "A recent local folder that was removed says so and can be added again; the folder picker now comes to the front"}
+    ]
+  },
+  {
     "release": 523,
     "date": "2026-12-07",
     "items": [

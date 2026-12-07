@@ -147,3 +147,9 @@ export function reportTheme() {
 export function isTerminalTarget(target: EventTarget | null) {
   return Boolean((target as HTMLElement | null)?.closest?.(".xterm, [data-keyboard-surface]"));
 }
+
+/** Inside the code editor, F5, Ctrl+W, Ctrl+Tab and Ctrl+B are the editor's
+ * (debug, close a file, next file, the side bar), as in desktop IDEs. */
+export function isEditorKeysTarget(target: EventTarget | null) {
+  return Boolean((target as HTMLElement | null)?.closest?.("[data-editor-keys]"));
+}

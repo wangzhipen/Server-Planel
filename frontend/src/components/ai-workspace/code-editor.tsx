@@ -15,6 +15,12 @@ import { lspOffset, minimalChange } from "@/lib/ai-lsp";
 import { lspExtensions, relint, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import { inlineSuggest, type InlineFetcher } from "@/components/ai-workspace/inline-suggest";
 import { breakpointGutter, setDebugMarks } from "@/components/ai-workspace/breakpoints";
+import { storedLanguage } from "@/i18n";
+import { CODEMIRROR_ZH } from "@/i18n/pages/codemirror-phrases";
+
+function phrases(): Extension {
+  return storedLanguage() === "en-US" ? [] : EditorState.phrases.of(CODEMIRROR_ZH);
+}
 
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
 
@@ -181,6 +187,7 @@ function baseExtensions(readOnly: boolean): Extension[] {
     rectangularSelection({ eventFilter: (event) => event.altKey && event.shiftKey }),
     crosshairCursor({ key: "Alt" }),
     panelTheme,
+    phrases(),
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
   ];
@@ -191,7 +198,7 @@ function baseExtensions(readOnly: boolean): Extension[] {
  * With lsp (DA8) it underlines problems, shows types on hover and jumps to
  * definitions; revision changing (a save) asks for problems again, and
  * reveal moves the cursor to a line and column. */
-export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null, breakpoints, debugLine = null, onBreakpoint }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void; breakpoints?: number[]; debugLine?: number | null; onBreakpoint?: (line: number) => void }) {
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null, breakpoints, debugLine = null, onBreakpoint }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number; length?: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void; breakpoints?: number[]; debugLine?: number | null; onBreakpoint?: (line: number) => void }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
@@ -292,7 +299,9 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
     const editor = view.current;
     if (!editor || !reveal) return;
     const at = lspOffset(editor.state.doc, reveal.line, reveal.column);
-    editor.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
+    // A search hit is selected, so the word itself shows.
+    const head = reveal.length ? Math.min(at + reveal.length, editor.state.doc.lineAt(at).to) : at;
+    editor.dispatch({ selection: { anchor: at, head }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
     editor.focus();
   }, [reveal, path]);
 

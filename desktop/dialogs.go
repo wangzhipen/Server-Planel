@@ -78,6 +78,9 @@ type fileDialogSpec struct {
 	filterName, filter string
 	// allFilesName, when non-empty alongside filter, adds a second "*.*" filter.
 	allFilesName string
+	// start, when it is a folder, is where the dialog opens (else the last
+	// folder picked).
+	start string
 }
 
 type dialogJob struct {
@@ -242,7 +245,13 @@ func showFileDialog(spec fileDialogSpec) []string {
 		options |= fosAllowMulti
 	}
 	comCall(dialog, slotSetOptions, uintptr(options))
-	setDialogInitialFolder(dialog, defaultDialogDir())
+	start := defaultDialogDir()
+	if spec.start != "" {
+		if info, err := os.Stat(spec.start); err == nil && info.IsDir() {
+			start = spec.start
+		}
+	}
+	setDialogInitialFolder(dialog, start)
 	if title, err := windows.UTF16PtrFromString(spec.title); err == nil && spec.title != "" {
 		comCall(dialog, slotSetTitle, uintptr(unsafe.Pointer(title)))
 	}
@@ -261,6 +270,11 @@ func showFileDialog(spec fileDialogSpec) []string {
 	}
 	// Pass 0 as hwndOwner: owning by a window on the main UI thread triggers
 	// cross-thread AttachThreadInput stalls with WebView2.
+	// Unowned, it can open behind the client's window when another program
+	// had the focus; it is brought to the front once it shows.
+	if spec.title != "" {
+		go raiseDialog(spec.title)
+	}
 	if hr := comCall(dialog, slotShow, 0); int32(hr) < 0 {
 		return nil // cancelled (ERROR_CANCELLED) or failed
 	}
@@ -296,6 +310,23 @@ func showFileDialog(spec fileDialogSpec) []string {
 	return paths
 }
 
+// raiseDialog finds the dialog by its title for up to two seconds and puts
+// it in front.
+func raiseDialog(title string) {
+	name, err := windows.UTF16PtrFromString(title)
+	if err != nil {
+		return
+	}
+	class, _ := windows.UTF16PtrFromString("#32770")
+	for range 40 {
+		if hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(name))); hwnd != 0 {
+			procSetForegroundWindow.Call(hwnd)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func shellItemPath(item uintptr) string {
 	var name *uint16
 	if hr := comCall(item, slotDisplayName, sigdnFileSysPath, uintptr(unsafe.Pointer(&name))); int32(hr) < 0 || name == nil {
@@ -307,7 +338,16 @@ func shellItemPath(item uintptr) string {
 
 // pickFolderAsync asks for a folder without holding the UI thread.
 func (a *App) pickFolderAsync(w *Window, caption string, done func(path string)) {
-	openDialogAsync(fileDialogSpec{owner: w.hwnd, title: caption, folders: true}, func(paths []string) {
+	a.pickFolderAsyncFrom(w, caption, "", done)
+}
+
+// pickFolderAsyncFrom is pickFolderAsync opening in start. A dialog already
+// open is brought to the front instead of doing nothing.
+func (a *App) pickFolderAsyncFrom(w *Window, caption, start string, done func(path string)) {
+	if dialogOpen.Load() {
+		go raiseDialog(caption)
+	}
+	openDialogAsync(fileDialogSpec{owner: w.hwnd, title: caption, folders: true, start: start}, func(paths []string) {
 		if len(paths) == 1 && paths[0] != "" {
 			done(filepath.Clean(paths[0]))
 		}

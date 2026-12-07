@@ -36,3 +36,17 @@ func TestGitEditorPathsStayInTheWorkspace(t *testing.T) {
 		t.Fatalf("%v %v", paths, err)
 	}
 }
+
+func TestParseGitLogAndShow(t *testing.T) {
+	commits := parseGitLog("noise\n@@SP-C abc1234\x1fAda\x1f2 hours ago\x1f2026-12-07T10:00:00+08:00\x1ffix: a | b\r\n@@SP-C short\x1fonly\n")
+	if len(commits) != 1 || commits[0].Hash != "abc1234" || commits[0].Author != "Ada" || commits[0].Subject != "fix: a | b" || commits[0].When != "2 hours ago" {
+		t.Fatalf("%+v", commits)
+	}
+	message, files := parseGitShow("fix it\n\nbody\n@@SP-FILES\nM\tapp.py\nR100\told.py\tnew.py\n\n")
+	if message != "fix it\n\nbody" || len(files) != 2 || files[1]["status"] != "R" || files[1]["path"] != "new.py" {
+		t.Fatalf("%q %+v", message, files)
+	}
+	if gitHash.MatchString("abc; rm -rf /") || !gitHash.MatchString("abc1234") {
+		t.Fatal("hash check")
+	}
+}

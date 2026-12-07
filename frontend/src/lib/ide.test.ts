@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { browseCrumbs, byPerson, cleanPrefs, configFiles, fuzzyScore, groupHits, joinPath, movedPath, parentOf, parseBrowse, parseChanges, parseFileList, parseSearch, parseSettings, parseWorkspaces, newAIChanges, quickOpen, stripAnsi, validName } from "./ide";
+import { describe, expect, it, vi } from "vitest";
+import { browseCrumbs, byPerson, cleanPrefs, configFiles, fuzzyScore, groupHits, joinPath, movedPath, parentOf, parseBrowse, parseChanges, parseFileList, parseSearch, parseSettings, parseWorkspaces, newAIChanges, quickOpen, stripAnsi, validName, countMatches, matchesIn, searchPattern, saveDraft, loadDraft, clearDraft, draftPaths, saveSession, loadSession, runFileCommand, simpleOutline } from "./ide";
 
 describe("ide helpers", () => {
   it("parses search lines", () => {
@@ -90,5 +90,49 @@ describe("host folder browser", () => {
   it("splits a path into crumbs", () => {
     expect(browseCrumbs("/var/www/my site")).toEqual([{ name: "", path: "/" }, { name: "var", path: "/var" }, { name: "www", path: "/var/www" }, { name: "my site", path: "/var/www/my site" }]);
     expect(browseCrumbs("/")).toEqual([{ name: "", path: "/" }]);
+  });
+});
+
+describe("search matches, drafts and the editor's helpers", () => {
+  it("counts every match, not lines", () => {
+    const pattern = searchPattern("result", { regex: false, matchCase: false });
+    const hits = [{ path: "a.py", line: 10, text: "    result = add(result, n)" }, { path: "a.py", line: 11, text: "print(\"result\", result)" }];
+    expect(countMatches(hits, pattern)).toBe(4);
+    expect(matchesIn(hits[0].text, pattern!)).toEqual([{ column: 4, length: 6 }, { column: 17, length: 6 }]);
+    expect(countMatches(hits, null)).toBe(2);
+  });
+  it("keeps drafts and the open tabs per project", () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => { items.set(key, value); },
+      removeItem: (key: string) => { items.delete(key); },
+      key: (index: number) => [...items.keys()][index] ?? null,
+      get length() { return items.size; },
+    });
+    saveDraft("w1", "src/a.py", { text: "x = 1", hash: "h1" });
+    expect(loadDraft("w1", "src/a.py")).toMatchObject({ text: "x = 1", hash: "h1" });
+    expect(draftPaths("w1")).toEqual(["src/a.py"]);
+    expect(draftPaths("w2")).toEqual([]);
+    clearDraft("w1", "src/a.py");
+    expect(loadDraft("w1", "src/a.py")).toBeNull();
+    saveSession("w1", { tabs: ["a", "b"], active: "b" });
+    expect(loadSession("w1")).toEqual({ tabs: ["a", "b"], active: "b" });
+    saveSession("w1", { tabs: ["a"], active: "gone" });
+    expect(loadSession("w1").active).toBe("a");
+  });
+  it("runs a single file with the right tool", () => {
+    expect(runFileCommand("src/app.py", true)?.command).toBe("python 'src/app.py'");
+    expect(runFileCommand("src/app.py", false)?.command).toBe("python3 'src/app.py'");
+    expect(runFileCommand("it's.sh", false)?.command).toBe("bash 'it'\\''s.sh'");
+    expect(runFileCommand("README.md", false)).toBeNull();
+  });
+  it("finds a plain outline without a language service", () => {
+    const outline = simpleOutline("class A:\n    def run(self):\n        pass\n\ndef main():\n    pass\n", "python");
+    expect(outline.map((item) => [item.name, item.kind, item.line])).toEqual([["A", "class", 1], ["run", "method", 2], ["main", "function", 5]]);
+    expect(simpleOutline("# Title\n## Part\n", "markdown").map((item) => [item.name, item.depth])).toEqual([["Title", 0], ["Part", 1]]);
+    expect(simpleOutline("SELECT 1", "sql")).toEqual([]);
+    const c = "struct ngx_s {\n};\nvoid\nngx_init(ngx_connection_t *c)\n{\n    if (x) {\n    foo(1);\n}\nstatic int add(int a, int b) {\nint helper(void);\nif (y)\nstatic int proto(int a,\n    int b);\n";
+    expect(simpleOutline(c, "cpp").map((item) => [item.name, item.kind, item.line])).toEqual([["ngx_s", "type", 1], ["ngx_init", "function", 4], ["add", "function", 9]]);
   });
 });

@@ -2,7 +2,8 @@
 // of everything saved, and the changed files; a tap compares a file with the
 // last commit, and a change can be discarded.
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, FileText, GitBranch, Loader2, Plus, RefreshCw, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, GitBranch, GitCommitHorizontal, History, Loader2, Plus, RefreshCw, Undo2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
 import { DiffView } from "@/components/ai-workspace/code-editor";
@@ -46,6 +47,9 @@ export function IDEGit({ workspaceId, status, loading, unsaved, onRefresh, onOpe
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
   const [branches, setBranches] = useState<GitBranches | null>(null);
+  // Files left out of the next commit (all are in by default).
+  const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const loadBranches = useCallback(() => {
     gitCall<GitBranches>(workspaceId, { op: "branches" }).then(setBranches).catch(() => setBranches(null));
@@ -66,13 +70,18 @@ export function IDEGit({ workspaceId, status, loading, unsaved, onRefresh, onOpe
     }
   }
 
+  const chosen = (status?.files || []).filter((file) => !excluded.has(file.path)).map((file) => file.path);
+  const partial = chosen.length > 0 && chosen.length < (status?.files.length || 0);
   const commit = () => {
     if (!message.trim()) return toast(t("ide.gitNeedMessage"));
-    void run("commit", { op: "commit", message }, (result) => {
+    if (chosen.length === 0) return toast(t("ide.gitNoneChosen"));
+    void run("commit", { op: "commit", message, ...(partial ? { paths: chosen } : {}) }, (result) => {
       setMessage("");
+      setExcluded(new Set());
       toast(t("ide.gitCommitted", { commit: String(result.commit || "") }));
     });
   };
+  const init = () => void run("init", { op: "init" }, () => { toast(t("ide.gitInitDone")); onChanged(); });
   const switchTo = (branch: string, create: boolean) => {
     if (unsaved > 0) return toast(t("ide.gitSwitchDirty"));
     void run("switch", { op: create ? "create" : "checkout", branch }, () => {
@@ -97,7 +106,15 @@ export function IDEGit({ workspaceId, status, loading, unsaved, onRefresh, onOpe
   const note = (text: string) => <p className="px-3 text-xs text-muted-foreground">{text}</p>;
   if (!status) return <p className="flex items-center gap-2 px-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("ide.loading")}</p>;
   if (!status.git) return note(t("ide.gitNoGit"));
-  if (!status.repo) return note(t("ide.gitNoRepo"));
+  if (!status.repo) {
+    return (
+      <div className="grid gap-2 px-3 text-xs" data-testid="ide-git-norepo">
+        <p className="text-muted-foreground">{t("ide.gitNoRepo")}</p>
+        <Button type="button" size="sm" className="h-7 justify-self-start" loading={busy === "init"} onClick={init} data-testid="ide-git-init"><GitBranch className="h-3.5 w-3.5" />{t("ide.gitInit")}</Button>
+        <p className="text-micro text-muted-foreground">{t("ide.gitInitHint")}</p>
+      </div>
+    );
+  }
 
   const branchOptions = branches ? [...branches.local, ...branches.remote.filter((name) => !branches.local.includes(name.replace(/^[^/]+\//, "")))] : [];
   const current = status.branch || "";
@@ -124,21 +141,25 @@ export function IDEGit({ workspaceId, status, loading, unsaved, onRefresh, onOpe
         </div>
         {!status.upstream && current && <p className="text-micro text-muted-foreground">{t("ide.gitNoUpstream")}</p>}
         <Textarea value={message} onChange={(event) => setMessage(event.target.value)} placeholder={t("ide.gitMessage")} aria-label={t("ide.gitMessage")} rows={3} className="min-h-0 resize-y text-xs" onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); commit(); } }} />
-        <Button type="button" size="sm" className="h-7" loading={busy === "commit"} disabled={Boolean(busy) || status.files.length === 0} title="Ctrl+Enter" onClick={commit} data-testid="ide-git-commit">
-          {status.files.length ? t("ide.gitCommitAll", { n: status.files.length }) : t("ide.gitCommit")}
+        <Button type="button" size="sm" className="h-7" loading={busy === "commit"} disabled={Boolean(busy) || chosen.length === 0} title="Ctrl+Enter" onClick={commit} data-testid="ide-git-commit">
+          {status.files.length === 0 ? t("ide.gitCommit") : partial ? t("ide.gitCommitSome", { n: chosen.length }) : t("ide.gitCommitAll", { n: status.files.length })}
         </Button>
         {status.identity === false && <p className="text-micro text-warning">{t("ide.gitNoIdentity")}</p>}
         {unsaved > 0 && <p className="text-micro text-warning">{t("ide.gitUnsaved", { n: unsaved })}</p>}
       </div>
-      <p className="shrink-0 px-3 pb-1 text-micro font-medium uppercase tracking-wide text-muted-foreground">{t("ide.gitChanges")} · {status.files.length}</p>
+      <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1">
+        {status.files.length > 0 && <Checkbox checked={chosen.length === status.files.length} aria-label={t("ide.gitChooseAll")} title={t("ide.gitChooseAll")} onChange={(event) => setExcluded(event.target.checked ? new Set() : new Set(status.files.map((file) => file.path)))} />}
+        <p className="text-micro font-medium uppercase tracking-wide text-muted-foreground">{t("ide.gitChanges")} · {status.files.length}</p>
+      </div>
       <ul className="min-h-0 flex-1 overflow-y-auto px-1 pb-3">
         {status.files.length === 0 && <li className="px-2 text-muted-foreground">{t("ide.gitNoChanges")}</li>}
         {status.files.map((file) => {
           const name = file.path.split("/").pop() || file.path;
           const dir = file.path.slice(0, file.path.length - name.length).replace(/\/$/, "");
           return (
-            <li key={file.path} className="group flex items-center rounded hover:bg-muted">
-              <PlainButton type="button" className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-0.5 text-left md:min-h-0" title={`${file.path} · ${t(STATUS_KEY[file.status])}`} onClick={() => (file.status === "deleted" || file.status === "untracked" || file.index === "A" ? onOpen(file.path) : onDiff(file.path))}>
+            <li key={file.path} className="group flex items-center rounded pl-2 hover:bg-muted">
+              <Checkbox checked={!excluded.has(file.path)} aria-label={t("ide.gitChoose", { path: file.path })} onChange={(event) => setExcluded((set) => { const next = new Set(set); if (event.target.checked) next.delete(file.path); else next.add(file.path); return next; })} />
+              <PlainButton type="button" className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-0.5 text-left md:min-h-0" title={`${file.path} · ${t(STATUS_KEY[file.status])}`} onClick={() => (file.status === "deleted" || file.status === "untracked" || file.index === "A" ? onOpen(file.path) : onDiff(file.path))}>
                 <span className={cn("w-3 shrink-0 text-center font-mono font-semibold", GIT_TONE[file.status])}>{GIT_LETTER[file.status]}</span>
                 <span className={cn("min-w-0 truncate font-mono", file.status === "deleted" && "line-through")}>{name}</span>
                 {dir && <span className="min-w-0 truncate text-micro text-muted-foreground">{dir}</span>}
@@ -152,9 +173,79 @@ export function IDEGit({ workspaceId, status, loading, unsaved, onRefresh, onOpe
         })}
         {status.truncated && <li className="px-2 text-muted-foreground">{t("ide.gitTruncated")}</li>}
       </ul>
+      <div className={cn("flex min-h-0 flex-col border-t", historyOpen && "flex-1")}>
+        <PlainButton type="button" className="flex shrink-0 items-center gap-1 px-2 py-1 text-left text-micro font-medium uppercase tracking-wide text-muted-foreground hover:bg-muted md:min-h-0" aria-expanded={historyOpen} onClick={() => setHistoryOpen((value) => !value)} data-testid="ide-git-history-toggle">
+          {historyOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}<History className="h-3 w-3" />{t("ide.gitHistory")}
+        </PlainButton>
+        {historyOpen && <GitHistory workspaceId={workspaceId} head={status.head || ""} onOpen={onOpen} />}
+      </div>
       {confirmDialog}
       {promptDialog}
     </div>
+  );
+}
+
+type GitCommit = { hash: string; author: string; when: string; date: string; subject: string };
+type GitShown = { message: string; files: Array<{ status: string; path: string }> };
+
+/** The branch's recent commits; one opens to show its message and files. */
+function GitHistory({ workspaceId, head, onOpen }: { workspaceId: string; head: string; onOpen: (path: string) => void }) {
+  const { t } = useI18n();
+  const [commits, setCommits] = useState<GitCommit[] | null>(null);
+  const [failed, setFailed] = useState("");
+  const [open, setOpen] = useState("");
+  const [shown, setShown] = useState<Record<string, GitShown>>({});
+  useEffect(() => {
+    let cancelled = false;
+    setFailed("");
+    gitCall<{ commits?: GitCommit[] }>(workspaceId, { op: "log" })
+      .then((result) => { if (!cancelled) setCommits(Array.isArray(result.commits) ? result.commits : []); })
+      .catch((error) => { if (!cancelled) setFailed(errorMessage(error, t)); });
+    return () => { cancelled = true; };
+  }, [workspaceId, head, t]);
+  const toggle = (hash: string) => {
+    setOpen((value) => (value === hash ? "" : hash));
+    if (shown[hash]) return;
+    gitCall<GitShown>(workspaceId, { op: "show", branch: hash })
+      .then((result) => setShown((map) => ({ ...map, [hash]: { message: result.message || "", files: Array.isArray(result.files) ? result.files : [] } })))
+      .catch((error) => setShown((map) => ({ ...map, [hash]: { message: errorMessage(error, t), files: [] } })));
+  };
+  if (failed) return <p className="px-3 pb-2 text-destructive">{failed}</p>;
+  if (!commits) return <p className="flex items-center gap-2 px-3 pb-2 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("ide.loading")}</p>;
+  if (commits.length === 0) return <p className="px-3 pb-2 text-muted-foreground">{t("ide.gitHistoryNone")}</p>;
+  return (
+    <ul className="min-h-0 flex-1 overflow-y-auto px-1 pb-3" data-testid="ide-git-history">
+      {commits.map((commit) => (
+        <li key={commit.hash}>
+          <PlainButton type="button" className="flex w-full items-start gap-1.5 rounded px-2 py-1 text-left hover:bg-muted md:min-h-0" title={`${commit.hash} · ${commit.author} · ${commit.date}`} aria-expanded={open === commit.hash} onClick={() => toggle(commit.hash)}>
+            <GitCommitHorizontal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{commit.subject}</span>
+              <span className="block truncate text-micro text-muted-foreground"><span className="font-mono">{commit.hash}</span> · {commit.author} · {commit.when}</span>
+            </span>
+          </PlainButton>
+          {open === commit.hash && (
+            <div className="mb-1 ml-7 mr-2 rounded border bg-muted/40 px-2 py-1">
+              {!shown[commit.hash] ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : (
+                <>
+                  <p className="whitespace-pre-wrap break-words text-micro">{shown[commit.hash].message}</p>
+                  <ul className="mt-1">
+                    {shown[commit.hash].files.map((file) => (
+                      <li key={file.path}>
+                        <PlainButton type="button" className="flex w-full items-center gap-1.5 rounded px-1 text-left hover:bg-background disabled:cursor-default md:min-h-0" disabled={file.status === "D"} onClick={() => onOpen(file.path)} title={file.path}>
+                          <span className="w-3 shrink-0 text-center font-mono font-semibold text-muted-foreground">{file.status}</span>
+                          <span className={cn("min-w-0 truncate font-mono", file.status === "D" && "line-through")}>{file.path}</span>
+                        </PlainButton>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

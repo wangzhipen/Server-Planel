@@ -5,6 +5,8 @@ describe("slow request tracking", () => {
   it("tracks panel API calls only", () => {
     expect(tracked("/api/v8/hosts/h1/docker")).toBe(true);
     expect(tracked("/assets/index.js")).toBe(false);
+    expect(tracked("/api/v8/ide/workspaces/w1/search?q=x")).toBe(false);
+    expect(tracked("/api/v8/ide/workspaces/w1/file?path=a")).toBe(true);
   });
   it("only reads can be cancelled", () => {
     expect(isRead("GET")).toBe(true);
