@@ -49,8 +49,12 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // ---- the fake panel ----------------------------------------------------
 
-/** A panel that signs anyone in and answers every API call with an empty, successful result. */
-export function fakePanel() {
+/**
+ * A panel that signs anyone in and answers every API call with an empty,
+ * successful result. extra, if given, sees each request first and returns true
+ * when it answered it (update-e2e.mjs serves its own update files that way).
+ */
+export function fakePanel(extra) {
   const seen = [];
   const json = (response, body, status = 200) => {
     response.writeHead(status, { "Content-Type": "application/json", "X-Api-Version": "v8" });
@@ -59,6 +63,7 @@ export function fakePanel() {
   const handler = (request, response) => {
     const url = new URL(request.url, "http://panel");
     seen.push(`${request.method} ${url.pathname}`);
+    if (extra?.(request, response, url)) return;
     const signedIn = /sp_session=ci/.test(request.headers.cookie || "");
     if (url.pathname === "/health") return json(response, { status: "ok" });
     if (url.pathname === "/login" && request.method === "GET") {
@@ -97,7 +102,7 @@ export function fakePanel() {
 
 // ---- DevTools --------------------------------------------------------
 
-async function pageTarget(port, deadline) {
+export async function pageTarget(port, deadline) {
   while (Date.now() < deadline) {
     try {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -109,7 +114,7 @@ async function pageTarget(port, deadline) {
   throw new Error("no client window appeared on the DevTools port");
 }
 
-async function connect(target) {
+export async function connect(target) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; });
   let next = 1;
@@ -134,7 +139,7 @@ async function connect(target) {
   return { send, evaluate, close: () => socket.close() };
 }
 
-async function waitFor(page, expression, timeoutMs) {
+export async function waitFor(page, expression, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -147,7 +152,7 @@ async function waitFor(page, expression, timeoutMs) {
 
 // ---- the client ------------------------------------------------------
 
-function freePort() {
+export function freePort() {
   return new Promise((done) => {
     const server = http.createServer();
     server.listen(0, "127.0.0.1", () => {

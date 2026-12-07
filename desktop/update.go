@@ -267,11 +267,16 @@ func (u *Updater) check() {
 	u.info, u.notes, u.notesFailed, u.failedDownload = info, notes, err != nil, false
 	u.mu.Unlock()
 	u.set("available", info.Version)
-	if required {
+	if required && info.Version != skip {
 		// The panel no longer works with this client: take the update now.
 		logf("update %s required: this client %s is older than the panel's minimum %s", info.Version, Version, compat.MinClient)
 		go u.download()
 		return
+	}
+	if required {
+		// It was taken and could not start here: taking it again by itself
+		// would restart the client every few minutes. It stays on offer.
+		logf("update %s required but it did not start here before; waiting for the user", info.Version)
 	}
 	if u.shouldAnnounce(info.Version) {
 		ui(func() {
