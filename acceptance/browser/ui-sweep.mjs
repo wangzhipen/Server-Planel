@@ -82,11 +82,57 @@ function browserPath() {
 
 const slug = (label, pathname) => `${label}-${pathname.replace(/^\/app\/?/, "").replace(/host-[0-9a-f-]+/i, "host").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "home"}.png`;
 
+// Runs in the page: controls that a fixed bar along the bottom of the screen
+// (the phone navigation) sits on top of. Call it after scrolling every
+// scrolling box to its end: a control still covered then can never be
+// reached. Hidden controls (the phone hides the AI launcher) are skipped.
+function coveredByBars() {
+  const width = document.documentElement.clientWidth;
+  const shown = (element) => {
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0" || style.pointerEvents === "none") return false;
+    }
+    return true;
+  };
+  const bars = [...document.body.querySelectorAll("*")].filter((element) => {
+    const style = getComputedStyle(element);
+    if (style.position !== "fixed" || !shown(element)) return false;
+    const box = element.getBoundingClientRect();
+    return box.bottom >= innerHeight - 2 && box.height > 0 && box.height < innerHeight / 3 && box.width > width / 2;
+  });
+  const covered = [];
+  if (!bars.length) return covered;
+  for (const control of document.body.querySelectorAll("button, a[href], input, select, textarea, [role=button]")) {
+    if (bars.some((bar) => bar.contains(control)) || !shown(control)) continue;
+    const box = control.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0 || box.bottom <= 0 || box.top >= innerHeight) continue;
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    if (x < 0 || x > width || y < 0 || y > innerHeight) continue;
+    const top = document.elementFromPoint(x, y);
+    if (top && !control.contains(top) && bars.some((bar) => bar.contains(top))) {
+      const text = (control.innerText || control.getAttribute("aria-label") || control.getAttribute("placeholder") || "").trim().replace(/\s+/g, " ").slice(0, 40);
+      covered.push(`${control.tagName.toLowerCase()}${control.getAttribute("data-testid") ? `[data-testid=${control.getAttribute("data-testid")}]` : ""} "${text}"`);
+    }
+  }
+  return covered.slice(0, 6);
+}
+
+// Scrolls the page and every box that scrolls up and down to its end.
+function scrollToEnd() {
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  for (const element of document.body.querySelectorAll("*")) {
+    const style = getComputedStyle(element);
+    if (["auto", "scroll"].includes(style.overflowY) && element.scrollHeight > element.clientHeight + 4) element.scrollTop = element.scrollHeight;
+  }
+}
+
 // Runs in the page: elements that stick out past the right edge of the
 // screen, ignoring those inside a box that clips or scrolls sideways.
 function measureLayout() {
   const width = document.documentElement.clientWidth;
-  const result = { scrollWidth: document.documentElement.scrollWidth, clientWidth: width, sticking: [], covered: [] };
+  const result = { scrollWidth: document.documentElement.scrollWidth, clientWidth: width, sticking: [] };
   const describe = (element) => {
     const id = element.id ? `#${element.id}` : "";
     const testId = element.getAttribute("data-testid") ? `[data-testid=${element.getAttribute("data-testid")}]` : "";
@@ -114,28 +160,7 @@ function measureLayout() {
       if (!result.sticking.some((entry) => entry.element.contains(element))) result.sticking.push({ element, right: Math.round(box.right) });
     }
   }
-  // Fixed bars along the bottom of the screen (the phone navigation) that
-  // sit on top of a control the page wants pressed.
-  const bars = [...document.body.querySelectorAll("*")].filter((element) => {
-    const style = getComputedStyle(element);
-    if (style.position !== "fixed" || style.display === "none" || style.visibility === "hidden") return false;
-    const box = element.getBoundingClientRect();
-    return box.bottom >= innerHeight - 2 && box.height > 0 && box.height < innerHeight / 3 && box.width > width / 2;
-  });
-  if (bars.length) {
-    for (const control of document.body.querySelectorAll("button, a[href], input, select, textarea, [role=button]")) {
-      if (bars.some((bar) => bar.contains(control))) continue;
-      const box = control.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0 || box.bottom <= 0 || box.top >= innerHeight) continue;
-      const x = box.left + box.width / 2;
-      const y = box.top + box.height / 2;
-      if (x < 0 || x > width || y < 0 || y > innerHeight) continue;
-      const top = document.elementFromPoint(x, y);
-      if (top && !control.contains(top) && bars.some((bar) => bar.contains(top))) result.covered.push(describe(control));
-    }
-  }
   result.sticking = result.sticking.slice(0, 6).map((entry) => `${describe(entry.element)} right=${entry.right}`);
-  result.covered = result.covered.slice(0, 6);
   return result;
 }
 
@@ -149,15 +174,19 @@ async function visit(context, label, pathname) {
   const apiAnswers = [];
   page.on("pageerror", (error) => thrown.push(String(error && error.message ? error.message : error).slice(0, 300)));
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text().slice(0, 300)); });
-  page.on("response", (response) => {
+  page.on("response", async (response) => {
     const url = new URL(response.url());
-    if (url.pathname.startsWith("/api/") && response.status() >= 400) apiAnswers.push(`${response.status()} ${response.request().method()} ${url.pathname}`);
+    if (!url.pathname.startsWith("/api/") || response.status() < 400) return;
+    let line = `${response.status()} ${response.request().method()} ${url.pathname}`;
+    if (response.status() >= 500) line += `: ${(await response.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200)}`;
+    apiAnswers.push(line);
   });
   try {
     const response = await page.goto(base + "/app" + pathname.replace(/^\/app/, ""), { waitUntil: "domcontentloaded", timeout: 30000 });
     if (!response || response.status() >= 400) record.problems.push(`HTTP ${response ? response.status() : "no response"}`);
-    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-    await page.waitForTimeout(1200);
+    // Pages that stream (events, terminals) never go quiet; wait a little only.
+    await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(800);
     if (new URL(page.url()).pathname.startsWith("/login")) record.problems.push("sent back to the sign-in page");
     record.finalPath = new URL(page.url()).pathname;
     if (await page.getByTestId("route-error").first().isVisible().catch(() => false)) record.problems.push("the page shows its error card");
@@ -167,14 +196,20 @@ async function visit(context, label, pathname) {
     const layout = await page.evaluate(measureLayout);
     if (layout.scrollWidth > layout.clientWidth + 1) record.problems.push(`wider than the screen (${layout.scrollWidth}px in ${layout.clientWidth}px)`);
     for (const line of layout.sticking) record.problems.push(`sticks out past the right edge: ${line}`);
-    for (const line of layout.covered) record.problems.push(`covered by a fixed bar: ${line}`);
+    await page.screenshot({ path: path.join(output, record.screenshot), fullPage: true }).catch(() => {});
+    if (label === "phone") {
+      await page.evaluate(scrollToEnd);
+      await page.waitForTimeout(400);
+      for (const line of await page.evaluate(coveredByBars)) record.problems.push(`covered by a fixed bar at the end of the page: ${line}`);
+      await page.screenshot({ path: path.join(output, record.screenshot.replace(/\.png$/, "-end.png")) }).catch(() => {});
+    }
     for (const message of thrown) record.problems.push(`uncaught error: ${message}`);
     for (const message of consoleErrors) record.notes.push(`console error: ${message}`);
     for (const line of [...new Set(apiAnswers)]) (line.startsWith("5") ? record.problems : record.notes).push(`api ${line}`);
   } catch (error) {
     record.problems.push(String(error && error.message ? error.message : error).split("\n")[0]);
   } finally {
-    await page.screenshot({ path: path.join(output, record.screenshot), fullPage: true }).catch(() => {});
+    if (!fs.existsSync(path.join(output, record.screenshot))) await page.screenshot({ path: path.join(output, record.screenshot) }).catch(() => {});
     await page.close().catch(() => {});
   }
   visits.push(record);
