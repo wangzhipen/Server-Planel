@@ -79,7 +79,7 @@ export function MonitoringPage({
         />
       )}
       <div className="flex flex-wrap items-end gap-2">
-        <ModuleTabs className="flex-1" label={t("nav.monitor.label")} value={view} onValueChange={setView} items={[{ value: "board", label: tx("看板", "Dashboard") }, { value: "realtime", label: t("core.monitoringRealtime") }, ...(isAdmin ? [{ value: "resources" as const, label: tx("资源监视器", "Resource monitor") }] : [])]} />
+        <ModuleTabs className="basis-full sm:basis-auto sm:flex-1" label={t("nav.monitor.label")} value={view} onValueChange={setView} items={[{ value: "board", label: tx("看板", "Dashboard") }, { value: "realtime", label: t("core.monitoringRealtime") }, ...(isAdmin ? [{ value: "resources" as const, label: tx("资源监视器", "Resource monitor") }] : [])]} />
         <span className="text-xs text-muted-foreground">{tx("目标：{name}", "Target: {name}", { name: hostName })}</span>
       </div>
       {view === "resources" ? (

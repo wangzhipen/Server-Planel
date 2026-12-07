@@ -226,7 +226,7 @@ export function HostWorkspacePage({
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
   return (
-    <div className={current === "terminal" ? "host-module flex h-full min-h-0 flex-col gap-4" : "host-module space-y-4"} data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
+    <div className={current === "terminal" ? "host-module flex h-full min-h-0 flex-col gap-4" : "host-module flex flex-col gap-4"} data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
       {/* The page header already names the host and its status; this bar is
           only the module switcher plus the two everyday shortcuts. */}
       {/* A terminal in a window of its own is only that terminal. */}

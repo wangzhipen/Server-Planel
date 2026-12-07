@@ -9,6 +9,7 @@ import { useAppStore } from "@/stores/app-store";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import { moduleSectionOf } from "@/layouts/host-module-section";
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
@@ -232,7 +233,7 @@ export function MobileShell({
             const item = routeByKey.get(module.route);
             if (!item) return null;
             const Icon = item.icon;
-            const active = activeSection === module.section;
+            const active = moduleSectionOf(activeSection) === module.section;
             return <PlainButton key={module.section} type="button" role="tab" aria-selected={active} aria-current={active ? "page" : undefined} onClick={() => { tick(); openHost(activeHost.id, module.section); }} className={cn("press inline-flex h-8 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-xs transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground")}>
               <Icon className="h-3.5 w-3.5" />{t(item.labelKey)}
             </PlainButton>;
