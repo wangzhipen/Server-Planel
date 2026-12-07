@@ -112,18 +112,18 @@ func TestSpawnOutOfRangeSize(t *testing.T) {
 	terminal := watch(master)
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	if _, err := master.WriteString("stty size; echo size-done\n"); err != nil {
+	if _, err := master.WriteString("stty size; echo size-$((2 + 3))-done\n"); err != nil {
 		t.Fatal(err)
 	}
-	out := terminal.until(t, "size-done", 15*time.Second)
+	out := terminal.until(t, "size-5-done", 15*time.Second) // not the echoed command
 	if !strings.Contains(out, "24 80") {
 		t.Errorf("an out of range size should fall back to 80x24:\n%s", out)
 	}
 	// Kill ends even a shell that ignores the hangup.
-	if _, err := master.WriteString("trap '' HUP; echo trapped\n"); err != nil {
+	if _, err := master.WriteString("trap '' HUP; echo trapped-$((3 + 4))\n"); err != nil {
 		t.Fatal(err)
 	}
-	terminal.until(t, "trapped\r", 15*time.Second)
+	terminal.until(t, "trapped-7", 15*time.Second)
 	Kill(cmd)
 	select {
 	case <-done:
