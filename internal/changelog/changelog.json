@@ -1,5 +1,13 @@
 [
   {
+    "release": 523,
+    "date": "2026-12-07",
+    "items": [
+      {"area": "panel", "zh": "面板首次打开更快：外观设置的名称表和「问 AI」的提问模板改为用到它们的页面打开时才加载", "en": "The panel opens faster the first time: the Appearance names and the Ask AI question templates now load with the pages that use them"},
+      {"area": "panel", "zh": "各页面的中英文文案统一收进语言文件，界面文字不变", "en": "Each page's Chinese and English text now lives in the language files; what the screens say is unchanged"}
+    ]
+  },
+  {
     "release": 522,
     "date": "2026-12-07",
     "items": [
