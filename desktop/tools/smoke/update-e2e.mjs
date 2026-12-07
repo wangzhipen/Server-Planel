@@ -23,7 +23,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect, fakePanel, freePort, pageTarget } from "./smoke.mjs";
+import { connect, fakePanel, freePort, pageTarget, waitFor } from "./smoke.mjs";
 
 const reportIndex = process.argv.indexOf("--report");
 const reportPath = reportIndex > 0 ? process.argv[reportIndex + 1] : "";
@@ -125,30 +125,75 @@ function stopAll() {
   } catch { /* none left */ }
 }
 
-async function post(debugPort, message) {
+// appPage connects to the client's own interface once it is up: only its pages
+// may speak to the program, and the window may still be loading or moving.
+async function appPage(debugPort, deadline) {
+  while (Date.now() < deadline) {
+    let page = null;
+    try {
+      page = await connect(await pageTarget(debugPort, Math.min(deadline, Date.now() + 10_000)));
+      if (await page.evaluate("!!document.querySelector('[role=tablist]') && !!window.chrome?.webview")) return page;
+    } catch { /* not up yet */ }
+    page?.close();
+    await sleep(500);
+  }
+  throw new Error("the client's interface did not come up");
+}
+
+// signIn signs in to the fake panel, as a person would, and waits for the tabs.
+async function signIn(debugPort) {
   const page = await connect(await pageTarget(debugPort, Date.now() + 60_000));
   try {
-    return await page.evaluate(`(window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify(message))}), true)`);
+    const shown = await waitFor(page, "!!document.querySelector('input[name=username]') || !!document.querySelector('[role=tablist]')", 30_000);
+    if (shown && await page.evaluate("!!document.querySelector('input[name=username]')")) {
+      await page.evaluate(`(() => {
+        const set = (name, value) => { const input = document.querySelector('input[name=' + name + ']'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
+        set('username', 'ci'); set('password', 'ci-update');
+        return true;
+      })()`);
+      await sleep(200);
+      await page.evaluate("document.querySelector('button[type=submit]').click(), true");
+    }
   } finally {
     page.close();
   }
+  (await appPage(debugPort, Date.now() + 60_000)).close();
+}
+
+async function post(debugPort, message) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const page = await appPage(debugPort, deadline);
+    try {
+      if (await page.evaluate(`(window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify(message))}), true)`) === true) return true;
+    } finally {
+      page.close();
+    }
+    await sleep(500);
+  }
+  throw new Error(`could not send ${message.t} to the client`);
 }
 
 // updateState waits for the client to tell its page the update state, asking
 // it to check again so the state is told even if it was reached already.
 async function updateState(debugPort, wanted, timeoutMs) {
-  const page = await connect(await pageTarget(debugPort, Date.now() + 60_000));
-  try {
-    return await page.evaluate(`new Promise((done) => {
-      const previous = window.__spNative;
-      const finish = (value) => { window.__spNative = previous; done(value); };
-      window.__spNative = (event) => { previous?.(event); if (event.t === "state" && event.update?.state === ${JSON.stringify(wanted)}) finish(true); };
-      window.chrome.webview.postMessage(JSON.stringify({ t: "checkUpdate" }));
-      setTimeout(() => finish(false), ${timeoutMs});
-    })`) === true;
-  } finally {
-    page.close();
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const page = await appPage(debugPort, deadline);
+    try {
+      const seen = await page.evaluate(`new Promise((done) => {
+        const previous = window.__spNative;
+        const finish = (value) => { window.__spNative = previous; done(value); };
+        window.__spNative = (event) => { previous?.(event); if (event.t === "state" && event.update?.state === ${JSON.stringify(wanted)}) finish(true); };
+        window.chrome.webview.postMessage(JSON.stringify({ t: "checkUpdate" }));
+        setTimeout(() => finish(false), 10000);
+      })`);
+      if (seen === true) return true;
+    } finally {
+      page.close();
+    }
   }
+  return false;
 }
 
 async function main() {
@@ -175,6 +220,7 @@ async function main() {
     const debugPort = await freePort();
     files.offer = releases.v2;
     spawn(exe, ["--portable", `--data-dir=${dataDir}`, `--debug-port=${debugPort}`], { stdio: "ignore" });
+    await signIn(debugPort);
 
     // 1. A normal update, with a download that is cut and resumed.
     const offered = await updateState(debugPort, "available", 60_000);
@@ -196,6 +242,7 @@ async function main() {
     record("leaves no staged or old files behind", !existsSync(exe + ".new") && !existsSync(exe + ".old") && !existsSync(join(dataDir, "update-pending")));
 
     // 2. A required version that cannot start is taken back by itself.
+    await signIn(debugPort);
     files.offer = releases.bad;
     files.minClient = "90.0.3";
     await post(debugPort, { t: "checkUpdate" });
@@ -207,7 +254,7 @@ async function main() {
     record("keeps the bad version aside", existsSync(exe + ".bad") && digest(exe + ".bad") === releases.bad.sha256);
     record("skips 90.0.3 from now on", config().skipVersion === "90.0.3", String(config().skipVersion));
     record("leaves no update waiting to prove itself", !existsSync(join(dataDir, "update-pending")));
-    const window = await until(async () => Boolean(await pageTarget(debugPort, Date.now() + 2000)), 60_000, 1000);
+    const window = await signIn(debugPort).then(() => true, () => false);
     record("90.0.2 shows its window again", window);
 
     // 3. The version taken back is not fetched again by itself, even while the
