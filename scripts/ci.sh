@@ -56,7 +56,7 @@ run_desktop() {
 # Tests that run a command as uid 0 skip themselves under a normal user; run
 # them again as root (GitHub's runners have passwordless sudo). The root run
 # gets its own build cache so the user's cache stays writable.
-ROOT_PACKAGES=(./internal/softwarebroker/)
+ROOT_PACKAGES=(./internal/softwarebroker/ ./internal/rootterm/)
 run_go_root() {
   echo "== go test (as root)"
   if [ "$(id -u)" = 0 ]; then
