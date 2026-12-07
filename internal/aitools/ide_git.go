@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -42,8 +43,8 @@ var gitNoPrompt = "export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMod
 // IDEGit runs one source-control request for the person.
 func (d *Deps) IDEGit(ctx context.Context, userID, role, workspaceID string, in EditorGitInput) (any, error) {
 	ctx = ideContext(ctx)
-	write := map[string]bool{"commit": true, "pull": true, "push": true, "checkout": true, "create": true, "discard": true}[in.Op]
-	read := map[string]bool{"status": true, "head": true, "branches": true}[in.Op]
+	write := map[string]bool{"commit": true, "pull": true, "push": true, "checkout": true, "create": true, "discard": true, "init": true}[in.Op]
+	read := map[string]bool{"status": true, "head": true, "branches": true, "log": true, "show": true}[in.Op]
 	if !write && !read {
 		return nil, UserFacingError{errors.New("不认识的 Git 操作")}
 	}
@@ -58,6 +59,12 @@ func (d *Deps) IDEGit(ctx context.Context, userID, role, workspaceID string, in 
 		return d.gitEditorHead(ctx, userID, role, w, in.Path)
 	case "branches":
 		return d.gitEditorBranches(ctx, w)
+	case "log":
+		return d.gitEditorLog(ctx, w)
+	case "show":
+		return d.gitEditorShow(ctx, w, in.Branch)
+	case "init":
+		return d.gitEditorInit(ctx, w)
 	case "commit":
 		return d.gitEditorCommit(ctx, w, in)
 	case "pull":
@@ -324,6 +331,93 @@ func (d *Deps) gitEditorBranches(ctx context.Context, w workspaceCall) (any, err
 		}
 	}
 	return map[string]any{"current": current, "local": local, "remote": remote}, nil
+}
+
+// GitCommit is one commit in the history.
+type GitCommit struct {
+	Hash    string `json:"hash"`
+	Author  string `json:"author"`
+	When    string `json:"when"`
+	Date    string `json:"date"`
+	Subject string `json:"subject"`
+}
+
+const gitLogMax = 100
+
+// gitEditorLog is the branch's recent history; a repository without commits
+// has none.
+func (d *Deps) gitEditorLog(ctx context.Context, w workspaceCall) (any, error) {
+	command := gitInRepo + "git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0; git log -n " + fmt.Sprint(gitLogMax) + " --format='@@SP-C %h%x1f%an%x1f%ar%x1f%aI%x1f%s' 2>&1"
+	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
+	if err != nil {
+		return forPerson(nil, err)
+	}
+	if strings.Contains(result.output, "@@SP-NOGIT") || strings.Contains(result.output, "@@SP-NOREPO") {
+		return nil, UserFacingError{errors.New("这个文件夹不是 git 仓库")}
+	}
+	return map[string]any{"commits": parseGitLog(result.output)}, nil
+}
+
+func parseGitLog(output string) []GitCommit {
+	commits := []GitCommit{}
+	for _, line := range strings.Split(output, "\n") {
+		if !strings.HasPrefix(line, "@@SP-C ") {
+			continue
+		}
+		parts := strings.SplitN(strings.TrimPrefix(line, "@@SP-C "), "\x1f", 5)
+		if len(parts) < 5 {
+			continue
+		}
+		commits = append(commits, GitCommit{Hash: parts[0], Author: truncate(parts[1], 120), When: parts[2], Date: parts[3], Subject: truncate(strings.TrimRight(parts[4], "\r"), 300)})
+	}
+	return commits
+}
+
+// gitEditorShow is one commit: its full message and the files it changed.
+func (d *Deps) gitEditorShow(ctx context.Context, w workspaceCall, hash string) (any, error) {
+	if !gitHash.MatchString(hash) {
+		return nil, UserFacingError{errors.New("提交编号不合法")}
+	}
+	command := gitInRepo + "git show -s --format='%B' " + hash + " 2>&1 | head -c 8000; echo @@SP-FILES; git show --name-status --format= " + hash + " 2>&1 | head -n 500"
+	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
+	if err != nil {
+		return forPerson(nil, err)
+	}
+	message, files := parseGitShow(result.output)
+	return map[string]any{"hash": hash, "message": message, "files": files}, nil
+}
+
+func parseGitShow(output string) (string, []map[string]string) {
+	message, rest, _ := strings.Cut(output, "@@SP-FILES")
+	files := []map[string]string{}
+	for _, line := range strings.Split(rest, "\n") {
+		fields := strings.Split(strings.TrimSpace(line), "\t")
+		if len(fields) < 2 || fields[0] == "" {
+			continue
+		}
+		files = append(files, map[string]string{"status": fields[0][:1], "path": fields[len(fields)-1]})
+	}
+	return strings.TrimSpace(message), files
+}
+
+var gitHash = regexp.MustCompile(`^[0-9a-f]{4,40}$`)
+
+// gitEditorInit makes the project folder a repository.
+func (d *Deps) gitEditorInit(ctx context.Context, w workspaceCall) (any, error) {
+	command := "command -v git >/dev/null 2>&1 || { echo @@SP-NOGIT; exit 0; }; if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo @@SP-ALREADY; exit 0; fi; git init -q 2>&1"
+	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
+	if err != nil {
+		return forPerson(nil, err)
+	}
+	switch {
+	case strings.Contains(result.output, "@@SP-NOGIT"):
+		return nil, UserFacingError{errors.New("这里没有装 git")}
+	case strings.Contains(result.output, "@@SP-ALREADY"):
+		return nil, UserFacingError{errors.New("这个文件夹已经是 git 仓库了")}
+	case result.exitCode != 0:
+		return nil, UserFacingError{fmt.Errorf("初始化仓库失败：%s", gitProblem(result.output))}
+	}
+	return map[string]any{"output": "ok"}, nil
 }
 
 func (d *Deps) gitEditorCommit(ctx context.Context, w workspaceCall, in EditorGitInput) (any, error) {

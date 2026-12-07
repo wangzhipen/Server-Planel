@@ -33,6 +33,8 @@ export function pendingRequests() {
 
 /** A streamed reply counts until its headers arrive, so streams never look slow. */
 export function tracked(path: string) {
+  // The code editor's project search shows its own progress and stop button.
+  if (/^\/api\/v8\/ide\/workspaces\/[^/]+\/search(\?|$)/.test(path)) return false;
   return path.startsWith("/api/");
 }
 

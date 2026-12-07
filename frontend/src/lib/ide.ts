@@ -308,3 +308,160 @@ export function browseCrumbs(path: string): { name: string; path: string }[] {
   }
   return out;
 }
+
+/** Where every match of pattern is in one line of text (0-based column and
+ * length), for counting and highlighting search hits. */
+export function matchesIn(text: string, pattern: RegExp): Array<{ column: number; length: number }> {
+  const out: Array<{ column: number; length: number }> = [];
+  const global = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g");
+  for (const match of text.matchAll(global)) {
+    if (match[0].length === 0) break;
+    out.push({ column: match.index ?? 0, length: match[0].length });
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+/** How many matches the hits hold (a line can hold several); a line the
+ * search cut short counts at least once. */
+export function countMatches(hits: SearchHit[], pattern: RegExp | null): number {
+  if (!pattern) return hits.length;
+  return hits.reduce((sum, hit) => sum + Math.max(1, matchesIn(hit.text, pattern).length), 0);
+}
+
+// Unsaved edits are kept in this browser until saved or discarded, so a
+// closed tab, a crash or a reload loses nothing (like a desktop editor's hot
+// exit). The hash is the file's version the edits were made on.
+export type IDEDraft = { text: string; hash: string; at: number };
+const draftKey = (workspaceId: string, path: string) => `sp.ide.draft.${workspaceId}.${path}`;
+const DRAFT_MAX = 2_000_000;
+
+export function saveDraft(workspaceId: string, path: string, draft: Omit<IDEDraft, "at">) {
+  if (draft.text.length > DRAFT_MAX) return;
+  try { localStorage.setItem(draftKey(workspaceId, path), JSON.stringify({ ...draft, at: Date.now() })); } catch { /* full or no storage */ }
+}
+
+export function loadDraft(workspaceId: string, path: string): IDEDraft | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(draftKey(workspaceId, path)) || "null") as Partial<IDEDraft> | null;
+    if (!value || typeof value.text !== "string" || typeof value.hash !== "string") return null;
+    return { text: value.text, hash: value.hash, at: typeof value.at === "number" ? value.at : 0 };
+  } catch {
+    return null;
+  }
+}
+
+export function clearDraft(workspaceId: string, path: string) {
+  try { localStorage.removeItem(draftKey(workspaceId, path)); } catch { /* no storage */ }
+}
+
+/** The files with drafts in a workspace. */
+export function draftPaths(workspaceId: string): string[] {
+  const prefix = `sp.ide.draft.${workspaceId}.`;
+  const out: string[] = [];
+  try {
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) out.push(key.slice(prefix.length));
+    }
+  } catch { /* no storage */ }
+  return out.sort();
+}
+
+/** The open tabs of a workspace, so the project opens as it was left. */
+export type IDESession = { tabs: string[]; active: string };
+const sessionKey = (workspaceId: string) => `sp.ide.session.${workspaceId}`;
+
+export function saveSession(workspaceId: string, session: IDESession) {
+  try { localStorage.setItem(sessionKey(workspaceId), JSON.stringify({ tabs: session.tabs.slice(0, 20), active: session.active })); } catch { /* no storage */ }
+}
+
+export function loadSession(workspaceId: string): IDESession {
+  try {
+    const value = JSON.parse(localStorage.getItem(sessionKey(workspaceId)) || "{}") as { tabs?: unknown; active?: unknown };
+    const tabs = Array.isArray(value.tabs) ? value.tabs.filter((item): item is string => typeof item === "string" && item !== "").slice(0, 20) : [];
+    return { tabs, active: typeof value.active === "string" && tabs.includes(value.active) ? value.active : tabs[tabs.length - 1] || "" };
+  } catch {
+    return { tabs: [], active: "" };
+  }
+}
+
+/** How to run one file by itself, when the project has no run of its own:
+ * on this computer Git Bash runs it (python, not python3, on Windows). */
+export function runFileCommand(path: string, local: boolean): IDERun | null {
+  const name = path.split("/").pop() || path;
+  const quoted = `'${path.replace(/'/g, `'\\''`)}'`;
+  const ext = (name.match(/\.([^.]+)$/)?.[1] || "").toLowerCase();
+  const command = {
+    py: `${local ? "python" : "python3"} ${quoted}`,
+    js: `node ${quoted}`, mjs: `node ${quoted}`, cjs: `node ${quoted}`,
+    ts: `npx --yes tsx ${quoted}`,
+    go: `go run ${quoted}`,
+    sh: `bash ${quoted}`,
+    php: `php ${quoted}`,
+    rb: `ruby ${quoted}`,
+    pl: `perl ${quoted}`,
+    lua: `lua ${quoted}`,
+  }[ext];
+  return command ? { name, command } : null;
+}
+
+/** A plain outline without a language service: functions, classes and
+ * similar definitions found by their shape, for the common languages. */
+export type SimpleSymbol = { name: string; kind: "function" | "class" | "method" | "type" | "heading"; line: number; depth: number };
+const OUTLINE_RULES: Array<{ languages: string[]; pattern: RegExp; kind: SimpleSymbol["kind"]; body?: boolean }> = [
+  { languages: ["python"], pattern: /^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)/, kind: "function" },
+  { languages: ["python"], pattern: /^(\s*)class\s+([A-Za-z_]\w*)/, kind: "class" },
+  { languages: ["go"], pattern: /^()func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)/, kind: "function" },
+  { languages: ["go"], pattern: /^()type\s+([A-Za-z_]\w*)\s+(?:struct|interface)/, kind: "type" },
+  { languages: ["javascript", "typescript", "jsx", "tsx", "vue"], pattern: /^(\s*)(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/, kind: "function" },
+  { languages: ["javascript", "typescript", "jsx", "tsx", "vue"], pattern: /^(\s*)(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, kind: "class" },
+  { languages: ["javascript", "typescript", "jsx", "tsx", "vue"], pattern: /^(\s*)(?:export\s+)?(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/, kind: "function" },
+  { languages: ["typescript", "tsx"], pattern: /^(\s*)(?:export\s+)?(?:interface|type)\s+([A-Za-z_$][\w$]*)/, kind: "type" },
+  { languages: ["php"], pattern: /^(\s*)(?:abstract\s+|final\s+)?class\s+([A-Za-z_]\w*)/, kind: "class" },
+  { languages: ["php"], pattern: /^(\s*)(?:(?:public|protected|private|static|abstract|final)\s+)*function\s+&?([A-Za-z_]\w*)/, kind: "function" },
+  { languages: ["java", "kotlin", "csharp"], pattern: /^(\s*)(?:(?:public|private|protected|internal|static|final|abstract|open|data|sealed)\s+)*(?:class|interface|enum|object|record)\s+([A-Za-z_]\w*)/, kind: "class" },
+  { languages: ["rust"], pattern: /^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/, kind: "function" },
+  { languages: ["rust"], pattern: /^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|impl)\s+([A-Za-z_]\w*)/, kind: "type" },
+  { languages: ["shell"], pattern: /^()(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)\s*\{?/, kind: "function" },
+  { languages: ["ruby"], pattern: /^(\s*)def\s+(?:self\.)?([A-Za-z_]\w*[?!]?)/, kind: "function" },
+  { languages: ["ruby"], pattern: /^(\s*)(?:class|module)\s+([A-Z]\w*)/, kind: "class" },
+  { languages: ["markdown"], pattern: /^(#{1,6})\s+(.+?)\s*#*$/, kind: "heading" },
+  // C and C++: a definition starts at the first column, with its return type
+  // before the name or on the line above (as nginx and the kernel write it).
+  { languages: ["cpp"], pattern: /^()(?:typedef\s+)?(?:struct|class|union|enum)\s+([A-Za-z_]\w*)\s*(?::[^;{]*)?\{?\s*$/, kind: "type" },
+  { languages: ["cpp"], pattern: /^()(?:[A-Za-z_][\w:<>,]*[\s*&]+)*[*&]*([A-Za-z_][\w:~]*)\s*\([^;]*$/, kind: "function", body: true },
+];
+
+function opensBody(lines: string[], from: number) {
+  for (let index = from; index < Math.min(lines.length, from + 8); index++) {
+    const brace = lines[index].indexOf("{");
+    const semi = lines[index].indexOf(";");
+    if (brace >= 0 && (semi < 0 || brace < semi)) return true;
+    if (semi >= 0) return false;
+  }
+  return false;
+}
+
+const NOT_NAMES = new Set(["if", "for", "while", "switch", "return", "sizeof", "defined", "else", "do", "case"]);
+
+export function simpleOutline(text: string, language: string, limit = 400): SimpleSymbol[] {
+  const rules = OUTLINE_RULES.filter((rule) => rule.languages.includes(language));
+  if (rules.length === 0) return [];
+  const out: SimpleSymbol[] = [];
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length && out.length < limit; index++) {
+    for (const rule of rules) {
+      const match = lines[index].match(rule.pattern);
+      if (!match || NOT_NAMES.has(match[2])) continue;
+      // A declaration that ends with ";" before any "{" is not a definition.
+      if (rule.body && !opensBody(lines, index)) continue;
+      const lead = match[1] || "";
+      const depth = rule.kind === "heading" ? lead.length - 1 : Math.floor(lead.replace(/\t/g, "    ").length / 2);
+      const kind = rule.kind === "function" && depth > 0 && language !== "markdown" ? "method" : rule.kind;
+      out.push({ name: match[2], kind, line: index + 1, depth: Math.min(depth, 6) });
+      break;
+    }
+  }
+  return out;
+}

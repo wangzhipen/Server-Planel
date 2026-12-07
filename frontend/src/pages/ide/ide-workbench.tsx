@@ -7,9 +7,9 @@
 // running: completion, formatting (also on save), references, rename, the
 // outline and the project's problems; a second pane shows another file
 // side by side.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { EditorView } from "@codemirror/view";
-import { AlertTriangle, Bot, Bug, Circle, Columns2, GitBranch, FileSearch, Files, ListTree, Loader2, Pencil, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Bug, Circle, Columns2, Copy, Download, GitBranch, GitCompare, FileSearch, Files, ListTree, Loader2, Pencil, Pin, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,7 +28,11 @@ import { closeTab, isDirty, languageName, languageOf, openTab, updateTab, type E
 import { copyText } from "@/lib/clipboard";
 import { registerEditorTarget } from "@/lib/ide-target";
 import { desktopPost, isDesktop } from "@/lib/desktop";
-import { configFiles, DEFAULT_PREFS, folderLabel, ideBase, joinPath, loadPrefs, movedPath, newAIChanges, parseChanges, parseFileList, parseSettings, savePrefs, underPath, validName, type EditorPrefs, type IDEChange, type IDERun, type IDESettings, type IDEWorkspace } from "@/lib/ide";
+import { clearDraft, configFiles, DEFAULT_PREFS, draftPaths, folderLabel, ideBase, joinPath, loadDraft, loadPrefs, loadSession, movedPath, newAIChanges, parseChanges, parseFileList, parseSettings, runFileCommand, saveDraft, savePrefs, saveSession, underPath, validName, type EditorPrefs, type IDEChange, type IDERun, type IDESettings, type IDEWorkspace } from "@/lib/ide";
+import { parseTerminals } from "@/lib/ai-side-panel";
+import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
+import { useContextMenu } from "@/pages/ide/ide-context-menu";
+import { useUnsavedChoice } from "@/pages/ide/ide-unsaved";
 import { gitMarks, parseGitStatus, type GitStatus } from "@/lib/ide-git";
 import { cn } from "@/lib/utils";
 import { IDEAIPanel } from "@/pages/ide/ide-ai-panel";
@@ -57,6 +61,9 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [askText, promptDialog] = usePromptText();
+  const [askUnsaved, unsavedDialog] = useUnsavedChoice();
+  const [openMenu, contextMenu] = useContextMenu();
+  const routeScope = useWorkspaceRoute();
   const visible = useWorkbenchVisible();
   const focused = useWorkbenchFocused();
   const base = ideBase(workspace.id);
@@ -64,6 +71,13 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
 
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [active, setActive] = useState("");
+  // The preview tab: a file opened with one click replaces it until it is
+  // edited or pinned (double click), so tabs do not pile up.
+  const [preview, setPreview] = useState("");
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [loading, setLoading] = useState("");
   const [saving, setSaving] = useState("");
   const [conflict, setConflict] = useState("");
@@ -72,7 +86,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [prefs, setPrefsState] = useState<EditorPrefs>(() => (typeof window === "undefined" ? DEFAULT_PREFS : loadPrefs()));
   const [cursor, setCursor] = useState<EditorCursor | null>(null);
-  const [reveal, setReveal] = useState<{ path: string; line: number; column: number; seq: number }>();
+  const [reveal, setReveal] = useState<{ path: string; line: number; column: number; seq: number; length?: number }>();
   const [revision, setRevision] = useState(0);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -92,7 +106,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     return () => { cancelled = true; };
   }, [base]);
   const runs = settings.runs.length > 0 ? settings.runs : suggested;
-  const run = runs.find((item) => item.name === runName) || runs[0];
+  const projectRun = runs.find((item) => item.name === runName) || runs[0];
 
   // Every file, for quick open and the configuration files.
   const [files, setFiles] = useState<string[] | null>(null);
@@ -122,23 +136,99 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     return response.file;
   }, [base]);
 
-  const openFile = useCallback(async (path: string, line?: number) => {
-    setActive(path);
-    if (line) setReveal({ path, line, column: 1, seq: Date.now() });
-    if (tabsRef.current.some((tab) => tab.path === path)) return;
+  type OpenOptions = { preview?: boolean; column?: number; length?: number; quiet?: boolean; background?: boolean };
+  const openFile = useCallback(async (path: string, line?: number, options: OpenOptions = {}) => {
+    if (!options.background) setActive(path);
+    if (line) setReveal({ path, line, column: options.column || 1, length: options.length, seq: Date.now() });
+    if (tabsRef.current.some((tab) => tab.path === path)) {
+      // Opening it on purpose again keeps the preview as a real tab.
+      if (!options.preview && previewRef.current === path) setPreview("");
+      return;
+    }
+    // A preview takes the preview slot at once, so a quick second click
+    // replaces it even while the first file is still loading.
+    const replaced = options.preview ? previewRef.current : "";
+    if (options.preview) {
+      previewRef.current = path;
+      setPreview(path);
+    }
     setLoading(path);
     try {
       const file = await readFile(path);
-      setTabs((current) => openTab(current, { path, saved: file.content || "", text: file.content || "", hash: file.hash, binary: Boolean(file.binary), missing: file.exists === false }));
+      if (options.preview && previewRef.current !== path) return;
+      const saved = file.content || "";
+      // Edits kept from before (a closed page, a crash) come back.
+      const draft = file.binary ? null : loadDraft(workspace.id, path);
+      const restored = draft && draft.text !== saved ? draft : null;
+      if (draft && !restored) clearDraft(workspace.id, path);
+      const tab: EditorTab = { path, saved, text: restored ? restored.text : saved, hash: restored ? restored.hash : file.hash, binary: Boolean(file.binary), missing: file.exists === false };
+      setTabs((list) => {
+        if (list.some((item) => item.path === path)) return list;
+        const at = options.preview && replaced ? list.findIndex((item) => item.path === replaced && !isDirty(item)) : -1;
+        if (at < 0) return openTab(list, tab);
+        const next = [...list];
+        next[at] = tab;
+        return next;
+      });
+      if (restored) setPreview((current) => (current === path ? "" : current));
+      if (restored) toast(t("ide.draftRestored", { path }), restored.hash !== file.hash ? t("ide.draftStale") : undefined);
     } catch (error) {
-      toast(t("ide.loadFailed"), errorMessage(error, t));
+      setPreview((current) => (current === path ? "" : current));
+      if (!options.quiet) toast(t("ide.loadFailed"), errorMessage(error, t));
       setActive((current) => (current === path ? tabsRef.current[tabsRef.current.length - 1]?.path || "" : current));
     } finally {
       setLoading((current) => (current === path ? "" : current));
     }
-  }, [readFile, t, toast]);
+  }, [readFile, t, toast, workspace.id]);
+
+  // The project opens as it was left: its tabs, and files with kept edits.
+  const restoring = useRef(true);
+  useEffect(() => {
+    const session = loadSession(workspace.id);
+    const paths = [...session.tabs, ...draftPaths(workspace.id).filter((path) => !session.tabs.includes(path))];
+    if (paths.length === 0) {
+      restoring.current = false;
+      return;
+    }
+    void Promise.all(paths.map((path) => openFile(path, undefined, { quiet: true, background: true }))).then(() => {
+      setTabs((list) => [...list].sort((a, b) => (paths.indexOf(a.path) + 1 || 999) - (paths.indexOf(b.path) + 1 || 999)));
+      const want = session.active && tabsRef.current.some((tab) => tab.path === session.active) ? session.active : tabsRef.current[tabsRef.current.length - 1]?.path || "";
+      setActive((value) => value || want);
+      restoring.current = false;
+    });
+    // Once per project.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace.id]);
+  useEffect(() => {
+    if (!restoring.current) saveSession(workspace.id, { tabs: tabs.map((tab) => tab.path), active });
+  }, [tabs, active, workspace.id]);
+
+  // Unsaved edits are kept as drafts while typing; a saved or closed file's
+  // draft goes. "Don't save" sets discarded so the last write is skipped.
+  const discarded = useRef(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const tab of tabs) {
+        if (tab.binary) continue;
+        if (isDirty(tab)) saveDraft(workspace.id, tab.path, { text: tab.text, hash: tab.hash });
+        else clearDraft(workspace.id, tab.path);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [tabs, workspace.id]);
+  useEffect(() => () => {
+    if (discarded.current) return;
+    for (const tab of tabsRef.current) if (!tab.binary && isDirty(tab)) saveDraft(workspace.id, tab.path, { text: tab.text, hash: tab.hash });
+  }, [workspace.id]);
+  // An edited preview becomes a real tab.
+  useEffect(() => {
+    if (preview && tabs.some((tab) => tab.path === preview && isDirty(tab))) setPreview("");
+  }, [tabs, preview]);
 
   const current = tabs.find((tab) => tab.path === active);
+  // Without a run of the project's own, the open file runs by itself.
+  const fileRun = current && !current.binary ? runFileCommand(current.path, workspace.backend === "client") : null;
+  const run = projectRun || fileRun || undefined;
 
   // The assistant's changes: watched while the page shows.
   const [changes, setChanges] = useState<IDEChange[]>([]);
@@ -248,7 +338,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     try {
       const status = await lspCall(currentPath, "start");
       setLspState((state) => ({ ...state, [activeLanguage]: status }));
-      if (status.available === false) toast(t("ide.lspMissing"), status.install ? t("ide.lspInstall", { command: status.install }) : status.reason);
+      if (status.available === false && !status.install) toast(t("ide.lspMissing"), status.reason);
     } catch (error) {
       toast(t("ide.lspFailed"), errorMessage(error, t));
     } finally {
@@ -476,8 +566,8 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   }, [readFile]);
 
   // Saving.
-  async function save(tab: EditorTab | undefined, overwrite = false) {
-    if (!tab || tab.binary || (!isDirty(tab) && !overwrite && !tab.missing)) return;
+  async function save(tab: EditorTab | undefined, overwrite = false): Promise<boolean> {
+    if (!tab || tab.binary || (!isDirty(tab) && !overwrite && !tab.missing)) return true;
     setSaving(tab.path);
     try {
       let content = tab.text;
@@ -491,11 +581,16 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       setRevision((value) => value + 1);
       setConflict((value) => (value === tab.path ? "" : value));
       if (tab.missing) setTreeVersion((value) => value + 1);
+      clearDraft(workspace.id, tab.path);
       toast(t("ide.saved", { path: tab.path }));
+      return true;
     } catch (error) {
       const status = (error as { status?: number })?.status;
-      if (status === 409 || /changed since it was opened|被改动过/.test(String((error as Error)?.message || ""))) setConflict(tab.path);
-      else toast(t("ide.saveFailed"), errorMessage(error, t));
+      if (status === 409 || /changed since it was opened|被改动过/.test(String((error as Error)?.message || ""))) {
+        setConflict(tab.path);
+        setActive(tab.path);
+      } else toast(t("ide.saveFailed"), errorMessage(error, t));
+      return false;
     } finally {
       setSaving("");
     }
@@ -511,25 +606,105 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     }
   }
 
-  async function close(path: string) {
-    const tab = tabs.find((item) => item.path === path);
-    if (tab && isDirty(tab) && !(await confirm(t("ide.closeDirty", { path }), { confirmLabel: t("ide.discard"), destructive: true }))) return;
-    const next = closeTab(tabsRef.current, path, active);
-    setTabs(next.tabs);
-    setActive(next.active);
+  /** Asks about the unsaved ones among paths: saved, dropped, or false
+   * when the person cancels (or a save fails). */
+  async function settleUnsaved(paths: string[], note?: string): Promise<boolean> {
+    const dirty = paths.filter((path) => { const tab = tabsRef.current.find((item) => item.path === path); return Boolean(tab && isDirty(tab)); });
+    if (dirty.length === 0) return true;
+    const choice = await askUnsaved(dirty, note);
+    if (choice === "cancel") return false;
+    if (choice === "save") {
+      for (const path of dirty) if (!(await save(tabsRef.current.find((item) => item.path === path)))) return false;
+      return true;
+    }
+    dirty.forEach((path) => clearDraft(workspace.id, path));
+    return true;
   }
 
+  async function closeMany(paths: string[]) {
+    if (!(await settleUnsaved(paths))) return;
+    let list = tabsRef.current;
+    let shown = activeRef.current;
+    for (const path of paths) ({ tabs: list, active: shown } = closeTab(list, path, shown));
+    setTabs(list);
+    setActive(shown);
+    if (paths.includes(previewRef.current)) setPreview("");
+    setSplitPath((value) => (paths.includes(value) ? "" : value));
+    setConflict((value) => (paths.includes(value) ? "" : value));
+  }
+  const close = (path: string) => closeMany([path]);
+
   const dirtyCount = tabs.filter(isDirty).length;
+  const allPaths = () => tabsRef.current.map((tab) => tab.path);
   async function switchProject() {
-    if (dirtyCount > 0 && !(await confirm(t("ide.leaveDirty", { n: dirtyCount }), { confirmLabel: t("ide.discard"), destructive: true }))) return;
+    if (!(await settleUnsaved(allPaths()))) return;
+    // The person's own terminals belong to the project, as in desktop editors.
+    try {
+      const open = parseTerminals(workspace.id, await v8Api.call<unknown>("GET", `${base}/terminals`)).filter((item) => item.alive && (!item.runId || item.runId.startsWith("you-")));
+      if (open.length > 0) {
+        if (!(await confirm(t("ide.switchTerminals", { n: open.length, names: open.map((item) => item.name || t("ide.terminalUntitled")).join("、") }), { confirmLabel: t("ide.switchCloseTerminals") }))) return;
+        await Promise.all(open.map((item) => v8Api.call("DELETE", `${base}/terminals/${encodeURIComponent(item.id)}`).catch(() => undefined)));
+      }
+    } catch {
+      // Offline: switch anyway.
+    }
+    discarded.current = true;
     onSwitch();
   }
+  // Closing the code editor's page (its tab in the client, or leaving it in
+  // the browser) asks too; the browser's own close is the last guard.
+  const settleRef = useRef(settleUnsaved);
+  settleRef.current = settleUnsaved;
+  useEffect(() => {
+    const beforeLeave = (event: Event) => {
+      const request = event as CustomEvent<LeaveDetail>;
+      if (!routeScope || request.detail.path !== routeScope || !tabsRef.current.some(isDirty)) return;
+      event.preventDefault();
+      void settleRef.current(tabsRef.current.map((tab) => tab.path), t("ide.unsavedLeaveNote")).then((ok) => {
+        if (!ok) return;
+        discarded.current = true;
+        request.detail.proceed();
+      });
+    };
+    window.addEventListener("server-panel:before-leave", beforeLeave);
+    return () => window.removeEventListener("server-panel:before-leave", beforeLeave);
+  }, [routeScope, t]);
   useEffect(() => {
     if (dirtyCount === 0) return;
     const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirtyCount]);
+
+  // A tab's own menu (right click), as desktop editors have.
+  const tabMenu = (event: ReactMouseEvent, path: string) => {
+    const index = tabsRef.current.findIndex((tab) => tab.path === path);
+    const others = tabsRef.current.filter((tab) => tab.path !== path).map((tab) => tab.path);
+    const right = tabsRef.current.slice(index + 1).map((tab) => tab.path);
+    const saved = tabsRef.current.filter((tab) => !isDirty(tab)).map((tab) => tab.path);
+    openMenu(event, [
+      { label: t("ide.tabClose"), icon: <X />, hint: "Ctrl+W", onSelect: () => void close(path) },
+      { label: t("ide.tabCloseOthers"), disabled: others.length === 0, onSelect: () => void closeMany(others) },
+      { label: t("ide.tabCloseRight"), disabled: right.length === 0, onSelect: () => void closeMany(right) },
+      { label: t("ide.tabCloseSaved"), disabled: saved.length === 0, onSelect: () => void closeMany(saved) },
+      { label: t("ide.tabCloseAll"), onSelect: () => void closeMany(allPaths()) },
+      { separator: true },
+      ...(previewRef.current === path ? [{ label: t("ide.tabPin"), icon: <Pin />, onSelect: () => setPreview("") }] : []),
+      { label: t("ide.saveAll"), icon: <Save />, disabled: dirtyCount === 0, onSelect: () => void saveAll() },
+      { label: t("ide.copyPath"), icon: <Copy />, onSelect: () => actions.copyPath(path) },
+      { label: t("ide.copyRelative"), onSelect: () => void copyText(path).then(() => toast(t("ide.copied")), () => undefined) },
+      { label: t("ide.revealInTree"), icon: <Files />, onSelect: () => revealInTree(path) },
+      ...(splitPath !== path && !tabsRef.current[index]?.binary ? [{ label: t("ide.openToSide"), icon: <Columns2 />, onSelect: () => setSplitPath(path) }] : []),
+    ]);
+  };
+  async function saveAll() {
+    for (const tab of tabsRef.current.filter(isDirty)) if (!(await save(tab))) return;
+  }
+  function revealInTree(path: string) {
+    const parts = path.split("/");
+    setExpanded((set) => { const next = new Set(set); for (let index = 1; index < parts.length; index++) next.add(parts.slice(0, index).join("/")); return next; });
+    setSide("files");
+  }
 
   // Terminals and runs.
   const [terminalTick, setTerminalTick] = useState(0);
@@ -551,9 +726,19 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     }
   }
 
+  /** Runs the chosen run, or the open file by itself; unsaved files are
+   * saved first, as desktop IDEs do before a run. */
+  async function runNow() {
+    if (!run) return;
+    for (const tab of tabsRef.current.filter(isDirty)) if (!(await save(tab))) return;
+    void openTerminal({ cwd: run.cwd, name: run.name, command: run.command });
+  }
+
   // File operations from the tree.
   const actions: TreeActions = {
-    open: (path) => void openFile(path),
+    open: (path) => void openFile(path, undefined, { preview: true }),
+    pin: (path) => void openFile(path),
+    menu: openMenu,
     newFile: async (dir) => {
       const answer = await askText(t("ide.newFilePrompt"));
       if (!answer) return;
@@ -564,7 +749,8 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
         if (dir) setExpanded((set) => new Set(set).add(dir));
         setTreeVersion((value) => value + 1);
         toast(t("ide.created", { path }));
-        void openFile(path);
+        // The cursor goes into the new file, ready to type.
+        void openFile(path, 1);
       } catch (error) {
         toast(t("ide.actionFailed"), errorMessage(error, t));
       }
@@ -629,12 +815,43 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
       const key = event.key.toLowerCase();
+      const inside = Boolean((event.target as HTMLElement | null)?.closest?.("[data-editor-keys]"));
+      if (event.key === "Tab" && inside) {
+        // Ctrl+Tab: the next open file (Shift: the one before).
+        event.preventDefault();
+        const list = tabsRef.current;
+        if (list.length < 2) return;
+        const index = list.findIndex((tab) => tab.path === activeRef.current);
+        setActive(list[(index + (event.shiftKey ? -1 : 1) + list.length) % list.length].path);
+        return;
+      }
+      if (key === "w" && !event.shiftKey && inside) {
+        event.preventDefault();
+        if (activeRef.current) void close(activeRef.current);
+        return;
+      }
+      if (key === "b" && !event.shiftKey && inside) {
+        event.preventDefault();
+        setSide((value) => (value ? null : "files"));
+        return;
+      }
+      if (key === "j" && !event.shiftKey) {
+        event.preventDefault();
+        setPanelOpen((value) => !value);
+        return;
+      }
+      if (key === "s" && event.altKey) {
+        event.preventDefault();
+        void saveAll();
+        return;
+      }
       if (key === "p" && !event.shiftKey) {
         event.preventDefault();
         setQuickOpenShown(true);
       } else if (key === "f" && event.shiftKey) {
         event.preventDefault();
         setSide("search");
+        setSearchFocus((value) => value + 1);
       } else if (key === "`") {
         event.preventDefault();
         setPanelMode("terminal");
@@ -679,6 +896,8 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   }, [visible, focused, current?.path, debug.state, debug.active, debug.config, cursor?.line, debug.points]);
 
   const [diff, setDiff] = useState<IDEChange | null>(null);
+  const [compare, setCompare] = useState("");
+  const [searchFocus, setSearchFocus] = useState(0);
   const config = useMemo(() => (files ? configFiles(files) : null), [files]);
 
   const sideItems: Array<{ key: Side; label: string; icon: typeof Files }> = [
@@ -692,9 +911,11 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card" data-testid="ide-workbench">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card" data-testid="ide-workbench" data-editor-keys>
       {confirmDialog}
       {promptDialog}
+      {unsavedDialog}
+      {contextMenu}
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-semibold" title={workspace.root}>{name}</h1>
@@ -702,13 +923,15 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
         </div>
         <div className="flex items-center gap-1">
           {runs.length > 0 ? (
-            <Select value={run?.name || ""} onChange={(event) => setRunName(event.target.value)} className="h-7 w-40 text-xs" aria-label={t("ide.runPick")} title={run?.command}>
+            <Select value={projectRun?.name || ""} onChange={(event) => setRunName(event.target.value)} className="h-7 w-40 text-xs" aria-label={t("ide.runPick")} title={projectRun?.command}>
               {runs.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
             </Select>
+          ) : fileRun ? (
+            <span className="hidden max-w-[14rem] truncate text-xs text-muted-foreground lg:inline" title={fileRun.command}>{t("ide.runFile", { name: fileRun.name })}</span>
           ) : (
-            <span className="hidden text-xs text-muted-foreground lg:inline">{t("ide.runNone")}</span>
+            <PlainButton type="button" className="hidden rounded px-1 text-xs text-muted-foreground hover:text-foreground hover:underline lg:inline md:min-h-0" onClick={() => setSide("settings")}>{t("ide.runNone")}</PlainButton>
           )}
-          <Button size="sm" className="h-7" disabled={!run || starting} loading={starting} title={run?.command} onClick={() => run && void openTerminal({ cwd: run.cwd, name: run.name, command: run.command })} data-testid="ide-run"><Play className="h-3.5 w-3.5" />{t("ide.run")}</Button>
+          <Button size="sm" className="h-7" disabled={!run || starting} loading={starting} title={run ? `${run.command}${fileRun && run === fileRun && current && isDirty(current) ? ` · ${t("ide.runSavesFirst")}` : ""}` : t("ide.runNone")} onClick={() => void runNow()} data-testid="ide-run"><Play className="h-3.5 w-3.5" />{t("ide.run")}</Button>
           <Button size="sm" variant="outline" className="h-7" disabled={debug.busy === "start"} title={`${t("ide.debugStart")} (F5)`} onClick={() => (debug.state === "stopped" ? void debug.control("continue") : debug.active ? setSide("debug") : startDebug())} data-testid="ide-debug-button"><Bug className="h-3.5 w-3.5" /><span className="max-sm:hidden">{debug.active ? t("ide.debugging") : t("ide.debugShort")}</span></Button>
           <Button size="sm" variant="outline" className="h-7" disabled={starting} onClick={() => void openTerminal({})}><SquareTerminal className="h-3.5 w-3.5" /><span className="max-sm:hidden">{t("ide.newTerminal")}</span></Button>
           <Button size="sm" variant="ghost" className="h-7" title={t("ide.quickOpen")} aria-label={t("ide.quickOpen")} onClick={() => setQuickOpenShown(true)}><FileSearch className="h-3.5 w-3.5" /></Button>
@@ -740,9 +963,9 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
               )}
             </div>
             {side === "files" && <FileTree workspaceId={workspace.id} root={workspace.root} version={treeVersion} onSwitch={onSwitch} onForget={onForget} active={active} expanded={expanded} marks={marks} git={gitFileMarks} onToggle={(path) => setExpanded((set) => { const next = new Set(set); if (next.has(path)) next.delete(path); else next.add(path); return next; })} actions={actions} />}
-            {side === "search" && <IDESearch workspaceId={workspace.id} onOpen={(path, line) => void openFile(path, line)} dirty={dirtyPath} onReplaced={(paths) => void reloadTabs(paths, []).then(() => setRevision((value) => value + 1))} />}
+            {side === "search" && <IDESearch workspaceId={workspace.id} focusSignal={searchFocus} onOpen={(path, line, column, length) => void openFile(path, line, { column, length, preview: true })} dirty={dirtyPath} onReplaced={(paths) => void reloadTabs(paths, []).then(() => setRevision((value) => value + 1))} />}
             {side === "git" && <IDEGit workspaceId={workspace.id} status={git} loading={gitLoading} unsaved={dirtyCount} onRefresh={() => setGitTick((value) => value + 1)} onOpen={(path) => void openFile(path)} onDiff={setGitDiffPath} onChanged={gitChanged} />}
-            {side === "outline" && <IDEOutline path={current && !current.binary ? current.path : ""} running={lspRunning} version={revision} load={() => (currentPath ? lspCall(currentPath, "symbols") : Promise.resolve(null))} onJump={(line) => currentPath && setReveal({ path: currentPath, line, column: 1, seq: Date.now() })} />}
+            {side === "outline" && <IDEOutline path={current && !current.binary ? current.path : ""} running={lspRunning} version={revision} load={() => (currentPath ? lspCall(currentPath, "symbols") : Promise.resolve(null))} onJump={(line) => currentPath && setReveal({ path: currentPath, line, column: 1, seq: Date.now() })} text={current && !current.binary ? current.text : ""} line={cursor?.line || 0} />}
             {side === "debug" && <IDEDebugPanel debug={debug} currentPath={currentPath} dirty={dirtyCount} onOpen={openAt} onInstall={(command) => void openTerminal({ name: t("ide.debugInstallName"), command })} />}
             {side === "settings" && <IDESettingsPanel workspaceId={workspace.id} settings={settings} suggested={suggested} onSaved={setSettings} prefs={prefs} onPrefs={setPrefs} configFiles={config} onOpen={(path) => void openFile(path)} />}
             {side === "ai" && <IDEAIPanel workspace={workspace} path={current && !current.binary ? current.path : ""} cursor={cursor} changes={changes} onOpen={(path) => void openFile(path)} onDiff={setDiff} />}
@@ -750,19 +973,34 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
         )}
         <section className="flex min-w-0 flex-1 flex-col">
           <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b px-1" data-testid="ide-tabs">
-            {tabs.map((tab) => (
-              <div key={tab.path} aria-current={tab.path === active ? "page" : undefined} className={cn("group flex shrink-0 items-center gap-1 rounded-t-md px-2 py-1.5 text-xs", tab.path === active ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60")}>
-                <PlainButton type="button" className="max-w-[14rem] truncate font-mono md:min-h-0 md:min-w-0" title={tab.path} onClick={() => setActive(tab.path)}>{tab.path.split("/").pop()}</PlainButton>
-                {marks.has(tab.path) && <Bot className="h-3 w-3 text-primary" aria-label={t("ide.aiMark")} />}
-                {isDirty(tab) ? <Circle className="h-2 w-2 fill-current text-warning" aria-label={t("ide.unsaved")} /> : null}
-                <PlainButton type="button" className="rounded p-0.5 opacity-60 hover:bg-background hover:opacity-100 md:min-h-0 md:min-w-0" aria-label={t("ide.closeTab", { path: tab.path })} onClick={() => void close(tab.path)}><X className="h-3 w-3" /></PlainButton>
-              </div>
-            ))}
+            {tabs.map((tab) => {
+              const name = tab.path.split("/").pop() || tab.path;
+              // Two open files with the same name show their folder too.
+              const twin = tabs.some((other) => other.path !== tab.path && other.path.split("/").pop() === name);
+              const folder = twin ? tab.path.split("/").slice(-2, -1)[0] || "" : "";
+              const dirty = isDirty(tab);
+              return (
+                <div key={tab.path} aria-current={tab.path === active ? "page" : undefined} onContextMenu={(event) => tabMenu(event, tab.path)} onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); void close(tab.path); } }} onDoubleClick={() => setPreview((value) => (value === tab.path ? "" : value))} className={cn("group relative flex shrink-0 items-center gap-1 rounded-t-md border-t-2 px-2 py-1.5 text-xs", tab.path === active ? "border-primary bg-background font-medium text-foreground" : "border-transparent text-muted-foreground hover:bg-muted/60")} data-testid="ide-tab">
+                  <PlainButton type="button" className={cn("max-w-[14rem] truncate font-mono md:min-h-0 md:min-w-0", preview === tab.path && "italic")} title={`${tab.path}${preview === tab.path ? ` · ${t("ide.previewHint")}` : ""}`} onClick={() => setActive(tab.path)}>{name}{folder && <span className="ml-1 font-sans text-micro text-muted-foreground">{folder}</span>}</PlainButton>
+                  {marks.has(tab.path) && <Bot className="h-3 w-3 text-primary" aria-label={t("ide.aiMark")} />}
+                  <PlainButton type="button" className="relative grid h-4 w-4 place-items-center rounded hover:bg-muted md:min-h-0 md:min-w-0" aria-label={t("ide.closeTab", { path: tab.path })} title="Ctrl+W" onClick={() => void close(tab.path)}>
+                    {dirty ? <Circle className="h-2 w-2 fill-current text-warning group-hover:hidden" aria-label={t("ide.unsaved")} /> : null}
+                    <X className={cn("h-3 w-3", dirty ? "hidden group-hover:block" : "opacity-0 group-hover:opacity-70", tab.path === active && !dirty && "opacity-70")} />
+                  </PlainButton>
+                </div>
+              );
+            })}
             {current && !current.binary && activeLanguage && (
               lspStatus?.running ? (
                 <span className="ml-auto flex shrink-0 items-center gap-1.5 px-2 text-micro text-muted-foreground" data-testid="lsp-on"><span className="h-1.5 w-1.5 rounded-full bg-success" />{lspStatus.server}</span>
+              ) : lspStatus?.available === false && lspStatus.install ? (
+                <span className="ml-auto flex shrink-0 items-center gap-1 px-1 text-micro text-muted-foreground" data-testid="lsp-missing">
+                  <span className="max-lg:hidden">{t("ide.lspNotInstalled", { language: languageName(languageOf(current.path)) })}</span>
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-micro" title={lspStatus.install} disabled={starting} onClick={() => void openTerminal({ name: t("ide.lspInstallName"), command: lspStatus.install || "" }).then(() => toast(t("ide.lspInstallThen")))}><Download className="h-3 w-3" />{t("ide.lspInstallButton")}</Button>
+                  <Button size="sm" variant="ghost" className="h-6 px-1.5 text-micro" loading={lspBusy} title={t("ide.lspRetry")} aria-label={t("ide.lspRetry")} onClick={() => void startLsp()}><RefreshCw className="h-3 w-3" /></Button>
+                </span>
               ) : (
-                <Button size="sm" variant="ghost" className="ml-auto h-7 shrink-0" loading={lspBusy} title={lspStatus?.available === false && lspStatus.install ? `${t("ide.lspMissing")} · ${t("ide.lspInstall", { command: lspStatus.install })}` : t("ide.lspStartHint")} onClick={() => void startLsp()}><Sparkles className="h-3.5 w-3.5" />{t("ide.lspStart")}</Button>
+                <Button size="sm" variant="ghost" className="ml-auto h-7 shrink-0" loading={lspBusy} title={t("ide.lspStartHint")} onClick={() => void startLsp()}><Sparkles className="h-3.5 w-3.5" />{t("ide.lspStart")}</Button>
               )
             )}
             {current && !current.binary && lspRunning && (
@@ -787,6 +1025,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
           {current && conflict === current.path && (
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-2 text-xs" role="alert">
               <span className="flex-1">{t("ide.conflict")} {isDirty(current) ? t("ide.reloadLoses") : ""}</span>
+              <Button size="sm" variant="outline" className="h-7" onClick={() => setCompare(current.path)}><GitCompare className="h-3.5 w-3.5" />{t("ide.compare")}</Button>
               <Button size="sm" variant="outline" className="h-7" onClick={() => void reload(current)}>{t("ide.reload")}</Button>
               <Button size="sm" variant="outline" className="h-7" onClick={() => void save(current, true)}>{t("ide.overwrite")}</Button>
             </div>
@@ -898,7 +1137,35 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       <QuickOpen open={quickOpenShown} onOpenChange={setQuickOpenShown} files={files} truncated={filesTruncated} onPick={(path) => void openFile(path)} />
       <GitDiff workspaceId={workspace.id} path={gitDiffPath} current={currentText} onClose={() => setGitDiffPath("")} />
       <ChangeDiff change={diff} onClose={() => setDiff(null)} readFile={readFile} />
+      <DiskCompare path={compare} mine={tabs.find((tab) => tab.path === compare)?.text ?? ""} readFile={readFile} onClose={() => setCompare("")} />
     </div>
+  );
+}
+
+/** A file with a save conflict: what is on disk now against the edits in
+ * the editor, so the person can see what the other change was. */
+function DiskCompare({ path, mine, readFile, onClose }: { path: string; mine: string; readFile: (path: string) => Promise<RawFile>; onClose: () => void }) {
+  const { t } = useI18n();
+  const [disk, setDisk] = useState<string | null>(null);
+  const [failed, setFailed] = useState("");
+  useEffect(() => {
+    if (!path) return;
+    let cancelled = false;
+    setDisk(null);
+    setFailed("");
+    readFile(path).then((file) => { if (!cancelled) setDisk(file.content || ""); }).catch((error) => { if (!cancelled) setFailed(errorMessage(error, t)); });
+    return () => { cancelled = true; };
+  }, [path, readFile, t]);
+  return (
+    <Dialog open={Boolean(path)} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="flex h-[min(80vh,48rem)] w-[min(1200px,calc(100%-1.5rem))] max-w-none flex-col gap-2 p-3 sm:p-3" aria-describedby={undefined} data-testid="ide-compare">
+        <DialogHeader><DialogTitle className="text-sm">{t("ide.compareTitle", { path })}</DialogTitle></DialogHeader>
+        <p className="flex gap-4 text-micro text-muted-foreground"><span>← {t("ide.compareDisk")}</span><span>{t("ide.compareMine")} →</span></p>
+        <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
+          {failed ? <p className="p-4 text-sm text-destructive">{failed}</p> : disk === null ? <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t("ide.loading")}</p> : <DiffView path={path} before={disk} after={mine} unified={false} />}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

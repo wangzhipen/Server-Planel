@@ -41,7 +41,7 @@ import type { HealthStreak } from "@/desktop/health-streak";
 import { hostChanges } from "@/desktop/host-notices";
 import { ClientDownloads, downloadPercent, useClientDownloads } from "@/lib/client-downloads";
 import { inQuietHours, loadPreferences } from "@/lib/preferences";
-import { isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
+import { isEditorKeysTarget, isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
 import { canPopOut, popOutTab, returnTab, TabStrip, type StripTab } from "@/desktop/tab-strip";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { installScrollMemory } from "@/desktop/page-scroll";
@@ -322,6 +322,8 @@ export function MainLayout({
       const key = event.key.toLowerCase();
       const handled = () => { event.preventDefault(); event.stopPropagation(); };
       if (event.altKey || event.metaKey) return;
+      const inEditor = isEditorKeysTarget(event.target);
+      if (inEditor && (event.key === "F5" || (event.ctrlKey && !event.shiftKey && (event.key === "Tab" || key === "w" || key === "b")))) return;
       if (event.key === "F11") { handled(); desktopPost({ t: "fullscreen" }); return; }
       if (event.key === "F5") { handled(); window.location.reload(); return; }
       if (event.key === "F1") { handled(); setShortcutsOpen((value) => !value); return; }

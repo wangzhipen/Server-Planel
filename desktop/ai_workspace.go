@@ -393,9 +393,15 @@ func withinFold(root, path string) bool {
 	return within(strings.ToLower(root), strings.ToLower(path))
 }
 
-// addAIRoot asks for a folder the assistant may work in.
-func (a *App) addAIRoot(w *Window) {
-	a.pickFolderAsync(w, a.t("选择让 AI 助手工作的项目文件夹", "Choose a project folder the AI assistant may work in"), func(path string) { a.addAIRootPath(w, path) })
+// addAIRoot asks for a folder the assistant may work in. From the code
+// editor the question names a project, and start (a folder added before)
+// is where the dialog opens.
+func (a *App) addAIRoot(w *Window, purpose, start string) {
+	caption := a.t("选择让 AI 助手工作的项目文件夹", "Choose a project folder the AI assistant may work in")
+	if purpose == "ide" {
+		caption = a.t("选择要打开的项目文件夹", "Choose the project folder to open")
+	}
+	a.pickFolderAsyncFrom(w, caption, start, func(path string) { a.addAIRootPath(w, path) })
 }
 
 func (a *App) addAIRootPath(w *Window, path string) {

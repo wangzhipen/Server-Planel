@@ -22,7 +22,13 @@ import { useI18n } from "@/i18n";
 import "@/i18n/pages/ai-workspace";
 import { loadAIFolders, type AIFolders } from "@/lib/ai-workspace-choice";
 import { desktopPost, isDesktop } from "@/lib/desktop";
-import { browseCrumbs, folderLabel, lastWorkspace, parseBrowse, parseWorkspace, parseWorkspaces, rememberWorkspace, type BrowseEntry, type BrowseResult, type IDEWorkspace } from "@/lib/ide";
+import { browseCrumbs, folderLabel, ideBase, lastWorkspace, parseBrowse, parseWorkspace, parseWorkspaces, rememberWorkspace, type BrowseEntry, type BrowseResult, type IDEWorkspace } from "@/lib/ide";
+import { parseTerminals } from "@/lib/ai-side-panel";
+
+const isLocal = (item: IDEWorkspace) => Boolean(item.deviceId || item.backend === "client");
+const samePlace = (a: string, b: string) => a.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase() === b.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
+/** Whether a folder on this computer is still one the client was given. */
+const stillAdded = (root: string, folders: AIFolders) => folders.folders.some((folder) => { const base = folder.path.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase(); const here = root.replace(/\\/g, "/").toLowerCase(); return here === base || here.startsWith(base + "/"); });
 import { cn } from "@/lib/utils";
 
 const IDEWorkbench = lazy(() => import("@/pages/ide/ide-workbench").then((module) => ({ default: module.IDEWorkbench })));
@@ -33,6 +39,9 @@ const browseKey = "sp.ide.browse";
 export function IDEPage() {
   const { t } = useI18n();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  // A folder picked in the client opens at once when this is set.
+  const adding = useRef(false);
   const [workspace, setWorkspace] = useState<IDEWorkspace | null>(null);
   const hosts = useV8Query("ide-hosts", () => v8Api.call<{ hosts?: V8Host[] }>("GET", "/api/v8/hosts"), [], { retry: 0 });
   const recent = useV8Query("ide-workspaces", () => v8Api.call<unknown>("GET", "/api/v8/ai/workspaces"), [workspace?.id], { retry: 0 });
@@ -45,32 +54,64 @@ export function IDEPage() {
     setWorkspace(next);
   }, []);
 
-  // The last project opens again by itself, once.
+  // The last project opens again by itself, once (a folder on this
+  // computer only while the client still has it).
   useEffect(() => {
     if (tried.current || workspace || !recent.data) return;
     tried.current = true;
     const last = lastWorkspace();
     const found = last ? workspaces.find((item) => item.id === last) : undefined;
-    if (found) setWorkspace(found);
+    if (!found) return;
+    if (!isLocal(found)) { setWorkspace(found); return; }
+    if (!isDesktop()) return;
+    void loadAIFolders().then((list) => { if (list && stillAdded(found.root, list)) setWorkspace(found); });
   }, [recent.data, workspaces, workspace]);
 
+  /** Opens a recent project; one on this computer whose folder is no longer
+   * added to the client is offered to be added again first. */
+  const openRecent = useCallback(async (item: IDEWorkspace) => {
+    if (!isLocal(item)) return choose(item);
+    if (!isDesktop()) return toast(t("ide.openFailed"), t("ide.localOnlyInClient"));
+    const list = await loadAIFolders();
+    if (list && stillAdded(item.root, list)) return choose(item);
+    if (!(await confirm(t("ide.localMissing", { path: item.root }), { title: t("ide.localMissingTitle"), confirmLabel: t("ide.localReAdd") }))) return;
+    adding.current = true;
+    desktopPost({ t: "aiFolderAdd", name: "ide", path: item.root });
+  }, [choose, confirm, t, toast]);
+
   /** Forgets a project in the recent list (its files stay). */
-  const forget = useCallback(async (item: IDEWorkspace) => {
+  const forget = useCallback(async (item: IDEWorkspace, quiet = false) => {
     try {
       await v8Api.call("DELETE", `/api/v8/ai/workspaces/${encodeURIComponent(item.id)}`);
       if (lastWorkspace() === item.id) rememberWorkspace("");
-      toast(t("ide.recentRemoved"), folderLabel(item.root));
+      if (!quiet) toast(t("ide.recentRemoved"), folderLabel(item.root));
       recent.reload();
     } catch (error) {
-      toast(t("ide.actionFailed"), errorMessage(error, t));
+      if (!quiet) toast(t("ide.actionFailed"), errorMessage(error, t));
     }
   }, [recent, t, toast]);
+
+  /** A folder taken away from the client: its projects leave the recent
+   * list, and the terminals the person left open in it close (they hold
+   * the folder open in Windows). */
+  const folderRemoved = useCallback(async (path: string) => {
+    for (const item of workspaces.filter((entry) => isLocal(entry) && samePlace(entry.root, path))) {
+      try {
+        const open = parseTerminals(item.id, await v8Api.call<unknown>("GET", `${ideBase(item.id)}/terminals`)).filter((term) => term.alive && (!term.runId || term.runId.startsWith("you-")));
+        await Promise.all(open.map((term) => v8Api.call("DELETE", `${ideBase(item.id)}/terminals/${encodeURIComponent(term.id)}`).catch(() => undefined)));
+      } catch {
+        // The client is offline: nothing is open.
+      }
+      await forget(item, true);
+    }
+  }, [workspaces, forget]);
 
   const placeOf = (item: IDEWorkspace) => (item.deviceId || item.backend === "client" ? t("ide.thisComputer") : hostNames.get(item.hostId) || item.hostId);
 
   if (workspace) {
     return (
       <div className="flex h-[calc(var(--panel-viewport-height,100dvh)-9rem)] min-h-[28rem] flex-col md:h-full" data-testid="ide-page">
+        {confirmDialog}
         <Suspense fallback={<LoadingState label={t("ide.loading")} />}>
           <IDEWorkbench key={workspace.id} workspace={workspace} place={placeOf(workspace)} onSwitch={() => choose(null)} onForget={() => { void forget(workspace).then(() => choose(null)); }} />
         </Suspense>
@@ -79,8 +120,9 @@ export function IDEPage() {
   }
   return (
     <div className="mx-auto grid max-w-6xl gap-4 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start" data-testid="ide-page">
+      {confirmDialog}
       <div className="grid min-w-0 gap-4">
-        {isDesktop() && <LocalFolders onOpened={choose} />}
+        {isDesktop() && <LocalFolders onOpened={choose} adding={adding} onRemoved={(path) => void folderRemoved(path)} />}
         <HostBrowser hosts={hosts.data?.hosts || []} hostsLoading={hosts.loading} onOpened={choose} />
       </div>
       <section className="rounded-xl border bg-card p-4 lg:sticky lg:top-4">
@@ -93,7 +135,7 @@ export function IDEPage() {
           <ul className="divide-y divide-border/60" data-testid="ide-recent">
             {workspaces.slice(0, 15).map((item) => (
               <li key={item.id} className="group flex items-center gap-1">
-                <PlainButton type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-muted" onClick={() => choose(item)} title={item.root}>
+                <PlainButton type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-muted" onClick={() => void openRecent(item)} title={item.root}>
                   {item.deviceId || item.backend === "client" ? <Monitor className="h-4 w-4 shrink-0 text-muted-foreground" /> : <Server className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{folderLabel(item.root)}</span>
@@ -330,13 +372,21 @@ function FileList({ files }: { files: BrowseResult["files"] }) {
 }
 
 /** The client's own folders: opened straight away, no Git needed (r519). */
-function LocalFolders({ onOpened }: { onOpened: (workspace: IDEWorkspace) => void }) {
+function LocalFolders({ onOpened, adding, onRemoved }: { onOpened: (workspace: IDEWorkspace) => void; adding: { current: boolean }; onRemoved: (path: string) => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [folders, setFolders] = useState<AIFolders | null>(null);
   const [opening, setOpening] = useState("");
-  const adding = useRef(false);
+  // The button waits while Windows' folder dialog is up.
+  const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    if (!picking) return;
+    const done = () => setPicking(false);
+    const timer = window.setTimeout(done, 60_000);
+    window.addEventListener("focus", done);
+    return () => { window.clearTimeout(timer); window.removeEventListener("focus", done); };
+  }, [picking]);
   const reload = useCallback(() => loadAIFolders().then(setFolders), []);
   useEffect(() => { void reload(); }, [reload]);
   const usable = Boolean(folders && (folders.native || folders.bash));
@@ -367,6 +417,7 @@ function LocalFolders({ onOpened }: { onOpened: (workspace: IDEWorkspace) => voi
   }, [confirm, onOpened, t, toast]);
 
   useNativeEvent("aiFolders", (event) => {
+    setPicking(false);
     if (typeof event.error === "string" && event.error) toast(t("ide.openFailed"), event.error);
     void loadAIFolders().then((list) => {
       setFolders(list);
@@ -379,6 +430,7 @@ function LocalFolders({ onOpened }: { onOpened: (workspace: IDEWorkspace) => voi
   async function remove(id: string, path: string) {
     if (!(await confirm(t("ide.localRemoveConfirm", { path }), { confirmLabel: t("ide.localRemove") }))) return;
     desktopPost({ t: "aiFolderRemove", id });
+    onRemoved(path);
   }
 
   return (
@@ -386,7 +438,7 @@ function LocalFolders({ onOpened }: { onOpened: (workspace: IDEWorkspace) => voi
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="flex flex-1 items-center gap-2 text-base font-semibold"><Monitor className="h-4 w-4 text-primary" />{t("ide.local")}</h2>
-        <Button size="sm" onClick={() => { adding.current = true; desktopPost({ t: "aiFolderAdd" }); }}><FolderPlus className="h-3.5 w-3.5" />{t("ide.localAdd")}</Button>
+        <Button size="sm" loading={picking} loadingLabel={t("ide.localPicking")} onClick={() => { adding.current = true; setPicking(true); desktopPost({ t: "aiFolderAdd", name: "ide" }); }} data-testid="ide-local-add"><FolderPlus className="h-3.5 w-3.5" />{t("ide.localAdd")}</Button>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">{t("ide.localHint")}</p>
       {folders && !usable && <p className="mt-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning" role="status">{t("ide.localNoBash")}</p>}

@@ -357,7 +357,8 @@ func (w *Window) onMessage(message, source string) {
 	case "aiBrowserShow":
 		showAIBrowser()
 	case "aiFolderAdd":
-		ui(func() { a.addAIRoot(w) })
+		purpose, start := m.Name, m.Path
+		ui(func() { a.addAIRoot(w, purpose, start) })
 	case "aiPickImages":
 		count := m.Count
 		ui(func() { a.pickAIImages(w, count) })
