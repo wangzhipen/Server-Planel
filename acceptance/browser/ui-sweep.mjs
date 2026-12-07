@@ -234,6 +234,11 @@ try {
     console.error("sign-in through the browser failed");
     process.exit(1);
   }
+  // A new account gets the welcome tour over the first page; keep one
+  // screenshot of it, then mark it seen so it does not cover every page.
+  await login.waitForTimeout(1500);
+  await login.screenshot({ path: path.join(output, "desktop-welcome-tour.png") }).catch(() => {});
+  await login.evaluate(() => fetch("/api/v8/account/guide", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tourDone: true, done: ["tour"] }) })).catch(() => {});
   const hostsAnswer = await desktop.request.get(`${base}/api/v8/hosts`);
   const hostList = hostsAnswer.ok() ? (await hostsAnswer.json()).hosts || [] : [];
   const hostId = hostList[0]?.id;
