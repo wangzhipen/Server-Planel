@@ -27,6 +27,8 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 UsePAM no
 StrictModes no
+# scp speaks sftp since OpenSSH 9; the deploy server has it, so this one must too.
+Subsystem sftp internal-sftp
 CONF
 "$sshd" -f "$work/sshd_config" -E "$work/sshd.log"
 mkdir -p ~/.ssh
