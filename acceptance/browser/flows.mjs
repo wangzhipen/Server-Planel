@@ -171,14 +171,14 @@ const flows = {
     await confirmDialog(page, "执行", "Run");
     const ran = await until(() => fs.existsSync(marker), 60000);
     if (!ran) throw new Error(`running the task now made no ${marker}`);
-    // Running it opens its log; close that before going back to the list.
-    const log = page.getByRole("dialog").last();
-    // The run opens its log; Escape closes it (its corner X is hidden, so a
-    // click on the last Close button would wait for ever).
-    if (await log.isVisible().catch(() => false)) {
+    // Running it opens its log, sometimes a moment after the run ends; wait
+    // for it and close it before going back to the list.
+    const log = page.getByRole("dialog").filter({ hasText: /执行日志|Run log/ });
+    if (await log.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
       await page.keyboard.press("Escape");
       await log.waitFor({ state: "hidden", timeout: 5000 }).catch(async () => {
         await log.getByRole("button", { name: exact("关闭", "Close") }).first().click();
+        await log.waitFor({ state: "hidden", timeout: 5000 });
       });
     }
     await item.getByRole("button", { name: exact("删除", "Delete") }).click();
