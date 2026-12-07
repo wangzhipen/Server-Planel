@@ -81,7 +81,23 @@ async function pickHost(page) {
 async function open(page, pathname) {
   await page.goto(base + pathname, { waitUntil: "domcontentloaded", timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  // Anything else that opened over the page by itself (a notice) is closed.
+  if (await page.getByRole("dialog").or(page.getByRole("alertdialog")).first().isVisible().catch(() => false)) {
+    await page.keyboard.press("Escape");
+  }
   await pickHost(page);
+}
+
+// What the page showed when a flow failed: the screenshots stay in CI, so the
+// log says it in words too.
+async function describe(page) {
+  const url = new URL(page.url()).pathname;
+  const dialogs = await page.getByRole("dialog").or(page.getByRole("alertdialog")).allInnerTexts().catch(() => []);
+  const buttons = await page.getByRole("button").evaluateAll((nodes) => nodes
+    .filter((node) => node.offsetParent !== null)
+    .map((node) => (node.getAttribute("aria-label") || node.textContent || "").trim().replace(/\s+/g, " "))
+    .filter(Boolean).slice(0, 40)).catch(() => []);
+  return `     at ${url}${dialogs.length ? `; open dialog: ${dialogs.map((text) => text.replace(/\s+/g, " ").slice(0, 160)).join(" | ")}` : ""}\n     buttons: ${buttons.join(" · ").slice(0, 900)}`;
 }
 
 // confirmDialog presses the confirm button of the panel's own confirmation.
@@ -184,6 +200,11 @@ const flows = {
 const browser = await chromium.launch({ headless: true, executablePath: browserPath(), args: ["--no-sandbox"] });
 try {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: "zh-CN", ignoreHTTPSErrors: true });
+  // A first visit opens "what's new" over the page, which would take the
+  // clicks and keys meant for it (lib/whats-new.ts).
+  await context.addInitScript(() => {
+    try { window.localStorage.setItem("sp.whatsNew.seen", "999999"); } catch { /* none */ }
+  });
   const login = await context.newPage();
   await login.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 30000 });
   await login.locator("#username").fill(username);
@@ -209,6 +230,7 @@ try {
     } catch (error) {
       failures.push(name);
       console.log(`FAIL ${name}: ${String(error?.message || error).split("\n")[0]}`);
+      console.log(await describe(page));
       await page.screenshot({ path: path.join(output, `${name}.png`), fullPage: true }).catch(() => {});
     } finally {
       await page.close().catch(() => {});
