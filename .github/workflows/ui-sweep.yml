@@ -54,8 +54,9 @@ jobs:
           npm ci --no-audit --no-fund
           npx vite build --outDir ../web/static/react --emptyOutDir --logLevel warn
           cd .. && go run ./cmd/manifestgen
-      - name: Browser
+      - name: Browser and Chinese fonts
         run: |
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
           if [ -x /usr/bin/google-chrome ]; then echo "PANEL_ACCEPTANCE_BROWSER_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"; else (cd frontend && npx playwright install --with-deps chromium); fi
       - name: Database
         env:
@@ -86,8 +87,13 @@ jobs:
           set -a; . "$RUNNER_TEMP/sweep/data/local-agent/enroll.env"; set +a
           printf '%s' "$TOKEN" | sudo "$RUNNER_TEMP/sweep/agent" register --panel-url "$PANEL_URL" --host-id "$HOST_ID" --agent-id "$AGENT_ID" \
             --config "$RUNNER_TEMP/sweep/agent.json" --token-stdin --allowed-roots "$RUNNER_TEMP/sweep/files"
+          # Where an installed Agent lives; host operations run it with sudo.
+          sudo install -m 0755 "$RUNNER_TEMP/sweep/agent" /usr/local/bin/server-panel-agent
           sudo nohup "$RUNNER_TEMP/sweep/agent" run --config "$RUNNER_TEMP/sweep/agent.json" > "$RUNNER_TEMP/sweep/agent.log" 2>&1 &
           sleep 25
+          # On a server upgrade.sh gives the panel user its backup folder; the
+          # root Agent made /var/lib/server-panel here first.
+          sudo mkdir -p /var/lib/server-panel/panel-backups && sudo chown "$USER" /var/lib/server-panel/panel-backups && sudo chmod 755 /var/lib/server-panel
       - name: Sweep every page at phone and desktop width
         env:
           PANEL_BASE_URL: http://127.0.0.1:18084
