@@ -24,9 +24,9 @@ export function splitTabs<T extends string>(items: ModuleTab<T>[], value: T, max
 const tabWidth = (label: string) => [...label].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e7f ? 14 : 7.5), 0) + 28;
 
 /** How many tabs a phone row holds: at most four, and fewer when the labels
- * are long, so the row never scrolls and hides the current tab. About 320px
+ * are long, so the row never scrolls and hides the current tab. About 300px
  * are free beside "More" on a 390px phone. */
-export function phoneTabCount<T extends string>(items: ModuleTab<T>[], value: T, max: number, room = 320): number {
+export function phoneTabCount<T extends string>(items: ModuleTab<T>[], value: T, max: number, room = 300): number {
   let count = Math.min(max, 4);
   while (count > 1) {
     const [row, rest] = splitTabs(items, value, count);

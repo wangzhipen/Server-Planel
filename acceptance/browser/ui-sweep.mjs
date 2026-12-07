@@ -178,6 +178,8 @@ async function visit(context, label, pathname) {
     const url = new URL(response.url());
     if (!url.pathname.startsWith("/api/") || response.status() < 400) return;
     let line = `${response.status()} ${response.request().method()} ${url.pathname}`;
+    // Name the action of a POST (only that field, never the whole body).
+    try { const action = JSON.parse(response.request().postData() || "{}").action; if (typeof action === "string") line += ` (${action.slice(0, 40)})`; } catch { /* not JSON */ }
     if (response.status() >= 500) line += `: ${(await response.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200)}`;
     apiAnswers.push(line);
   });
