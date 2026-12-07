@@ -388,11 +388,11 @@ jobs:
           EOF
           chmod 600 ~/.ssh/config
 
-      # Worst case: two stalled delta tries (2 x 3 min), then the parallel
-      # pieces (3 tries of 150 s each), then the deploy script.
+      # Worst case (see upload-package.sh): every try of the changes stalls,
+      # then the whole package in parallel pieces, then the deploy script.
       - name: Upload release package
         id: upload
-        timeout-minutes: 16
+        timeout-minutes: 21
         run: |
           bash deploy/ci/upload-package.sh "pkg/$VERSION.tar.gz" server-panel-deploy
           for try in 1 2 3; do timeout 60 scp -q deploy/ci/remote-deploy.sh "panel:server-panel-deploy/" && break; [ "$try" != 3 ] || exit 1; done
