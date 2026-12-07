@@ -164,7 +164,8 @@ const flows = {
     await dialog.getByLabel(exact("任务名称", "Name")).fill(name);
     await dialog.getByPlaceholder("/usr/local/bin/sync.sh && echo done").fill(`touch ${marker}`);
     await dialog.getByRole("button", { name: exact("创建", "Create") }).click();
-    const item = page.getByRole("listitem").filter({ hasText: name });
+    // The panel's own task, not the same line listed again among the host's other crontab entries.
+    const item = page.getByRole("listitem").filter({ hasText: name }).filter({ has: page.getByRole("button", { name: exact("执行", "Run") }) });
     await item.waitFor({ timeout: 30000 });
     await item.getByRole("button", { name: exact("执行", "Run") }).click();
     await confirmDialog(page, "执行", "Run");
@@ -172,7 +173,7 @@ const flows = {
     if (!ran) throw new Error(`running the task now made no ${marker}`);
     await item.getByRole("button", { name: exact("删除", "Delete") }).click();
     await confirmDialog(page, "删除", "Delete");
-    const gone = await until(async () => (await page.getByRole("listitem").filter({ hasText: name }).count()) === 0, 30000);
+    const gone = await until(async () => (await item.count()) === 0, 30000);
     if (!gone) throw new Error("the task is still listed after deleting it");
     fs.rmSync(marker, { force: true });
   },
