@@ -167,6 +167,7 @@ const flows = {
     const item = page.getByRole("listitem").filter({ hasText: name });
     await item.waitFor({ timeout: 30000 });
     await item.getByRole("button", { name: exact("执行", "Run") }).click();
+    await confirmDialog(page, "执行", "Run");
     const ran = await until(() => fs.existsSync(marker), 60000);
     if (!ran) throw new Error(`running the task now made no ${marker}`);
     await item.getByRole("button", { name: exact("删除", "Delete") }).click();
