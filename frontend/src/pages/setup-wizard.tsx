@@ -214,7 +214,7 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[16rem] flex-1">
           <h1 className="text-xl font-semibold">{tx("首次设置", "First-time setup")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{tx("五步完成面板的基本设置。每一步都可以跳过，之后可以在「设置 › 系统」里重新打开这个向导。", "Five steps to set up the panel. Any step can be skipped; reopen this wizard later from Settings › System.")}</p>
         </div>
