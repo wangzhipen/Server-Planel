@@ -215,7 +215,7 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[16rem] flex-1">
           <h1 className="text-xl font-semibold">{t("setupWizard.firstTimeSetup")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t("setupWizard.fiveStepsToSet")}</p>
         </div>

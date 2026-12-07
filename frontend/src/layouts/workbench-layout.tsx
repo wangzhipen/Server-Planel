@@ -19,6 +19,7 @@ import { statusLabel } from "@/i18n/status";
 import { onAskAI } from "@/lib/ask-ai";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import { moduleSectionOf } from "@/layouts/host-module-section";
 import "@/i18n/pages/workbench-layout";
 import { translate } from "@/i18n";
 
@@ -189,7 +190,7 @@ export function HostResourceTree({
                 const item = routeByKey.get(module.route);
                 if (!item) return null;
                 const path = `/hosts/${encodeURIComponent(host.id)}/${module.section}`;
-                const isActive = pathHostId(activePath) === host.id && appRelativePath(activePath).split("?", 1)[0].endsWith(`/${module.section}`);
+                const isActive = pathHostId(activePath) === host.id && moduleSectionOf(appRelativePath(activePath).split("?", 1)[0].match(/^\/hosts\/[^/]+\/([^/]+)\/?$/)?.[1] || "") === module.section;
                 const Icon = item.icon;
                 return <PlainButton key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : translate("workbenchLayout.hostIsDisabledRe")} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></PlainButton>;
               })}

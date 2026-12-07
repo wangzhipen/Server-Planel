@@ -80,7 +80,7 @@ export function MonitoringPage({
         />
       )}
       <div className="flex flex-wrap items-end gap-2">
-        <ModuleTabs className="flex-1" label={t("nav.monitor.label")} value={view} onValueChange={setView} items={[{ value: "board", label: t("monitoringPage.dashboard") }, { value: "realtime", label: t("core.monitoringRealtime") }, ...(isAdmin ? [{ value: "resources" as const, label: t("monitoringPage.resourceMonitor") }] : [])]} />
+        <ModuleTabs className="basis-full sm:basis-auto sm:flex-1" label={t("nav.monitor.label")} value={view} onValueChange={setView} items={[{ value: "board", label: t("monitoringPage.dashboard") }, { value: "realtime", label: t("core.monitoringRealtime") }, ...(isAdmin ? [{ value: "resources" as const, label: t("monitoringPage.resourceMonitor") }] : [])]} />
         <span className="text-xs text-muted-foreground">{t("monitoringPage.target", { name: hostName })}</span>
       </div>
       {view === "resources" ? (
