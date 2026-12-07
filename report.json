@@ -1,0 +1,1411 @@
+{
+  "base": "http://127.0.0.1:18084",
+  "visits": [
+    {
+      "label": "desktop",
+      "path": "/",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "desktop-home.png",
+      "finalPath": "/app/",
+      "heading": "总览"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts.png",
+      "finalPath": "/app/hosts",
+      "heading": "主机"
+    },
+    {
+      "label": "desktop",
+      "path": "/agent-guide",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-agent-guide.png",
+      "finalPath": "/app/agent-guide",
+      "heading": "主机"
+    },
+    {
+      "label": "desktop",
+      "path": "/search",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-search.png",
+      "finalPath": "/app/search",
+      "heading": "全局搜索"
+    },
+    {
+      "label": "desktop",
+      "path": "/notifications",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-notifications.png",
+      "finalPath": "/app/notifications",
+      "heading": "通知中心"
+    },
+    {
+      "label": "desktop",
+      "path": "/alerts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-alerts.png",
+      "finalPath": "/app/alerts",
+      "heading": "告警中心"
+    },
+    {
+      "label": "desktop",
+      "path": "/tasks",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-tasks.png",
+      "finalPath": "/app/tasks",
+      "heading": "任务"
+    },
+    {
+      "label": "desktop",
+      "path": "/monitor",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "desktop-monitor.png",
+      "finalPath": "/app/monitor",
+      "heading": "监控"
+    },
+    {
+      "label": "desktop",
+      "path": "/terminal",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-terminal.png",
+      "finalPath": "/app/terminal",
+      "heading": "终端"
+    },
+    {
+      "label": "desktop",
+      "path": "/files",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-files.png",
+      "finalPath": "/app/files",
+      "heading": "文件"
+    },
+    {
+      "label": "desktop",
+      "path": "/ide",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-ide.png",
+      "finalPath": "/app/ide",
+      "heading": "代码"
+    },
+    {
+      "label": "desktop",
+      "path": "/transfers",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-transfers.png",
+      "finalPath": "/app/transfers",
+      "heading": "传输"
+    },
+    {
+      "label": "desktop",
+      "path": "/services",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-services.png",
+      "finalPath": "/app/services",
+      "heading": "服务管理"
+    },
+    {
+      "label": "desktop",
+      "path": "/accounts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-accounts.png",
+      "finalPath": "/app/accounts",
+      "heading": "账号"
+    },
+    {
+      "label": "desktop",
+      "path": "/processes",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-processes.png",
+      "finalPath": "/app/processes",
+      "heading": "进程"
+    },
+    {
+      "label": "desktop",
+      "path": "/ports",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-ports.png",
+      "finalPath": "/app/ports",
+      "heading": "端口"
+    },
+    {
+      "label": "desktop",
+      "path": "/software",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-software.png",
+      "finalPath": "/app/apps/software",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "desktop",
+      "path": "/cron",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-cron.png",
+      "finalPath": "/app/cron",
+      "heading": "定时任务"
+    },
+    {
+      "label": "desktop",
+      "path": "/network",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "desktop-network.png",
+      "finalPath": "/app/network",
+      "heading": "网络"
+    },
+    {
+      "label": "desktop",
+      "path": "/storage",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-storage.png",
+      "finalPath": "/app/storage",
+      "heading": "存储"
+    },
+    {
+      "label": "desktop",
+      "path": "/penetration",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-penetration.png",
+      "finalPath": "/app/penetration",
+      "heading": "内网穿透"
+    },
+    {
+      "label": "desktop",
+      "path": "/docker",
+      "problems": [
+        "api 502 POST /api/v8/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker (project_policy_get): {\"message\":\"docker operation unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      ],
+      "screenshot": "desktop-docker.png",
+      "finalPath": "/app/apps/containers",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "desktop",
+      "path": "/compose",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-compose.png",
+      "finalPath": "/app/apps/compose",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "desktop",
+      "path": "/websites",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-websites.png",
+      "finalPath": "/app/websites",
+      "heading": "网站"
+    },
+    {
+      "label": "desktop",
+      "path": "/database",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-database.png",
+      "finalPath": "/app/database",
+      "heading": "数据库"
+    },
+    {
+      "label": "desktop",
+      "path": "/backups",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-backups.png",
+      "finalPath": "/app/backups",
+      "heading": "备份"
+    },
+    {
+      "label": "desktop",
+      "path": "/deployments",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-deployments.png",
+      "finalPath": "/app/apps/deployments",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "desktop",
+      "path": "/apps",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-s.png",
+      "finalPath": "/app/apps",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "desktop",
+      "path": "/k8s",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-k8s.png",
+      "finalPath": "/app/k8s",
+      "heading": "Kubernetes"
+    },
+    {
+      "label": "desktop",
+      "path": "/vmlab",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-vmlab.png",
+      "finalPath": "/app/vmlab",
+      "heading": "虚拟机实验室"
+    },
+    {
+      "label": "desktop",
+      "path": "/plugins",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-plugins.png",
+      "finalPath": "/app/plugins",
+      "heading": "插件中心"
+    },
+    {
+      "label": "desktop",
+      "path": "/ai",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-ai.png",
+      "finalPath": "/app/ai",
+      "heading": "AI 助手"
+    },
+    {
+      "label": "desktop",
+      "path": "/remote-desktop",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-remote-desktop.png",
+      "finalPath": "/app/remote-desktop",
+      "heading": "远程桌面"
+    },
+    {
+      "label": "desktop",
+      "path": "/diagnostic",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-diagnostic.png",
+      "finalPath": "/app/diagnostic",
+      "heading": "诊断任务"
+    },
+    {
+      "label": "desktop",
+      "path": "/mcp",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-mcp.png",
+      "finalPath": "/app/mcp",
+      "heading": "AI 与扩展"
+    },
+    {
+      "label": "desktop",
+      "path": "/security",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-security.png",
+      "finalPath": "/app/security",
+      "heading": "安全中心"
+    },
+    {
+      "label": "desktop",
+      "path": "/probe",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-probe.png",
+      "finalPath": "/app/probe",
+      "heading": "拨测"
+    },
+    {
+      "label": "desktop",
+      "path": "/audit",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-audit.png",
+      "finalPath": "/app/audit",
+      "heading": "操作审计"
+    },
+    {
+      "label": "desktop",
+      "path": "/users",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-users.png",
+      "finalPath": "/app/users",
+      "heading": "用户"
+    },
+    {
+      "label": "desktop",
+      "path": "/setup",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-setup.png",
+      "finalPath": "/app/setup",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/general",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-general.png",
+      "finalPath": "/app/settings/general",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/account",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-account.png",
+      "finalPath": "/app/settings/account",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/system",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-system.png",
+      "finalPath": "/app/settings/system",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/appearance",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-appearance.png",
+      "finalPath": "/app/settings/appearance",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/terminal",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-terminal.png",
+      "finalPath": "/app/settings/terminal",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/runtime",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-runtime.png",
+      "finalPath": "/app/settings/runtime",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/agent",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-agent.png",
+      "finalPath": "/app/settings/agent",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/ai",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-ai.png",
+      "finalPath": "/app/settings/ai",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/members",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-members.png",
+      "finalPath": "/app/users",
+      "heading": "用户"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/credentials",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-credentials.png",
+      "finalPath": "/app/settings/credentials",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/notifications",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-notifications.png",
+      "finalPath": "/app/settings/notifications",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/security",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-security.png",
+      "finalPath": "/app/settings/security",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/advanced",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-advanced.png",
+      "finalPath": "/app/settings/advanced",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/settings/about",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-settings-about.png",
+      "finalPath": "/app/settings/about",
+      "heading": "设置"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/overview",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-overview.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/overview",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/monitoring",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "desktop-hosts-host-monitoring.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/monitoring",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/terminal",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-terminal.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/terminal",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/files",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-files.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/files",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/services",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-services.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/services",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/accounts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-accounts.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/accounts",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/processes",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-processes.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/processes",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/cron",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-cron.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/cron",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/ports",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-ports.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/ports",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/network",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "desktop-hosts-host-network.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/network",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/storage",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-storage.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/storage",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/software",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-software.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/software",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker",
+      "problems": [
+        "api 502 POST /api/v8/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker (project_policy_get): {\"message\":\"docker operation unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      ],
+      "screenshot": "desktop-hosts-host-docker.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/compose",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-compose.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/compose",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/websites",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-websites.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/websites",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/database",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-database.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/database",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/backups",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-backups.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/backups",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "desktop",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/remote-desktop",
+      "problems": [],
+      "notes": [],
+      "screenshot": "desktop-hosts-host-remote-desktop.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/remote-desktop",
+      "heading": "面板主机 (ip-10-0-132-82)"
+    },
+    {
+      "label": "phone",
+      "path": "/",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "phone-home.png",
+      "finalPath": "/app/",
+      "heading": "总览"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts.png",
+      "finalPath": "/app/hosts",
+      "heading": "主机"
+    },
+    {
+      "label": "phone",
+      "path": "/agent-guide",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-agent-guide.png",
+      "finalPath": "/app/agent-guide",
+      "heading": "主机"
+    },
+    {
+      "label": "phone",
+      "path": "/search",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-search.png",
+      "finalPath": "/app/search",
+      "heading": "全局搜索"
+    },
+    {
+      "label": "phone",
+      "path": "/notifications",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-notifications.png",
+      "finalPath": "/app/notifications",
+      "heading": "通知中心"
+    },
+    {
+      "label": "phone",
+      "path": "/alerts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-alerts.png",
+      "finalPath": "/app/alerts",
+      "heading": "告警中心"
+    },
+    {
+      "label": "phone",
+      "path": "/tasks",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-tasks.png",
+      "finalPath": "/app/tasks",
+      "heading": "任务"
+    },
+    {
+      "label": "phone",
+      "path": "/monitor",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "phone-monitor.png",
+      "finalPath": "/app/monitor",
+      "heading": "监控"
+    },
+    {
+      "label": "phone",
+      "path": "/terminal",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-terminal.png",
+      "finalPath": "/app/terminal",
+      "heading": "终端"
+    },
+    {
+      "label": "phone",
+      "path": "/files",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-files.png",
+      "finalPath": "/app/files",
+      "heading": "文件"
+    },
+    {
+      "label": "phone",
+      "path": "/ide",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-ide.png",
+      "finalPath": "/app/ide",
+      "heading": "代码"
+    },
+    {
+      "label": "phone",
+      "path": "/transfers",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-transfers.png",
+      "finalPath": "/app/transfers",
+      "heading": "传输"
+    },
+    {
+      "label": "phone",
+      "path": "/services",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-services.png",
+      "finalPath": "/app/services",
+      "heading": "服务管理"
+    },
+    {
+      "label": "phone",
+      "path": "/accounts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-accounts.png",
+      "finalPath": "/app/accounts",
+      "heading": "账号"
+    },
+    {
+      "label": "phone",
+      "path": "/processes",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-processes.png",
+      "finalPath": "/app/processes",
+      "heading": "进程"
+    },
+    {
+      "label": "phone",
+      "path": "/ports",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-ports.png",
+      "finalPath": "/app/ports",
+      "heading": "端口"
+    },
+    {
+      "label": "phone",
+      "path": "/software",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-software.png",
+      "finalPath": "/app/apps/software",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "phone",
+      "path": "/cron",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-cron.png",
+      "finalPath": "/app/cron",
+      "heading": "定时任务"
+    },
+    {
+      "label": "phone",
+      "path": "/network",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-network.png",
+      "finalPath": "/app/network",
+      "heading": "网络"
+    },
+    {
+      "label": "phone",
+      "path": "/storage",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-storage.png",
+      "finalPath": "/app/storage",
+      "heading": "存储"
+    },
+    {
+      "label": "phone",
+      "path": "/penetration",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-penetration.png",
+      "finalPath": "/app/penetration",
+      "heading": "内网穿透"
+    },
+    {
+      "label": "phone",
+      "path": "/docker",
+      "problems": [
+        "api 502 POST /api/v8/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker (project_policy_get): {\"message\":\"docker operation unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      ],
+      "screenshot": "phone-docker.png",
+      "finalPath": "/app/apps/containers",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "phone",
+      "path": "/compose",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-compose.png",
+      "finalPath": "/app/apps/compose",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "phone",
+      "path": "/websites",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-websites.png",
+      "finalPath": "/app/websites",
+      "heading": "网站"
+    },
+    {
+      "label": "phone",
+      "path": "/database",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-database.png",
+      "finalPath": "/app/database",
+      "heading": "数据库"
+    },
+    {
+      "label": "phone",
+      "path": "/backups",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-backups.png",
+      "finalPath": "/app/backups",
+      "heading": "备份"
+    },
+    {
+      "label": "phone",
+      "path": "/deployments",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-deployments.png",
+      "finalPath": "/app/apps/deployments",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "phone",
+      "path": "/apps",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-s.png",
+      "finalPath": "/app/apps",
+      "heading": "应用与软件"
+    },
+    {
+      "label": "phone",
+      "path": "/k8s",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-k8s.png",
+      "finalPath": "/app/k8s",
+      "heading": "Kubernetes"
+    },
+    {
+      "label": "phone",
+      "path": "/vmlab",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-vmlab.png",
+      "finalPath": "/app/vmlab",
+      "heading": "虚拟机实验室"
+    },
+    {
+      "label": "phone",
+      "path": "/plugins",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-plugins.png",
+      "finalPath": "/app/plugins",
+      "heading": "插件中心"
+    },
+    {
+      "label": "phone",
+      "path": "/ai",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-ai.png",
+      "finalPath": "/app/ai",
+      "heading": "AI 助手"
+    },
+    {
+      "label": "phone",
+      "path": "/remote-desktop",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-remote-desktop.png",
+      "finalPath": "/app/remote-desktop",
+      "heading": "远程桌面"
+    },
+    {
+      "label": "phone",
+      "path": "/diagnostic",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-diagnostic.png",
+      "finalPath": "/app/diagnostic",
+      "heading": "诊断任务"
+    },
+    {
+      "label": "phone",
+      "path": "/mcp",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-mcp.png",
+      "finalPath": "/app/mcp",
+      "heading": "AI 与扩展"
+    },
+    {
+      "label": "phone",
+      "path": "/security",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-security.png",
+      "finalPath": "/app/security",
+      "heading": "安全中心"
+    },
+    {
+      "label": "phone",
+      "path": "/probe",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-probe.png",
+      "finalPath": "/app/probe",
+      "heading": "拨测"
+    },
+    {
+      "label": "phone",
+      "path": "/audit",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-audit.png",
+      "finalPath": "/app/audit",
+      "heading": "操作审计"
+    },
+    {
+      "label": "phone",
+      "path": "/users",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-users.png",
+      "finalPath": "/app/users",
+      "heading": "用户"
+    },
+    {
+      "label": "phone",
+      "path": "/setup",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-setup.png",
+      "finalPath": "/app/setup",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/general",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-general.png",
+      "finalPath": "/app/settings/general",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/account",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-account.png",
+      "finalPath": "/app/settings/account",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/system",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-system.png",
+      "finalPath": "/app/settings/system",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/appearance",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-appearance.png",
+      "finalPath": "/app/settings/appearance",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/terminal",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-terminal.png",
+      "finalPath": "/app/settings/terminal",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/runtime",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-runtime.png",
+      "finalPath": "/app/settings/runtime",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/agent",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-agent.png",
+      "finalPath": "/app/settings/agent",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/ai",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-ai.png",
+      "finalPath": "/app/settings/ai",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/members",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-members.png",
+      "finalPath": "/app/users",
+      "heading": "用户"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/credentials",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-credentials.png",
+      "finalPath": "/app/settings/credentials",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/notifications",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-notifications.png",
+      "finalPath": "/app/settings/notifications",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/security",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-security.png",
+      "finalPath": "/app/settings/security",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/advanced",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-advanced.png",
+      "finalPath": "/app/settings/advanced",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/settings/about",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-settings-about.png",
+      "finalPath": "/app/settings/about",
+      "heading": "设置"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/overview",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-overview.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/overview",
+      "heading": "主机"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/monitoring",
+      "problems": [
+        "api 503 GET /api/v8/monitoring/panel: {\"code\":\"MONITORING_UNAVAILABLE\",\"message\":\"monitoring history is unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "console error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "screenshot": "phone-hosts-host-monitoring.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/monitoring",
+      "heading": "监控"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/terminal",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-terminal.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/terminal",
+      "heading": "终端"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/files",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-files.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/files",
+      "heading": "文件"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/services",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-services.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/services",
+      "heading": "服务管理"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/accounts",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-accounts.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/accounts",
+      "heading": "账号"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/processes",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-processes.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/processes",
+      "heading": "进程"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/cron",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-cron.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/cron",
+      "heading": "定时任务"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/ports",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-ports.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/ports",
+      "heading": "端口"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/network",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-network.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/network",
+      "heading": "网络"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/storage",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-storage.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/storage",
+      "heading": "存储"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/software",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-software.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/software",
+      "heading": "软件清单"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker",
+      "problems": [
+        "api 502 POST /api/v8/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker (project_policy_get): {\"message\":\"docker operation unavailable\",\"success\":false}"
+      ],
+      "notes": [
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+        "console error: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      ],
+      "screenshot": "phone-hosts-host-docker.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/docker",
+      "heading": "Docker"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/compose",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-compose.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/compose",
+      "heading": "Compose"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/websites",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-websites.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/websites",
+      "heading": "网站"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/database",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-database.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/database",
+      "heading": "数据库"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/backups",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-backups.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/backups",
+      "heading": "备份"
+    },
+    {
+      "label": "phone",
+      "path": "/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/remote-desktop",
+      "problems": [],
+      "notes": [],
+      "screenshot": "phone-hosts-host-remote-desktop.png",
+      "finalPath": "/app/hosts/host-69ca17eb-39af-42ad-9199-539c45e17477/remote-desktop",
+      "heading": "远程桌面"
+    }
+  ]
+}
