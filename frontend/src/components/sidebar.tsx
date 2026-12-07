@@ -8,6 +8,8 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { AUDITOR_NAV_KEYS } from "@/lib/auditor";
 import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
+import "@/i18n/pages/sidebar";
+import { translate } from "@/i18n";
 
 /** Pages left out of the groups (deployments, plugins, diagnostics, AI
  * capabilities) still answer their URLs, and the AI assistant floats on
@@ -121,11 +123,11 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
         <PlainButton
           type="button"
           onClick={onToggleCompact}
-          aria-label={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
-          title={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
+          aria-label={compact ? translate("sidebar.expandNavigation") : translate("sidebar.collapseNavigation")}
+          title={compact ? translate("sidebar.expandNavigation") : translate("sidebar.collapseNavigation")}
           className={cn("mt-3 flex h-9 items-center rounded-[10px] text-body-sm text-rail-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground", compact ? "w-full justify-center" : "gap-3 px-3")}
         >
-          {compact ? <PanelLeftOpen className="h-[17px] w-[17px]" /> : <><PanelLeftClose className="h-[17px] w-[17px]" />{localize("收起导航", "Collapse navigation")}</>}
+          {compact ? <PanelLeftOpen className="h-[17px] w-[17px]" /> : <><PanelLeftClose className="h-[17px] w-[17px]" />{translate("sidebar.collapseNavigation")}</>}
         </PlainButton>
       )}
     </aside>

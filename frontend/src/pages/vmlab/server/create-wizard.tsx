@@ -14,13 +14,14 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { record, requireSuccess } from "@/pages/vmlab/server/shared";
+import "@/i18n/pages/server-create-wizard";
 
 // CreateWizard: system, size, access, confirm; one request at the end.
 export function CreateWizard({ images, networks, credentials, names, capacity, onOpenAccess, onClose, onCreated }: {
   images: V8VMLabImage[]; networks: V8VMLabNetwork[]; credentials: V8CredentialPublic[]; names: string[]; capacity?: V8VMLabCapacity;
   onOpenAccess: () => void; onClose: () => void; onCreated: (instanceId: string) => void;
 }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const usableImages = images.filter((image) => image.imported);
   let suggestion = "vm-lab-1";
@@ -59,12 +60,12 @@ export function CreateWizard({ images, networks, credentials, names, capacity, o
       setWorking(false);
     }
   };
-  const steps = [tx("系统", "System"), tx("配置", "Size"), tx("网络与登录", "Network and login"), tx("确认", "Confirm")];
+  const steps = [t("serverCreateWizard.system"), t("serverCreateWizard.size"), t("serverCreateWizard.networkAndLogin"), t("serverCreateWizard.confirm")];
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{tx("新建服务器虚拟机", "New server machine")}</DialogTitle>
+          <DialogTitle>{t("serverCreateWizard.newServerMachine")}</DialogTitle>
           <DialogDescription>{t("vmlab.createDescription")}</DialogDescription>
         </DialogHeader>
         <ol className="flex flex-wrap gap-1">
@@ -76,7 +77,7 @@ export function CreateWizard({ images, networks, credentials, names, capacity, o
           ))}
         </ol>
         <div className="min-h-[14rem] space-y-3">
-          {step === 0 && (usableImages.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{tx("还没有可用的镜像：先在「镜像」里下载并导入一个官方镜像。", "No image is ready: download and import an official image under Images first.")}</p> : (
+          {step === 0 && (usableImages.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{t("serverCreateWizard.noImageIsReady")}</p> : (
             <div className="grid gap-2 sm:grid-cols-2">
               {usableImages.map((item) => (
                 <PlainButton key={item.id} type="button" onClick={() => set({ imageId: item.id, systemDiskGiB: String(Math.max(Number(form.systemDiskGiB), item.minimumDiskGb)) })}
@@ -89,7 +90,7 @@ export function CreateWizard({ images, networks, credentials, names, capacity, o
           ))}
           {step === 1 && (<>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{tx("快捷规格：", "Presets:")}</span>
+              <span className="text-xs text-muted-foreground">{t("serverCreateWizard.presets")}</span>
               {[{ label: "1C · 2G · 20G", vCpu: "1", memoryGiB: "2", systemDiskGiB: "20" }, { label: "2C · 4G · 40G", vCpu: "2", memoryGiB: "4", systemDiskGiB: "40" }, { label: "4C · 8G · 60G", vCpu: "4", memoryGiB: "8", systemDiskGiB: "60" }].map((preset) => (
                 <Button key={preset.label} type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => set({ vCpu: preset.vCpu, memoryGiB: preset.memoryGiB, systemDiskGiB: String(Math.max(Number(preset.systemDiskGiB), image?.minimumDiskGb || 4)) })}>{preset.label}</Button>
               ))}
@@ -100,7 +101,7 @@ export function CreateWizard({ images, networks, credentials, names, capacity, o
               const freeDiskGiB = Math.max(0, Math.floor((capacity.diskTotalBytes - capacity.diskHostReserveBytes - capacity.diskCommittedBytes) / 1024 ** 3));
               const needDisk = Number(form.systemDiskGiB) + dataDisks.reduce((sum, d) => sum + Number(d.sizeGiB || 0), 0);
               const over = Number(form.vCpu) > freeCpu || Number(form.memoryGiB) > freeMemGiB || needDisk > freeDiskGiB;
-              return <p className={cn("rounded-lg border px-3 py-2 text-xs", over ? "border-destructive/40 bg-destructive/5 text-destructive" : "bg-muted/30 text-muted-foreground")}>{tx("宿主机剩余可分配：{cpu} vCPU · {mem} GiB 内存 · {disk} GiB 硬盘", "Host headroom: {cpu} vCPU · {mem} GiB RAM · {disk} GiB disk", { cpu: freeCpu, mem: freeMemGiB, disk: freeDiskGiB })}{over ? tx("（当前配置超出剩余配额）", " (exceeds available quota)") : ""}</p>;
+              return <p className={cn("rounded-lg border px-3 py-2 text-xs", over ? "border-destructive/40 bg-destructive/5 text-destructive" : "bg-muted/30 text-muted-foreground")}>{t("serverCreateWizard.hostHeadroomVcpuGib", { cpu: freeCpu, mem: freeMemGiB, disk: freeDiskGiB })}{over ? t("serverCreateWizard.exceedsAvailableQuota") : ""}</p>;
             })()}
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.vcpu")}</span><Input type="number" min={1} max={64} value={form.vCpu} onChange={(event) => set({ vCpu: event.target.value })} className={`w-auto ${field}`} /></label>
@@ -127,33 +128,33 @@ export function CreateWizard({ images, networks, credentials, names, capacity, o
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.loginUsername")}</span><Input value={form.username} onChange={(event) => set({ username: event.target.value })} className={`w-auto ${field}`} /></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.sshKeyCredential")}</span><Select value={form.credentialId} onChange={(event) => set({ credentialId: event.target.value })} className={`w-auto ${field}`}><option value="">{t("vmlab.selectCredential")}</option>{credentials.map((credential) => <option key={credential.id} value={credential.id}>{credential.displayName}</option>)}</Select></label>
             </div>
-            {(networks.length === 0 || credentials.length === 0) && <p className="text-xs text-muted-foreground">{tx("还缺网络或 SSH 密钥：", "A network or an SSH key is missing: ")}<PlainButton type="button" className="text-primary hover:underline" onClick={onOpenAccess}>{tx("去「网络与密钥」添加", "add it under Networks and keys")}</PlainButton></p>}
+            {(networks.length === 0 || credentials.length === 0) && <p className="text-xs text-muted-foreground">{t("serverCreateWizard.aNetworkOrAn")}<PlainButton type="button" className="text-primary hover:underline" onClick={onOpenAccess}>{t("serverCreateWizard.addItUnderNetworks")}</PlainButton></p>}
           </>)}
           {step === 3 && (<>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.vmName")}</span><Input value={form.name} autoFocus onChange={(event) => set({ name: event.target.value.toLowerCase() })} className={`w-auto ${field}`} />
-                {!canNext[3] && <span className="block text-xs text-destructive">{names.includes(form.name.trim()) ? tx("已有同名虚拟机", "A machine with this name exists") : tx("小写字母开头，2–40 位小写字母、数字或 -", "Starts with a letter; 2–40 lowercase letters, digits or -")}</span>}</label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组（可选）", "Group (optional)")}</span><Input maxLength={40} value={form.group} onChange={(event) => set({ group: event.target.value })} className={`w-auto ${field}`} /></label>
+                {!canNext[3] && <span className="block text-xs text-destructive">{names.includes(form.name.trim()) ? t("serverCreateWizard.aMachineWithThis") : t("serverCreateWizard.startsWithALetter")}</span>}</label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("serverCreateWizard.groupOptional")}</span><Input maxLength={40} value={form.group} onChange={(event) => set({ group: event.target.value })} className={`w-auto ${field}`} /></label>
             </div>
             <dl className="grid gap-x-4 gap-y-1.5 rounded-lg border p-3 text-sm sm:grid-cols-2">
               {[
-                [tx("系统", "System"), image ? `${image.distribution} ${image.version}` : "—", 0],
-                [tx("配置", "Size"), `${form.vCpu} vCPU · ${form.memoryGiB} GiB · ${form.systemDiskGiB} GiB${dataDisks.length ? tx(" + {n} 块数据盘", " + {n} data disks", { n: dataDisks.length }) : ""}`, 1],
-                [tx("网络", "Network"), `${form.networkId}${form.ipv4 ? ` · ${form.ipv4}` : ""}`, 2],
-                [tx("登录", "Login"), form.username, 2],
+                [t("serverCreateWizard.system"), image ? `${image.distribution} ${image.version}` : "—", 0],
+                [t("serverCreateWizard.size"), `${form.vCpu} vCPU · ${form.memoryGiB} GiB · ${form.systemDiskGiB} GiB${dataDisks.length ? t("serverCreateWizard.dataDisks", { n: dataDisks.length }) : ""}`, 1],
+                [t("serverCreateWizard.network"), `${form.networkId}${form.ipv4 ? ` · ${form.ipv4}` : ""}`, 2],
+                [t("serverCreateWizard.login"), form.username, 2],
               ].map(([label, value, at]) => (
                 <div key={String(label)} className="flex items-baseline gap-2"><dt className="w-12 shrink-0 text-xs text-muted-foreground">{label}</dt><dd className="num min-w-0 flex-1 truncate">{value}</dd>
-                  <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{tx("修改", "Change")}</PlainButton></div>
+                  <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{t("serverCreateWizard.change")}</PlainButton></div>
               ))}
             </dl>
           </>)}
         </div>
         {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
         <div className="flex items-center justify-between gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>{tx("取消", "Cancel")}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>{t("serverCreateWizard.cancel")}</Button>
           <div className="flex gap-2">
-            {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>{tx("上一步", "Back")}</Button>}
-            {step < 3 ? <Button type="button" disabled={!canNext[step]} onClick={() => setStep(step + 1)}>{tx("下一步", "Next")}</Button>
+            {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>{t("serverCreateWizard.back")}</Button>}
+            {step < 3 ? <Button type="button" disabled={!canNext[step]} onClick={() => setStep(step + 1)}>{t("serverCreateWizard.next")}</Button>
               : <Button type="button" disabled={working || !canNext.every(Boolean)} onClick={() => void submit()}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{t("vmlab.create")}</Button>}
           </div>
         </div>

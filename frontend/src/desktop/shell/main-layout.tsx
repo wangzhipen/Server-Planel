@@ -54,6 +54,7 @@ import { installColumnResize } from "@/desktop/table-columns";
 import { PlainButton } from "@/components/ui/plain-button";
 import { ActivityRail, clampRail, layoutKey, PanelSwitcher, RAIL_NARROW, readLayout, useGatewayHealth } from "@/desktop/shell/rail";
 import { useAlertCenterFiring } from "@/components/alert-center-count";
+import "@/i18n/pages/main-layout";
 
 const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
 
@@ -85,7 +86,7 @@ export function MainLayout({
   const { t, tx, language } = useI18n();
   const { toast } = useToast();
   useEffect(() => {
-    const failed = () => toast(tx("无法移到独立窗口，请关闭其他独立窗口后重试", "Could not move the tab. Close another detached window and retry."));
+    const failed = () => toast(t("mainLayout.couldNotMoveThe"));
     window.addEventListener("server-panel:window-transfer-failed", failed);
     return () => window.removeEventListener("server-panel:window-transfer-failed", failed);
   }, [toast, tx]);
@@ -204,8 +205,8 @@ export function MainLayout({
       const name = hostDisplayName(change.id, hostsQuery.data?.hosts, t);
       desktopPost({
         t: "notify",
-        title: change.online ? tx("{name} 已恢复在线", "{name} is back online", { name }) : tx("{name} 已离线", "{name} went offline", { name }),
-        body: change.online ? tx("主机重新连上了面板。", "The host reconnected to the panel.") : tx("主机和面板断开了连接，点击查看。", "The host lost its connection to the panel. Click to look."),
+        title: change.online ? t("mainLayout.isBackOnline", { name }) : t("mainLayout.wentOffline", { name }),
+        body: change.online ? t("mainLayout.theHostReconnectedTo") : t("mainLayout.theHostLostIts"),
         severity: change.online ? "info" : "warning",
         path: `/hosts/${encodeURIComponent(change.id)}`,
         tag: `host:${change.id}`,
@@ -218,7 +219,7 @@ export function MainLayout({
   const activeHost = hosts.find((host) => host.id === activeHostId);
   const activeWorkspace = useV8Query(
     (signal) => activeHostId ? v8Api.getHostWorkspace(activeHostId, { signal }).then((result) => {
-      if (result.success !== true) throw new Error(tx("无法读取主机连接状态", "Unable to read the host connection status"));
+      if (result.success !== true) throw new Error(t("mainLayout.unableToReadThe"));
       return result;
     }) : Promise.resolve(undefined),
     [activeHostId, activeHost?.enabled],
@@ -407,7 +408,7 @@ export function MainLayout({
   const alertCount = useAlertCenterFiring() ?? firingAlerts?.length ?? 0;
   const pageTitle = activeHost && hostScoped ? activeHost.name || activeHost.address : activeTab?.title || title;
   const pageDetail = activeHost && hostScoped
-    ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? tx("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? tx("SSH 直连", "Direct SSH") : "Agent"}`
+    ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? t("mainLayout.connectionStatusUnavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? t("mainLayout.directSsh") : "Agent"}`
     : description;
 
   return (
@@ -418,11 +419,11 @@ export function MainLayout({
         <TabStrip tabs={stripTabs} active={activePath} split={splitPath} actions={actions} />
         {native.detached
           ? <>
-              <PlainButton type="button" className={cn("dt-bar-button", native.pinned && "dt-bar-button-on")} aria-pressed={native.pinned} title={native.pinned ? tx("取消置顶", "Stop keeping on top") : tx("保持在其他窗口之上", "Keep on top of other windows")} aria-label={tx("窗口置顶", "Keep on top")} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</PlainButton>
-              {native.canAdopt && <PlainButton type="button" className="dt-bar-button" title={tx("移回主窗口", "Move back to main window")} aria-label={tx("移回主窗口", "Move back to main window")} onClick={() => returnTab(activePath, tabs.length < 2, actions, native.adoptTo)}><PanelTopClose className="h-4 w-4" /></PlainButton>}
+              <PlainButton type="button" className={cn("dt-bar-button", native.pinned && "dt-bar-button-on")} aria-pressed={native.pinned} title={native.pinned ? t("mainLayout.stopKeepingOnTop") : t("mainLayout.keepOnTopOf")} aria-label={t("mainLayout.keepOnTop")} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</PlainButton>
+              {native.canAdopt && <PlainButton type="button" className="dt-bar-button" title={t("mainLayout.moveBackToMain")} aria-label={t("mainLayout.moveBackToMain")} onClick={() => returnTab(activePath, tabs.length < 2, actions, native.adoptTo)}><PanelTopClose className="h-4 w-4" /></PlainButton>}
             </>
-          : <PlainButton type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
-              <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>
+          : <PlainButton type="button" className="dt-search" title={t("mainLayout.searchPagesAndActions")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
+              <Search className="h-3.5 w-3.5" /><span>{t("mainLayout.search")}</span><kbd>Ctrl K</kbd>
             </PlainButton>}
         <div className="dt-bar-tools"><InboxBell onNavigate={onNavigate} /></div>
         <WindowControls />
@@ -431,45 +432,45 @@ export function MainLayout({
       <div className="dt-body">
         {!native.detached && <div className="dt-rail-wrap">
           <ActivityRail activeRoute={railRoute} username={username} role={role} wide={railIsWide} width={railShown} onToggle={toggleRail} onNavigate={onNavigate} onOpenSettings={() => setSettingsOpen(true)} />
-          <div role="separator" aria-orientation="vertical" aria-label={tx("调整侧栏宽度", "Resize sidebar")} aria-valuenow={railWidth} tabIndex={0} title={tx("拖动调整宽度，双击收起或展开", "Drag to resize, double-click to collapse or expand")} className="dt-sash-v" onPointerDown={beginDrag("rail", railWidth)} onDoubleClick={toggleRail} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setRailWidth((value) => clampRail(value + (event.key === "ArrowRight" ? 16 : -16))); } }} />
+          <div role="separator" aria-orientation="vertical" aria-label={t("mainLayout.resizeSidebar")} aria-valuenow={railWidth} tabIndex={0} title={t("mainLayout.dragToResizeDouble")} className="dt-sash-v" onPointerDown={beginDrag("rail", railWidth)} onDoubleClick={toggleRail} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setRailWidth((value) => clampRail(value + (event.key === "ArrowRight" ? 16 : -16))); } }} />
         </div>}
         {showTree && !treeCollapsed && (
           <aside className="dt-tree" style={{ width: treeShown }}>
             <HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeQuery} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeQuery} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
-            <div role="separator" aria-orientation="vertical" aria-label={tx("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="dt-sash-v" onPointerDown={beginDrag("tree", treeWidth)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(420, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />
+            <div role="separator" aria-orientation="vertical" aria-label={t("mainLayout.resizeHostTree")} tabIndex={0} className="dt-sash-v" onPointerDown={beginDrag("tree", treeWidth)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(420, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />
           </aside>
         )}
         <main className="dt-main">
           <div className="dt-pagebar">
-            {showTree && treeCollapsed && <PlainButton type="button" className="dt-bar-button" title={tx("展开主机资源树", "Expand host tree")} aria-label={tx("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><PanelLeftOpen className="h-4 w-4" /></PlainButton>}
-            <PlainButton type="button" className="dt-bar-button" title={tx("后退", "Back")} aria-label={tx("后退", "Back")} onClick={() => window.history.back()}><ArrowLeft className="h-4 w-4" /></PlainButton>
-            <PlainButton type="button" className="dt-bar-button" title={tx("前进", "Forward")} aria-label={tx("前进", "Forward")} onClick={() => window.history.forward()}><ArrowRight className="h-4 w-4" /></PlainButton>
+            {showTree && treeCollapsed && <PlainButton type="button" className="dt-bar-button" title={t("mainLayout.expandHostTree")} aria-label={t("mainLayout.expandHostTree")} onClick={() => setTreeCollapsed(false)}><PanelLeftOpen className="h-4 w-4" /></PlainButton>}
+            <PlainButton type="button" className="dt-bar-button" title={t("mainLayout.back")} aria-label={t("mainLayout.back")} onClick={() => window.history.back()}><ArrowLeft className="h-4 w-4" /></PlainButton>
+            <PlainButton type="button" className="dt-bar-button" title={t("mainLayout.forward")} aria-label={t("mainLayout.forward")} onClick={() => window.history.forward()}><ArrowRight className="h-4 w-4" /></PlainButton>
             <h1 className="dt-page-title">{pageTitle}</h1>
             {pageDetail && <p className="dt-page-detail" title={pageDetail}>{pageDetail}</p>}
             <span className="flex-1" />
             <div ref={setBarSlot} className="page-bar-slot dt-bar-slot" />
-            {splitPath && <PlainButton type="button" className="dt-bar-button" title={splitDirection === "columns" ? tx("改为上下并排", "Stack top and bottom") : tx("改为左右并排", "Place side by side")} aria-label={tx("切换并排方向", "Change split direction")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></PlainButton>}
-            {!native.detached && <PlainButton type="button" className="dt-bar-button" title={tx("移到独立窗口（Ctrl+Shift+D）", "Move to its own window (Ctrl+Shift+D)")} aria-label={tx("移到独立窗口", "Move to its own window")} disabled={!canPopOut(activePath, tabs.length)} onClick={() => popOutTab(activePath, actions)}><ExternalLink className="h-3.5 w-3.5" /></PlainButton>}
-            <PlainButton type="button" className="dt-bar-button" title={tx("重新载入（F5）", "Reload (F5)")} aria-label={tx("重新载入", "Reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></PlainButton>
+            {splitPath && <PlainButton type="button" className="dt-bar-button" title={splitDirection === "columns" ? t("mainLayout.stackTopAndBottom") : t("mainLayout.placeSideBySide")} aria-label={t("mainLayout.changeSplitDirection")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></PlainButton>}
+            {!native.detached && <PlainButton type="button" className="dt-bar-button" title={t("mainLayout.moveToItsOwn")} aria-label={t("mainLayout.moveToItsOwn2")} disabled={!canPopOut(activePath, tabs.length)} onClick={() => popOutTab(activePath, actions)}><ExternalLink className="h-3.5 w-3.5" /></PlainButton>}
+            <PlainButton type="button" className="dt-bar-button" title={t("mainLayout.reloadF5")} aria-label={t("mainLayout.reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></PlainButton>
           </div>
           {health.known && !health.online && (
             <div role="alert" className="dt-offline">
               <WifiOff className="h-4 w-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{health.code === "certificate"
-                ? tx("面板的证书变了，已拒绝连接。如果证书是你换的，核对后可以继续使用。", "The panel's certificate changed, so the connection is refused. If you replaced it, check it and carry on.")
+                ? t("mainLayout.thePanelSCertificate")
                 : offlineSince
                   ? t("offlineData.since", { time: new Date(offlineSince).toLocaleString() })
                   : health.lastOnline
-                  ? tx("面板暂时连不上。页面显示的是 {time} 时的数据，恢复后继续更新。", "The panel cannot be reached right now. Pages show what they had at {time} and carry on when it is back.", { time: new Date(health.lastOnline).toLocaleTimeString() })
+                  ? t("mainLayout.thePanelCannotBe", { time: new Date(health.lastOnline).toLocaleTimeString() })
                   : native.lastKnown
-                    ? tx("面板暂时连不上。上次连上是 {time}，恢复后继续。", "The panel cannot be reached right now. It was last reached at {time}; this carries on when it is back.", { time: new Date(native.lastKnown.at * 1000).toLocaleString() })
-                    : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}
-                {health.code !== "certificate" && native.settings.proxy && tx(" 客户端正经过代理连接，代理不通时也会这样。", " The client connects through a proxy; this also happens when the proxy is down.")}</span>
+                    ? t("mainLayout.thePanelCannotBe2", { time: new Date(native.lastKnown.at * 1000).toLocaleString() })
+                    : t("mainLayout.thePanelCannotBe3")}
+                {health.code !== "certificate" && native.settings.proxy && t("mainLayout.theClientConnectsThrough")}</span>
               {health.code === "certificate"
-                ? <PlainButton type="button" className="dt-link shrink-0" onClick={() => setCheckingCert(true)}>{tx("核对新证书", "Check the new certificate")}</PlainButton>
-                : <PlainButton type="button" className="dt-link shrink-0" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</PlainButton>}
-              {currentPanel && <PlainButton type="button" className="dt-link shrink-0" onClick={() => setEditingAddress(true)}>{tx("更改地址", "Change address")}</PlainButton>}
-              {health.code !== "certificate" && native.settings.proxy && <PlainButton type="button" className="dt-link shrink-0" onClick={() => setSettingsOpen(true)}>{tx("代理设置", "Proxy settings")}</PlainButton>}
+                ? <PlainButton type="button" className="dt-link shrink-0" onClick={() => setCheckingCert(true)}>{t("mainLayout.checkTheNewCertificate")}</PlainButton>
+                : <PlainButton type="button" className="dt-link shrink-0" onClick={() => void health.check()}>{t("mainLayout.tryNow")}</PlainButton>}
+              {currentPanel && <PlainButton type="button" className="dt-link shrink-0" onClick={() => setEditingAddress(true)}>{t("mainLayout.changeAddress")}</PlainButton>}
+              {health.code !== "certificate" && native.settings.proxy && <PlainButton type="button" className="dt-link shrink-0" onClick={() => setSettingsOpen(true)}>{t("mainLayout.proxySettings")}</PlainButton>}
             </div>
           )}
           <PanelCompatNotice />
@@ -494,23 +495,23 @@ export function MainLayout({
                   onFocusCapture={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
                   onPointerDown={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
                 >
-                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<PlainButton type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</PlainButton></div>}
+                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{t("mainLayout.theHostIsDisabled")}<PlainButton type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{t("mainLayout.goToHosts")}</PlainButton></div>}
                   <PageBarSlotContext.Provider value={visible && tab.path === activePath && !disabledHost ? barSlot : null}>
                     <WorkbenchVisibilityProvider path={tab.path} active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{suspended.has(tab.path) ? null : tab.content}</div></WorkbenchVisibilityProvider>
                   </PageBarSlotContext.Provider>
                 </div>
               );
             })}
-            {splitPath && <div role="separator" aria-label={tx("调整分屏大小", "Resize split")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={cn("z-10 bg-border hover:bg-primary/60", splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize")} onPointerDown={beginDrag("split", splitRatio)} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03))); } }} />}
+            {splitPath && <div role="separator" aria-label={t("mainLayout.resizeSplit")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={cn("z-10 bg-border hover:bg-primary/60", splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize")} onPointerDown={beginDrag("split", splitRatio)} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03))); } }} />}
           </div>
           {dockOpen && (
-            <section className="dt-dock" style={{ height: dockHeight }} aria-label={tx("任务与传输", "Tasks and transfers")}>
-              <div role="separator" aria-orientation="horizontal" aria-label={tx("调整任务面板高度", "Resize task panel")} tabIndex={0} className="dt-sash-h" onPointerDown={beginDrag("dock", dockHeight)} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setDockHeight((value) => Math.min(480, Math.max(160, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
+            <section className="dt-dock" style={{ height: dockHeight }} aria-label={t("mainLayout.tasksAndTransfers")}>
+              <div role="separator" aria-orientation="horizontal" aria-label={t("mainLayout.resizeTaskPanel")} tabIndex={0} className="dt-sash-h" onPointerDown={beginDrag("dock", dockHeight)} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setDockHeight((value) => Math.min(480, Math.max(160, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
               <div className="dt-dock-tabs">
                 <PlainButton type="button" className={cn(dockTab === "tasks" && "dt-dock-tab-on")} onClick={() => setDockTab("tasks")}>{t("nav.tasks.label")}</PlainButton>
                 <PlainButton type="button" className={cn(dockTab === "transfers" && "dt-dock-tab-on")} onClick={() => setDockTab("transfers")}>{t("nav.transfers.label")}</PlainButton>
                 <span className="flex-1" />
-                <PlainButton type="button" className="dt-bar-button" aria-label={tx("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setDockOpen(false)}><X className="h-3.5 w-3.5" /></PlainButton>
+                <PlainButton type="button" className="dt-bar-button" aria-label={t("mainLayout.collapseTasksAndTransfers")} onClick={() => setDockOpen(false)}><X className="h-3.5 w-3.5" /></PlainButton>
               </div>
               <div className="workbench-bottom-content min-h-0 flex-1 overflow-auto px-3 pb-3"><Suspense fallback={null}>{dockTab === "tasks" ? <ProductTasksPage compact /> : <div className="space-y-3"><ClientDownloads /><ProductTransfersPage compact /></div>}</Suspense></div>
             </section>
@@ -522,28 +523,28 @@ export function MainLayout({
       <CertificateChangeDialog panel={currentPanel} open={checkingCert} onClose={() => setCheckingCert(false)} onTrusted={() => void health.check()} />
       <PanelIdentityDialog panel={editingAddress && currentPanel ? currentPanel : null} onClose={() => setEditingAddress(false)} />
       <footer className="dt-statusbar">
-        <span className="dt-status-item" title={health.online ? tx("与面板服务器的连接", "Connection to the panel server") : tx("连不上面板服务器", "Cannot reach the panel server")}>
+        <span className="dt-status-item" title={health.online ? t("mainLayout.connectionToThePanel") : t("mainLayout.cannotReachThePanel")}>
           <span className="status-dot" data-status={!health.known ? "unknown" : health.online ? "online" : "offline"} />
-          {!health.known ? tx("检测中", "Checking") : health.online ? tx("已连接", "Connected") : tx("未连接", "Disconnected")}
+          {!health.known ? t("mainLayout.checking") : health.online ? t("mainLayout.connected") : t("mainLayout.disconnected")}
           {health.online && typeof health.latencyMs === "number" && <span className="opacity-70">{health.latencyMs} ms</span>}
           {(currentPanel?.addresses?.length ?? 0) > 1 && <span className="opacity-70">{currentPanel?.url.replace(/^https?:\/\//, "")}</span>}
         </span>
-        {currentPanel && isPlainHttp(currentPanel.url) && <span className="dt-status-item text-amber-600 dark:text-amber-400" title={isPrivateAddress(currentPanel.url) ? tx("连接没有加密，操作内容在内网中以明文传输。", "The connection isn't encrypted: what you do travels in plain text on the local network.") : tx("连接没有加密且经过公网，操作内容可能被中途看到。建议给面板配置 HTTPS。", "The connection isn't encrypted and crosses the public internet, so what you do could be read on the way. Set up HTTPS for the panel.")}>{tx("未加密", "Not encrypted")}</span>}
-        <PlainButton type="button" className="dt-status-item" title={tx("打开主机列表", "Open hosts")} onClick={() => onNavigate("/hosts")}>{hosts.length === 0 && !health.online && native.lastKnown?.hosts?.length
-          ? tx("上次主机 {online}/{total} 在线", "Last known: {online}/{total} hosts online", { online: native.lastKnown.hosts.filter((host) => host.online).length, total: native.lastKnown.hosts.length })
-          : tx("主机 {online}/{total} 在线", "Hosts {online}/{total} online", { online: onlineCount, total: hosts.length })}</PlainButton>
-        <PlainButton type="button" className={cn("dt-status-item", alertCount > 0 && "dt-status-alert")} title={tx("打开告警", "Open alerts")} onClick={() => onNavigate("/alerts")}><Bell className="h-3 w-3" />{alertCount > 0 ? tx("{count} 条告警", "{count} alerts", { count: alertCount }) : tx("无告警", "No alerts")}</PlainButton>
+        {currentPanel && isPlainHttp(currentPanel.url) && <span className="dt-status-item text-amber-600 dark:text-amber-400" title={isPrivateAddress(currentPanel.url) ? t("mainLayout.theConnectionIsnT") : t("mainLayout.theConnectionIsnT2")}>{t("mainLayout.notEncrypted")}</span>}
+        <PlainButton type="button" className="dt-status-item" title={t("mainLayout.openHosts")} onClick={() => onNavigate("/hosts")}>{hosts.length === 0 && !health.online && native.lastKnown?.hosts?.length
+          ? t("mainLayout.lastKnownHostsOnline", { online: native.lastKnown.hosts.filter((host) => host.online).length, total: native.lastKnown.hosts.length })
+          : t("mainLayout.hostsOnline", { online: onlineCount, total: hosts.length })}</PlainButton>
+        <PlainButton type="button" className={cn("dt-status-item", alertCount > 0 && "dt-status-alert")} title={t("mainLayout.openAlerts")} onClick={() => onNavigate("/alerts")}><Bell className="h-3 w-3" />{alertCount > 0 ? t("mainLayout.alerts", { count: alertCount }) : t("mainLayout.noAlerts")}</PlainButton>
         <span className="flex-1" />
         {native.update.state === "ready"
-          ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{tx("重启以更新到 {version}", "Restart to update to {version}", { version: native.update.version || "" })}</PlainButton>
+          ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{t("mainLayout.restartToUpdateTo", { version: native.update.version || "" })}</PlainButton>
           : native.update.state === "available" || (native.update.state === "failed" && native.update.downloadFailed)
-          ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={openUpdateDialog}><Download className="h-3 w-3" />{tx("新版本 {version}", "New version {version}", { version: native.update.version || "" })}</PlainButton>
+          ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={openUpdateDialog}><Download className="h-3 w-3" />{t("mainLayout.newVersion", { version: native.update.version || "" })}</PlainButton>
           : native.update.state === "downloading" && <PlainButton type="button" className="dt-status-item" onClick={openUpdateDialog}>{updateText(native.update, tx)}</PlainButton>}
-        {downloading.length > 0 && <PlainButton type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</PlainButton>}
+        {downloading.length > 0 && <PlainButton type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{t("mainLayout.downloading", { n: downloading.length, p: downloadPercent(downloading) })}</PlainButton>}
         <TaskTray onNavigate={onNavigate} docked />
-        <PlainButton type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</PlainButton>
-        <PlainButton type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</PlainButton>
-        <PlainButton type="button" className="dt-status-item" title={tx("客户端设置", "Client settings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</PlainButton>
+        <PlainButton type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{t("mainLayout.tasksAndTransfers")}</PlainButton>
+        <PlainButton type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{t("mainLayout.aiAssistant")}</PlainButton>
+        <PlainButton type="button" className="dt-status-item" title={t("mainLayout.clientSettings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</PlainButton>
       </footer>
 
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
@@ -555,7 +556,7 @@ export function MainLayout({
       <UpdateDialog />
       <DropTerminal />
       <CloseAskDialog open={closeAsk} onOpenChange={setCloseAsk} />
-      <div className="sr-only" aria-live="polite">{activeHost ? tx("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : tx("未选择主机", "No host selected")}</div>
+      <div className="sr-only" aria-live="polite">{activeHost ? t("mainLayout.currentHost", { name: activeHost.name || activeHost.address }) : t("mainLayout.noHostSelected")}</div>
     </div>
   );
 }

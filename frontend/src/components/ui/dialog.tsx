@@ -3,6 +3,8 @@ import { X } from "lucide-react";
 import { forwardRef, type ComponentPropsWithoutRef, type ElementRef, type HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 import { localize } from "@/i18n";
+import "@/i18n/pages/dialog";
+import { translate } from "@/i18n";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -14,7 +16,7 @@ export const DialogContent = forwardRef<ElementRef<typeof DialogPrimitive.Conten
       {children}
       <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <X className="h-4 w-4" />
-        <span className="sr-only">{localize("关闭", "Close")}</span>
+        <span className="sr-only">{translate("dialog.close")}</span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPrimitive.Portal>

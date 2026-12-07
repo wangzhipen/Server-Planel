@@ -1,5 +1,28 @@
 [
   {
+    "release": 523,
+    "date": "2026-12-07",
+    "items": [
+      {"area": "panel", "zh": "面板首次打开更快：外观设置的名称表和「问 AI」的提问模板改为用到它们的页面打开时才加载", "en": "The panel opens faster the first time: the Appearance names and the Ask AI question templates now load with the pages that use them"},
+      {"area": "panel", "zh": "各页面的中英文文案统一收进语言文件，界面文字不变", "en": "Each page's Chinese and English text now lives in the language files; what the screens say is unchanged"}
+    ]
+  },
+  {
+    "release": 522,
+    "date": "2026-12-07",
+    "items": [
+      {"area": "panel", "zh": "root 终端在进不了主机挂载命名空间的机器上（例如容器里）不再一打开就退出，改为在面板所在的环境里启动", "en": "The root terminal no longer exits as soon as it opens on a machine where the host's mount namespace cannot be entered (for example in a container); it starts where the panel runs instead"},
+      {"area": "panel", "zh": "部署更新时只把变化的文件分几路同时传到服务器，最后再核对一遍，大版本也传得更快", "en": "Deploying an update sends only the changed files to the server over several connections at once, then checks the copy, so larger releases upload faster"}
+    ]
+  },
+  {
+    "release": 521,
+    "date": "2026-12-07",
+    "items": [
+      {"area": "client", "zh": "面板要求的客户端新版本如果在这台电脑上启动失败、已自动退回，不再每隔几分钟又自动装一次（窗口会反复关掉重开），改为提示你手动更新", "en": "When a client version the panel requires could not start on this computer and was taken back, the client no longer installs it again by itself every few minutes (closing and reopening its window); it offers the update for you to take instead"}
+    ]
+  },
+  {
     "release": 520,
     "date": "2026-12-06",
     "items": [

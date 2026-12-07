@@ -5,7 +5,7 @@ import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale, formatTimestamp } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { AskAIButton } from "@/components/ask-ai-button";
-import { askPrompts } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,

@@ -8,6 +8,8 @@ import { localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { type Entry, type Frame, type PendingFileRequest, type UploadItem, autoConnectGate, fileFrameError, fromBase64, object, stringValue, successfulFileResponse, wsURL } from "@/pages/file-manager/shared";
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
+import "@/i18n/pages/use-file-session";
+import { translate } from "@/i18n";
 
 export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
   const { busy, connecting, dirty, downloadRef, editor, editorRef, host, listGeneration, message, operationRef, path, pendingRef, queueRef, ready, retryRef, routeScope, setBusy, setConnecting, setCreation, setDeleteResults, setDirSizes, setDownloadProgress, setEditor, setEntries, setError, setFileCapabilities, setLeaveAction, setListing, setOverwriteAction, setPath, setPathDraft, setPendingDelete, setPendingRename, setRoots, setSearch, setSearchDraft, setSelected, setSocket, setUploads, socketGenerationRef, socketRef, t, uploadFilesRef } = ctx;
@@ -42,7 +44,7 @@ export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
   useEffect(() => {
     socketGenerationRef.current++;
     listGeneration.current++;
-    const aborted = new DOMException(localize("主机已切换", "Host switched"), "AbortError");
+    const aborted = new DOMException(translate("useFileSession.hostSwitched"), "AbortError");
     rejectPendingFileRequests(aborted);
     socketRef.current?.close(); socketRef.current = null;
     queueRef.current = Promise.resolve(); operationRef.current = null;
@@ -60,12 +62,12 @@ export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
   function requestFile(request: Frame, timeout = 30_000, owner?: symbol) {
     const generation = socketGenerationRef.current;
     const execute = () => new Promise<Frame>((resolve, reject) => {
-      if (owner && operationRef.current !== owner || generation !== socketGenerationRef.current) { reject(new DOMException(localize("连接已变更", "Connection changed"), "AbortError")); return; }
+      if (owner && operationRef.current !== owner || generation !== socketGenerationRef.current) { reject(new DOMException(translate("useFileSession.connectionChanged"), "AbortError")); return; }
       const pending: PendingFileRequest = { resolve, reject, timer: 0 };
       pendingRef.current.push(pending);
       pending.timer = window.setTimeout(() => {
         // No correlation IDs in this protocol: do not associate a late reply with another operation.
-        rejectPendingFileRequests(new Error(localize("请求超时，结果尚未核验；请重新连接并查询后再决定是否重试", "Request timed out and the result is unverified; reconnect and check before retrying")));
+        rejectPendingFileRequests(new Error(translate("useFileSession.requestTimedOutAnd")));
         socketGenerationRef.current++; socketRef.current?.close(); socketRef.current = null;
         setSocket(null); setConnecting(false);
       }, timeout);
@@ -170,7 +172,7 @@ export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
         if (draft) void requestFile({ action: "read", path: draft.path, offset: 0, length: MAX_TEXT_BYTES }).then((read) => {
           if (generation !== socketGenerationRef.current) return;
           const value = object(read.payload);
-          if (textReadError(value.content, undefined, value.eof) || value.content !== draft.baseline) throw new Error(localize("重连后远端文件已变化或无法完整读取；草稿已保留，请复制草稿并重新核对，未执行覆盖", "After reconnecting, the remote file changed or could not be fully read. Your draft is kept; copy it and re-check. Nothing was overwritten"));
+          if (textReadError(value.content, undefined, value.eof) || value.content !== draft.baseline) throw new Error(translate("useFileSession.afterReconnectingTheRemote"));
           setEditor((current) => current?.path === draft.path ? { ...current, generation, revision: typeof value.revision === "string" ? value.revision : undefined } : current);
         }).catch(recordError);
       }).catch(recordError);
@@ -199,14 +201,14 @@ export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
         if (streamed.action === "download.chunk") {
           if (typeof streamed.data === "string" && downloadRef.current) {
             const chunk = fromBase64(streamed.data);
-            if (downloadRef.current.bytes + chunk.byteLength > 8 * 1024 * 1024) throw new Error(localize("文件超过页面内存下载上限，请刷新大小后使用浏览器原生下载", "The file exceeds the in-page download limit; refresh its size and use the browser download"));
+            if (downloadRef.current.bytes + chunk.byteLength > 8 * 1024 * 1024) throw new Error(translate("useFileSession.theFileExceedsThe"));
             const transfer = downloadRef.current;
-            if (Number(streamed.sequence || 0) !== transfer.sequence || Number(streamed.offset || 0) !== transfer.bytes) throw new Error(localize("下载块顺序不一致，未确认结果", "Download chunks arrived out of order; result not confirmed"));
+            if (Number(streamed.sequence || 0) !== transfer.sequence || Number(streamed.offset || 0) !== transfer.bytes) throw new Error(translate("useFileSession.downloadChunksArrivedOut"));
             transfer.sequence++; transfer.bytes += chunk.byteLength;
             transfer.chunks.push(new Blob([chunk]));
             if (!transfer.progressFrame) transfer.progressFrame = requestAnimationFrame(() => {
               transfer.progressFrame = undefined;
-              if (downloadRef.current === transfer) setDownloadProgress((v) => v ? { ...v, bytes: transfer.bytes, stage: localize("正在接收", "Receiving") } : v);
+              if (downloadRef.current === transfer) setDownloadProgress((v) => v ? { ...v, bytes: transfer.bytes, stage: translate("useFileSession.receiving") } : v);
             });
           }
           return;

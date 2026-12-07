@@ -5,6 +5,8 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Stepper, type StepStatus } from "@/components/ui/stepper";
 import { localize } from "@/i18n";
+import "@/i18n/pages/wizard";
+import { translate } from "@/i18n";
 
 export interface WizardStep {
   id: string;
@@ -81,7 +83,7 @@ export function Wizard({ steps, onFinish, finishLabel, onCancel, className }: {
   return (
     <div className={className}>
       <Stepper
-        label={localize("步骤", "Steps")}
+        label={translate("wizard.steps")}
         current={current}
         steps={steps.map((item, index) => ({ id: item.id, title: item.title, status: statuses[index] }))}
         onStepClick={(index) => { if (index <= furthest) go(index); }}
@@ -97,13 +99,13 @@ export function Wizard({ steps, onFinish, finishLabel, onCancel, className }: {
         {failure ? <ErrorNotice error={failure} compact /> : null}
       </section>
       <div className="mt-6 flex flex-wrap items-center gap-2">
-        {onCancel && <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>{localize("取消", "Cancel")}</Button>}
+        {onCancel && <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>{translate("wizard.cancel")}</Button>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {current > 0 && <Button type="button" variant="outline" onClick={() => go(current - 1)} disabled={busy}><ArrowLeft className="h-4 w-4" />{localize("上一步", "Back")}</Button>}
-          {step.optional && !last && <Button type="button" variant="ghost" onClick={() => void next(true)} disabled={busy}>{localize("跳过", "Skip")}</Button>}
+          {current > 0 && <Button type="button" variant="outline" onClick={() => go(current - 1)} disabled={busy}><ArrowLeft className="h-4 w-4" />{translate("wizard.back")}</Button>}
+          {step.optional && !last && <Button type="button" variant="ghost" onClick={() => void next(true)} disabled={busy}>{translate("wizard.skip")}</Button>}
           <Button type="button" onClick={() => void next()} disabled={busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            {last ? finishLabel || localize("完成", "Finish") : <>{localize("下一步", "Next")}<ArrowRight className="h-4 w-4" /></>}
+            {last ? finishLabel || translate("wizard.finish") : <>{translate("wizard.next")}<ArrowRight className="h-4 w-4" /></>}
           </Button>
         </div>
       </div>

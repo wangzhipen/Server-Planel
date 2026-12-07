@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { failed, outcomeLabel, readableAuditMessage } from "@/pages/audit-describe";
+import "@/i18n/pages/user-management-page";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -62,7 +63,7 @@ function isLocked(user: ManagedUser) {
 }
 
 export function UserManagementPage() {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [users, setUsers] = useState<ManagedUser[]>([]);
@@ -80,7 +81,7 @@ export function UserManagementPage() {
   const [selfId, setSelfId] = useState("");
   const detail = useMemo(() => (detailId ? users.find((u) => u.id === detailId) || null : null), [users, detailId]);
 
-  const roleLabel = (value: string) => (value === "admin" ? tx("管理员", "Admin") : value === "readonly" ? tx("只读用户", "Read-only") : value === "auditor" ? t("userInvites.roleAuditor") : value === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator"));
+  const roleLabel = (value: string) => (value === "admin" ? t("userManagementPage.admin") : value === "readonly" ? t("userManagementPage.readOnly") : value === "auditor" ? t("userInvites.roleAuditor") : value === "user" ? t("userManagementPage.user") : t("userManagementPage.operator"));
 
   async function reload() {
     setLoading(true);
@@ -129,22 +130,22 @@ export function UserManagementPage() {
   async function batch(action: "enable" | "disable" | "delete" | "unlock" | "signout", ids: string[], clear: () => void) {
     if (!ids.length) return;
     const verb =
-      action === "delete" ? tx("删除", "delete")
-      : action === "disable" ? tx("禁用", "disable")
+      action === "delete" ? t("userManagementPage.delete")
+      : action === "disable" ? t("userManagementPage.disable")
       : action === "unlock" ? t("usersExtra.batchUnlock")
       : action === "signout" ? t("usersExtra.batchSignout")
-      : tx("启用", "enable");
-    const ok = await confirm(tx("确定要{verb}选中的 {n} 个用户吗？{extra}", "{verb} {n} selected users?{extra}", { verb, n: ids.length, extra: action === "delete" ? tx("删除后其登录会话立即失效，此操作不可撤销。", " Their sessions end immediately; this cannot be undone.") : "" }), { destructive: action === "delete" || action === "disable" || action === "signout", confirmLabel: verb });
+      : t("userManagementPage.enable");
+    const ok = await confirm(t("userManagementPage.selectedUsers", { verb, n: ids.length, extra: action === "delete" ? t("userManagementPage.theirSessionsEndImmediately") : "" }), { destructive: action === "delete" || action === "disable" || action === "signout", confirmLabel: verb });
     if (!ok) return;
     setBusy(true);
     try {
       const result = await userAdminApi.batch(action, ids);
       const failed = result.results.filter((r) => !r.success);
-      toast(failed.length ? tx("部分完成：{ok} 成功，{bad} 失败", "Partly done: {ok} ok, {bad} failed", { ok: ids.length - failed.length, bad: failed.length }) : tx("已完成", "Done"), failed.map((r) => `${users.find((u) => u.id === r.id)?.username || r.id}: ${r.message}`).join("; "));
+      toast(failed.length ? t("userManagementPage.partlyDoneOkFailed", { ok: ids.length - failed.length, bad: failed.length }) : t("userManagementPage.done"), failed.map((r) => `${users.find((u) => u.id === r.id)?.username || r.id}: ${r.message}`).join("; "));
       clear();
       await reload();
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), message(error));
+      toast(t("userManagementPage.operationFailed"), message(error));
     } finally {
       setBusy(false);
     }
@@ -152,46 +153,46 @@ export function UserManagementPage() {
 
   async function changeRole(user: ManagedUser, next: Role) {
     if (next === user.role || roleBusyId) return;
-    if (!(await confirm(tx("把 {user} 的角色改为「{role}」？", "Change {user}'s role to {role}?", { user: user.username, role: roleLabel(next) })))) return;
+    if (!(await confirm(t("userManagementPage.changeSRoleTo", { user: user.username, role: roleLabel(next) })))) return;
     setRoleBusyId(user.id);
     try {
       await userAdminApi.update(user.id, { role: next });
-      toast(tx("角色已更新", "Role updated"));
+      toast(t("userManagementPage.roleUpdated"));
       await reload();
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), message(error));
+      toast(t("userManagementPage.operationFailed"), message(error));
     } finally {
       setRoleBusyId("");
     }
   }
 
   const columns: DataColumn<ManagedUser>[] = [
-    { key: "user", header: tx("用户", "User"), required: true, width: 260, value: (user) => user.username, cell: (user) => <PlainButton type="button" className="text-left" onClick={() => setDetailId(user.id)}>
+    { key: "user", header: t("userManagementPage.user2"), required: true, width: 260, value: (user) => user.username, cell: (user) => <PlainButton type="button" className="text-left" onClick={() => setDetailId(user.id)}>
                           <span className="font-medium hover:underline">{user.username}</span>
-                          {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
+                          {user.id === selfId && <Badge className="ml-2" variant="outline">{t("userManagementPage.you")}</Badge>}
                           {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}{user.email && !user.emailVerified && <span className="ml-1 text-warning">{t("accountEmail.unverified")}</span>}</span>}
                         </PlainButton> },
-    { key: "role", header: tx("角色", "Role"), width: 130, value: (user) => roleLabel(user.role), cell: (user) => <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId || roleBusyId === user.id} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
+    { key: "role", header: t("userManagementPage.role"), width: 130, value: (user) => roleLabel(user.role), cell: (user) => <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId || roleBusyId === user.id} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={t("userManagementPage.role")}>
                           <option value="admin">{roleLabel("admin")}</option>
                           <option value="member">{roleLabel("member")}</option>
                           <option value="user">{roleLabel("user")}</option>
                           <option value="readonly">{roleLabel("readonly")}</option>
                           <option value="auditor">{roleLabel("auditor")}</option>
                         </Select> },
-    { key: "status", header: tx("状态", "Status"), width: 190, value: (user) => user.status, cell: (user) => <div className="flex flex-wrap gap-1">
-                          <Badge variant={user.status === "active" ? "success" : "secondary"}>{user.status === "active" ? tx("正常", "Active") : tx("已禁用", "Disabled")}</Badge>
-                          {isLocked(user) && <Badge variant="danger"><Lock className="mr-1 h-3 w-3" />{tx("锁定中", "Locked")}</Badge>}
+    { key: "status", header: t("userManagementPage.status"), width: 190, value: (user) => user.status, cell: (user) => <div className="flex flex-wrap gap-1">
+                          <Badge variant={user.status === "active" ? "success" : "secondary"}>{user.status === "active" ? t("userManagementPage.active") : t("userManagementPage.disabled")}</Badge>
+                          {isLocked(user) && <Badge variant="danger"><Lock className="mr-1 h-3 w-3" />{t("userManagementPage.locked")}</Badge>}
                           <ExpiryBadge user={user} />
-                          {user.mustChangePassword && <Badge variant="warning">{tx("需改密码", "Must change")}</Badge>}
+                          {user.mustChangePassword && <Badge variant="warning">{t("userManagementPage.mustChange")}</Badge>}
                           {user.mfaEnabled ? <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />2FA</Badge> : null}
                           {user.authSource ? <Badge variant="outline" title={user.authSource === "oidc" ? t("ssoSettings.userOidc") : t("ssoSettings.userLdap")}>{user.authSource === "oidc" ? "SSO" : "LDAP"}</Badge> : null}
                         </div> },
-    { key: "access", header: tx("授权", "Access"), width: 160, value: (user) => user.hostCount, cell: (user) => <div className="text-xs text-muted-foreground">{user.role === "admin" || user.role === "auditor" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
-                        {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}</div> },
+    { key: "access", header: t("userManagementPage.access"), width: 160, value: (user) => user.hostCount, cell: (user) => <div className="text-xs text-muted-foreground">{user.role === "admin" || user.role === "auditor" ? t("userManagementPage.allHosts") : t("userManagementPage.hostsGroups", { h: user.hostCount, g: user.groupIds.length })}
+                        {user.sessionCount > 0 && <span className="block">{t("userManagementPage.activeSessions", { n: user.sessionCount })}</span>}</div> },
     { key: "sessions", header: t("usersExtra.sortSessions"), width: 110, defaultHidden: true, value: (user) => user.sessionCount || 0, cell: (user) => user.sessionCount || 0 },
-    { key: "lastLogin", header: tx("最近登录", "Last sign-in"), width: 160, value: (user) => user.lastLoginAt || "", cell: (user) => <span className="whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</span> },
+    { key: "lastLogin", header: t("userManagementPage.lastSignIn"), width: 160, value: (user) => user.lastLoginAt || "", cell: (user) => <span className="whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</span> },
     { key: "created", header: t("usersExtra.colCreated"), width: 160, defaultHidden: true, value: (user) => user.createdAt || "", cell: (user) => <span className="whitespace-nowrap text-xs">{formatTimestamp(user.createdAt)}</span> },
-    { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 110, cell: (user) => <Button size="sm" variant="outline" onClick={() => setDetailId(user.id)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button> },
+    { key: "actions", header: t("userManagementPage.actions"), required: true, align: "right", width: 110, cell: (user) => <Button size="sm" variant="outline" onClick={() => setDetailId(user.id)}><UserCog className="h-3.5 w-3.5" />{t("userManagementPage.manage")}</Button> },
   ];
 
   return (
@@ -199,11 +200,11 @@ export function UserManagementPage() {
       {confirmDialog}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
-          <p className="text-2xl font-semibold tracking-tight">{tx("用户管理", "Users")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{tx("管理面板账号、角色、主机/主机组授权、登录会话和安全状态。", "Manage panel accounts, roles, host and host-group access, sessions and security state.")}</p>
+          <p className="text-2xl font-semibold tracking-tight">{t("userManagementPage.users")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("userManagementPage.managePanelAccountsRoles")}</p>
         </div>
-        <PageActions primary={<Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>}>
-          <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
+        <PageActions primary={<Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{t("userManagementPage.newUser")}</Button>}>
+          <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{t("userManagementPage.refresh")}</Button>
           <Button variant="outline" onClick={() => setInviting(true)}><MailPlus className="h-4 w-4" />{t("userInvites.button")}</Button>
           <Button variant="outline" onClick={() => setRolesOpen(true)}><HelpCircle className="h-4 w-4" />{t("userRoles.button")}</Button>
           <Button variant="outline" size="sm" onClick={() => exportUsers()} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportJson")}</Button>
@@ -213,10 +214,10 @@ export function UserManagementPage() {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          { label: tx("全部用户", "All users"), value: counts.total, key: "all" as Filter },
-          { label: tx("有效管理员", "Active admins"), value: counts.admins, key: "active" as Filter },
-          { label: tx("已禁用", "Disabled"), value: counts.disabled, key: "disabled" as Filter },
-          { label: tx("已锁定", "Locked"), value: counts.locked, key: "locked" as Filter },
+          { label: t("userManagementPage.allUsers"), value: counts.total, key: "all" as Filter },
+          { label: t("userManagementPage.activeAdmins"), value: counts.admins, key: "active" as Filter },
+          { label: t("userManagementPage.disabled"), value: counts.disabled, key: "disabled" as Filter },
+          { label: t("userManagementPage.locked2"), value: counts.locked, key: "locked" as Filter },
         ].map((item, index) => (
           <PlainButton key={index} type="button" onClick={() => { setFilter(item.key); setRole(index === 1 ? "admin" : "all"); }} className="rounded-xl border bg-card p-3 text-left hover:border-primary/40">
             <p className="text-xs text-muted-foreground">{item.label}</p>
@@ -235,25 +236,25 @@ export function UserManagementPage() {
             loading={loading && !users.length}
             error={users.length ? undefined : loadError || undefined}
             onRetry={() => void reload()}
-            emptyTitle={tx("没有符合条件的用户", "No users match")}
-            searchPlaceholder={tx("搜索用户名、显示名、邮箱、备注", "Search username, name, email, note")}
+            emptyTitle={t("userManagementPage.noUsersMatch")}
+            searchPlaceholder={t("userManagementPage.searchUsernameNameEmail")}
             searchText={(user) => [user.username, user.displayName, user.email, user.note].filter(Boolean).join(" ")}
             toolbar={<>
-            <Select className={"h-9 w-auto"} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} aria-label={tx("角色", "Role")}>
-              <option value="all">{tx("全部角色", "All roles")}</option>
+            <Select className={"h-9 w-auto"} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} aria-label={t("userManagementPage.role")}>
+              <option value="all">{t("userManagementPage.allRoles")}</option>
               <option value="admin">{roleLabel("admin")}</option>
               <option value="member">{roleLabel("member")}</option>
               <option value="user">{roleLabel("user")}</option>
               <option value="readonly">{roleLabel("readonly")}</option>
               <option value="auditor">{roleLabel("auditor")}</option>
             </Select>
-            <Select className={"h-9 w-auto"} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
-              <option value="all">{tx("全部状态", "All states")}</option>
-              <option value="active">{tx("正常", "Active")}</option>
-              <option value="disabled">{tx("已禁用", "Disabled")}</option>
-              <option value="locked">{tx("已锁定", "Locked")}</option>
-              <option value="mustChange">{tx("需改密码", "Must change password")}</option>
-              <option value="noMfa">{tx("未开两步验证", "No two-factor")}</option>
+            <Select className={"h-9 w-auto"} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={t("userManagementPage.status")}>
+              <option value="all">{t("userManagementPage.allStates")}</option>
+              <option value="active">{t("userManagementPage.active")}</option>
+              <option value="disabled">{t("userManagementPage.disabled")}</option>
+              <option value="locked">{t("userManagementPage.locked2")}</option>
+              <option value="mustChange">{t("userManagementPage.mustChangePassword")}</option>
+              <option value="noMfa">{t("userManagementPage.noTwoFactor")}</option>
               <option value="expiring">{t("usersExtra.filterExpiring")}</option>
             </Select>
             </>}
@@ -263,11 +264,11 @@ export function UserManagementPage() {
             bulkActions={(rows, clear) => {
               const chosen = rows.filter((user) => user.id !== selfId).map((user) => user.id);
               return <>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("enable", chosen, clear)}>{tx("启用", "Enable")}</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("disable", chosen, clear)}>{tx("禁用", "Disable")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("enable", chosen, clear)}>{t("userManagementPage.enable2")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("disable", chosen, clear)}>{t("userManagementPage.disable2")}</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("unlock", chosen, clear)}>{t("usersExtra.batchUnlock")}</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("signout", chosen, clear)}>{t("usersExtra.batchSignout")}</Button>
-              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void batch("delete", chosen, clear)}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void batch("delete", chosen, clear)}><Trash2 className="h-3.5 w-3.5" />{t("userManagementPage.delete2")}</Button>
               </>;
             }}
           />
@@ -286,7 +287,7 @@ export function UserManagementPage() {
 }
 
 function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => void; roleLabel: (role: string) => string }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [form, setForm] = useState({ username: "", password: "", role: "member" as Role, displayName: "", email: "", note: "", mustChangePassword: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -312,13 +313,13 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
       <DialogContent className="max-w-lg">
         <form onSubmit={submit} className="flex max-h-[85vh] flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>{tx("新建用户", "New user")}</DialogTitle>
-            <DialogDescription>{tx("密码需符合「设置 → 安全」中的密码策略。建议勾选首次登录修改密码。", "The password must satisfy Settings → Security. Requiring a change at first sign-in is recommended.")}</DialogDescription>
+            <DialogTitle>{t("userManagementPage.newUser")}</DialogTitle>
+            <DialogDescription>{t("userManagementPage.thePasswordMustSatisfy")}</DialogDescription>
           </DialogHeader>
           <DialogBody className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><Input className={`w-auto ${field}`} required maxLength={64} autoComplete="off" value={form.username} onChange={set("username")} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("初始密码", "Initial password")}</span><Input className={`w-auto ${field}`} required type="password" autoComplete="new-password" value={form.password} onChange={set("password")} aria-invalid={Boolean(problem)} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("角色", "Role")}</span>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userManagementPage.username")}</span><Input className={`w-auto ${field}`} required maxLength={64} autoComplete="off" value={form.username} onChange={set("username")} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userManagementPage.initialPassword")}</span><Input className={`w-auto ${field}`} required type="password" autoComplete="new-password" value={form.password} onChange={set("password")} aria-invalid={Boolean(problem)} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userManagementPage.role")}</span>
               <Select className={`w-auto ${field}`} value={form.role} onChange={set("role")}>
                 <option value="member">{roleLabel("member")}</option>
                 <option value="user">{roleLabel("user")}</option>
@@ -327,18 +328,18 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
                 <option value="admin">{roleLabel("admin")}</option>
               </Select>
             </label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><Input className={`w-auto ${field}`} maxLength={64} value={form.displayName} onChange={set("displayName")} /></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><Input className={`w-auto ${field}`} type="email" maxLength={254} value={form.email} onChange={set("email")} /></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注", "Note")}</span><Input className={`w-auto ${field}`} maxLength={500} value={form.note} onChange={set("note")} /></label>
-            <label className="flex items-center gap-2 text-sm sm:col-span-2"><Checkbox checked={form.mustChangePassword} onChange={(e) => setForm((v) => ({ ...v, mustChangePassword: e.target.checked }))} />{tx("首次登录必须修改密码", "Require a new password at first sign-in")}</label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userManagementPage.displayName")}</span><Input className={`w-auto ${field}`} maxLength={64} value={form.displayName} onChange={set("displayName")} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{t("userManagementPage.email")}</span><Input className={`w-auto ${field}`} type="email" maxLength={254} value={form.email} onChange={set("email")} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{t("userManagementPage.note")}</span><Input className={`w-auto ${field}`} maxLength={500} value={form.note} onChange={set("note")} /></label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><Checkbox checked={form.mustChangePassword} onChange={(e) => setForm((v) => ({ ...v, mustChangePassword: e.target.checked }))} />{t("userManagementPage.requireANewPassword")}</label>
             <p className="text-xs text-muted-foreground sm:col-span-2">
-              {form.role === "admin" ? tx("管理员可访问全部主机和全部管理功能。", "Admins can reach every host and every admin function.") : form.role === "auditor" ? t("userInvites.auditorHint") : form.role === "readonly" ? tx("只读用户只能查看被授权主机的数据，不能打开终端、文件、远程桌面，也不能执行任何变更。", "Read-only users can view granted hosts but cannot open terminals, files or desktops, or change anything.") : form.role === "user" ? tx("普通用户在被授权主机上最多「操作」级：可启停服务、改文件和配置，不能删除、卸载、打开终端。", "Users can at most operate granted hosts: start services, edit files and settings, but not delete, uninstall or open a terminal.") : tx("运维人员可在被授权的主机上操作（按主机或主机组授予 查看 / 操作 / 管理 级别）。", "Operators work on granted hosts at the level granted per host or group: view, operate or manage.")}
+              {form.role === "admin" ? t("userManagementPage.adminsCanReachEvery") : form.role === "auditor" ? t("userInvites.auditorHint") : form.role === "readonly" ? t("userManagementPage.readOnlyUsersCan") : form.role === "user" ? t("userManagementPage.usersCanAtMost") : t("userManagementPage.operatorsWorkOnGranted")}
             </p>
             {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{tx("取消", "Cancel")}</Button>
-            <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("userManagementPage.cancel")}</Button>
+            <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("userManagementPage.create")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -347,7 +348,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
 }
 
 function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClosed }: { user: ManagedUser; allUsers: ManagedUser[]; self: boolean; groups: HostGroup[]; roleLabel: (role: string) => string; onChanged: () => void; onClosed: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [profile, setProfile] = useState({ displayName: user.displayName, email: user.email, note: user.note });
@@ -365,14 +366,14 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
   const groupAccess = groupGrants.map((g) => g.groupId);
   const cap = roleCap(user.role);
   const levels: Array<{ value: GrantLevel; label: string; hint: string }> = [
-    { value: "view", label: tx("查看", "View"), hint: tx("只读：指标、列表、日志、配置", "Read only: metrics, lists, logs, settings") },
-    { value: "operate", label: tx("操作", "Operate"), hint: tx("可启停服务、改文件和配置、建站、装软件", "Start services, edit files and settings, create sites, install software") },
-    { value: "manage", label: tx("管理", "Manage"), hint: tx("另可删除、卸载、结束进程、关端口、打开终端", "Also delete, uninstall, kill processes, close ports, open a terminal") },
+    { value: "view", label: t("userManagementPage.view"), hint: t("userManagementPage.readOnlyMetricsLists") },
+    { value: "operate", label: t("userManagementPage.operate"), hint: t("userManagementPage.startServicesEditFiles") },
+    { value: "manage", label: t("userManagementPage.manage"), hint: t("userManagementPage.alsoDeleteUninstallKill") },
   ];
   const rank = (level: GrantLevel) => levels.findIndex((l) => l.value === level);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [logins, setLogins] = useState<LoginEvent[]>([]);
-  const loginEventLabel = (action: string) => action === "auth.logout" ? tx("退出", "Sign-out") : action === "auth.mfa" ? tx("两步验证", "Two-factor") : tx("登录", "Sign-in");
+  const loginEventLabel = (action: string) => action === "auth.logout" ? t("userManagementPage.signOut") : action === "auth.mfa" ? t("userManagementPage.twoFactor") : t("userManagementPage.signIn");
   const [hostFilter, setHostFilter] = useState("");
 
   async function run(action: () => Promise<unknown>, ok: string, after?: () => void) {
@@ -383,7 +384,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
       after?.();
       onChanged();
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), message(error));
+      toast(t("userManagementPage.operationFailed"), message(error));
     } finally {
       setBusy(false);
     }
@@ -424,7 +425,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
       void loadEffective();
       onChanged();
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), message(error));
+      toast(t("userManagementPage.operationFailed"), message(error));
     } finally {
       setAccessBusy(false);
     }
@@ -438,7 +439,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
       void loadEffective();
       onChanged();
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), message(error));
+      toast(t("userManagementPage.operationFailed"), message(error));
     } finally {
       setAccessBusy(false);
     }
@@ -452,7 +453,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
       void loadEffective();
       onChanged();
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), message(error));
+      toast(t("userManagementPage.operationFailed"), message(error));
     } finally {
       setAccessBusy(false);
     }
@@ -470,7 +471,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
       void loadEffective();
       onChanged();
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), message(error));
+      toast(t("userManagementPage.operationFailed"), message(error));
     } finally {
       setAccessBusy(false);
     }
@@ -483,7 +484,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
     </Select>
   );
   const expiryLabel = (grant: { expiresAt?: string; expired?: boolean }) =>
-    grant.expiresAt ? <span className={grant.expired ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{grant.expired ? tx("已过期", "Expired") : tx("至 {t}", "until {t}", { t: formatTimestamp(grant.expiresAt) })}</span> : null;
+    grant.expiresAt ? <span className={grant.expired ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{grant.expired ? t("userManagementPage.expired") : t("userManagementPage.until", { t: formatTimestamp(grant.expiresAt) })}</span> : null;
   const shownHosts = hosts.filter((h) => !hostFilter || `${h.name} ${h.address}`.toLowerCase().includes(hostFilter.toLowerCase()));
   const accessibleEffective = effectiveAccess.filter((h) => h.level && h.level !== "none");
   const cloneCandidates = allUsers.filter((u) => u.id !== user.id && u.role !== "admin" && u.role !== "auditor");
@@ -499,46 +500,46 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
       {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-lg font-semibold">{user.username}{self && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}</p>
-          <p className="text-sm text-muted-foreground">{roleLabel(user.role)} · {tx("创建于", "Created")} {formatTimestamp(user.createdAt)} · {tx("最近登录", "Last sign-in")} {formatTimestamp(user.lastLoginAt)}</p>
+          <p className="text-lg font-semibold">{user.username}{self && <Badge className="ml-2" variant="outline">{t("userManagementPage.you")}</Badge>}</p>
+          <p className="text-sm text-muted-foreground">{roleLabel(user.role)} · {t("userManagementPage.created")} {formatTimestamp(user.createdAt)} · {t("userManagementPage.lastSignIn")} {formatTimestamp(user.lastLoginAt)}</p>
         </div>
         <Button type="button" size="sm" variant="outline" onClick={openAudit}>{t("usersExtra.viewAudit")}</Button>
       </div>
       <Tabs defaultValue="profile">
         <TabsList>
-          <TabsTrigger value="profile">{tx("资料与安全", "Profile & security")}</TabsTrigger>
-          <TabsTrigger value="access">{tx("主机权限", "Host access")}</TabsTrigger>
-          <TabsTrigger value="sessions">{tx("会话", "Sessions")} ({sessions.length})</TabsTrigger>
+          <TabsTrigger value="profile">{t("userManagementPage.profileSecurity")}</TabsTrigger>
+          <TabsTrigger value="access">{t("userManagementPage.hostAccess")}</TabsTrigger>
+          <TabsTrigger value="sessions">{t("userManagementPage.sessions")} ({sessions.length})</TabsTrigger>
           <TabsTrigger value="tokens">{t("usersExtra.tokensTab")} ({userTokens.length})</TabsTrigger>
-          <TabsTrigger value="logins">{tx("登录记录", "Sign-ins")}</TabsTrigger>
+          <TabsTrigger value="logins">{t("userManagementPage.signIns")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profile" className="space-y-5 pt-4">
-          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void run(() => userAdminApi.profile(user.id, profile), tx("资料已保存", "Profile saved")); }}>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><Input className={`w-auto ${field}`} maxLength={64} value={profile.displayName} onChange={(e) => setProfile((v) => ({ ...v, displayName: e.target.value }))} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><Input className={`w-auto ${field}`} type="email" maxLength={254} value={profile.email} onChange={(e) => setProfile((v) => ({ ...v, email: e.target.value }))} /></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注（仅管理员可见）", "Note (admins only)")}</span><Input className={`w-auto ${field}`} maxLength={500} value={profile.note} onChange={(e) => setProfile((v) => ({ ...v, note: e.target.value }))} /></label>
-            <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{tx("保存资料", "Save profile")}</Button></div>
+          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void run(() => userAdminApi.profile(user.id, profile), t("userManagementPage.profileSaved")); }}>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userManagementPage.displayName")}</span><Input className={`w-auto ${field}`} maxLength={64} value={profile.displayName} onChange={(e) => setProfile((v) => ({ ...v, displayName: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userManagementPage.email")}</span><Input className={`w-auto ${field}`} type="email" maxLength={254} value={profile.email} onChange={(e) => setProfile((v) => ({ ...v, email: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{t("userManagementPage.noteAdminsOnly")}</span><Input className={`w-auto ${field}`} maxLength={500} value={profile.note} onChange={(e) => setProfile((v) => ({ ...v, note: e.target.value }))} /></label>
+            <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{t("userManagementPage.saveProfile")}</Button></div>
           </form>
           <TemporaryAccount user={user} busy={busy} run={run} />
 
           <form className="space-y-2 rounded-lg border p-4" onSubmit={async (e) => {
             e.preventDefault();
             if (busy || !password) return;
-            if (await confirm(tx("重置 {user} 的密码？该用户的所有登录会话会立即退出。", "Reset {user}'s password? All their sessions end now.", { user: user.username }))) {
-              await run(() => userAdminApi.resetPassword(user.id, password, mustChange), tx("密码已重置", "Password reset"), () => { setPassword(""); void loadSessions(); void loadTokens(); });
+            if (await confirm(t("userManagementPage.resetSPasswordAll", { user: user.username }))) {
+              await run(() => userAdminApi.resetPassword(user.id, password, mustChange), t("userManagementPage.passwordReset"), () => { setPassword(""); void loadSessions(); void loadTokens(); });
             }
           }}>
-            <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />{tx("重置密码", "Reset password")}</p>
+            <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />{t("userManagementPage.resetPassword")}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <Input className={`${field} max-w-xs`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} />
+              <Input className={`${field} max-w-xs`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t("userManagementPage.newPassword")} aria-label={t("userManagementPage.newPassword")} />
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
                 const pw = generateStrongPassword();
                 setPassword(pw);
                 void copyText(pw).then(() => toast(t("usersExtra.passwordCopied")));
               }}><Copy className="h-3.5 w-3.5" />{t("usersExtra.generatePassword")}</Button>
-              <label className="flex items-center gap-2 text-sm"><Checkbox checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />{tx("下次登录必须修改", "Must change at next sign-in")}</label>
-              <Button type="submit" variant="outline" disabled={busy || !password}>{tx("重置", "Reset")}</Button>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />{t("userManagementPage.mustChangeAtNext")}</label>
+              <Button type="submit" variant="outline" disabled={busy || !password}>{t("userManagementPage.reset")}</Button>
             </div>
           </form>
 
@@ -552,24 +553,24 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
                 {user.mustChangePassword ? t("usersExtra.clearForceChangeBtn") : t("usersExtra.forceChangeBtn")}
               </Button>
             )}
-            {isLocked(user) && <Button variant="outline" disabled={busy} onClick={() => void run(() => userAdminApi.unlock(user.id), tx("已解除锁定", "Unlocked"))}><Lock className="h-4 w-4" />{tx("解除锁定（至 {t}）", "Unlock (until {t})", { t: formatTimestamp(user.lockedUntil) })}</Button>}
+            {isLocked(user) && <Button variant="outline" disabled={busy} onClick={() => void run(() => userAdminApi.unlock(user.id), t("userManagementPage.unlocked"))}><Lock className="h-4 w-4" />{t("userManagementPage.unlockUntil", { t: formatTimestamp(user.lockedUntil) })}</Button>}
             {user.mfaEnabled && <Button variant="outline" disabled={busy} onClick={async () => {
-              if (await confirm(tx("重置 {user} 的两步验证？用于用户丢失身份验证器的情况，重置后可只凭密码登录。", "Reset {user}'s two-factor authentication? Use this when the authenticator is lost; they can then sign in with the password alone.", { user: user.username }), { destructive: true })) await run(() => userAdminApi.resetMfa(user.id), tx("两步验证已重置", "Two-factor reset"));
-            }}><ShieldOff className="h-4 w-4" />{tx("重置两步验证", "Reset two-factor")}</Button>}
+              if (await confirm(t("userManagementPage.resetSTwoFactor", { user: user.username }), { destructive: true })) await run(() => userAdminApi.resetMfa(user.id), t("userManagementPage.twoFactorReset"));
+            }}><ShieldOff className="h-4 w-4" />{t("userManagementPage.resetTwoFactor")}</Button>}
             {!self && <Button variant="outline" disabled={busy} onClick={async () => {
               const disable = user.status === "active";
-              if (await confirm(disable ? tx("禁用 {user}？其登录会话会立即失效。", "Disable {user}? Their sessions stop working now.", { user: user.username }) : tx("启用 {user}？", "Enable {user}?", { user: user.username }), { destructive: disable })) await run(() => userAdminApi.update(user.id, { status: disable ? "disabled" : "active" }), disable ? tx("已禁用", "Disabled") : tx("已启用", "Enabled"), onClosed);
-            }}>{user.status === "active" ? tx("禁用账号", "Disable account") : tx("启用账号", "Enable account")}</Button>}
+              if (await confirm(disable ? t("userManagementPage.disableTheirSessionsStop", { user: user.username }) : t("userManagementPage.enable3", { user: user.username }), { destructive: disable })) await run(() => userAdminApi.update(user.id, { status: disable ? "disabled" : "active" }), disable ? t("userManagementPage.disabled") : t("userManagementPage.enabled"), onClosed);
+            }}>{user.status === "active" ? t("userManagementPage.disableAccount") : t("userManagementPage.enableAccount")}</Button>}
             {!self && <Button variant="destructive" disabled={busy} onClick={async () => {
-              if (await confirm(tx("删除用户 {user}？此操作不可撤销。", "Delete user {user}? This cannot be undone.", { user: user.username }), { destructive: true, confirmLabel: tx("删除", "Delete") })) await run(() => userAdminApi.remove(user.id), tx("用户已删除", "User deleted"), onClosed);
-            }}><Trash2 className="h-4 w-4" />{tx("删除用户", "Delete user")}</Button>}
+              if (await confirm(t("userManagementPage.deleteUserThisCannot", { user: user.username }), { destructive: true, confirmLabel: t("userManagementPage.delete2") })) await run(() => userAdminApi.remove(user.id), t("userManagementPage.userDeleted"), onClosed);
+            }}><Trash2 className="h-4 w-4" />{t("userManagementPage.deleteUser")}</Button>}
           </div>
         </TabsContent>
 
         <TabsContent value="access" className="space-y-5 pt-4">
           {accessError ? <ErrorNotice compact error={accessError} onRetry={loadAccess} /> : null}
           {user.role === "admin" ? (
-            <p className="text-sm text-muted-foreground">{tx("管理员可以访问全部主机，无需单独授权。", "Admins can reach every host; no grants needed.")}</p>
+            <p className="text-sm text-muted-foreground">{t("userManagementPage.adminsCanReachEvery2")}</p>
           ) : user.role === "auditor" ? (
             <p className="text-sm text-muted-foreground">{t("usersExtra.auditorAccessHint")}</p>
           ) : (
@@ -599,12 +600,12 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
               )}
               <div className="space-y-2">
                 <p className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
-                  {tx("实际权限 = 角色上限与授权级别中较低者；同一主机有多条授权时取最高。该用户角色上限：", "Effective level = the lower of the role's cap and the grant; the strongest grant on a host wins. This user's cap: ")}
+                  {t("userManagementPage.effectiveLevelTheLower")}
                   <b className="text-foreground">{levels.find((l) => l.value === cap)?.label}</b>
                   {" · "}{levels.map((l) => `${l.label}：${l.hint}`).join("；")}
                 </p>
-                <p className="font-medium">{tx("按主机组授权", "Grant by host group")}</p>
-                <p className="text-xs text-muted-foreground">{tx("授权一个组后，组内现在和以后加入的主机都可访问。主机组在「主机」页管理。", "A group grant covers every host in the group, now and later. Manage groups on the Hosts page.")}</p>
+                <p className="font-medium">{t("userManagementPage.grantByHostGroup")}</p>
+                <p className="text-xs text-muted-foreground">{t("userManagementPage.aGroupGrantCovers")}</p>
                 {groups.length ? (
                   <div className="flex flex-wrap gap-2">
                     {groups.map((group) => {
@@ -612,7 +613,7 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
                       return (
                         <div key={group.id} className={`flex flex-wrap items-center gap-2 rounded-full border px-3 py-1 text-sm ${grant ? "border-primary bg-primary/10" : ""}`}>
                           <label className="flex cursor-pointer items-center gap-2"><Checkbox disabled={accessBusy} checked={Boolean(grant)} onChange={() => toggleGroup(group.id)} />{group.name}</label>
-                          {grant && levelSelect(grant.level, (level) => void saveGroups(groupGrants.map((g) => (g.groupId === group.id ? { ...g, level } : g))), tx("{g} 的权限级别", "Level for {g}", { g: group.name }))}
+                          {grant && levelSelect(grant.level, (level) => void saveGroups(groupGrants.map((g) => (g.groupId === group.id ? { ...g, level } : g))), t("userManagementPage.levelFor", { g: group.name }))}
                           {grant && (
                             <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value="" disabled={accessBusy} onChange={(e) => {
                               const days = Number(e.target.value);
@@ -631,11 +632,11 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
                       );
                     })}
                   </div>
-                ) : <p className="text-sm text-muted-foreground">{tx("还没有主机组。", "No host groups yet.")}</p>}
+                ) : <p className="text-sm text-muted-foreground">{t("userManagementPage.noHostGroupsYet")}</p>}
               </div>
               <div className="space-y-2">
-                <p className="font-medium">{tx("单台主机授权", "Individual hosts")} <span className="text-xs font-normal text-muted-foreground">({hostAccess.length})</span></p>
-                <Input className={`w-auto ${field}`} value={hostFilter} onChange={(e) => setHostFilter(e.target.value)} placeholder={tx("筛选主机", "Filter hosts")} aria-label={tx("筛选主机", "Filter hosts")} />
+                <p className="font-medium">{t("userManagementPage.individualHosts")} <span className="text-xs font-normal text-muted-foreground">({hostAccess.length})</span></p>
+                <Input className={`w-auto ${field}`} value={hostFilter} onChange={(e) => setHostFilter(e.target.value)} placeholder={t("userManagementPage.filterHosts")} aria-label={t("userManagementPage.filterHosts")} />
                 <div className="max-h-80 space-y-1 overflow-y-auto rounded-md border p-2">
                   {shownHosts.map((host) => {
                     const grant = hostGrants.find((g) => g.hostId === host.id);
@@ -650,19 +651,19 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
                           <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value="" disabled={accessBusy} onChange={(e) => {
                             const days = Number(e.target.value);
                             void setHostLevel(grant, grant.level, days ? new Date(Date.now() + days * 86400000).toISOString() : "");
-                          }} aria-label={tx("有效期", "Expiry")}>
-                            <option value="" disabled>{tx("有效期…", "Expiry…")}</option>
-                            <option value="0">{tx("长期有效", "No expiry")}</option>
-                            <option value="1">{tx("1 天", "1 day")}</option>
-                            <option value="7">{tx("7 天", "7 days")}</option>
-                            <option value="30">{tx("30 天", "30 days")}</option>
+                          }} aria-label={t("userManagementPage.expiry")}>
+                            <option value="" disabled>{t("userManagementPage.expiry2")}</option>
+                            <option value="0">{t("userManagementPage.noExpiry")}</option>
+                            <option value="1">{t("userManagementPage.n1Day")}</option>
+                            <option value="7">{t("userManagementPage.n7Days")}</option>
+                            <option value="30">{t("userManagementPage.n30Days")}</option>
                           </Select>
                         )}
-                        {grant && levelSelect(grant.level, (level) => void setHostLevel(grant, level), tx("{h} 的权限级别", "Level for {h}", { h: host.name }))}
+                        {grant && levelSelect(grant.level, (level) => void setHostLevel(grant, level), t("userManagementPage.levelFor2", { h: host.name }))}
                       </div>
                     );
                   })}
-                  {!shownHosts.length && <p className="p-2 text-sm text-muted-foreground">{tx("没有主机", "No hosts")}</p>}
+                  {!shownHosts.length && <p className="p-2 text-sm text-muted-foreground">{t("userManagementPage.noHosts")}</p>}
                 </div>
               </div>
             </>
@@ -670,10 +671,10 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
         </TabsContent>
 
         <TabsContent value="sessions" className="space-y-3 pt-4">
-          <SessionsTable sessions={sessions} busy={busy} onRevoke={(session) => void run(() => userAdminApi.revokeSession(user.id, session.id), tx("已退出该会话", "Session signed out"), () => void loadSessions())} />
+          <SessionsTable sessions={sessions} busy={busy} onRevoke={(session) => void run(() => userAdminApi.revokeSession(user.id, session.id), t("userManagementPage.sessionSignedOut"), () => void loadSessions())} />
           {sessions.some((s) => !s.current) && <Button variant="outline" disabled={busy} onClick={async () => {
-            if (await confirm(tx("让 {user} 在所有设备上退出登录？", "Sign {user} out everywhere?", { user: user.username }))) await run(() => userAdminApi.revokeSessions(user.id), tx("已全部退出", "Signed out everywhere"), () => void loadSessions());
-          }}>{tx("全部强制下线", "Sign out everywhere")}</Button>}
+            if (await confirm(t("userManagementPage.signOutEverywhere", { user: user.username }))) await run(() => userAdminApi.revokeSessions(user.id), t("userManagementPage.signedOutEverywhere"), () => void loadSessions());
+          }}>{t("userManagementPage.signOutEverywhere2")}</Button>}
         </TabsContent>
 
         <TabsContent value="tokens" className="space-y-3 pt-4">
@@ -708,13 +709,13 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
             id="user-logins"
             rows={logins}
             rowKey={(event) => `${event.at}-${event.action}-${event.clientIp || ""}`}
-            emptyTitle={tx("暂无登录记录。", "No sign-in records yet.")}
+            emptyTitle={t("userManagementPage.noSignInRecords")}
             initialSort={{ key: "at", direction: "desc" }}
             columns={[
-              { key: "at", header: tx("时间", "Time"), required: true, value: (event) => event.at, cell: (event) => <span className="whitespace-nowrap">{formatTimestamp(event.at)}</span> },
-              { key: "event", header: tx("事件", "Event"), value: (event) => loginEventLabel(event.action), cell: (event) => <>{loginEventLabel(event.action)}<span className="block text-xs text-muted-foreground">{readableAuditMessage(event.message || "", event.outcome)}</span></> },
-              { key: "outcome", header: tx("结果", "Result"), value: (event) => outcomeLabel(event.outcome), cell: (event) => <Badge variant={event.outcome === "success" ? "success" : failed(event) ? "danger" : "secondary"}>{outcomeLabel(event.outcome)}</Badge> },
-              { key: "from", header: tx("来源地址", "From"), value: (event) => event.clientIp || "", cell: (event) => <span className="font-mono text-xs">{event.clientIp || "—"}</span> },
+              { key: "at", header: t("userManagementPage.time"), required: true, value: (event) => event.at, cell: (event) => <span className="whitespace-nowrap">{formatTimestamp(event.at)}</span> },
+              { key: "event", header: t("userManagementPage.event"), value: (event) => loginEventLabel(event.action), cell: (event) => <>{loginEventLabel(event.action)}<span className="block text-xs text-muted-foreground">{readableAuditMessage(event.message || "", event.outcome)}</span></> },
+              { key: "outcome", header: t("userManagementPage.result"), value: (event) => outcomeLabel(event.outcome), cell: (event) => <Badge variant={event.outcome === "success" ? "success" : failed(event) ? "danger" : "secondary"}>{outcomeLabel(event.outcome)}</Badge> },
+              { key: "from", header: t("userManagementPage.from"), value: (event) => event.clientIp || "", cell: (event) => <span className="font-mono text-xs">{event.clientIp || "—"}</span> },
             ]}
           />
         </TabsContent>

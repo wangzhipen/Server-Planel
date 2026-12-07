@@ -9,6 +9,8 @@ import { DataTable } from "@/components/data-table";
 import { useI18n, localize } from "@/i18n";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/docker-shared";
+import { translate } from "@/i18n";
 
 export function requireSuccess<T extends { success: boolean }>(
   response: T,
@@ -40,10 +42,10 @@ export function inspectText(value: unknown) {
 
 export function containerActionText(action: string | undefined, name: string) {
   switch (action) {
-    case "start": return localize("启动容器 {name}。", "Start container {name}.", { name });
-    case "stop": return localize("停止容器 {name}，它提供的服务会中断，直到再次启动。", "Stop container {name}. What it serves is down until it starts again.", { name });
-    case "restart": return localize("重启容器 {name}，它提供的服务会短暂中断。", "Restart container {name}. What it serves is briefly down.", { name });
-    case "remove": return localize("删除容器 {name}。没有挂载到目录或数据卷的数据会一起丢失，不可恢复。", "Delete container {name}. Data not on a mount or volume is lost for good.", { name });
+    case "start": return translate("dockerShared.startContainer", { name });
+    case "stop": return translate("dockerShared.stopContainerWhatIt", { name });
+    case "restart": return translate("dockerShared.restartContainerWhatIt", { name });
+    case "remove": return translate("dockerShared.deleteContainerDataNot", { name });
     default: return "";
   }
 }
@@ -153,7 +155,7 @@ export function NetworkCard({
           columns={[
             { key: "name", header: t("docker.networkName"), required: true, width: 220, value: (network) => String(network.name || ""), cell: (network) => <span className="font-medium">{String(network.name || "—")}</span> },
             { key: "driver", header: t("docker.driver"), width: 110, value: (network) => String(network.driver || ""), cell: (network) => String(network.driver || "—") },
-            { key: "scope", header: localize("范围", "Scope"), width: 110, value: (network) => String(network.scope || ""), cell: (network) => String(network.scope || "—") },
+            { key: "scope", header: translate("dockerShared.scope"), width: 110, value: (network) => String(network.scope || ""), cell: (network) => String(network.scope || "—") },
             { key: "containers", header: t("docker.containers"), width: 100, align: "right", value: networkContainers, cell: networkContainers },
             { key: "actions", header: t("core.actions"), required: true, align: "right", width: 180, cell: (network) => { const id = String(network.networkId || network.id || ""); return <div className="flex justify-end gap-2">
                         <Button

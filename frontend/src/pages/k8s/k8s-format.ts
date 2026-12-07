@@ -1,4 +1,6 @@
 import { localize } from "@/i18n";
+import "@/i18n/pages/k8s-format";
+import { translate } from "@/i18n";
 
 export type K8sObject = Record<string, any>;
 export type K8sResource = { name: string; kind: string; group: string; version: string; namespaced: boolean; category: string; zh: string; en: string };
@@ -84,7 +86,7 @@ export function podStatus(pod: K8sObject): Status {
   const phase = status.phase || "Unknown";
   if (phase === "Running") {
     const ready = (status.containerStatuses || []).every((item: any) => item.ready);
-    return ready ? { text: "Running", tone: "success" } : { text: localize("运行中（未就绪）", "Running (not ready)"), tone: "warning" };
+    return ready ? { text: "Running", tone: "success" } : { text: translate("k8sFormat.runningNotReady"), tone: "warning" };
   }
   if (phase === "Succeeded") return { text: "Completed", tone: "secondary" };
   if (phase === "Pending") return { text: status.reason || "Pending", tone: "warning" };
@@ -112,7 +114,7 @@ export function replicas(object: K8sObject): { ready: number; desired: number } 
 }
 
 export function workloadStatus(object: K8sObject): Status {
-  if (object.kind === "CronJob") return object.spec?.suspend ? { text: localize("已暂停", "Suspended"), tone: "secondary" } : { text: localize("已启用", "Active"), tone: "success" };
+  if (object.kind === "CronJob") return object.spec?.suspend ? { text: translate("k8sFormat.suspended"), tone: "secondary" } : { text: translate("k8sFormat.active"), tone: "success" };
   if (object.kind === "Job") {
     const failed = (object.status?.conditions || []).some((c: any) => c.type === "Failed" && c.status === "True");
     if (failed) return { text: "Failed", tone: "danger" };
@@ -120,14 +122,14 @@ export function workloadStatus(object: K8sObject): Status {
     return done ? { text: "Complete", tone: "secondary" } : { text: "Running", tone: "warning" };
   }
   const { ready, desired } = replicas(object);
-  if (desired === 0) return { text: localize("已停止", "Scaled to 0"), tone: "secondary" };
-  if (ready >= desired) return { text: localize("正常", "Ready"), tone: "success" };
-  return ready === 0 ? { text: localize("不可用", "Unavailable"), tone: "danger" } : { text: localize("部分就绪", "Degraded"), tone: "warning" };
+  if (desired === 0) return { text: translate("k8sFormat.scaledTo0"), tone: "secondary" };
+  if (ready >= desired) return { text: translate("k8sFormat.ready"), tone: "success" };
+  return ready === 0 ? { text: translate("k8sFormat.unavailable"), tone: "danger" } : { text: translate("k8sFormat.degraded"), tone: "warning" };
 }
 
 export function nodeReady(node: K8sObject): Status {
   const ready = (node.status?.conditions || []).find((c: any) => c.type === "Ready");
-  if (node.spec?.unschedulable) return { text: localize("已停止调度", "Cordoned"), tone: "warning" };
+  if (node.spec?.unschedulable) return { text: translate("k8sFormat.cordoned"), tone: "warning" };
   return ready?.status === "True" ? { text: "Ready", tone: "success" } : { text: "NotReady", tone: "danger" };
 }
 
@@ -181,7 +183,7 @@ export function columnsFor(resource: K8sResource): Column[] {
       case "Ingress": return [
         { key: "class", zh: "类型", en: "Class", value: (o) => o.spec?.ingressClassName || "" },
         { key: "hosts", zh: "域名", en: "Hosts", value: (o) => (o.spec?.rules || []).map((r: any) => r.host || "*").join(", "), mobile: true },
-        { key: "tls", zh: "HTTPS", en: "TLS", value: (o) => (o.spec?.tls?.length ? localize("是", "yes") : "") },
+        { key: "tls", zh: "HTTPS", en: "TLS", value: (o) => (o.spec?.tls?.length ? translate("k8sFormat.yes") : "") },
       ];
       case "ConfigMap": case "Secret": return [
         ...(resource.kind === "Secret" ? [{ key: "type", zh: "类型", en: "Type", value: (o: K8sObject) => o.type || "" } as Column] : []),
@@ -189,7 +191,7 @@ export function columnsFor(resource: K8sResource): Column[] {
       ];
       case "PersistentVolumeClaim": return [
         // A claim being deleted stays Bound until the pods using it stop.
-        { key: "status", zh: "状态", en: "Status", value: (o) => meta(o).deletionTimestamp ? { text: localize("删除中（等待 Pod 释放）", "Deleting (waiting for pods)"), tone: "warning" } : ({ text: o.status?.phase || "", tone: o.status?.phase === "Bound" ? "success" : o.status?.phase === "Lost" ? "danger" : "warning" }), mobile: true },
+        { key: "status", zh: "状态", en: "Status", value: (o) => meta(o).deletionTimestamp ? { text: translate("k8sFormat.deletingWaitingForPods"), tone: "warning" } : ({ text: o.status?.phase || "", tone: o.status?.phase === "Bound" ? "success" : o.status?.phase === "Lost" ? "danger" : "warning" }), mobile: true },
         { key: "size", zh: "容量", en: "Size", value: (o) => o.status?.capacity?.storage || o.spec?.resources?.requests?.storage || "", mobile: true },
         { key: "class", zh: "存储类型", en: "Class", value: (o) => o.spec?.storageClassName || "" },
         { key: "mode", zh: "访问模式", en: "Access", value: (o) => (o.spec?.accessModes || []).join(", ") },
@@ -204,9 +206,9 @@ export function columnsFor(resource: K8sResource): Column[] {
       ];
       case "StorageClass": return [
         { key: "provisioner", zh: "驱动", en: "Provisioner", value: (o) => o.provisioner || "", mobile: true },
-        { key: "default", zh: "默认", en: "Default", value: (o) => (o.metadata?.annotations?.["storageclass.kubernetes.io/is-default-class"] === "true" ? localize("默认", "default") : ""), mobile: true },
-        { key: "expand", zh: "可扩容", en: "Expandable", value: (o) => (o.allowVolumeExpansion ? localize("是", "yes") : localize("否", "no")) },
-        { key: "reclaim", zh: "回收策略", en: "Reclaim", value: (o) => ((o.reclaimPolicy || "Delete") === "Delete" ? { text: localize("Delete（删申请即删数据）", "Delete (data goes with the claim)"), tone: "warning" } : o.reclaimPolicy), mobile: true },
+        { key: "default", zh: "默认", en: "Default", value: (o) => (o.metadata?.annotations?.["storageclass.kubernetes.io/is-default-class"] === "true" ? translate("k8sFormat.default") : ""), mobile: true },
+        { key: "expand", zh: "可扩容", en: "Expandable", value: (o) => (o.allowVolumeExpansion ? translate("k8sFormat.yes") : translate("k8sFormat.no")) },
+        { key: "reclaim", zh: "回收策略", en: "Reclaim", value: (o) => ((o.reclaimPolicy || "Delete") === "Delete" ? { text: translate("k8sFormat.deleteDataGoesWith"), tone: "warning" } : o.reclaimPolicy), mobile: true },
       ];
       case "Node": return [
         { key: "status", zh: "状态", en: "Status", value: (o) => nodeReady(o), mobile: true },
@@ -240,8 +242,8 @@ export function sortObjects(items: K8sObject[]) {
 }
 
 export function clusterStatus(cluster: K8sCluster): Status {
-  if (cluster.status === "online") return { text: localize("在线", "Online"), tone: "success" };
-  if (cluster.status === "error") return { text: localize("凭据失效", "Credential rejected"), tone: "danger" };
-  if (cluster.status === "offline") return { text: localize("无法连接", "Unreachable"), tone: "danger" };
-  return { text: localize("未知", "Unknown"), tone: "secondary" };
+  if (cluster.status === "online") return { text: translate("k8sFormat.online"), tone: "success" };
+  if (cluster.status === "error") return { text: translate("k8sFormat.credentialRejected"), tone: "danger" };
+  if (cluster.status === "offline") return { text: translate("k8sFormat.unreachable"), tone: "danger" };
+  return { text: translate("k8sFormat.unknown"), tone: "secondary" };
 }

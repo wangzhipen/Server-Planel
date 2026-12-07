@@ -10,6 +10,7 @@ import "@/i18n/pages/inspection-fixes";
 import { formatBytes, formatRate, formatTimestamp, uiLocale } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/dashboard-host-card";
 
 type MetricValue = { available?: boolean; value?: number };
 export type HostDetail = { os?: string; osVersion?: string; architecture?: string; agentVersion?: string; cpuCores?: number; uptimeSeconds?: number; load?: number[]; memoryUsedBytes?: number; memoryTotalBytes?: number; diskMount?: string; diskUsedBytes?: number; diskTotalBytes?: number; networkReceiveBytes?: number; networkTransmitBytes?: number };
@@ -27,9 +28,9 @@ const LINE_ROWS = 3;
 const LINE_SQUARES = 20;
 const TONE_BG: Record<Tone, string> = { good: "bg-success/70", warn: "bg-warning/70", bad: "bg-destructive/70", none: "bg-muted-foreground/15" };
 const CARRIERS = [
-  { id: "unicom", dot: "bg-rose-500", pattern: /联通|unicom/i, label: () => localize("联通", "Unicom") },
-  { id: "telecom", dot: "bg-sky-500", pattern: /电信|telecom|chinanet/i, label: () => localize("电信", "Telecom") },
-  { id: "mobile", dot: "bg-emerald-500", pattern: /移动|mobile|cmcc/i, label: () => localize("移动", "Mobile") },
+  { id: "unicom", dot: "bg-rose-500", pattern: /联通|unicom/i, label: () => translate("dashboardHostCard.unicom") },
+  { id: "telecom", dot: "bg-sky-500", pattern: /电信|telecom|chinanet/i, label: () => translate("dashboardHostCard.telecom") },
+  { id: "mobile", dot: "bg-emerald-500", pattern: /移动|mobile|cmcc/i, label: () => translate("dashboardHostCard.mobile") },
 ];
 
 export const carrierLabel = (id: string) => CARRIERS.find((carrier) => carrier.id === id)?.label() || id;
@@ -67,8 +68,8 @@ export function pickLines(lines: HostLine[]) {
 /** The latest run a node could actually make; older skips say nothing about the line. */
 export function latencyText(samples: LineSample[]) {
   const latest = [...samples].reverse().find((sample) => !sample.skipped);
-  if (!latest) return samples.length ? localize("未执行", "Not run") : "—";
-  if (!latest.ok) return localize("失败", "Failed");
+  if (!latest) return samples.length ? translate("dashboardHostCard.notRun") : "—";
+  if (!latest.ok) return translate("dashboardHostCard.failed");
   return latest.latencyMs < 1 ? "<1 ms" : `${Math.round(latest.latencyMs)} ms`;
 }
 
@@ -82,10 +83,10 @@ export function lossText(samples: LineSample[]) {
 export function uptimeText(seconds: number | undefined) {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return "";
   const days = Math.floor(seconds / 86400);
-  if (days >= 1) return localize("运行 {n} 天", "Up {n}d", { n: days });
+  if (days >= 1) return translate("dashboardHostCard.upD", { n: days });
   const hours = Math.floor(seconds / 3600);
-  if (hours >= 1) return localize("运行 {n} 小时", "Up {n}h", { n: hours });
-  return localize("运行 {n} 分钟", "Up {n}m", { n: Math.max(1, Math.floor(seconds / 60)) });
+  if (hours >= 1) return translate("dashboardHostCard.upH", { n: hours });
+  return translate("dashboardHostCard.upM", { n: Math.max(1, Math.floor(seconds / 60)) });
 }
 
 /** "Ubuntu 22.04"; Windows names itself in full and its build number says little here. */
@@ -115,16 +116,16 @@ export function flagCode(place: HostPlace | undefined) {
 export const placeText = (place: HostPlace | undefined) => [place?.country, place?.region, place?.city].filter((part, index, all) => part && all.indexOf(part) === index).join(" · ");
 
 function cycleText(cycle: string | undefined) {
-  const labels: Record<string, string> = { month: localize("月", "mo"), quarter: localize("季", "quarter"), halfyear: localize("半年", "6 mo"), year: localize("年", "yr"), "2year": localize("两年", "2 yr"), "3year": localize("三年", "3 yr"), "5year": localize("五年", "5 yr") };
+  const labels: Record<string, string> = { month: translate("dashboardHostCard.mo"), quarter: translate("dashboardHostCard.quarter"), halfyear: translate("dashboardHostCard.n6Mo"), year: translate("dashboardHostCard.yr"), "2year": translate("dashboardHostCard.n2Yr"), "3year": translate("dashboardHostCard.n3Yr"), "5year": translate("dashboardHostCard.n5Yr") };
   return labels[cycle || ""] || "";
 }
 
 /** "$1 / 五年"; a one-off has no cycle and a free server has no price. */
 export function priceText(plan: HostPlan | undefined) {
-  if (plan?.cycle === "free") return localize("免费", "Free");
+  if (plan?.cycle === "free") return translate("dashboardHostCard.free");
   if (!plan?.price) return "";
   const amount = `${plan.currency || ""}${plan.price}`;
-  if (plan.cycle === "once") return localize("{amount} 一次性", "{amount} one-off", { amount });
+  if (plan.cycle === "once") return translate("dashboardHostCard.oneOff", { amount });
   const cycle = cycleText(plan.cycle);
   return cycle ? `${amount} / ${cycle}` : amount;
 }
@@ -138,13 +139,13 @@ export function daysLeft(expiresAt: string, now = new Date()) {
 
 export function expiryState(plan: HostPlan | undefined, now = new Date()): { text: string; tone: "normal" | "warn" | "bad"; date: string } | undefined {
   const expiresAt = plan?.expiresAt;
-  if (!expiresAt) return plan?.price || plan?.cycle === "free" || plan?.cycle === "once" ? { text: localize("长期", "No expiry"), tone: "normal", date: "" } : undefined;
+  if (!expiresAt) return plan?.price || plan?.cycle === "free" || plan?.cycle === "once" ? { text: translate("dashboardHostCard.noExpiry"), tone: "normal", date: "" } : undefined;
   const days = daysLeft(expiresAt, now);
   if (days === undefined) return undefined;
   const date = new Date(`${expiresAt}T00:00:00`).toLocaleDateString(uiLocale());
-  if (days < 0) return { text: localize("已过期 {n} 天", "Expired {n}d ago", { n: -days }), tone: "bad", date };
-  if (days === 0) return { text: localize("今天到期", "Expires today"), tone: "bad", date };
-  return { text: localize("剩 {n} 天", "{n}d left", { n: days }), tone: days <= 7 ? "warn" : "normal", date };
+  if (days < 0) return { text: translate("dashboardHostCard.expiredDAgo", { n: -days }), tone: "bad", date };
+  if (days === 0) return { text: translate("dashboardHostCard.expiresToday"), tone: "bad", date };
+  return { text: translate("dashboardHostCard.dLeft", { n: days }), tone: days <= 7 ? "warn" : "normal", date };
 }
 
 /** How the period's allowance stands; undefined while nothing has been counted or there is no limit. */
@@ -160,12 +161,12 @@ export function usedOfTotal(used: number | undefined, total: number | undefined)
 /** Monitoring reasons arrive as English diagnostics; show operators Chinese. */
 function reasonText(reason: string | undefined) {
   const value = String(reason || "").toLowerCase();
-  if (value.includes("stale")) return localize("监控数据已过期，主机长时间未上报", "Monitoring data is stale; the host has not reported for a long time");
-  if (value.includes("first prometheus sample")) return localize("等待首个监控样本", "Waiting for the first sample");
-  if (value.includes("metrics are unavailable")) return localize("Agent 暂未上报监控数据", "The Agent has not reported metrics");
+  if (value.includes("stale")) return translate("dashboardHostCard.monitoringDataIsStale");
+  if (value.includes("first prometheus sample")) return translate("dashboardHostCard.waitingForTheFirst");
+  if (value.includes("metrics are unavailable")) return translate("dashboardHostCard.theAgentHasNot");
   if (value.includes("agent is not connected")) return translate("dashboardHeader.agentNotConnected");
-  if (value.includes("unreachable") || value.includes("ssh")) return localize("SSH 无法连接", "SSH unreachable");
-  return reason || localize("主机暂时无法连接", "Host temporarily unreachable");
+  if (value.includes("unreachable") || value.includes("ssh")) return translate("dashboardHostCard.sshUnreachable");
+  return reason || translate("dashboardHostCard.hostTemporarilyUnreachable");
 }
 
 function Pill({ children, title, className }: { children: ReactNode; title?: string; className?: string }) {
@@ -221,8 +222,8 @@ function LineRow({ line, describe }: { line: HostLine; describe: (sample: LineSa
       <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", carrier?.dot || "bg-muted-foreground/50")} />
       <span title={line.target ? `${line.name} · ${line.target}` : line.name} className="w-9 shrink-0 truncate">{label}</span>
       <Squares samples={line.samples} tone={worseTone} describe={describe} />
-      <span className="num w-[3.25rem] shrink-0 text-right" title={localize("延迟", "Latency")}>{latencyText(line.samples)}</span>
-      <span className="num w-9 shrink-0 text-right text-muted-foreground" title={localize("丢包", "Packet loss")}>{lossText(line.samples)}</span>
+      <span className="num w-[3.25rem] shrink-0 text-right" title={translate("dashboardHostCard.latency")}>{latencyText(line.samples)}</span>
+      <span className="num w-9 shrink-0 text-right text-muted-foreground" title={translate("dashboardHostCard.packetLoss")}>{lossText(line.samples)}</span>
     </li>
   );
 }
@@ -230,28 +231,28 @@ function LineRow({ line, describe }: { line: HostLine; describe: (sample: LineSa
 function HostLines({ lines, busy, onSetup, onConfigure, onOpenProbes }: { lines: LinesState; busy: boolean; onSetup: () => void; onConfigure: () => void; onOpenProbes: () => void }) {
   if (lines.state === "hidden") return null;
   if (lines.state === "loading") return <div className="mt-2 h-14 animate-pulse rounded-lg bg-muted/50" />;
-  if (lines.state === "error") return <p className="mt-2 rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">{localize("线路拨测数据暂时读取不到", "Line probe data is not available right now")}</p>;
+  if (lines.state === "error") return <p className="mt-2 rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">{translate("dashboardHostCard.lineProbeDataIs")}</p>;
   if (!lines.items.length) {
     return (
       <div className="mt-2 flex items-center gap-2 rounded-lg border border-dashed px-2 py-1 text-xs text-muted-foreground">
         <Radar className="h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{busy ? localize("正在测量三网节点，大约半分钟", "Measuring carrier targets, about half a minute") : localize("三网监测未开启", "Carrier lines are off")}</span>
-        <PlainButton type="button" onClick={onConfigure} className="shrink-0 hover:text-primary">{localize("自选目标", "Choose target")}</PlainButton>
-        <PlainButton type="button" disabled={busy} onClick={onSetup} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline">{busy && <Loader2 className="h-3 w-3 animate-spin" />}{localize("开启", "Turn on")}</PlainButton>
+        <span className="min-w-0 flex-1 truncate">{busy ? translate("dashboardHostCard.measuringCarrierTargetsAbout") : translate("dashboardHostCard.carrierLinesAreOff")}</span>
+        <PlainButton type="button" onClick={onConfigure} className="shrink-0 hover:text-primary">{translate("dashboardHostCard.chooseTarget")}</PlainButton>
+        <PlainButton type="button" disabled={busy} onClick={onSetup} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline">{busy && <Loader2 className="h-3 w-3 animate-spin" />}{translate("dashboardHostCard.turnOn")}</PlainButton>
       </div>
     );
   }
   const { shown, hidden } = pickLines(lines.items);
   const hasCarriers = lines.items.some((line) => line.carrier);
-  const describeLatency = (sample: LineSample) => sample.skipped ? localize("未执行", "Not run") : sample.ok ? `${Math.round(sample.latencyMs)} ms` : localize("失败", "Failed");
-  const describe = (sample: LineSample) => sample.skipped || sample.lossPercent === undefined ? describeLatency(sample) : `${describeLatency(sample)} · ${localize("丢包", "loss")} ${sample.lossPercent}%`;
+  const describeLatency = (sample: LineSample) => sample.skipped ? translate("dashboardHostCard.notRun") : sample.ok ? `${Math.round(sample.latencyMs)} ms` : translate("dashboardHostCard.failed");
+  const describe = (sample: LineSample) => sample.skipped || sample.lossPercent === undefined ? describeLatency(sample) : `${describeLatency(sample)} · ${translate("dashboardHostCard.loss")} ${sample.lossPercent}%`;
   return (
     <>
       <div className="mt-2 flex items-stretch gap-1 rounded-lg bg-muted/50 py-1.5 pl-2 pr-1">
         <ul className="min-w-0 flex-1 space-y-1">{shown.map((line) => <LineRow key={line.checkId} line={line} describe={describe} />)}</ul>
-        <PlainButton type="button" disabled={busy} onClick={onSetup} aria-label={localize("重新选点", "Pick targets again")} title={localize("重新测量并选择延迟和丢包最好的节点", "Measure again and keep the best targets")} className="grid w-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-primary disabled:opacity-50"><RefreshCw className={cn("h-3 w-3", busy && "animate-spin")} /></PlainButton>
+        <PlainButton type="button" disabled={busy} onClick={onSetup} aria-label={translate("dashboardHostCard.pickTargetsAgain")} title={translate("dashboardHostCard.measureAgainAndKeep")} className="grid w-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-primary disabled:opacity-50"><RefreshCw className={cn("h-3 w-3", busy && "animate-spin")} /></PlainButton>
       </div>
-      {hidden > 0 && <PlainButton type="button" onClick={onOpenProbes} className="mt-1 self-start text-micro text-muted-foreground hover:text-primary">{localize("还有 {n} 条线路，去拨测查看", "{n} more lines in Probes", { n: hidden })}</PlainButton>}
+      {hidden > 0 && <PlainButton type="button" onClick={onOpenProbes} className="mt-1 self-start text-micro text-muted-foreground hover:text-primary">{translate("dashboardHostCard.moreLinesInProbes", { n: hidden })}</PlainButton>}
     </>
   );
 }
@@ -291,7 +292,7 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
   const received = detail?.networkReceiveBytes ?? 0;
   const sent = detail?.networkTransmitBytes ?? 0;
   const load = detail?.load?.length === 3 ? detail.load.map((value) => value.toFixed(2)).join(", ") : "";
-  const cores = detail?.cpuCores ? localize("{n} 核", "{n} cores", { n: detail.cpuCores }) : "";
+  const cores = detail?.cpuCores ? translate("dashboardHostCard.cores", { n: detail.cpuCores }) : "";
   const system = systemName(detail);
   const uptime = uptimeText(detail?.uptimeSeconds);
   const agent = agentText(host);
@@ -303,20 +304,20 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
   const limit = plan?.trafficLimitBytes || 0;
   const usedPercent = trafficPercent(plan, traffic);
   const counted = traffic ? traffic.usedBytes : hasCounters ? received + sent : undefined;
-  const trafficModeText = plan?.trafficMode === "out" ? localize("仅计上行", "outbound only") : plan?.trafficMode === "max" ? localize("上下行取大", "larger direction") : localize("上下行合计", "both directions");
+  const trafficModeText = plan?.trafficMode === "out" ? translate("dashboardHostCard.outboundOnly") : plan?.trafficMode === "max" ? translate("dashboardHostCard.largerDirection") : translate("dashboardHostCard.bothDirections");
   const trafficTitle = traffic
-    ? [localize("本期自 {date} 起", "This period since {date}", { date: new Date(`${traffic.periodStart}T00:00:00`).toLocaleDateString(uiLocale()) }), localize("每月 {n} 日重置", "Resets on day {n}", { n: plan?.trafficResetDay || 1 }), trafficModeText].join(" · ")
-    : localize("开机以来累计", "Total since boot");
+    ? [translate("dashboardHostCard.thisPeriodSince", { date: new Date(`${traffic.periodStart}T00:00:00`).toLocaleDateString(uiLocale()) }), translate("dashboardHostCard.resetsOnDay", { n: plan?.trafficResetDay || 1 }), trafficModeText].join(" · ")
+    : translate("dashboardHostCard.totalSinceBoot");
   const runsOut = trafficRunsOut(plan, traffic);
   const runsOutText = runsOut ? t("trafficForecast.runsOut", { date: runsOut.toLocaleDateString(uiLocale()) }) : "";
-  const trafficDetail = counted === undefined ? "—" : traffic ? (limit ? `${formatBytes(traffic.usedBytes)} / ${formatBytes(limit)}` : t("inspectionFixes.trafficNoLimit")) : localize("开机以来累计", "Total since boot");
+  const trafficDetail = counted === undefined ? "—" : traffic ? (limit ? `${formatBytes(traffic.usedBytes)} / ${formatBytes(limit)}` : t("inspectionFixes.trafficNoLimit")) : translate("dashboardHostCard.totalSinceBoot");
   const expiry = expiryState(plan);
   const price = priceText(plan);
   const expiryClass = expiry?.tone === "bad" ? "text-destructive" : expiry?.tone === "warn" ? "text-warning" : "";
   const iconClass = "h-3.5 w-3.5 shrink-0";
-  const facts = [!isOnline && expiry?.text, subtitle, uptime, cores, agent, isPanelHost(host) ? localize("面板服务器", "Panel server") : host.address].filter(Boolean).join(" · ");
-  const rates = hasCounters ? localize("开机以来：上传 {sent}，下载 {received}", "Since boot: {sent} up, {received} down", { sent: formatBytes(sent), received: formatBytes(received) }) : localize("实时上行 / 下行", "Live upload / download");
-  const planLine = [expiry?.date && localize("到期 {date}", "Expires {date}", { date: expiry.date }), price].filter(Boolean).join(" · ");
+  const facts = [!isOnline && expiry?.text, subtitle, uptime, cores, agent, isPanelHost(host) ? translate("dashboardHostCard.panelServer") : host.address].filter(Boolean).join(" · ");
+  const rates = hasCounters ? translate("dashboardHostCard.sinceBootUpDown", { sent: formatBytes(sent), received: formatBytes(received) }) : translate("dashboardHostCard.liveUploadDownload");
+  const planLine = [expiry?.date && translate("dashboardHostCard.expires", { date: expiry.date }), price].filter(Boolean).join(" · ");
   return (
     <article className="flex min-w-0 flex-col rounded-xl border border-border/70 bg-card p-3 shadow-elev1 transition-shadow duration-200 hover:shadow-elev2">
       <div className="flex items-center gap-2.5">
@@ -324,11 +325,11 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
         <PlainButton type="button" onClick={() => onNavigate(path("overview"))} className="min-w-0 truncate text-left text-title font-semibold hover:text-primary">{host.name || host.address}</PlainButton>
         <OSIcon os={detail?.os} title={system} />
         {flag && <Flag code={flag} title={place} />}
-        {!isOnline && <Pill className="ml-auto shrink-0 bg-destructive/10 text-destructive">{host.status === "stale" ? localize("离线", "Offline") : statusLabel(host.status, t)}</Pill>}
+        {!isOnline && <Pill className="ml-auto shrink-0 bg-destructive/10 text-destructive">{host.status === "stale" ? translate("dashboardHostCard.offline") : statusLabel(host.status, t)}</Pill>}
         {isOnline && (
           <div className="ml-auto flex shrink-0 gap-0.5">
-            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={localize("终端", "Terminal")} title={localize("终端", "Terminal")} onClick={() => onNavigate(path("terminal"))}><TerminalSquare className="h-4 w-4" /></Button>
-            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={localize("文件", "Files")} title={localize("文件", "Files")} onClick={() => onNavigate(path("files"))}><FolderOpen className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={translate("dashboardHostCard.terminal")} title={translate("dashboardHostCard.terminal")} onClick={() => onNavigate(path("terminal"))}><TerminalSquare className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={translate("dashboardHostCard.files")} title={translate("dashboardHostCard.files")} onClick={() => onNavigate(path("files"))}><FolderOpen className="h-4 w-4" /></Button>
           </div>
         )}
       </div>
@@ -336,16 +337,16 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
       {isOnline ? (
         <>
           <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
-            <Resource icon={<Cpu className={iconClass} />} label="CPU" value={percentText(cpu)} bar percent={cpu} detail={load || "—"} title={load ? localize("负载 1 / 5 / 15 分钟", "Load, 1 / 5 / 15 minutes") : undefined} />
-            <Resource icon={<MemoryStick className={iconClass} />} label={localize("内存", "Memory")} value={percentText(memory)} bar percent={memory} detail={usedOfTotal(detail?.memoryUsedBytes, detail?.memoryTotalBytes)} />
-            <Resource icon={<HardDrive className={iconClass} />} label={localize("硬盘", "Disk")} value={percentText(disk)} bar percent={disk} detail={usedOfTotal(detail?.diskUsedBytes, detail?.diskTotalBytes)} title={detail?.diskMount} />
-            <Resource icon={<ArrowUpDown className={iconClass} />} label={localize("流量", "Traffic")} value={usedPercent !== undefined ? percentText(usedPercent) : counted === undefined ? "—" : formatBytes(counted)} bar={limit > 0} percent={usedPercent} detail={trafficDetail} title={canEdit ? `${runsOutText ? `${runsOutText} · ` : ""}${trafficTitle} · ${localize("点击设置限额", "Click to set the limit")}` : [runsOutText, trafficTitle].filter(Boolean).join(" · ")} onDetail={canEdit ? onEditPlan : undefined} />
+            <Resource icon={<Cpu className={iconClass} />} label="CPU" value={percentText(cpu)} bar percent={cpu} detail={load || "—"} title={load ? translate("dashboardHostCard.load1515") : undefined} />
+            <Resource icon={<MemoryStick className={iconClass} />} label={translate("dashboardHostCard.memory")} value={percentText(memory)} bar percent={memory} detail={usedOfTotal(detail?.memoryUsedBytes, detail?.memoryTotalBytes)} />
+            <Resource icon={<HardDrive className={iconClass} />} label={translate("dashboardHostCard.disk")} value={percentText(disk)} bar percent={disk} detail={usedOfTotal(detail?.diskUsedBytes, detail?.diskTotalBytes)} title={detail?.diskMount} />
+            <Resource icon={<ArrowUpDown className={iconClass} />} label={translate("dashboardHostCard.traffic")} value={usedPercent !== undefined ? percentText(usedPercent) : counted === undefined ? "—" : formatBytes(counted)} bar={limit > 0} percent={usedPercent} detail={trafficDetail} title={canEdit ? `${runsOutText ? `${runsOutText} · ` : ""}${trafficTitle} · ${translate("dashboardHostCard.clickToSetThe")}` : [runsOutText, trafficTitle].filter(Boolean).join(" · ")} onDetail={canEdit ? onEditPlan : undefined} />
           </div>
           <div className="mt-2 flex min-w-0 items-center gap-2.5 text-xs">
             <span title={rates} className="num flex min-w-0 items-center gap-1"><ArrowUp className="h-3 w-3 shrink-0 text-success" /><span className="truncate">{formatRate(transmit)}</span></span>
             <span title={rates} className="num flex min-w-0 items-center gap-1"><ArrowDown className="h-3 w-3 shrink-0 text-info" /><span className="truncate">{formatRate(receive)}</span></span>
             {canEdit
-              ? <PlainButton type="button" onClick={onEditPlan} title={[planLine, localize("点击编辑到期、价格和流量", "Click to edit expiry, price and traffic")].filter(Boolean).join(" · ")} className="ml-auto flex min-w-0 items-center gap-1 hover:text-primary"><CalendarClock className="h-3 w-3 shrink-0 text-muted-foreground" /><span className={cn("truncate", expiryClass, !expiry && "text-muted-foreground")}>{expiry?.text || localize("未设到期", "No expiry")}</span></PlainButton>
+              ? <PlainButton type="button" onClick={onEditPlan} title={[planLine, translate("dashboardHostCard.clickToEditExpiry")].filter(Boolean).join(" · ")} className="ml-auto flex min-w-0 items-center gap-1 hover:text-primary"><CalendarClock className="h-3 w-3 shrink-0 text-muted-foreground" /><span className={cn("truncate", expiryClass, !expiry && "text-muted-foreground")}>{expiry?.text || translate("dashboardHostCard.noExpiry2")}</span></PlainButton>
               : expiry && <span title={planLine} className={cn("ml-auto truncate", expiryClass)}>{expiry.text}</span>}
           </div>
           <HostLines lines={lines} busy={linesBusy} onSetup={() => onSetupLines?.()} onConfigure={() => onNavigate(`/probe?line=${encodeURIComponent(isPanelHost(host) ? "panel" : host.hostId)}`)} onOpenProbes={() => onNavigate("/probe")} />
@@ -353,8 +354,8 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
       ) : (
         <div className="mt-2 flex-1 rounded-lg bg-muted/50 p-2.5">
           <p className="text-body-sm font-medium">{reasonText(host.reason)}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{localize("最后采样 {time}，请检查 Agent 或网络。", "Last sample {time}; check the Agent or network.", { time: host.lastSampleAt ? formatTimestamp(host.lastSampleAt) : "—" })}</p>
-          {canEdit && <PlainButton type="button" onClick={onEditPlan} className="mt-2 text-xs text-muted-foreground hover:text-primary">{price ? `${price} · ` : ""}{localize("编辑到期、价格和流量", "Edit expiry, price and traffic")}</PlainButton>}
+          <p className="mt-1 text-xs text-muted-foreground">{translate("dashboardHostCard.lastSampleCheckThe", { time: host.lastSampleAt ? formatTimestamp(host.lastSampleAt) : "—" })}</p>
+          {canEdit && <PlainButton type="button" onClick={onEditPlan} className="mt-2 text-xs text-muted-foreground hover:text-primary">{price ? `${price} · ` : ""}{translate("dashboardHostCard.editExpiryPriceAnd")}</PlainButton>}
         </div>
       )}
     </article>

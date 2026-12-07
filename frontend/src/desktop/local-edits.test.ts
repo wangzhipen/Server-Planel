@@ -6,7 +6,14 @@ const fixture = vi.hoisted(() => ({
   hold: null as Promise<void> | null,
 }));
 vi.mock("@/desktop/native", () => ({ onNativeEvent: (listener: typeof fixture.listener) => { fixture.listener = listener; } }));
-vi.mock("@/i18n", () => ({ localize: (_zh: string, en: string) => en, useI18n: () => ({ tx: (_zh: string, en: string) => en }) }));
+const pages = vi.hoisted(() => ({} as Record<string, Record<string, string>>));
+const english = (key: string) => pages[key.split(".")[0]]?.[key.split(".")[1]] ?? key;
+vi.mock("@/i18n", () => ({
+  definePageMessages: (page: string, _zh: Record<string, string>, en: Record<string, string>) => { pages[page] = en; },
+  localize: (_zh: string, en: string) => en,
+  translate: (key: string) => english(key),
+  useI18n: () => ({ tx: (_zh: string, en: string) => en, t: english }),
+}));
 vi.mock("@/lib/desktop", () => ({ desktopPost: (post: Record<string, unknown>) => {
   fixture.posts.push(post);
   if (post.t === "editLocal") fixture.listener({ t: "localEditOpened", id: post.id });

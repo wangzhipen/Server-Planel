@@ -4,6 +4,8 @@ import { useI18n, localize } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import "@/i18n/pages/shared";
+import { translate } from "@/i18n";
 
 export type RecordValue = Record<string, unknown>;
 
@@ -43,44 +45,44 @@ export function statusVariant(
 
 export function operationLabel(value: string) {
   const labels: Record<string, string> = {
-    install: localize("安装", "Install"),
-    update_config: localize("修改配置", "Change configuration"),
-    upgrade: localize("升级", "Upgrade"),
-    rollback: localize("回滚", "Roll back"),
-    start: localize("启动", "Start"),
-    stop: localize("停止", "Stop"),
-    restart: localize("重启", "Restart"),
-    uninstall: localize("卸载", "Uninstall"),
-    uninstall_delete_data: localize("卸载并删除数据", "Uninstall and delete data"),
+    install: translate("shared.install"),
+    update_config: translate("shared.changeConfiguration"),
+    upgrade: translate("shared.upgrade"),
+    rollback: translate("shared.rollBack"),
+    start: translate("shared.start"),
+    stop: translate("shared.stop"),
+    restart: translate("shared.restart"),
+    uninstall: translate("shared.uninstall"),
+    uninstall_delete_data: translate("shared.uninstallAndDeleteData"),
   };
   return labels[value] || value;
 }
 
 export function appActionText(action: string, name: string) {
   switch (action) {
-    case "start": return localize("启动 {name}。", "Start {name}.", { name });
-    case "stop": return localize("停止 {name}，它提供的服务会中断，直到再次启动。数据会保留。", "Stop {name}. What it serves is down until it starts again. Its data is kept.", { name });
-    case "restart": return localize("重启 {name}，它提供的服务会短暂中断。", "Restart {name}. What it serves is briefly down.", { name });
-    case "upgrade": return localize("把 {name} 升级到最新版本，它提供的服务会短暂中断。", "Upgrade {name} to the latest version. What it serves is briefly down.", { name });
-    case "rollback": return localize("把 {name} 回滚到上一个版本，它提供的服务会短暂中断。", "Roll {name} back to the previous version. What it serves is briefly down.", { name });
+    case "start": return translate("shared.start2", { name });
+    case "stop": return translate("shared.stopWhatItServes", { name });
+    case "restart": return translate("shared.restartWhatItServes", { name });
+    case "upgrade": return translate("shared.upgradeToTheLatest", { name });
+    case "rollback": return translate("shared.rollBackToThe", { name });
     default: return "";
   }
 }
 
 export function statusLabel(value: string, t: (key: string) => string) {
   const plain: Record<string, string> = {
-    removed: localize("已卸载", "Removed"),
-    uninstalling: localize("卸载中", "Uninstalling"),
-    success: localize("成功", "Succeeded"),
-    completed: localize("成功", "Succeeded"),
-    queued: localize("排队中", "Queued"),
-    pending: localize("排队中", "Queued"),
-    cancelled: localize("已取消", "Cancelled"),
-    checking: localize("检查中", "Checking"),
-    paused: localize("已暂停", "Paused"),
-    rollback: localize("回滚中", "Rolling back"),
-    cancelling: localize("取消中", "Cancelling"),
-    rolling_back: localize("回滚中", "Rolling back"),
+    removed: translate("shared.removed"),
+    uninstalling: translate("shared.uninstalling"),
+    success: translate("shared.succeeded"),
+    completed: translate("shared.succeeded"),
+    queued: translate("shared.queued"),
+    pending: translate("shared.queued"),
+    cancelled: translate("shared.cancelled"),
+    checking: translate("shared.checking"),
+    paused: translate("shared.paused"),
+    rollback: translate("shared.rollingBack"),
+    cancelling: translate("shared.cancelling"),
+    rolling_back: translate("shared.rollingBack"),
   };
   if (plain[value]) return plain[value];
   const key = {

@@ -26,6 +26,8 @@ import { NavTab, NavUnderline, TileButton } from "@/components/ui/nav-tabs";
 import { isWindowsHost, visibleHostTabs } from "@/pages/host-workspace/workspace-tabs";
 import { displayKernel } from "@/pages/host-workspace/overview-facts";
 import "@/i18n/pages/host-workspace";
+import "@/i18n/pages/host-workspace-page";
+import { translate } from "@/i18n";
 
 const workspaceSections = [
   "overview",
@@ -220,7 +222,7 @@ export function HostWorkspacePage({
     stringValue(system.os || host?.os, ""),
     displayKernel(system.kernel, system.osVersion) || "",
     stringValue(system.architecture, ""),
-    record(system.memory).total ? localize("内存 {value}", "Memory {value}", { value: stringValue(record(system.memory).total) }) : "",
+    record(system.memory).total ? translate("hostWorkspacePage.memory", { value: stringValue(record(system.memory).total) }) : "",
     agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")} ${formatTimestamp(agent.lastHeartbeat)}` : "",
   ].filter(Boolean).join(" · ");
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
@@ -231,7 +233,7 @@ export function HostWorkspacePage({
           only the module switcher plus the two everyday shortcuts. */}
       {/* A terminal in a window of its own is only that terminal. */}
       <section className={`flex shrink-0 items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1 ${current === "terminal" && isDetachedWindow() ? "hidden" : ""}`} title={hostSummary}>
-        <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="nav-sliding relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
+        <nav ref={moduleNavRef} aria-label={translate("hostWorkspacePage.hostModules")} className="nav-sliding relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
           <NavUnderline />
           {tabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !tabs.some(([value]) => value === current));
@@ -262,15 +264,12 @@ export function HostWorkspacePage({
         <section role="note" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-sm">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-medium">{localize("当前 SSH 账号没有 root 或免密 sudo 权限", "This SSH account has neither root nor passwordless sudo")}</p>
+            <p className="font-medium">{translate("hostWorkspacePage.thisSshAccountHas")}</p>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {localize(
-                "查看类功能正常；服务启停、软件安装、端口所属进程、Docker 与网站等需要管理员权限的操作会失败。任选其一即可：为该账号配置免密 sudo、改用 root 凭据，或安装 Agent（推荐，响应更快）。",
-                "Read-only views work; service control, software installs, port owners, Docker and websites need administrator rights and will fail. Pick one: allow passwordless sudo for this account, use a root credential, or install the Agent (recommended, faster).",
-              )}
+              {translate("hostWorkspacePage.readOnlyViewsWork")}
             </p>
           </div>
-          <Button size="sm" variant="outline" className="shrink-0" onClick={() => onNavigate("/hosts")}>{localize("编辑主机", "Edit host")}</Button>
+          <Button size="sm" variant="outline" className="shrink-0" onClick={() => onNavigate("/hosts")}>{translate("hostWorkspacePage.editHost")}</Button>
         </section>
       )}
       {current === "overview" && (

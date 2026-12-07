@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/host-form-dialog";
+import { translate } from "@/i18n";
 
 export function HostFormDialog({ fm }: { fm: HostsController }) {
   const { acceptedCreation, backupConfig, createCredential, createHost, credentialDraft, credentials, draft, duplicateAddressHosts, editing, formOpen, hostActionBusy, onNavigate, saveHost, setBackupConfig, setCredentialDraft, setDraft, setEditing, setFormOpen, setShowCredentialForm, showCredentialForm, t } = fm;
@@ -17,10 +19,10 @@ export function HostFormDialog({ fm }: { fm: HostsController }) {
           <Dialog open={formOpen || editing !== null} onOpenChange={(open) => { if (!open && hostActionBusy === null) { setFormOpen(false); setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); } }}>
           <DialogContent className="max-w-xl">
             <DialogHeader>
-              <DialogTitle>{editing ? localize("编辑主机", "Edit host") : localize("添加主机", "Add host")}</DialogTitle>
+              <DialogTitle>{editing ? translate("hostFormDialog.editHost") : translate("hostFormDialog.addHost")}</DialogTitle>
               <DialogDescription>
-                {localize("Agent 模式：添加后在主机上运行一条安装命令即可接入；SSH 直连：需要一个登录凭据。", "Agent: run one install command on the host after adding it. Direct SSH: needs a login credential.")}{" "}
-                <PlainButton type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => { setFormOpen(false); onNavigate("/agent-guide"); }}>{localize("查看 Agent 接入指南", "Read the Agent setup guide")}</PlainButton>
+                {translate("hostFormDialog.agentRunOneInstall")}{" "}
+                <PlainButton type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => { setFormOpen(false); onNavigate("/agent-guide"); }}>{translate("hostFormDialog.readTheAgentSetup")}</PlainButton>
               </DialogDescription>
             </DialogHeader>
             <form
@@ -124,12 +126,12 @@ export function HostFormDialog({ fm }: { fm: HostsController }) {
                   )}
                 </div>
               )}
-              <label className="space-y-1 text-sm sm:col-span-2"><span className="flex items-center gap-2"><Checkbox checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />{localize("启用面板管理与访问", "Enable panel management and access")}</span><span className="block text-xs text-muted-foreground">{localize("停用拒绝新业务访问，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent，也不改变网络。", "Disabling refuses new access, re-checks every 5 seconds and closes revoked sessions, and re-validates before new input. It does not shut down the server, stop the Agent or change networking.")}</span></label>
-              {!editing && <label className="space-y-1 text-sm sm:col-span-2"><span className="flex items-center gap-2"><Checkbox checked={backupConfig} disabled={hostActionBusy !== null} onChange={(event) => setBackupConfig(event.target.checked)} />{localize("每天备份系统配置 /etc（推荐）", "Back up the system configuration (/etc) daily (recommended)")}</span><span className="block text-xs text-muted-foreground">{localize("保留 7 份。Agent 主机上线后自动开启；Windows 主机没有 /etc，不会创建。", "Seven copies kept. An Agent host starts once it is online; Windows hosts have no /etc and get none.")}</span></label>}
+              <label className="space-y-1 text-sm sm:col-span-2"><span className="flex items-center gap-2"><Checkbox checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />{translate("hostFormDialog.enablePanelManagementAnd")}</span><span className="block text-xs text-muted-foreground">{translate("hostFormDialog.disablingRefusesNewAccess")}</span></label>
+              {!editing && <label className="space-y-1 text-sm sm:col-span-2"><span className="flex items-center gap-2"><Checkbox checked={backupConfig} disabled={hostActionBusy !== null} onChange={(event) => setBackupConfig(event.target.checked)} />{translate("hostFormDialog.backUpTheSystem")}</span><span className="block text-xs text-muted-foreground">{translate("hostFormDialog.sevenCopiesKeptAn")}</span></label>}
               <div className="flex justify-end gap-2 sm:col-span-2">
                 <Button type="submit" disabled={hostActionBusy !== null}>
                   {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {editing ? t("core.save") : acceptedCreation.current ? localize("核对已创建记录", "Check the created record") : t("core.create")}
+                  {editing ? t("core.save") : acceptedCreation.current ? translate("hostFormDialog.checkTheCreatedRecord") : t("core.create")}
                 </Button>
                 <Button
                   type="button"

@@ -7,6 +7,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { NodePicker, ResultTable, type ProbeNode, type ProbeResult } from "./probe-parts";
 import { Input } from "@/components/ui/input";
+import "@/i18n/pages/port-reach";
 
 /** Addresses only reachable inside a network: a probe from outside cannot test them. */
 export function isPrivateAddress(address: string) {
@@ -42,7 +43,7 @@ export function reachVerdict(results: ProbeResult[]): ReachVerdict {
  * connection from the panel and other probe nodes to the host's address.
  */
 export function PortReach({ hostId, address, port, localOnly }: { hostId?: string; address: string; port: number; localOnly: boolean }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const nodesQuery = useV8Query((signal) => v8Api.getProbeNodes({ signal }).then((response) => (response.nodes || []) as ProbeNode[]), [], { passSignal: true, dedupKey: "probe-nodes-reach" });
   const nodes = outsideNodes(nodesQuery.data || [], hostId);
   const [target, setTarget] = useState(address);
@@ -70,21 +71,21 @@ export function PortReach({ hostId, address, port, localOnly }: { hostId?: strin
   return (
     <div className="space-y-2 rounded-lg border border-border/70 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{tx("外网能否连上 {port}", "Reachable from outside on {port}", { port: String(port) })}</span>
-        <Input value={target} onChange={(event) => setTarget(event.target.value.trim())} aria-label={tx("对外地址", "Public address")} placeholder={tx("公网 IP 或域名", "Public IP or domain")} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-sm" />
-        <Button size="sm" variant="outline" disabled={busy || !target || !selected.length} onClick={() => void run()}><Radar className="mr-1 h-3.5 w-3.5" />{busy ? tx("检测中…", "Checking…") : tx("从拨测节点检测", "Check from probe nodes")}</Button>
+        <span className="font-medium">{t("portReach.reachableFromOutsideOn", { port: String(port) })}</span>
+        <Input value={target} onChange={(event) => setTarget(event.target.value.trim())} aria-label={t("portReach.publicAddress")} placeholder={t("portReach.publicIpOrDomain")} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-sm" />
+        <Button size="sm" variant="outline" disabled={busy || !target || !selected.length} onClick={() => void run()}><Radar className="mr-1 h-3.5 w-3.5" />{busy ? t("portReach.checking") : t("portReach.checkFromProbeNodes")}</Button>
       </div>
-      {localOnly && <p className="text-xs text-warning">{tx("这个端口只监听本机地址，外部本来就连不上；要对外提供服务，需要让程序监听 0.0.0.0 或网卡地址。", "This port listens on a local address only, so nothing outside can reach it; listen on 0.0.0.0 or an interface address to serve outside.")}</p>}
-      {privateTarget && <p className="text-xs text-muted-foreground">{tx("{address} 是内网地址，只有同一网络里的节点能连到；检测外网请填公网 IP 或域名。", "{address} is a private address that only nodes in the same network reach; enter the public IP or domain to test from outside.", { address: target })}</p>}
-      {nodesQuery.data && !nodes.length && <p className="text-xs text-muted-foreground">{tx("没有可用的拨测节点。", "No probe nodes are available.")}</p>}
+      {localOnly && <p className="text-xs text-warning">{t("portReach.thisPortListensOn")}</p>}
+      {privateTarget && <p className="text-xs text-muted-foreground">{t("portReach.isAPrivateAddress", { address: target })}</p>}
+      {nodesQuery.data && !nodes.length && <p className="text-xs text-muted-foreground">{t("portReach.noProbeNodesAre")}</p>}
       {nodes.length > 0 && <NodePicker nodes={nodes} value={selected} onChange={setChosen} kind="tcp" />}
       {error && <p className="text-xs text-destructive">{error}</p>}
       {verdict && (
         <p className={verdict === "open" ? "text-success" : verdict === "partial" ? "text-warning" : "text-destructive"}>
-          {verdict === "open" ? tx("所有节点都能连上。", "Every node connected.")
-            : verdict === "partial" ? tx("部分节点连不上：可能是安全组或防火墙只放行了部分来源，或线路问题。", "Some nodes could not connect: a security group or firewall may allow only some sources, or a route is failing.")
-            : verdict === "closed" ? tx("所有节点都连不上：检查云服务器安全组、主机防火墙，以及程序监听的地址。", "No node connected: check the cloud security group, the host firewall and the address the program listens on.")
-            : tx("没有节点执行检测。", "No node ran the check.")}
+          {verdict === "open" ? t("portReach.everyNodeConnected")
+            : verdict === "partial" ? t("portReach.someNodesCouldNot")
+            : verdict === "closed" ? t("portReach.noNodeConnectedCheck")
+            : t("portReach.noNodeRanThe")}
         </p>
       )}
       {results && results.length > 0 && <ResultTable kind="tcp" results={results} />}

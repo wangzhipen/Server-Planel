@@ -48,9 +48,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/plugins-page";
 
 export function PluginsPage() {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const plugins = useV8Query<V8PluginList>(
     (signal) => v8Api.listPlugins({ signal }),
@@ -181,7 +182,7 @@ export function PluginsPage() {
           )}
           <Button onClick={() => setInstalling(true)} disabled={acting}>
             <Package className="h-4 w-4" />
-            {tx("安装或更新…", "Install or update…")}
+            {t("pluginsPage.installOrUpdate")}
           </Button>
         </PageBarActions>
       </div>

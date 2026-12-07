@@ -20,6 +20,8 @@ import { type Entry, type Frame, type UploadItem, base64, object, requireSuccess
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
 import type { useFileSession } from "@/pages/file-manager/use-file-session";
 import type { useFileActions } from "@/pages/file-manager/use-file-actions";
+import "@/i18n/pages/use-file-transfers";
+import { translate } from "@/i18n";
 
 export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & ReturnType<typeof useFileSession> & ReturnType<typeof useFileActions>) {
   const { beginOperation, busy, desktopClipboard, downloadRef, entries, fileCapabilities, finishOperation, host, listing, loadPath, operationRef, path, pendingServerCancel, recordError, rejectPendingFileRequests, requestFile, selected, serverTransfers, setDownloadProgress, setDropping, setError, setOverwriteAction, setOverwriteNames, setPendingServerCancel, setRemoteClipboardFiles, setSelected, setSocket, setUploads, socket, socketGenerationRef, socketRef, t, toast, updateUpload, uploadCancelRef, uploadFilesRef, visibleEntries } = ctx;
@@ -105,7 +107,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
   function dropFiles(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDropping(false);
-    if (!dropEnabled) { setError(localize("现在不能上传：等当前操作结束，或确认已连接到主机", "Cannot upload right now: wait for the current action to finish, or check the host connection")); return; }
+    if (!dropEnabled) { setError(translate("useFileTransfers.cannotUploadRightNow")); return; }
     const items = Array.from(event.dataTransfer.items || []) as DataTransferItem[];
     const dropped = takeDropEntries(items);
     if (hasFolder(dropped)) { void startFolderUpload(dropped); return; }
@@ -126,7 +128,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
       return;
     }
     const { files, dirs } = collected;
-    if ([...files.map((item) => item.file.name), ...dirs.map((dir) => dir.split("/").pop() || "")].some((name) => fileNameError(name))) { setError(localize("上传名称不合法或与目录冲突，请更名后重试", "An upload name is invalid or clashes with a directory; rename and retry")); return; }
+    if ([...files.map((item) => item.file.name), ...dirs.map((dir) => dir.split("/").pop() || "")].some((name) => fileNameError(name))) { setError(translate("useFileTransfers.anUploadNameIs")); return; }
     const limit = Number(fileCapabilities.maxTransfer) > 0 ? Number(fileCapabilities.maxTransfer) : LEGACY_UPLOAD_LIMIT;
     const tooLarge = files.find((item) => item.file.size > limit);
     if (tooLarge) { setError(t(limit === LEGACY_UPLOAD_LIMIT ? "inspectionFixes.uploadTooLargeOldAgent" : "inspectionFixes.uploadTooLarge", { name: tooLarge.file.name, limit: formatBytes(limit) })); return; }
@@ -154,7 +156,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
       pendingTriedRef.current = null;
       if (current !== wanted) {
         setSelected([wanted]);
-        if (waiting.files?.length) { setError(localize("{path} 不是文件夹，没有上传任何文件", "{path} is not a folder; nothing was uploaded", { path: wanted })); return; }
+        if (waiting.files?.length) { setError(translate("useFileTransfers.isNotAFolder", { path: wanted })); return; }
       }
       if (waiting.entries?.length) void startFolderUpload(waiting.entries);
       else if (waiting.files?.length) startUpload(waiting.files);
@@ -175,22 +177,22 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingTick, host.hostId, socket, listing, busy, path]);
   async function uploadLocal(root: string, entry: LocalEntry) {
-    if (!dropEnabled) { setError(localize("现在不能上传：等当前操作结束，或确认已连接到主机", "Cannot upload right now: wait for the current action to finish, or check the host connection")); return; }
+    if (!dropEnabled) { setError(translate("useFileTransfers.cannotUploadRightNow")); return; }
     try {
       startUpload([await readLocalFile(root, entry)]);
     } catch (value) {
-      setError(localize("读取本机文件失败：{error}", "Could not read the local file: {error}", { error: value instanceof Error ? value.message : String(value) }));
+      setError(translate("useFileTransfers.couldNotReadThe", { error: value instanceof Error ? value.message : String(value) }));
     }
   }
   function downloadToLocal(drag: RemoteDrag, root: string, dir: string) {
     if (!host.hostId) return;
-    if ((drag.size ?? 0) > 256 * 1024 * 1024) { setError(localize("{name} 超过 256 MiB，请用服务器间传输或分卷压缩后下载", "{name} is over 256 MiB; use a server transfer or split it first", { name: drag.name })); return; }
+    if ((drag.size ?? 0) > 256 * 1024 * 1024) { setError(translate("useFileTransfers.isOver256Mib", { name: drag.name })); return; }
     saveWithClient(host.hostId, drag.path, drag.name, drag.size, { root, dir });
   }
   function startUpload(files: File[], copyAfter = false) {
     if (!files.length || operationRef.current) return;
     const conflicts = files.filter((f) => entries.some((e) => e.name === f.name));
-    if (files.some((f) => fileNameError(f.name)) || conflicts.some((f) => entries.some((e) => e.name === f.name && e.directory))) { setError(localize("上传名称不合法或与目录冲突，请更名后重试", "An upload name is invalid or clashes with a directory; rename and retry")); return; }
+    if (files.some((f) => fileNameError(f.name)) || conflicts.some((f) => entries.some((e) => e.name === f.name && e.directory))) { setError(translate("useFileTransfers.anUploadNameIs")); return; }
     // Say the limit before sending anything (B4-03).
     const limit = Number(fileCapabilities.maxTransfer) > 0 ? Number(fileCapabilities.maxTransfer) : LEGACY_UPLOAD_LIMIT;
     const tooLarge = files.find((f) => f.size > limit);
@@ -250,9 +252,9 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
       if (succeeded) {
         if (desktopClipboard && copyAfter && fileCapabilities.clipboardFiles === true && uploadedPaths.length === files.length) {
           await request({ action: "clipboard.write", paths: uploadedPaths });
-          toast(localize("文件已上传并复制，可在远程资源管理器中粘贴", "Files uploaded and copied; paste them in remote Explorer"));
+          toast(translate("useFileTransfers.filesUploadedAndCopied"));
         }
-        toast(localize("上传完成；请查看每个文件的确认结果，失败项不会计为成功", "Upload finished; check each file's result. Failed items are not counted as uploaded"));
+        toast(translate("useFileTransfers.uploadFinishedCheckEach"));
         void loadPath(path);
       }
     } catch (value) {
@@ -266,7 +268,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     const paths = visibleEntries.filter(entry => entry.path && selected.includes(entry.path)).map(entry => entry.path!);
     if (!paths.length || paths.length > 64) return;
     const operation = beginOperation(); if (!operation) return;
-    try { await requestFile({ action: "clipboard.write", paths }, undefined, operation); toast(localize("已复制，可在远程资源管理器中粘贴", "Copied; paste in remote Explorer")); }
+    try { await requestFile({ action: "clipboard.write", paths }, undefined, operation); toast(translate("useFileTransfers.copiedPasteInRemote")); }
     catch (value) { recordError(value); }
     finally { finishOperation(operation); }
   }
@@ -277,7 +279,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
       const payload = object(response.payload);
       if (!Array.isArray(payload.entries)) throw new Error(t("core.serverResponse"));
       setRemoteClipboardFiles(payload.entries as Entry[]);
-      if (!payload.entries.length) toast(localize("远程剪贴板没有文件", "No files in the remote clipboard"));
+      if (!payload.entries.length) toast(translate("useFileTransfers.noFilesInThe"));
     } catch (value) { recordError(value); }
     finally { finishOperation(operation); }
   }
@@ -341,7 +343,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
       return;
     }
     if ((entry.size ?? 0) > 256 * 1024 * 1024) {
-      setError(localize("当前受控下载最多支持 256 MiB；此文件超过上限，请使用产品支持的其他传输方式。", "Managed downloads support up to 256 MiB; this file is larger. Use another supported transfer method."));
+      setError(translate("useFileTransfers.managedDownloadsSupportUp"));
       return;
     }
     if ((entry.size ?? 0) > 8 * 1024 * 1024) {
@@ -349,31 +351,31 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
       anchor.href = `/api/v8/hosts/${encodeURIComponent(host.hostId)}/files/download?path=${encodeURIComponent(entry.path)}`;
       anchor.download = entry.name || "download";
       anchor.click();
-      setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, native: true, stage: localize("已请求浏览器下载；服务端先准备并校验文件，保存进度与取消请使用浏览器下载管理。失败时不会生成完整文件，不自动重试。", "Browser download requested; the server prepares and checks the file first. Use the browser's download manager for progress and cancel. A failed download never produces a complete file and is not retried.") });
+      setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, native: true, stage: translate("useFileTransfers.browserDownloadRequestedThe") });
       return;
     }
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     downloadRef.current = { chunks: [], name: entry.name || "download", bytes: 0, sequence: 0 };
-    setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, stage: localize("准备下载", "Preparing download") });
+    setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, stage: translate("useFileTransfers.preparingDownload") });
     try {
       const final = await request({ action: "download", path: entry.path, offset: 0, length: 64 * 1024, sequence: 0 }, 120_000);
-      if (object(final.payload).action !== "download.finalize") throw new Error(localize("未收到下载完成事件，不能确认结果", "No completion event received; the result cannot be confirmed"));
+      if (object(final.payload).action !== "download.finalize") throw new Error(translate("useFileTransfers.noCompletionEventReceived"));
       const result = downloadRef.current;
-      if (!result) throw new Error(localize("下载连接已失效", "The download connection is gone"));
+      if (!result) throw new Error(translate("useFileTransfers.theDownloadConnectionIs"));
       const received = result.bytes;
-      if (Number(object(final.payload).sequence || 0) !== result.sequence) throw new Error(localize("下载完成序号不一致，未生成文件", "The completion sequence does not match; no file was produced"));
-      if (entry.size !== undefined && received !== entry.size) throw new Error(localize("下载字节数与已知大小不一致，未生成文件，请刷新后重试", "Downloaded bytes do not match the known size; no file was produced. Refresh and retry"));
+      if (Number(object(final.payload).sequence || 0) !== result.sequence) throw new Error(translate("useFileTransfers.theCompletionSequenceDoes"));
+      if (entry.size !== undefined && received !== entry.size) throw new Error(translate("useFileTransfers.downloadedBytesDoNot"));
       const anchor = document.createElement("a"); const url = URL.createObjectURL(new Blob(result.chunks));
       anchor.href = url; anchor.download = result.name; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setDownloadProgress((v) => v ? { ...v, bytes: received, stage: localize("接收完成，已交给浏览器保存（并非内容哈希核验）", "Received and handed to the browser to save (not hash-verified)") } : v);
-    } catch (value) { if (!(value instanceof Error && value.name === "AbortError")) { recordError(value); setDownloadProgress((v) => v ? { ...v, stage: localize("下载失败，可重新开始", "Download failed; you can start again") } : v); } }
+      setDownloadProgress((v) => v ? { ...v, bytes: received, stage: translate("useFileTransfers.receivedAndHandedTo") } : v);
+    } catch (value) { if (!(value instanceof Error && value.name === "AbortError")) { recordError(value); setDownloadProgress((v) => v ? { ...v, stage: translate("useFileTransfers.downloadFailedYouCan") } : v); } }
     finally { if (downloadRef.current?.progressFrame) cancelAnimationFrame(downloadRef.current.progressFrame); downloadRef.current = null; finishOperation(operation); }
   }
   function cancelDownload() {
-    rejectPendingFileRequests(new DOMException(localize("下载已取消", "Download cancelled"), "AbortError"));
+    rejectPendingFileRequests(new DOMException(translate("useFileTransfers.downloadCancelled"), "AbortError"));
     socketGenerationRef.current++; socketRef.current?.close(); socketRef.current = null; setSocket(null);
-    downloadRef.current = null; setDownloadProgress((v) => v ? { ...v, stage: localize("已取消；重新下载会从头开始", "Cancelled; a new download starts from the beginning") } : v);
+    downloadRef.current = null; setDownloadProgress((v) => v ? { ...v, stage: translate("useFileTransfers.cancelledANewDownload") } : v);
   }
   return { transferUpload, upload, dropEnabled, dropFiles, pendingTick, setPendingTick, pendingTriedRef, uploadLocal, downloadToLocal, startUpload, uploadFiles, copyToDesktopClipboard, readDesktopClipboard, cancelUpload, resumeServerTransfer, confirmServerCancel, retryUpload, download, cancelDownload };
 }

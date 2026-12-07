@@ -17,6 +17,7 @@ import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/security-fleet";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -54,9 +55,9 @@ function osName(os: string) {
   return osNames[os.toLowerCase()] || os;
 }
 export function useStateLabels() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   return useMemo(() => ({
-    label: (state: string) => ({ ok: tx("正常", "Healthy"), risk: tx("有风险", "At risk"), warning: tx("需关注", "Attention"), unchecked: tx("未检测", "Not checked"), failed: tx("检测失败", "Check failed"), unreachable: tx("无法连接", "Unreachable") } as Record<string, string>)[state] || state,
+    label: (state: string) => ({ ok: t("securityFleet.healthy"), risk: t("securityFleet.atRisk"), warning: t("securityFleet.attention"), unchecked: t("securityFleet.notChecked"), failed: t("securityFleet.checkFailed"), unreachable: t("securityFleet.unreachable") } as Record<string, string>)[state] || state,
     variant: (state: string): "success" | "danger" | "warning" | "secondary" | "outline" => ({ ok: "success", risk: "danger", warning: "warning", failed: "danger", unreachable: "outline" } as Record<string, "success" | "danger" | "warning" | "outline">)[state] || "secondary",
   }), [tx]);
 }
@@ -99,7 +100,7 @@ export function impactOf(action: string, tx: (zh: string, en: string) => string)
 
 /** Live view of one Security Center task from the shared Task Center. */
 export function TaskProgress({ taskId, onFinished, onStep, onReplace }: { taskId: string; onFinished?: () => void; onStep?: () => void; onReplace: (taskId: string) => void }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [tick, setTick] = useState(0);
   const task = useV8Query((signal) => v8Api.getTask(taskId, { signal }).then((value) => record(value)), [taskId], { passSignal: true, refresh: tick, dedupKey: `security-task:${taskId}` });
@@ -119,26 +120,26 @@ export function TaskProgress({ taskId, onFinished, onStep, onReplace }: { taskId
     return () => window.clearTimeout(timer);
   }, [terminal, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = async () => {
-    try { record(await v8Api.cancelTask(taskId)); setTick((value) => value + 1); } catch (error) { toast(tx("无法取消", "Could not cancel"), errorMessage(error, t)); }
+    try { record(await v8Api.cancelTask(taskId)); setTick((value) => value + 1); } catch (error) { toast(t("securityFleet.couldNotCancel"), errorMessage(error, t)); }
   };
   const retry = async () => {
     try {
       const next = record(await v8Api.retryTask(taskId)).task as JsonRecord;
       if (next?.id) onReplace(String(next.id));
-    } catch (error) { toast(tx("无法重试", "Could not retry"), errorMessage(error, t)); }
+    } catch (error) { toast(t("securityFleet.couldNotRetry"), errorMessage(error, t)); }
   };
-  const statusLabel = ({ queued: tx("排队中", "Queued"), running: tx("执行中", "Running"), cancelling: tx("正在取消", "Cancelling"), success: tx("全部成功", "Succeeded"), failed: tx("部分或全部失败", "Failed"), cancelled: tx("已取消", "Cancelled"), interrupted: tx("已中断", "Interrupted") } as Record<string, string>)[status] || status;
+  const statusLabel = ({ queued: t("securityFleet.queued"), running: t("securityFleet.running"), cancelling: t("securityFleet.cancelling"), success: t("securityFleet.succeeded"), failed: t("securityFleet.failed"), cancelled: t("securityFleet.cancelled"), interrupted: t("securityFleet.interrupted") } as Record<string, string>)[status] || status;
   return (
     <Card className="border-primary/30">
       <CardContent className="space-y-3 pt-5">
         {task.error ? <ErrorNotice error={task.error} onRetry={task.reload} compact /> : null}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{String(item.name || tx("加载中…", "Loading…"))}</span>
+          <span className="font-medium">{String(item.name || t("securityFleet.loading"))}</span>
           <Badge variant={status === "success" ? "success" : status === "failed" || status === "interrupted" ? "danger" : "secondary"}>{!terminal && status ? <Loader2 className="h-3 w-3 animate-spin" /> : null}{statusLabel}</Badge>
           <span className="text-sm text-muted-foreground">{String(item.message || "")}</span>
           <span className="ml-auto flex gap-2">
-            {!terminal && status ? <Button size="sm" variant="outline" onClick={() => void cancel()}><XCircle className="h-4 w-4" />{tx("取消", "Cancel")}</Button> : null}
-            {(status === "failed" || status === "cancelled" || status === "interrupted") ? <Button size="sm" variant="outline" onClick={() => void retry()}><RotateCcw className="h-4 w-4" />{tx("重试未成功的主机", "Retry unsuccessful hosts")}</Button> : null}
+            {!terminal && status ? <Button size="sm" variant="outline" onClick={() => void cancel()}><XCircle className="h-4 w-4" />{t("securityFleet.cancel")}</Button> : null}
+            {(status === "failed" || status === "cancelled" || status === "interrupted") ? <Button size="sm" variant="outline" onClick={() => void retry()}><RotateCcw className="h-4 w-4" />{t("securityFleet.retryUnsuccessfulHosts")}</Button> : null}
           </span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${Number(item.progress || 0)}%` }} /></div>
@@ -149,12 +150,12 @@ export function TaskProgress({ taskId, onFinished, onStep, onReplace }: { taskId
               <div key={String(stage.sequence)} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                 {state === "success" ? <CheckCircle2 className="h-4 w-4 text-success" /> : state === "failed" ? <XCircle className="h-4 w-4 text-destructive" /> : state === "running" ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : state === "cancelled" ? <Ban className="h-4 w-4 text-muted-foreground" /> : <span className="h-4 w-4 rounded-full border" />}
                 <span className="w-36 truncate font-medium">{String(stage.name)}</span>
-                <span className={cn("min-w-0 flex-1 break-all text-xs", state === "failed" ? "text-destructive" : "text-muted-foreground")}>{state === "queued" ? tx("等待中", "Waiting") : state === "running" ? tx("执行中…", "Running…") : String(stage.message || "")}</span>
+                <span className={cn("min-w-0 flex-1 break-all text-xs", state === "failed" ? "text-destructive" : "text-muted-foreground")}>{state === "queued" ? t("securityFleet.waiting") : state === "running" ? t("securityFleet.running2") : String(stage.message || "")}</span>
               </div>
             );
           })}
         </div>
-        <p className="text-xs text-muted-foreground">{tx("任务同时记录在「任务中心」，可随时查看日志。", "The task is also in Tasks, with its log.")}</p>
+        <p className="text-xs text-muted-foreground">{t("securityFleet.theTaskIsAlso")}</p>
       </CardContent>
     </Card>
   );
@@ -179,23 +180,23 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
     if (!hostIds.length) return;
     const names = chosen.map((item) => item.name || item.hostId).join(listSep());
     const risky = ACTION_GROUPS.some((group) => group.risky?.includes(action));
-    const ok = await confirm(`${tx("操作", "Action")}：${actionLabel(action)}\n${tx("范围", "Hosts")}（${hostIds.length}）：${names}\n${tx("影响", "Impact")}：${impactOf(action, tx)}\n${tx("最多同时执行 3 台，单台失败不影响其他主机，可随时取消，失败的主机可重试。", "Up to 3 hosts run at once; one failing never stops the others. You can cancel at any time and retry failed hosts.")}`, { title: tx("确认批量执行", "Confirm batch"), confirmLabel: tx("开始执行", "Run"), destructive: risky });
+    const ok = await confirm(`${t("securityFleet.action")}：${actionLabel(action)}\n${t("securityFleet.hosts")}（${hostIds.length}）：${names}\n${t("securityFleet.impact")}：${impactOf(action, tx)}\n${t("securityFleet.upTo3Hosts")}`, { title: t("securityFleet.confirmBatch"), confirmLabel: t("securityFleet.run"), destructive: risky });
     if (!ok) return;
     setBusy(true);
     try {
       const task = record(await v8Api.startSecurityBatch({ action, hostIds })).task as JsonRecord;
       setTaskId(String(task.id));
     } catch (error) {
-      toast(tx("无法开始", "Could not start"), errorMessage(error, t));
+      toast(t("securityFleet.couldNotStart"), errorMessage(error, t));
     } finally { setBusy(false); }
   };
   const columns: DataColumn<HostPosture>[] = [
-    { key: "host", header: tx("主机", "Host"), value: (item) => item.name || item.hostId, required: true, cell: (item) => <><PlainButton type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</PlainButton><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? osName(item.os) : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{groupOf(item) ? ` · ${groupOf(item)}` : ""}</span></> },
-    { key: "state", header: tx("状态", "State"), value: (item) => states.label(item.state), cell: (item) => <><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</> },
-    { key: "score", header: tx("评分", "Score"), value: (item) => item.score ?? null, className: "tabular-nums", cell: (item) => <>{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</> },
-    { key: "open", header: tx("待处理", "Open"), value: (item) => item.open, cell: (item) => <>{item.open ? <span className="text-destructive">{item.open}</span> : 0}</> },
-    { key: "components", header: tx("组件", "Components"), className: "text-xs", cell: (item) => <>{item.tools ? <span className="grid w-max grid-cols-2 gap-1">{(["lynis", "clamav", "fail2ban", "rkhunter"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{tx("未检测", "Unknown")}</span>}</> },
-    { key: "checked", header: tx("最近检测", "Last checked"), value: (item) => lastCheck(item), className: "whitespace-nowrap text-xs text-muted-foreground", cell: (item) => <>{lastCheck(item) ? formatTimestamp(lastCheck(item)) : tx("从未", "Never")}</> },
+    { key: "host", header: t("securityFleet.host"), value: (item) => item.name || item.hostId, required: true, cell: (item) => <><PlainButton type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</PlainButton><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? osName(item.os) : t("securityFleet.unknownOsIdentifiedBy")}{groupOf(item) ? ` · ${groupOf(item)}` : ""}</span></> },
+    { key: "state", header: t("securityFleet.state"), value: (item) => states.label(item.state), cell: (item) => <><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</> },
+    { key: "score", header: t("securityFleet.score"), value: (item) => item.score ?? null, className: "tabular-nums", cell: (item) => <>{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</> },
+    { key: "open", header: t("securityFleet.open"), value: (item) => item.open, cell: (item) => <>{item.open ? <span className="text-destructive">{item.open}</span> : 0}</> },
+    { key: "components", header: t("securityFleet.components"), className: "text-xs", cell: (item) => <>{item.tools ? <span className="grid w-max grid-cols-2 gap-1">{(["lynis", "clamav", "fail2ban", "rkhunter"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{t("securityFleet.unknown")}</span>}</> },
+    { key: "checked", header: t("securityFleet.lastChecked"), value: (item) => lastCheck(item), className: "whitespace-nowrap text-xs text-muted-foreground", cell: (item) => <>{lastCheck(item) ? formatTimestamp(lastCheck(item)) : t("securityFleet.never")}</> },
   ];
   return (
     <div className="space-y-4">
@@ -203,8 +204,8 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
       {taskId ? <TaskProgress taskId={taskId} onFinished={onChanged} onStep={onChanged} onReplace={setTaskId} /> : null}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">{tx("全部主机", "All hosts")}</CardTitle>
-          <CardDescription>{tx("状态来自真实检测结果：没有检测过的主机显示为「未检测」，不会算作安全。", "States come from real results: a host that was never checked shows as Not checked, never as safe.")}</CardDescription>
+          <CardTitle className="text-base">{t("securityFleet.allHosts")}</CardTitle>
+          <CardDescription>{t("securityFleet.statesComeFromReal")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <DataTable
@@ -214,15 +215,15 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
             rowKey={(item) => item.hostId}
             exportName="security-hosts"
             filters={[
-              { key: "state", label: tx("状态", "State"), value: (item) => item.state, options: ["risk", "warning", "failed", "unreachable", "unchecked", "ok"].map((key) => ({ value: key, label: states.label(key) })) },
-              { key: "os", label: tx("系统", "System"), value: (item) => item.os && item.os !== "unknown" ? osName(item.os) : t("securityPolish.osUnknown") },
-              ...(postures.some((item) => groupOf(item)) ? [{ key: "group", label: tx("分组", "Group"), value: (item: HostPosture) => groupOf(item) }] : []),
+              { key: "state", label: t("securityFleet.state"), value: (item) => item.state, options: ["risk", "warning", "failed", "unreachable", "unchecked", "ok"].map((key) => ({ value: key, label: states.label(key) })) },
+              { key: "os", label: t("securityFleet.system"), value: (item) => item.os && item.os !== "unknown" ? osName(item.os) : t("securityPolish.osUnknown") },
+              ...(postures.some((item) => groupOf(item)) ? [{ key: "group", label: t("securityFleet.group"), value: (item: HostPosture) => groupOf(item) }] : []),
             ]}
             bulkActions={(chosen) => <>
-              <Select className="h-8 w-auto bg-card text-sm" value={action} onChange={(event) => setAction(event.target.value)} aria-label={tx("批量操作", "Batch action")}>
+              <Select className="h-8 w-auto bg-card text-sm" value={action} onChange={(event) => setAction(event.target.value)} aria-label={t("securityFleet.batchAction")}>
                 {ACTION_GROUPS.map((group) => <optgroup key={group.zh} label={language === "en-US" ? group.en : group.zh}>{group.actions.map((key) => <option key={key} value={key}>{actionLabel(key)}</option>)}</optgroup>)}
               </Select>
-              <Button size="sm" onClick={() => void run(chosen)} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
+              <Button size="sm" onClick={() => void run(chosen)} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{t("securityFleet.run2")}</Button>
             </>}
           />
         </CardContent>
@@ -233,40 +234,40 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
 
 /** The open-source engines the panel manages, with license and data scope. */
 export function ComponentsPanel({ postures }: { postures: HostPosture[] }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const catalog = useActionCatalog();
   const components = (catalog.data?.components || []) as Array<{ id: string; name: string; license: string; site: string; purpose: string; dataScope: string; impact: string; resident: boolean }>;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">{tx("安全中心使用以下经过审查的开源组件作为底层引擎。安装、升级、修复、卸载、启停都在「全部主机」里选择主机后批量执行；组件没有独立的管理界面。", "The Security Center uses these reviewed open-source engines. Install, upgrade, repair, remove and start/stop them from All hosts; they have no separate console.")}</p>
+      <p className="text-sm text-muted-foreground">{t("securityFleet.theSecurityCenterUses")}</p>
       <div className="grid gap-4 lg:grid-cols-3">
         {components.map((item) => (
           <Card key={item.id}>
-            <CardHeader className="pb-2"><CardTitle className="text-base">{item.name}</CardTitle><CardDescription>{item.purpose} · {item.license} · {item.resident ? tx("常驻服务", "Resident service") : tx("按需运行", "Runs on demand")}</CardDescription></CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-base">{item.name}</CardTitle><CardDescription>{item.purpose} · {item.license} · {item.resident ? t("securityFleet.residentService") : t("securityFleet.runsOnDemand")}</CardDescription></CardHeader>
             <CardContent className="space-y-2 text-xs">
-              <p><span className="text-muted-foreground">{tx("数据范围：", "Data: ")}</span>{item.dataScope}</p>
-              <p><span className="text-muted-foreground">{tx("影响：", "Impact: ")}</span>{item.impact}</p>
+              <p><span className="text-muted-foreground">{t("securityFleet.data")}</span>{item.dataScope}</p>
+              <p><span className="text-muted-foreground">{t("securityFleet.impact2")}</span>{item.impact}</p>
               <a className="text-primary hover:underline" href={item.site} target="_blank" rel="noreferrer">{item.site}</a>
             </CardContent>
           </Card>
         ))}
       </div>
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-base">{tx("各主机组件状态", "Components per host")}</CardTitle><CardDescription>{tx("状态来自最近一次组件检测；显示「未检测」时请先对主机执行「检测组件状态」。", "From the latest component check; run Check components on hosts showing Unknown.")}</CardDescription></CardHeader>
+        <CardHeader className="pb-2"><CardTitle className="text-base">{t("securityFleet.componentsPerHost")}</CardTitle><CardDescription>{t("securityFleet.fromTheLatestComponent")}</CardDescription></CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
             <Table className="min-w-[36rem]">
-              <TableHeader><TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>Lynis</TableHead><TableHead>ClamAV</TableHead><TableHead>fail2ban</TableHead><TableHead>Rootkit Hunter</TableHead><TableHead>Trivy</TableHead><TableHead>{tx("检测时间", "Checked")}</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>{t("securityFleet.host")}</TableHead><TableHead>Lynis</TableHead><TableHead>ClamAV</TableHead><TableHead>fail2ban</TableHead><TableHead>Rootkit Hunter</TableHead><TableHead>Trivy</TableHead><TableHead>{t("securityFleet.checked")}</TableHead></TableRow></TableHeader>
               <TableBody>
                 {postures.map((item) => (
                   <TableRow key={item.hostId}>
                     <TableCell className="font-medium">{item.name || item.hostId}</TableCell>
-                    {/windows/i.test(item.os) ? <TableCell colSpan={5} className="text-xs text-muted-foreground">{tx("使用 Windows 内置安全检查", "Uses built-in Windows checks")}</TableCell> : item.tools?.error ? <TableCell colSpan={5} className="text-xs text-destructive">{tx("无法连接：{e}", "Unreachable: {e}", { e: item.tools.error })}</TableCell> : !item.tools ? <TableCell colSpan={5} className="text-xs text-muted-foreground">{tx("未检测", "Unknown")}</TableCell> : <>
-                      <TableCell>{item.tools.lynis ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</TableCell>
-                      <TableCell>{item.tools.clamav ? <Badge variant={item.tools.clamavReady === false ? "warning" : "success"}>{item.tools.clamavReady === false ? tx("已安装 · 病毒库未就绪", "Installed · signatures not ready") : tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</TableCell>
-                      <TableCell>{!item.tools.fail2ban ? <Badge variant="outline">{tx("未安装", "Missing")}</Badge> : item.tools.fail2banActive ? <Badge variant="success">{item.tools.fail2banPanel ? tx("运行中 · 已应用策略", "Running · policy applied") : tx("运行中 · 未应用策略", "Running · no policy")}</Badge> : <Badge variant="warning">{tx("已安装 · 未运行", "Installed · stopped")}</Badge>}</TableCell>
-                      <TableCell>{item.tools.rkhunter ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</TableCell>
-                      <TableCell>{item.tools.trivy ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装 · 镜像漏洞未检测", "Missing · image vulnerabilities unchecked")}</Badge>}</TableCell>
+                    {/windows/i.test(item.os) ? <TableCell colSpan={5} className="text-xs text-muted-foreground">{t("securityFleet.usesBuiltInWindows")}</TableCell> : item.tools?.error ? <TableCell colSpan={5} className="text-xs text-destructive">{t("securityFleet.unreachable2", { e: item.tools.error })}</TableCell> : !item.tools ? <TableCell colSpan={5} className="text-xs text-muted-foreground">{t("securityFleet.unknown")}</TableCell> : <>
+                      <TableCell>{item.tools.lynis ? <Badge variant="success">{t("securityFleet.installed")}</Badge> : <Badge variant="outline">{t("securityFleet.missing")}</Badge>}</TableCell>
+                      <TableCell>{item.tools.clamav ? <Badge variant={item.tools.clamavReady === false ? "warning" : "success"}>{item.tools.clamavReady === false ? t("securityFleet.installedSignaturesNotReady") : t("securityFleet.installed")}</Badge> : <Badge variant="outline">{t("securityFleet.missing")}</Badge>}</TableCell>
+                      <TableCell>{!item.tools.fail2ban ? <Badge variant="outline">{t("securityFleet.missing")}</Badge> : item.tools.fail2banActive ? <Badge variant="success">{item.tools.fail2banPanel ? t("securityFleet.runningPolicyApplied") : t("securityFleet.runningNoPolicy")}</Badge> : <Badge variant="warning">{t("securityFleet.installedStopped")}</Badge>}</TableCell>
+                      <TableCell>{item.tools.rkhunter ? <Badge variant="success">{t("securityFleet.installed")}</Badge> : <Badge variant="outline">{t("securityFleet.missing")}</Badge>}</TableCell>
+                      <TableCell>{item.tools.trivy ? <Badge variant="success">{t("securityFleet.installed")}</Badge> : <Badge variant="outline">{t("securityFleet.missingImageVulnerabilitiesUnchecked")}</Badge>}</TableCell>
                     </>}
                     <TableCell className="text-xs text-muted-foreground">{item.tools?.checkedAt ? formatTimestamp(item.tools.checkedAt) : "—"}</TableCell>
                   </TableRow>

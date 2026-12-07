@@ -10,6 +10,8 @@ import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { moduleSectionOf } from "@/layouts/host-module-section";
+import "@/i18n/pages/mobile-shell";
+import { translate } from "@/i18n";
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
@@ -87,12 +89,12 @@ export function BottomSheet({ open, title, onClose, children }: { open: boolean;
   };
   return (
     <div className="fixed inset-0 z-[70] flex flex-col justify-end" role="dialog" aria-modal="true" aria-label={title}>
-      <PlainButton type="button" aria-label={localize("关闭", "Close")} className="absolute inset-0 bg-black/40 sheet-backdrop" style={drag ? { opacity: Math.max(0.2, 1 - drag / 400) } : undefined} onClick={onClose} />
+      <PlainButton type="button" aria-label={translate("mobileShell.close")} className="absolute inset-0 bg-black/40 sheet-backdrop" style={drag ? { opacity: Math.max(0.2, 1 - drag / 400) } : undefined} onClick={onClose} />
       <div className="mobile-sheet relative max-h-[86dvh] overflow-hidden rounded-t-3xl border-t bg-card shadow-elev3" style={drag ? { transform: `translateY(${drag}px)`, transition: "none" } : { transition: "transform .2s cubic-bezier(.2,.8,.2,1)" }}>
         <div className="flex touch-none select-none items-center justify-between px-5 pb-2 pt-3" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <span className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/30" aria-hidden />
           <p className="pt-2 text-base font-semibold">{title}</p>
-          <PlainButton type="button" onClick={onClose} className="mt-2 grid h-8 w-8 place-items-center rounded-full bg-muted text-muted-foreground" aria-label={localize("关闭", "Close")}><X className="h-4 w-4" /></PlainButton>
+          <PlainButton type="button" onClick={onClose} className="mt-2 grid h-8 w-8 place-items-center rounded-full bg-muted text-muted-foreground" aria-label={translate("mobileShell.close")}><X className="h-4 w-4" /></PlainButton>
         </div>
         <div className="max-h-[calc(86dvh-3.5rem)] overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">{children}</div>
       </div>
@@ -226,9 +228,9 @@ export function MobileShell({
         <PlainButton type="button" onClick={() => setHostSheet(true)} className="press flex w-full items-center gap-2 px-4 pb-1.5 pt-0.5 text-left text-xs text-muted-foreground">
           <span className="status-dot" data-status={statusTone(activeHostStatus)} />
           <span className="min-w-0 truncate"><span className="font-medium text-foreground">{activeHost.name || activeHost.address}</span> · {activeHost.address}</span>
-          <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary">{tx("切换主机", "Switch")}<ChevronDown className="h-3.5 w-3.5" /></span>
+          <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary">{t("mobileShell.switch")}<ChevronDown className="h-3.5 w-3.5" /></span>
         </PlainButton>
-        <div ref={moduleBar} className="no-scrollbar flex snap-x gap-1.5 overflow-x-auto scroll-smooth px-3 pb-2" role="tablist" aria-label={tx("主机模块", "Host modules")}>
+        <div ref={moduleBar} className="no-scrollbar flex snap-x gap-1.5 overflow-x-auto scroll-smooth px-3 pb-2" role="tablist" aria-label={t("mobileShell.hostModules")}>
           {modules.map((module) => {
             const item = routeByKey.get(module.route);
             if (!item) return null;
@@ -249,7 +251,7 @@ export function MobileShell({
           </div>;
         })}
       </main>
-      <nav aria-label={tx("主导航", "Main navigation")} data-hidden={barHidden} className={cn("mobile-tabbar fixed inset-x-0 bottom-0 z-50 grid border-t border-border/70 bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_8px_rgba(0,0,0,0.04)]", auditor ? "grid-cols-2" : "grid-cols-5")}>
+      <nav aria-label={t("mobileShell.mainNavigation")} data-hidden={barHidden} className={cn("mobile-tabbar fixed inset-x-0 bottom-0 z-50 grid border-t border-border/70 bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_8px_rgba(0,0,0,0.04)]", auditor ? "grid-cols-2" : "grid-cols-5")}>
         {barTabs.map((tab) => {
           const Icon = tab.icon;
           const active = tab.key === current || (tab.key === "more" && moreOpen);
@@ -266,36 +268,36 @@ export function MobileShell({
           </PlainButton>;
         })}
       </nav>
-      <BottomSheet open={moreOpen} title={tx("全部功能", "Everything")} onClose={() => setMoreOpen(false)}>
+      <BottomSheet open={moreOpen} title={t("mobileShell.everything")} onClose={() => setMoreOpen(false)}>
         <label className="sticky top-0 z-10 mb-3 flex h-10 items-center gap-2 rounded-xl border bg-background px-3 text-sm">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索功能", "Find a feature")} aria-label={tx("搜索功能", "Find a feature")} className="min-w-0 flex-1 bg-transparent outline-none" enterKeyHint="search" />
-          {query && <PlainButton type="button" onClick={() => setQuery("")} aria-label={tx("清除", "Clear")} className="text-muted-foreground"><X className="h-4 w-4" /></PlainButton>}
+          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("mobileShell.findAFeature")} aria-label={t("mobileShell.findAFeature")} className="min-w-0 flex-1 bg-transparent outline-none" enterKeyHint="search" />
+          {query && <PlainButton type="button" onClick={() => setQuery("")} aria-label={t("mobileShell.clear")} className="text-muted-foreground"><X className="h-4 w-4" /></PlainButton>}
         </label>
         {!needle && recent.length > 0 && <section className="mb-3">
-          <p className="mb-1.5 flex items-center gap-1 px-1 text-xs font-medium text-muted-foreground"><Clock3 className="h-3.5 w-3.5" />{tx("最近使用", "Recent")}</p>
+          <p className="mb-1.5 flex items-center gap-1 px-1 text-xs font-medium text-muted-foreground"><Clock3 className="h-3.5 w-3.5" />{t("mobileShell.recent")}</p>
           <div className="grid grid-cols-4 gap-2">{recent.map(tile)}</div>
         </section>}
         {groups.map((group) => <section key={group.en || "main"} className="mb-3">
-          <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">{group.title ? (group.en === "More" ? tx("运维与管理", "Operations & admin") : tx(group.title, group.en)) : tx("常用功能", "Main")}</p>
+          <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">{group.title ? (group.en === "More" ? t("mobileShell.operationsAdmin") : tx(group.title, group.en)) : t("mobileShell.main")}</p>
           <div className="grid grid-cols-4 gap-2">{group.keys.map(tile)}</div>
         </section>)}
-        {!groups.length && <p className="py-8 text-center text-sm text-muted-foreground">{tx("没有匹配的功能", "No matching feature")}</p>}
+        {!groups.length && <p className="py-8 text-center text-sm text-muted-foreground">{t("mobileShell.noMatchingFeature")}</p>}
       </BottomSheet>
-      <BottomSheet open={hostSheet} title={tx("选择主机", "Choose a host")} onClose={() => setHostSheet(false)}>
+      <BottomSheet open={hostSheet} title={t("mobileShell.chooseAHost")} onClose={() => setHostSheet(false)}>
         {hosts.length > 6 && <label className="sticky top-0 z-10 mb-2 flex h-10 items-center gap-2 rounded-xl border bg-background px-3 text-sm">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <Input value={hostQuery} onChange={(event) => setHostQuery(event.target.value)} placeholder={tx("搜索主机名或地址", "Search name or address")} aria-label={tx("搜索主机", "Search hosts")} className="min-w-0 flex-1 bg-transparent outline-none" enterKeyHint="search" />
+          <Input value={hostQuery} onChange={(event) => setHostQuery(event.target.value)} placeholder={t("mobileShell.searchNameOrAddress")} aria-label={t("mobileShell.searchHosts")} className="min-w-0 flex-1 bg-transparent outline-none" enterKeyHint="search" />
         </label>}
         <div className="space-y-1.5 pb-2">
           {visibleHosts.map((host) => {
             const status = host.id === activeHostId ? activeHostStatus : hostStatuses[host.id] || (host.enabled ? "unknown" : "disabled");
             return <PlainButton key={host.id} type="button" disabled={!host.enabled} onClick={() => { tick(); openHost(host.id); }} className={cn("press flex w-full items-center gap-3 rounded-2xl border p-3 text-left disabled:opacity-50", host.id === activeHostId ? "border-primary bg-primary/5" : "bg-card")}>
               <span className="status-dot" data-status={statusTone(status === "stale" ? "offline" : status)} />
-              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{host.name || host.address}</span><span className="block truncate text-xs text-muted-foreground">{host.address} · {host.connectionMode === "direct" ? tx("SSH 直连", "Direct SSH") : "Agent"}</span></span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{host.name || host.address}</span><span className="block truncate text-xs text-muted-foreground">{host.address} · {host.connectionMode === "direct" ? t("mobileShell.directSsh") : "Agent"}</span></span>
             </PlainButton>;
           })}
-          <PlainButton type="button" onClick={() => onNavigate("/hosts")} className="press w-full rounded-2xl border border-dashed p-3 text-sm text-muted-foreground">{tx("添加或管理主机", "Add or manage hosts")}</PlainButton>
+          <PlainButton type="button" onClick={() => onNavigate("/hosts")} className="press w-full rounded-2xl border border-dashed p-3 text-sm text-muted-foreground">{t("mobileShell.addOrManageHosts")}</PlainButton>
         </div>
       </BottomSheet>
       {floating}

@@ -10,6 +10,8 @@ import { localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { containerActionText } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
+import "@/i18n/pages/docker-dialogs";
+import { translate } from "@/i18n";
 
 export function DockerDialogs({ fm }: { fm: DockerController }) {
   const { acting, containerLabel, inspect, logs, logsContainer, networkDetail, pendingAction, runDockerAction, setInspect, setLogsContainer, setNetworkDetail, setPendingAction, t } = fm;
@@ -24,7 +26,7 @@ export function DockerDialogs({ fm }: { fm: DockerController }) {
       <Drawer open={Boolean(inspect)} onOpenChange={(open) => !open && setInspect("")}>
         <DrawerContent>
           <div className="flex items-start justify-between">
-            <p className="text-lg font-semibold">{localize("容器详情", "Container details")}</p>
+            <p className="text-lg font-semibold">{translate("dockerDialogs.containerDetails")}</p>
             <DrawerClose asChild>
               <Button variant="ghost" size="icon" aria-label={t("common.close")}>
                 <X className="h-4 w-4" />

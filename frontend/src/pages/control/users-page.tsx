@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { requireSuccess, type Row, rows, value, variant } from "@/pages/control/shared";
+import "@/i18n/pages/users-page";
+import { translate } from "@/i18n";
 
 export function ProductUsersPage() {
   const { t } = useI18n();
@@ -193,7 +195,7 @@ export function ProductUsersPage() {
             searchable
             paged={false}
             exportName="users"
-            emptyTitle={localize("还没有其他用户", "No other users yet")}
+            emptyTitle={translate("usersPage.noOtherUsersYet")}
           />
         </CardContent>
       </Card>

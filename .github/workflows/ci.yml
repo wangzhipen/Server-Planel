@@ -45,6 +45,15 @@ jobs:
           # state (a cache, an audit throttle) and only hold for one run per
           # process, which is how the panel runs them too.
           for round in 1 2 3; do echo "== round $round"; go test -count=1 $packages; done
+      # The deploy's upload to the panel server, against an ssh server here:
+      # a first package, only the changes of the next, and a whole package.
+      - name: Deploy upload (only what changed, over parallel connections)
+        run: |
+          if ! command -v rsync >/dev/null || [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get update -q && sudo apt-get install -y -q rsync openssh-server
+          fi
+          sudo install -d -m 755 /run/sshd
+          bash deploy/ci/test-upload.sh
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
@@ -85,6 +94,14 @@ jobs:
         run: |
           (cd frontend && npm ci --no-audit --no-fund)
           cd desktop && bash build.sh && node tools/smoke/smoke.mjs ../build/desktop/ServerPanel.exe --report ../build/smoke-report.json
+      # What a user's machine does when a new client is released: find it,
+      # download it (cut halfway and resumed), verify the signature, swap it in,
+      # restart into it and keep the previous version; then a required release
+      # that cannot start is taken back by itself and not taken again. Uses a
+      # throwaway update key, see tools/smoke/update-e2e.mjs.
+      - name: Automatic update end to end (download, resume, swap, restart, take back)
+        shell: bash
+        run: cd desktop && node tools/smoke/update-e2e.mjs --report ../build/update-e2e-report.json
       # What a support script or a company's software deployment runs: a
       # silent install, the startup self-check and a silent uninstall, each
       # judged by its exit code and what it leaves on disk and in the registry.
@@ -123,7 +140,9 @@ jobs:
         if: always()
         with:
           name: desktop-smoke-report
-          path: build/smoke-report.json
+          path: |
+            build/smoke-report.json
+            build/update-e2e-report.json
           if-no-files-found: ignore
 
   frontend:

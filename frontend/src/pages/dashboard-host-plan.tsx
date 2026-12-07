@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import type { HostItem, HostPlan } from "./dashboard-host-card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/dashboard-host-plan";
 
 const GIB = 1024 ** 3;
 const CYCLES = ["month", "quarter", "halfyear", "year", "2year", "3year", "5year", "once", "free"];
@@ -26,7 +27,7 @@ export function gibToBytes(text: string) {
 
 /** What the operator knows about a server and the panel cannot measure. */
 export function HostPlanDialog({ host, onClose, onSaved }: { host: HostItem; onClose: () => void; onSaved: () => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const plan: HostPlan = host.plan || {};
   const [price, setPrice] = useState(plan.price ? String(plan.price) : "");
@@ -39,15 +40,15 @@ export function HostPlanDialog({ host, onClose, onSaved }: { host: HostItem; onC
   const [used, setUsed] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const cycleLabel: Record<string, string> = { month: tx("每月", "Monthly"), quarter: tx("每季", "Quarterly"), halfyear: tx("每半年", "Half-yearly"), year: tx("每年", "Yearly"), "2year": tx("每两年", "Every 2 years"), "3year": tx("每三年", "Every 3 years"), "5year": tx("每五年", "Every 5 years"), once: tx("一次性", "One-off"), free: tx("免费", "Free") };
+  const cycleLabel: Record<string, string> = { month: t("dashboardHostPlan.monthly"), quarter: t("dashboardHostPlan.quarterly"), halfyear: t("dashboardHostPlan.halfYearly"), year: t("dashboardHostPlan.yearly"), "2year": t("dashboardHostPlan.every2Years"), "3year": t("dashboardHostPlan.every3Years"), "5year": t("dashboardHostPlan.every5Years"), once: t("dashboardHostPlan.oneOff"), free: t("dashboardHostPlan.free") };
 
   const save = async () => {
     const priceValue = price.trim() ? Number(price) : 0;
     const limitBytes = gibToBytes(limit);
     const usedBytes = gibToBytes(used);
-    if (!Number.isFinite(priceValue) || priceValue < 0) return setProblem(tx("价格要填数字", "The price must be a number"));
-    if (limitBytes === undefined) return setProblem(tx("流量限额要填数字，单位 GB", "The traffic limit must be a number of GB"));
-    if (usedBytes === undefined) return setProblem(tx("已用流量要填数字，单位 GB", "Traffic used must be a number of GB"));
+    if (!Number.isFinite(priceValue) || priceValue < 0) return setProblem(t("dashboardHostPlan.thePriceMustBe"));
+    if (limitBytes === undefined) return setProblem(t("dashboardHostPlan.theTrafficLimitMust"));
+    if (usedBytes === undefined) return setProblem(t("dashboardHostPlan.trafficUsedMustBe"));
     setBusy(true);
     setProblem("");
     try {
@@ -61,11 +62,11 @@ export function HostPlanDialog({ host, onClose, onSaved }: { host: HostItem; onC
         trafficMode: mode,
         ...(used.trim() ? { trafficUsedBytes: usedBytes } : {}),
       });
-      toast(tx("已保存", "Saved"));
+      toast(t("dashboardHostPlan.saved"));
       onSaved();
       onClose();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : tx("保存失败", "Save failed"));
+      setProblem(error instanceof Error ? error.message : t("dashboardHostPlan.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -75,56 +76,56 @@ export function HostPlanDialog({ host, onClose, onSaved }: { host: HostItem; onC
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-md grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tx("到期、价格和流量", "Expiry, price and traffic")}</DialogTitle>
+          <DialogTitle>{t("dashboardHostPlan.expiryPriceAndTraffic")}</DialogTitle>
           <DialogDescription>{host.name || host.address}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2">
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("币种", "Currency")}
+            <label className="space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.currency")}
               <Select className={inputClass} value={currency} onChange={(event) => setCurrency(event.target.value)}>
                 {[...new Set([...CURRENCIES, currency])].map((item) => <option key={item} value={item}>{item}</option>)}
               </Select>
             </label>
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("价格", "Price")}
+            <label className="space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.price")}
               <Input className={inputClass} inputMode="decimal" value={cycle === "free" ? "" : price} disabled={cycle === "free"} onChange={(event) => setPrice(event.target.value)} />
             </label>
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("付费周期", "Billing")}
+            <label className="space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.billing")}
               <Select className={inputClass} value={cycle} onChange={(event) => setCycle(event.target.value)}>
                 {CYCLES.map((item) => <option key={item} value={item}>{cycleLabel[item]}</option>)}
               </Select>
             </label>
           </div>
-          <label className="block space-y-1 text-xs text-muted-foreground">{tx("到期日", "Expires on")}
+          <label className="block space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.expiresOn")}
             <div className="flex gap-2">
               <Input type="date" className={inputClass} value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
-              <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" disabled={!expiresAt} onClick={() => setExpiresAt("")}>{tx("长期", "No expiry")}</Button>
+              <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" disabled={!expiresAt} onClick={() => setExpiresAt("")}>{t("dashboardHostPlan.noExpiry")}</Button>
             </div>
           </label>
           <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("每期流量限额（GB）", "Traffic per period (GB)")}
-              <Input className={inputClass} inputMode="decimal" value={limit} placeholder={tx("不填表示不限", "Empty for unlimited")} onChange={(event) => setLimit(event.target.value)} />
+            <label className="space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.trafficPerPeriodGb")}
+              <Input className={inputClass} inputMode="decimal" value={limit} placeholder={t("dashboardHostPlan.emptyForUnlimited")} onChange={(event) => setLimit(event.target.value)} />
             </label>
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("每月重置日", "Resets on day")}
+            <label className="space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.resetsOnDay")}
               <Select className={inputClass} value={resetDay} onChange={(event) => setResetDay(event.target.value)}>
                 {Array.from({ length: 31 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
               </Select>
             </label>
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("计费方式", "Counted as")}
+            <label className="space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.countedAs")}
               <Select className={inputClass} value={mode} onChange={(event) => setMode(event.target.value)}>
-                <option value="both">{tx("上下行合计", "Both directions")}</option>
-                <option value="out">{tx("仅上行", "Outbound only")}</option>
-                <option value="max">{tx("上下行取大", "The larger direction")}</option>
+                <option value="both">{t("dashboardHostPlan.bothDirections")}</option>
+                <option value="out">{t("dashboardHostPlan.outboundOnly")}</option>
+                <option value="max">{t("dashboardHostPlan.theLargerDirection")}</option>
               </Select>
             </label>
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("校正本期已用（GB）", "Correct used (GB)")}
-              <Input className={inputClass} inputMode="decimal" value={used} placeholder={host.traffic ? bytesToGiB(host.traffic.usedBytes) || "0" : tx("服务商显示的数", "Provider's figure")} onChange={(event) => setUsed(event.target.value)} />
+            <label className="space-y-1 text-xs text-muted-foreground">{t("dashboardHostPlan.correctUsedGb")}
+              <Input className={inputClass} inputMode="decimal" value={used} placeholder={host.traffic ? bytesToGiB(host.traffic.usedBytes) || "0" : t("dashboardHostPlan.providerSFigure")} onChange={(event) => setUsed(event.target.value)} />
             </label>
           </div>
-          <p className="text-xs text-muted-foreground">{tx("流量从面板收到这台主机的数据开始累计，重启不会清零。和服务商的数字有差距时，填一次已用量校正。", "Traffic adds up from the panel's first sample of this host and survives reboots. If it differs from your provider's figure, enter the used amount once to correct it.")}</p>
+          <p className="text-xs text-muted-foreground">{t("dashboardHostPlan.trafficAddsUpFrom")}</p>
           {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" disabled={busy} onClick={onClose}>{tx("取消", "Cancel")}</Button>
-            <Button disabled={busy} onClick={save}>{busy ? tx("保存中…", "Saving…") : tx("保存", "Save")}</Button>
+            <Button variant="outline" disabled={busy} onClick={onClose}>{t("dashboardHostPlan.cancel")}</Button>
+            <Button disabled={busy} onClick={save}>{busy ? t("dashboardHostPlan.saving") : t("dashboardHostPlan.save")}</Button>
           </div>
         </div>
       </DialogContent>

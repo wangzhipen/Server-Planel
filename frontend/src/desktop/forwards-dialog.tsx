@@ -16,6 +16,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import "@/i18n/pages/inspection-fixes";
+import "@/i18n/pages/forwards-dialog";
 
 /* Port forwarding: a port on this computer reaches a port on a host (or
    on the host's network) through the panel, so local tools such as a
@@ -59,7 +60,7 @@ export function importForwards(text: string, hosts: HostOption[]) {
 }
 
 export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const request = useDesktopRequest();
   const { forwards } = useNativeState();
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [open], { enabled: open, passSignal: true, dedupKey: "hosts-list" });
@@ -68,7 +69,7 @@ export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [problem, setProblem] = useState("");
   const [importing, setImporting] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const problems: Record<string, string> = { host: tx("请选择主机", "Choose a host"), port: tx("目标端口为 1–65535", "The target port is 1–65535"), localPort: tx("本机端口为 1024–65535，留空自动分配", "The local port is 1024–65535, or empty to pick one"), target: tx("目标地址只能是 IP（留空表示主机本身）", "The target must be an IP address (empty for the host itself)") };
+  const problems: Record<string, string> = { host: t("forwardsDialog.chooseAHost"), port: t("forwardsDialog.theTargetPortIs"), localPort: t("forwardsDialog.theLocalPortIs"), target: t("forwardsDialog.theTargetMustBe") };
   const save = () => {
     if (!draft) return;
     const result = forwardFromDraft(draft, hostOptions);
@@ -81,46 +82,46 @@ export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     <Dialog open={open} onOpenChange={(value) => { if (!value) setDraft(null); onOpenChange(value); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{tx("端口转发", "Port forwarding")}</DialogTitle>
-          <DialogDescription>{tx("把主机上的端口映射到本机 127.0.0.1，经面板加密转发，本地的数据库工具等可以直接连。只在这台电脑上生效，需要管理员账号。", "Maps a port on a host to 127.0.0.1 on this computer through the panel, so local tools such as a database client connect directly. Only on this computer; needs an administrator account.")}</DialogDescription>
+          <DialogTitle>{t("forwardsDialog.portForwarding")}</DialogTitle>
+          <DialogDescription>{t("forwardsDialog.mapsAPortOn")}</DialogDescription>
         </DialogHeader>
         {draft ? (
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save(); }}>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("主机", "Host")}</span>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{t("forwardsDialog.host")}</span>
               <Select value={draft.hostId} onChange={(event) => setDraft({ ...draft, hostId: event.target.value })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                <option value="">{tx("选择主机", "Choose a host")}</option>
+                <option value="">{t("forwardsDialog.chooseAHost2")}</option>
                 {hostOptions.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
               </Select>
             </label>
             <div className="flex flex-wrap gap-1.5 sm:col-span-2">{FORWARD_PRESETS.map(([name, port]) => <PlainButton key={name} type="button" onClick={() => setDraft({ ...draft, port: String(port), name: draft.name || name })} className={cn("rounded-md border px-2 py-0.5 text-xs", draft.port === String(port) ? "border-primary text-primary" : "text-muted-foreground hover:bg-muted")}>{name} {port}</PlainButton>)}</div>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("目标端口", "Target port")}</span><Input inputMode="numeric" value={draft.port} onChange={(event) => setDraft({ ...draft, port: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("本机端口（留空自动分配）", "Local port (empty: pick one)")}</span><Input inputMode="numeric" value={draft.localPort} onChange={(event) => setDraft({ ...draft, localPort: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("目标地址（留空为主机本身）", "Target address (empty: the host itself)")}</span><Input value={draft.target} placeholder={t("inspectionFixes.forwardTargetExample")} onChange={(event) => setDraft({ ...draft, target: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("forwardsDialog.targetPort")}</span><Input inputMode="numeric" value={draft.port} onChange={(event) => setDraft({ ...draft, port: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("forwardsDialog.localPortEmptyPick")}</span><Input inputMode="numeric" value={draft.localPort} onChange={(event) => setDraft({ ...draft, localPort: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("forwardsDialog.targetAddressEmptyThe")}</span><Input value={draft.target} placeholder={t("inspectionFixes.forwardTargetExample")} onChange={(event) => setDraft({ ...draft, target: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("forwardsDialog.name")}</span><Input value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
             {problem && <p role="alert" className="text-xs text-destructive sm:col-span-2">{problem}</p>}
             <div className="flex justify-end gap-2 sm:col-span-2">
-              <Button type="button" variant="outline" onClick={() => { setDraft(null); setProblem(""); }}>{tx("取消", "Cancel")}</Button>
-              <Button type="submit">{tx("保存并开启", "Save and start")}</Button>
+              <Button type="button" variant="outline" onClick={() => { setDraft(null); setProblem(""); }}>{t("forwardsDialog.cancel")}</Button>
+              <Button type="submit">{t("forwardsDialog.saveAndStart")}</Button>
             </div>
           </form>
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => setDraft({ id: "", hostId: "", name: "", target: "", port: "", localPort: "" })}><Plus className="h-4 w-4" />{tx("新建转发", "New forward")}</Button>
-              {forwards.length > 0 && <Button size="sm" variant="outline" onClick={() => { void copyText(exportForwards(forwards)); setNotice(tx("已复制 {n} 个转发的配置", "Copied the settings of {n} forwards", { n: forwards.length })); }}>{tx("导出配置", "Export")}</Button>}
-              <Button size="sm" variant="outline" onClick={() => { setImporting(""); setNotice(""); }}>{tx("导入配置", "Import")}</Button>
+              <Button size="sm" onClick={() => setDraft({ id: "", hostId: "", name: "", target: "", port: "", localPort: "" })}><Plus className="h-4 w-4" />{t("forwardsDialog.newForward")}</Button>
+              {forwards.length > 0 && <Button size="sm" variant="outline" onClick={() => { void copyText(exportForwards(forwards)); setNotice(t("forwardsDialog.copiedTheSettingsOf", { n: forwards.length })); }}>{t("forwardsDialog.export")}</Button>}
+              <Button size="sm" variant="outline" onClick={() => { setImporting(""); setNotice(""); }}>{t("forwardsDialog.import")}</Button>
             </div>
             {importing !== null && (
               <div className="space-y-2 rounded-lg border p-3">
-                <Textarea value={importing} rows={5} onChange={(event) => setImporting(event.target.value)} placeholder={tx("粘贴导出的配置", "Paste exported settings")} className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
+                <Textarea value={importing} rows={5} onChange={(event) => setImporting(event.target.value)} placeholder={t("forwardsDialog.pasteExportedSettings")} className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
                 <div className="flex justify-end gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setImporting(null)}>{tx("取消", "Cancel")}</Button>
-                  <Button size="sm" disabled={!importing.trim()} onClick={() => { const items = importForwards(importing, hostOptions); items.forEach((forward) => request({ t: "forwardSave", forward })); setNotice(items.length ? tx("已导入 {n} 个转发，默认关闭，确认后再逐个开启", "Imported {n} forwards, off until you turn them on", { n: items.length }) : tx("没有可导入的转发（主机需在这个面板上）", "Nothing to import (the hosts must be on this panel)")); setImporting(null); }}>{tx("导入", "Import")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => setImporting(null)}>{t("forwardsDialog.cancel")}</Button>
+                  <Button size="sm" disabled={!importing.trim()} onClick={() => { const items = importForwards(importing, hostOptions); items.forEach((forward) => request({ t: "forwardSave", forward })); setNotice(items.length ? t("forwardsDialog.importedForwardsOffUntil", { n: items.length }) : t("forwardsDialog.nothingToImportThe")); setImporting(null); }}>{t("forwardsDialog.import2")}</Button>
                 </div>
               </div>
             )}
             {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
-            {!forwards.length && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有端口转发", "No port forwards yet")}</p>}
+            {!forwards.length && <p className="py-6 text-center text-sm text-muted-foreground">{t("forwardsDialog.noPortForwardsYet")}</p>}
             <div className="divide-y rounded-lg border">
               {forwards.map((item) => {
                 const local = `127.0.0.1:${item.localPort || "—"}`;
@@ -129,12 +130,12 @@ export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                     <span className={cn("status-dot")} data-status={!item.enabled ? "unknown" : item.error ? "offline" : item.listening ? "online" : "unknown"} />
                     <span className="min-w-0 flex-1">
                       <span className="font-medium">{item.name || `${item.hostName || item.hostId}:${item.port}`}</span>
-                      <span className="block text-xs text-muted-foreground">{local} → {item.hostName || item.hostId}{item.target ? ` → ${item.target}` : ""}:{item.port}{item.enabled && item.listening ? ` · ${tx("连接 {n} 个", "{n} connections", { n: item.active })}${item.latencyMs ? ` · ${item.latencyMs} ms` : ""}` : ""}</span>
+                      <span className="block text-xs text-muted-foreground">{local} → {item.hostName || item.hostId}{item.target ? ` → ${item.target}` : ""}:{item.port}{item.enabled && item.listening ? ` · ${t("forwardsDialog.connections", { n: item.active })}${item.latencyMs ? ` · ${item.latencyMs} ms` : ""}` : ""}</span>
                       {item.enabled && item.error && <span className="block text-xs text-destructive">{item.error}</span>}
                     </span>
-                    {item.listening && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("复制本机地址", "Copy the local address")} title={tx("复制本机地址", "Copy the local address")} onClick={() => void copyText(local)}><Copy className="h-3.5 w-3.5" /></Button>}
-                    <PlainButton type="button" role="switch" aria-checked={item.enabled} aria-label={tx("开启", "On")} className={cn("dt-switch", item.enabled && "dt-switch-on")} onClick={() => desktopPost({ t: "forwardToggle", id: item.id, on: !item.enabled })} />
-                    <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("删除", "Delete")} onClick={() => desktopPost({ t: "forwardDelete", id: item.id })}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    {item.listening && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("forwardsDialog.copyTheLocalAddress")} title={t("forwardsDialog.copyTheLocalAddress")} onClick={() => void copyText(local)}><Copy className="h-3.5 w-3.5" /></Button>}
+                    <PlainButton type="button" role="switch" aria-checked={item.enabled} aria-label={t("forwardsDialog.on")} className={cn("dt-switch", item.enabled && "dt-switch-on")} onClick={() => desktopPost({ t: "forwardToggle", id: item.id, on: !item.enabled })} />
+                    <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("forwardsDialog.delete")} onClick={() => desktopPost({ t: "forwardDelete", id: item.id })}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>
                 );
               })}
@@ -157,17 +158,17 @@ export function rdpForwardID(hostId: string) {
 export type RdpOptions = { multimon: boolean; drives: boolean };
 
 export function RdpOptionsPicker({ value, onChange }: { value: RdpOptions; onChange: (value: RdpOptions) => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   return (
     <span className="inline-flex flex-wrap items-center gap-3">
-      <label className="inline-flex items-center gap-1"><Checkbox checked={value.multimon} onChange={(event) => onChange({ ...value, multimon: event.target.checked })} />{tx("使用所有显示器", "Use all monitors")}</label>
-      <label className="inline-flex items-center gap-1"><Checkbox checked={value.drives} onChange={(event) => onChange({ ...value, drives: event.target.checked })} />{tx("映射本机磁盘", "Share local drives")}</label>
+      <label className="inline-flex items-center gap-1"><Checkbox checked={value.multimon} onChange={(event) => onChange({ ...value, multimon: event.target.checked })} />{t("forwardsDialog.useAllMonitors")}</label>
+      <label className="inline-flex items-center gap-1"><Checkbox checked={value.drives} onChange={(event) => onChange({ ...value, drives: event.target.checked })} />{t("forwardsDialog.shareLocalDrives")}</label>
     </span>
   );
 }
 
 export function ForwardedRdpButton({ hostId, hostName, port, options }: { hostId: string; hostName: string; port: number; options: RdpOptions }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const request = useDesktopRequest();
   const { forwards } = useNativeState();
   const [waiting, setWaiting] = useState(0);
@@ -196,7 +197,7 @@ export function ForwardedRdpButton({ hostId, hostName, port, options }: { hostId
   };
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <Button type="button" size="sm" variant="outline" disabled={Boolean(waiting)} onClick={open}>{waiting ? tx("正在建立转发…", "Setting up the forward…") : tx("经面板转发用 Windows 远程桌面打开", "Open in Windows Remote Desktop through the panel")}</Button>
+      <Button type="button" size="sm" variant="outline" disabled={Boolean(waiting)} onClick={open}>{waiting ? t("forwardsDialog.settingUpTheForward") : t("forwardsDialog.openInWindowsRemote")}</Button>
       {forward?.error && !waiting && <span className="text-destructive">{forward.error}</span>}
     </span>
   );

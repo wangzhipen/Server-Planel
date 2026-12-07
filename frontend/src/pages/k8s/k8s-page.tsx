@@ -48,6 +48,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-page";
+import { translate } from "@/i18n";
 
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -75,8 +77,8 @@ function ClusterProblemText({ message, detail = false, className }: { message: s
 }
 
 function modeLabel(cluster: K8sCluster) {
-  if (cluster.mode === "agent") return localize("经 Agent 连接", "Through the Agent");
-  return cluster.relayHostId ? localize("导入 · 经 Agent 中转", "Imported · relayed") : localize("导入 · 直连", "Imported · direct");
+  if (cluster.mode === "agent") return translate("k8sPage.throughTheAgent");
+  return cluster.relayHostId ? translate("k8sPage.importedRelayed") : translate("k8sPage.importedDirect");
 }
 
 function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -98,19 +100,19 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
   }, [importing, list.length]);
   return (
     <main className="space-y-5">
-      <PageActions primary={admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("新建 / 接入集群", "New / add cluster")}</Button>}>
-        <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
+      <PageActions primary={admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{translate("k8sPage.newAddCluster")}</Button>}>
+        <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{translate("k8sPage.refresh")}</Button>
       </PageActions>
-      {importing && list.length > 1 && <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">{localize("选择要把 {app} 部署到的集群。", "Choose the cluster to deploy {app} to.", { app: importing })}</p>}
+      {importing && list.length > 1 && <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">{translate("k8sPage.chooseTheClusterTo", { app: importing })}</p>}
       {clusters.error && <ErrorNotice error={clusters.error} onRetry={refresh} />}
       {!clusters.loading && !clusters.error && list.length === 0 && (
         <Card><CardContent className="space-y-3 py-8 text-center">
           <ShipWheel className="mx-auto h-8 w-8 text-muted-foreground" />
-          <p className="font-medium">{localize("还没有接入的集群", "No clusters yet")}</p>
-          <p className="mx-auto max-w-lg text-sm text-muted-foreground">{localize("可以在「应用与软件 → 一键部署环境」里一键安装单节点 K3s，装好后在这里接入；也可以导入已有集群的 kubeconfig。", "Install single-node K3s from Apps → Stacks and add it here, or import an existing cluster's kubeconfig.")}</p>
+          <p className="font-medium">{translate("k8sPage.noClustersYet")}</p>
+          <p className="mx-auto max-w-lg text-sm text-muted-foreground">{translate("k8sPage.installSingleNodeK3s")}</p>
           <div className="flex flex-wrap justify-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => onNavigate("/apps/stacks")}>{localize("去安装 K3s", "Install K3s")}</Button>
-            {admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("接入集群", "Add cluster")}</Button>}
+            <Button variant="outline" size="sm" onClick={() => onNavigate("/apps/stacks")}>{translate("k8sPage.installK3s")}</Button>
+            {admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{translate("k8sPage.addCluster")}</Button>}
           </div>
         </CardContent></Card>
       )}
@@ -136,8 +138,8 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">{cluster.checkedAt ? t("k8sGlance.checked", { time: formatTimestamp(cluster.checkedAt) }) : ""}</span>
                   <div className="flex gap-1.5">
-                    {admin && <Button size="sm" variant="ghost" aria-label={localize("集群设置", "Cluster settings")} onClick={() => setEditing(cluster)}><Settings2 className="h-4 w-4" /></Button>}
-                    <Button size="sm" variant="outline" onClick={() => onNavigate(target(cluster.id))}>{localize("进入", "Open")}</Button>
+                    {admin && <Button size="sm" variant="ghost" aria-label={translate("k8sPage.clusterSettings")} onClick={() => setEditing(cluster)}><Settings2 className="h-4 w-4" /></Button>}
+                    <Button size="sm" variant="outline" onClick={() => onNavigate(target(cluster.id))}>{translate("k8sPage.open")}</Button>
                   </div>
                 </div>
               </CardContent>
@@ -156,7 +158,7 @@ function HostSelect({ value, onChange, optional }: { value: string; onChange: (v
   const linux = (hosts.data?.hosts || []).filter((host) => host.enabled && !/windows/i.test(host.os));
   return (
     <Select className={`w-auto ${input}`} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{optional ? localize("不经过 Agent，面板直接连接", "Connect directly from the panel") : localize("选择主机", "Choose a host")}</option>
+      <option value="">{optional ? translate("k8sPage.connectDirectlyFromThe") : translate("k8sPage.chooseAHost")}</option>
       {linux.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}{host.connectionMode === "agent" ? " · Agent" : ""}</option>)}
     </Select>
   );
@@ -179,19 +181,19 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
   // A new cluster: install single-node K3s from the market on the host,
   // wait for the job, then add it like any cluster on a host.
   const install = async () => {
-    setStage(localize("正在准备安装…", "Preparing the install…"));
+    setStage(translate("k8sPage.preparingTheInstall"));
     const catalog = await v8Api.listMarketCatalog();
     const app = (catalog.apps || []).find((item) => item.id === "k3s") as { lines?: Array<{ versions?: string[] }> } | undefined;
     const version = app?.lines?.flatMap((line) => line.versions || [])[0];
-    if (!version) throw new Error(localize("软件市场里没有可安装的 K3s 版本", "No installable K3s version in the market"));
+    if (!version) throw new Error(translate("k8sPage.noInstallableK3sVersion"));
     const response = await v8Api.installMarketApp(hostId, { appId: "k3s", version, confirm: true });
     const task = response.task as { id?: string } | undefined;
-    if (!response.success || !task?.id) throw new Error(String(response.message || localize("安装任务未创建", "The install job was not created")));
+    if (!response.success || !task?.id) throw new Error(String(response.message || translate("k8sPage.theInstallJobWas")));
     setTaskId(String(task.id));
-    setStage(localize("正在安装 K3s（通常 2–5 分钟）…", "Installing K3s (usually 2–5 minutes)…"));
+    setStage(translate("k8sPage.installingK3sUsually2"));
     const status = await waitTask(String(task.id), () => false);
-    if (status !== "success") throw new Error(localize("K3s 安装没有成功（{status}），请查看上面的安装日志", "The K3s install did not succeed ({status}); see the log above", { status }));
-    setStage(localize("安装完成，正在接入集群…", "Installed; adding the cluster…"));
+    if (status !== "success") throw new Error(translate("k8sPage.theK3sInstallDid", { status }));
+    setStage(translate("k8sPage.installedAddingTheCluster"));
   };
   const submit = async () => {
     setBusy(true);
@@ -200,7 +202,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
       if (mode === "install") await install();
       const response = await v8Api.createK8sCluster({ mode: mode === "install" ? "agent" : mode, name, hostId, kubeconfig, context, relayHostId: relay });
       if (!response.success || !response.cluster) throw responseError(response, t);
-      toast(localize("集群已接入", "Cluster added"));
+      toast(translate("k8sPage.clusterAdded"));
       onAdded(response.cluster as K8sCluster);
     } catch (reason) {
       setError(errorMessage(reason, t));
@@ -216,32 +218,32 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{localize("接入集群", "Add a cluster")}</DialogTitle>
-          <DialogDescription>{localize("面板会在集群里创建专用账号 server-panel 和三个面板角色组，之后只用这个账号访问集群。", "The panel creates its own account (server-panel) and three role groups in the cluster and uses only that account afterwards.")}</DialogDescription>
+          <DialogTitle>{translate("k8sPage.addACluster")}</DialogTitle>
+          <DialogDescription>{translate("k8sPage.thePanelCreatesIts")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
           <TabBar className="flex w-full">
-            {tab("install", localize("新建 K3s 集群", "New K3s cluster"))}
-            {tab("agent", localize("主机上的集群", "Cluster on a host"))}
-            {tab("direct", localize("导入 kubeconfig", "Import kubeconfig"))}
+            {tab("install", translate("k8sPage.newK3sCluster"))}
+            {tab("agent", translate("k8sPage.clusterOnAHost"))}
+            {tab("direct", translate("k8sPage.importKubeconfig"))}
           </TabBar>
           <label className="block space-y-1.5 text-sm">
-            <span className="font-medium">{localize("名称（可选）", "Name (optional)")}</span>
-            <Input className={`w-auto ${input}`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={mode === "agent" ? localize("默认使用主机名", "defaults to the host name") : localize("默认使用上下文名", "defaults to the context name")} />
+            <span className="font-medium">{translate("k8sPage.nameOptional")}</span>
+            <Input className={`w-auto ${input}`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={mode === "agent" ? translate("k8sPage.defaultsToTheHost") : translate("k8sPage.defaultsToTheContext")} />
           </label>
           {mode === "install" ? (
             <div className="space-y-2 text-sm">
-              <span className="font-medium">{localize("安装到哪台主机", "Host to install on")}</span>
+              <span className="font-medium">{translate("k8sPage.hostToInstallOn")}</span>
               <HostSelect value={hostId} onChange={setHostId} />
-              <p className="text-xs text-muted-foreground">{localize("在所选 Linux 主机上安装单节点 K3s（国内镜像源），装好后自动接入面板。之后可以在「集群设置 → 节点」里把其他主机加入，扩成多节点集群。主机需要至少 2 核 2 GB 内存。集群拉取 Docker Hub 镜像会经过 docker.m.daocloud.io 和第三方公共代理 dockerproxy.net（主机上已有 /etc/rancher/k3s/registries.yaml 时保持不变）。", "Installs single-node K3s (with China mirrors) on the chosen Linux host and adds it to the panel. Add more hosts as nodes later under Cluster settings → Nodes. The host needs at least 2 cores and 2 GB of memory. The cluster pulls Docker Hub images through docker.m.daocloud.io and the third-party public proxy dockerproxy.net (an existing /etc/rancher/k3s/registries.yaml on the host is kept).")}</p>
+              <p className="text-xs text-muted-foreground">{translate("k8sPage.installsSingleNodeK3s")}</p>
               {taskId && <div className="max-h-64 overflow-auto rounded-md border"><MarketTaskView taskId={taskId} /></div>}
               {stage && <p className="text-xs text-primary">{stage}</p>}
             </div>
           ) : mode === "agent" ? (
             <div className="space-y-2 text-sm">
-              <span className="font-medium">{localize("集群所在主机", "Host running the cluster")}</span>
+              <span className="font-medium">{translate("k8sPage.hostRunningTheCluster")}</span>
               <HostSelect value={hostId} onChange={setHostId} />
-              <p className="text-xs text-muted-foreground">{localize("支持软件市场装的 K3s 和 kubeadm 集群。集群管理员凭据只在主机上使用，不会传到面板；集群接口不需要对外开放。", "Works with K3s from the market and kubeadm clusters. The admin kubeconfig is used on the host only and never sent to the panel; the API server does not need to be exposed.")}</p>
+              <p className="text-xs text-muted-foreground">{translate("k8sPage.worksWithK3sFrom")}</p>
             </div>
           ) : (
             <div className="space-y-3 text-sm">
@@ -250,22 +252,22 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
                 <Textarea rows={8} className="font-mono text-xs" value={kubeconfig} onChange={(event) => setKubeconfig(event.target.value)} placeholder="apiVersion: v1&#10;kind: Config&#10;clusters: …" spellCheck={false} />
               </label>
               <label className="block space-y-1.5">
-                <span className="font-medium">{localize("上下文（可选）", "Context (optional)")}</span>
-                <Input className={`w-auto ${input}`} value={context} onChange={(event) => setContext(event.target.value)} placeholder={localize("默认使用 current-context", "defaults to current-context")} />
+                <span className="font-medium">{translate("k8sPage.contextOptional")}</span>
+                <Input className={`w-auto ${input}`} value={context} onChange={(event) => setContext(event.target.value)} placeholder={translate("k8sPage.defaultsToCurrentContext")} />
               </label>
               <div className="space-y-1.5">
-                <span className="font-medium">{localize("经哪台主机连接（可选）", "Relay host (optional)")}</span>
+                <span className="font-medium">{translate("k8sPage.relayHostOptional")}</span>
                 <HostSelect value={relay} onChange={setRelay} optional />
-                <p className="text-xs text-muted-foreground">{localize("集群接口只在内网可达时，选一台能访问它的 Agent 主机中转；中转只能连这一个地址。", "If the API server is only reachable inside a private network, pick an Agent host that can reach it; the relay can reach that one address only.")}</p>
+                <p className="text-xs text-muted-foreground">{translate("k8sPage.ifTheApiServer")}</p>
               </div>
-              <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">{localize("需要集群管理员凭据，只用于创建面板账号，用完即丢弃，面板不会保存。不支持 exec 插件和 auth-provider 凭据。", "Requires cluster-admin credentials, used once to create the panel account and then discarded. exec plugins and auth-provider credentials are not supported.")}</p>
+              <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">{translate("k8sPage.requiresClusterAdminCredentials")}</p>
             </div>
           )}
           {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={busy}>{localize("取消", "Cancel")}</Button>
-          <Button onClick={submit} disabled={!ready || busy}>{busy ? (mode === "install" ? localize("正在创建…", "Creating…") : localize("正在接入（约 30 秒）…", "Adding (about 30 s)…")) : mode === "install" ? localize("安装并接入", "Install and add") : localize("接入", "Add")}</Button>
+          <Button variant="outline" onClick={onClose} disabled={busy}>{translate("k8sPage.cancel")}</Button>
+          <Button onClick={submit} disabled={!ready || busy}>{busy ? (mode === "install" ? translate("k8sPage.creating") : translate("k8sPage.addingAbout30S")) : mode === "install" ? translate("k8sPage.installAndAdd") : translate("k8sPage.add")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -306,47 +308,47 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
   const renewable = cluster.mode === "agent" && cluster.platform === "K3s";
   const renew = async () => {
     const ok = await confirm(
-      localize("K3s 启动时会续期 90 天内到期的证书。重启期间集群接口会中断片刻，运行中的业务不受影响。", "K3s renews certificates that expire within 90 days when it starts. The API server is away for a moment; running workloads are not affected."),
-      { title: localize("重启 K3s 续期证书？", "Restart K3s to renew certificates?"), confirmLabel: localize("重启并续期", "Restart and renew") },
+      translate("k8sPage.k3sRenewsCertificatesThat"),
+      { title: translate("k8sPage.restartK3sToRenew"), confirmLabel: translate("k8sPage.restartAndRenew") },
     );
-    if (ok) await run("renew", () => v8Api.renewK8sCertificates(cluster.id), localize("已重启 K3s，新到期时间稍后刷新", "K3s restarted; the new expiry shows shortly"));
+    if (ok) await run("renew", () => v8Api.renewK8sCertificates(cluster.id), translate("k8sPage.k3sRestartedTheNew"));
   };
   const remove = async () => {
     const ok = await confirm(
       cleanup
-        ? localize("会先删除面板在集群里创建的账号、角色和 server-panel-system 命名空间（包括其中的监控），集群里的业务不受影响。", "The panel's account, roles and the server-panel-system namespace (with its monitoring) are deleted first; your workloads are not touched.")
-        : localize("只从面板移除，集群里的面板账号保留。", "Only forgotten by the panel; its account stays in the cluster."),
-      { title: localize("移除集群 {name}？", "Remove cluster {name}?", { name: cluster.name }), confirmLabel: localize("移除", "Remove"), destructive: true },
+        ? translate("k8sPage.thePanelSAccount")
+        : translate("k8sPage.onlyForgottenByThe"),
+      { title: translate("k8sPage.removeCluster", { name: cluster.name }), confirmLabel: translate("k8sPage.remove"), destructive: true },
     );
-    if (ok) await run("remove", () => v8Api.deleteK8sCluster(cluster.id, { query: cleanup ? { cleanup: "1" } : {} }), localize("已移除", "Removed"));
+    if (ok) await run("remove", () => v8Api.deleteK8sCluster(cluster.id, { query: cleanup ? { cleanup: "1" } : {} }), translate("k8sPage.removed"));
   };
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{localize("集群设置", "Cluster settings")}</DialogTitle>
+          <DialogTitle>{translate("k8sPage.clusterSettings")}</DialogTitle>
           <DialogDescription>{cluster.server}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-5 text-sm">
           <section className="space-y-2">
-            <p className="font-medium">{localize("名称", "Name")}</p>
+            <p className="font-medium">{translate("k8sPage.name")}</p>
             <div className="flex gap-2">
               <Input className={`w-auto ${input}`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
-              <Button variant="outline" disabled={!name.trim() || name === cluster.name || Boolean(busy)} onClick={() => run("rename", () => v8Api.renameK8sCluster(cluster.id, { name }), localize("已保存", "Saved"))}>{localize("保存", "Save")}</Button>
+              <Button variant="outline" disabled={!name.trim() || name === cluster.name || Boolean(busy)} onClick={() => run("rename", () => v8Api.renameK8sCluster(cluster.id, { name }), translate("k8sPage.saved"))}>{translate("k8sPage.save")}</Button>
             </div>
           </section>
           <section className="space-y-2">
-            <p className="font-medium">{localize("重新接入", "Reconnect")}</p>
-            <p className="text-xs text-muted-foreground">{localize("重新创建面板账号的令牌并修复面板角色。凭据失效或角色被改动后使用。", "Issues a new token for the panel account and repairs its roles; use it when the credential was rejected or the roles were changed.")}</p>
-            {cluster.mode === "direct" && <Textarea rows={5} className="font-mono text-xs" value={kubeconfig} onChange={(event) => setKubeconfig(event.target.value)} placeholder={localize("粘贴集群管理员 kubeconfig（只用一次）", "Paste a cluster-admin kubeconfig (used once)")} spellCheck={false} />}
-            <Button variant="outline" disabled={Boolean(busy) || (cluster.mode === "direct" && !kubeconfig.trim())} onClick={() => run("reconnect", () => v8Api.reconnectK8sCluster(cluster.id, { kubeconfig, context: "" }), localize("已重新接入", "Reconnected"))}>
-              {busy === "reconnect" ? localize("正在重新接入…", "Reconnecting…") : localize("重新接入", "Reconnect")}
+            <p className="font-medium">{translate("k8sPage.reconnect")}</p>
+            <p className="text-xs text-muted-foreground">{translate("k8sPage.issuesANewToken")}</p>
+            {cluster.mode === "direct" && <Textarea rows={5} className="font-mono text-xs" value={kubeconfig} onChange={(event) => setKubeconfig(event.target.value)} placeholder={translate("k8sPage.pasteAClusterAdmin")} spellCheck={false} />}
+            <Button variant="outline" disabled={Boolean(busy) || (cluster.mode === "direct" && !kubeconfig.trim())} onClick={() => run("reconnect", () => v8Api.reconnectK8sCluster(cluster.id, { kubeconfig, context: "" }), translate("k8sPage.reconnected"))}>
+              {busy === "reconnect" ? translate("k8sPage.reconnecting") : translate("k8sPage.reconnect")}
             </Button>
           </section>
           <section className="space-y-2">
-            <p className="font-medium">{localize("证书与令牌", "Certificates and token")}</p>
+            <p className="font-medium">{translate("k8sPage.certificatesAndToken")}</p>
             {credentials.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{localize("尚未读取到期时间（每小时检查一次）；令牌不过期时不列出。", "Expiry not read yet (checked hourly); a token that does not expire is not listed.")}</p>
+              <p className="text-xs text-muted-foreground">{translate("k8sPage.expiryNotReadYet")}</p>
             ) : (
               <ul className="space-y-1 text-xs">
                 {credentials.map((item) => {
@@ -355,18 +357,18 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
                     <li key={item.en} className="flex justify-between gap-3">
                       <span>{localize(item.zh, item.en)}</span>
                       <span className={days < 7 ? "text-destructive" : days < 30 ? "text-amber-600" : "text-muted-foreground"}>
-                        {new Date(item.at!).toLocaleDateString(uiLocale())} · {days < 0 ? localize("已过期", "expired") : localize("剩 {days} 天", "{days} days left", { days })}
+                        {new Date(item.at!).toLocaleDateString(uiLocale())} · {days < 0 ? translate("k8sPage.expired") : translate("k8sPage.daysLeft", { days })}
                       </span>
                     </li>
                   );
                 })}
               </ul>
             )}
-            <p className="text-xs text-muted-foreground">{localize("面板账号令牌每 90 天自动更换。", "The panel account's token is renewed automatically every 90 days.")}</p>
+            <p className="text-xs text-muted-foreground">{translate("k8sPage.thePanelAccountS")}</p>
             {renewable ? (
-              <Button variant="outline" disabled={Boolean(busy)} onClick={renew}>{busy === "renew" ? localize("正在重启 K3s…", "Restarting K3s…") : localize("续期证书（重启 K3s）", "Renew certificates (restart K3s)")}</Button>
+              <Button variant="outline" disabled={Boolean(busy)} onClick={renew}>{busy === "renew" ? translate("k8sPage.restartingK3s") : translate("k8sPage.renewCertificatesRestartK3s")}</Button>
             ) : (
-              <p className="text-xs text-muted-foreground">{localize("非 Agent 接入的 K3s 集群请用发行版自带工具续期（如 kubeadm certs renew）。", "For other clusters renew with the distribution's own tool (such as kubeadm certs renew).")}</p>
+              <p className="text-xs text-muted-foreground">{translate("k8sPage.forOtherClustersRenew")}</p>
             )}
           </section>
           {renewable && <ClusterNodes cluster={cluster} />}
@@ -377,17 +379,17 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
           <ClusterExports cluster={cluster} />
           {renewable && <ClusterTeardown cluster={cluster} />}
           <section className="space-y-2 rounded-md border border-destructive/30 p-3">
-            <p className="font-medium text-destructive">{localize("移除集群", "Remove cluster")}</p>
+            <p className="font-medium text-destructive">{translate("k8sPage.removeCluster2")}</p>
             <label className="flex items-start gap-2 text-xs">
               <Checkbox className="mt-0.5" checked={cleanup} onChange={(event) => setCleanup(event.target.checked)} />
-              <span>{localize("同时清理面板在集群里创建的账号、角色和命名空间", "Also delete the account, roles and namespace the panel created in the cluster")}</span>
+              <span>{translate("k8sPage.alsoDeleteTheAccount")}</span>
             </label>
             {offline && <p className="text-xs text-muted-foreground">{t("overviewTrend.k8sOfflineRemove")}</p>}
-            <Button variant="outline" className="border-destructive/40 text-destructive" disabled={Boolean(busy)} onClick={remove}>{localize("移除", "Remove")}</Button>
+            <Button variant="outline" className="border-destructive/40 text-destructive" disabled={Boolean(busy)} onClick={remove}>{translate("k8sPage.remove")}</Button>
           </section>
           {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}
         </DialogBody>
-        <DialogFooter><Button variant="outline" onClick={onClose} disabled={Boolean(busy)}>{localize("关闭", "Close")}</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={onClose} disabled={Boolean(busy)}>{translate("k8sPage.close")}</Button></DialogFooter>
       </DialogContent>
       {confirmDialog}
     </Dialog>
@@ -403,8 +405,8 @@ function MapViews({ cluster }: { cluster: K8sCluster }) {
   return (
     <div className="space-y-3">
       <TabBar>
-        {option("apps", localize("按应用", "By application"))}
-        {option("nodes", localize("按节点", "By node"))}
+        {option("apps", translate("k8sPage.byApplication"))}
+        {option("nodes", translate("k8sPage.byNode"))}
       </TabBar>
       {view === "apps" ? <AppTopology cluster={cluster} /> : <ClusterMap cluster={cluster} />}
     </div>
@@ -426,7 +428,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
   return (
     <main className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={() => onNavigate("/k8s")} aria-label={localize("返回集群列表", "Back to clusters")}><ArrowLeft className="h-4 w-4" /></Button>
+        <Button variant="ghost" size="sm" onClick={() => onNavigate("/k8s")} aria-label={translate("k8sPage.backToClusters")}><ArrowLeft className="h-4 w-4" /></Button>
         <h2 className="min-w-0 truncate text-lg font-semibold">{cluster.name}</h2>
         <Badge variant={status.tone}>{status.text}</Badge>
         <span className="text-xs text-muted-foreground">{[cluster.platform, cluster.version, modeLabel(cluster)].filter(Boolean).join(" · ")}</span>

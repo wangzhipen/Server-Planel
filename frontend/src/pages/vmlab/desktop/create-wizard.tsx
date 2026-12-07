@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { agentInstallCommand, memoryChoices, newPassword } from "@/pages/vmlab/desktop/shared";
 import { WizardAssist, type WizardFields } from "@/components/ai-entry/wizard-assist";
 import { fillVM } from "@/lib/wizard-fill";
+import "@/i18n/pages/create-wizard";
 
 const sizePresets = [
   { key: "small", cpus: 1, memoryMb: 1024, diskGb: 20, zh: "小", en: "Small" },
@@ -31,7 +32,7 @@ const wizardKey = "server-panel-vmlab-wizard";
 // summary. It remembers the last choices, so a returning user can go
 // straight to the summary.
 export function CreateWizard({ state, template: initialTemplate, onClose, onCreated, onScenarios }: { state: LabState; template?: LabTemplate | null; onClose: () => void; onCreated: (firstName: string) => void; onScenarios: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const { engine } = state;
   const names = new Set(state.machines.map((machine) => machine.name));
@@ -81,7 +82,7 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
         await lab("vms", { method: "POST", body: JSON.stringify({ name: machineName, imageId: choice.imageId, template: templateId || undefined, script: script.trim() || undefined, cpus: choice.cpus, memoryMb: choice.memoryMb, diskGb: choice.diskGb, username: choice.username.trim(), password, agentCommand, start: choice.start, labNetwork: choice.labNetwork, autostart: choice.autostart, group: choice.group.trim() }) });
       }
       try { window.localStorage.setItem(wizardKey, JSON.stringify(choice)); } catch { /* not kept */ }
-      toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name: machineNames.join(listSep()), what: template ? tx("从模板「{t}」创建", "from template {t}", { t: template.name }) : image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
+      toast(t("createWizard.creating"), t("createWizard.text", { name: machineNames.join(listSep()), what: template ? t("createWizard.fromTemplate", { t: template.name }) : image?.cached ? t("createWizard.preparingTheDisk") : t("createWizard.downloadingTheImageFirst") }));
       onCreated(machineNames[0]);
     } catch (failure) {
       setError(labErrorText(failure instanceof Error ? failure.message : String(failure), tx));
@@ -100,14 +101,14 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
     if (filledScript) setScript(filledScript);
   };
   const assistHint = `Images (use the id): ${state.images.map((item) => `${item.id} = ${item.name} ${item.version}`).join("; ")}. This computer: ${engine.cpus} CPUs, ${maxMemory} MB memory free for machines. Names in use: ${[...names].slice(0, 40).join(", ") || "none"}. Linux guests only.`;
-  const steps = [tx("系统", "System"), tx("配置", "Size"), tx("登录与接入", "Access"), tx("确认", "Confirm")];
+  const steps = [t("createWizard.system"), t("createWizard.size"), t("createWizard.access"), t("createWizard.confirm")];
   const canNext = [Boolean(choice.imageId), choice.cpus >= 1 && choice.diskGb >= minDisk, /^[a-z_][a-z0-9_-]{0,31}$/.test(choice.username.trim()) && choice.username.trim() !== "root" && (password === "" || password.length >= 8), nameOk];
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{tx("新建虚拟机", "New machine")}</DialogTitle>
-          <DialogDescription>{tx("在这台电脑上运行，最小化安装、没有图形界面。硬盘保存在 {root}（剩余 {free}）。", "Runs on this computer: a minimal install with no desktop. Its disk is kept in {root} ({free} free).", { root: state.root, free: gb(engine.diskFreeMb) })}</DialogDescription>
+          <DialogTitle>{t("createWizard.newMachine")}</DialogTitle>
+          <DialogDescription>{t("createWizard.runsOnThisComputer", { root: state.root, free: gb(engine.diskFreeMb) })}</DialogDescription>
         </DialogHeader>
         <WizardAssist kind="vm" hint={assistHint} onFill={assist} />
         <ol className="flex flex-wrap gap-1">
@@ -124,11 +125,11 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
             {(state.scenarios || []).length > 0 && (
               <PlainButton type="button" onClick={onScenarios} className="flex w-full items-center gap-2 rounded-xl border border-dashed p-3 text-left text-sm hover:bg-muted">
                 <Layers className="h-4 w-4 shrink-0 text-primary" />
-                <span className="min-w-0 flex-1"><span className="block font-medium">{tx("从场景创建一组虚拟机", "Build a set of machines from a scenario")}</span><span className="block text-xs text-muted-foreground">{tx("K8s 高可用、LNMP、MySQL 主从、Redis 哨兵：一键建好并接入面板", "K8s HA, LNMP, MySQL replica, Redis Sentinel: built and joined to the panel in one go")}</span></span>
+                <span className="min-w-0 flex-1"><span className="block font-medium">{t("createWizard.buildASetOf")}</span><span className="block text-xs text-muted-foreground">{t("createWizard.k8sHaLnmpMysql")}</span></span>
               </PlainButton>
             )}
             {templates.length > 0 && <>
-              <p className="text-xs font-medium text-muted-foreground">{tx("从模板创建（几秒钟，带着模板里装好的软件）", "From a template (seconds, with its software installed)")}</p>
+              <p className="text-xs font-medium text-muted-foreground">{t("createWizard.fromATemplateSeconds")}</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {templates.map((item) => (
                   <PlainButton key={item.id} type="button" onClick={() => pickTemplate(item)}
@@ -138,21 +139,21 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
                   </PlainButton>
                 ))}
               </div>
-              <p className="text-xs font-medium text-muted-foreground">{tx("或从全新的系统镜像创建", "Or from a fresh system image")}</p>
+              <p className="text-xs font-medium text-muted-foreground">{t("createWizard.orFromAFresh")}</p>
             </>}
             <div className="grid gap-2 sm:grid-cols-2">
               {state.images.map((item) => (
                 <PlainButton key={item.id} type="button" onClick={() => { setTemplateId(""); set({ imageId: item.id, diskGb: Math.max(choice.diskGb, item.minDiskGb) }); }}
                   className={cn("rounded-xl border p-3 text-left text-sm transition-colors", item.id === choice.imageId && !templateId ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                   <span className="block font-medium">{item.name} {item.version}</span>
-                  <span className="block text-xs text-muted-foreground">{item.cached ? tx("已下载，可立即创建", "Downloaded; ready now") : tx("首次使用需下载约 {s}", "Downloads about {s} the first time", { s: gb(item.sizeMb) })} · {tx("登录用户默认 {u}", "default user {u}", { u: item.login })}</span>
+                  <span className="block text-xs text-muted-foreground">{item.cached ? t("createWizard.downloadedReadyNow") : t("createWizard.downloadsAboutTheFirst", { s: gb(item.sizeMb) })} · {t("createWizard.defaultUser", { u: item.login })}</span>
                 </PlainButton>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
               <Server className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="text-muted-foreground">{tx("要练习 K8s 高可用？「K8s 三节点高可用」场景一次建好 3 台服务器的集群并接入面板。", "Practising K8s high availability? The K8s HA scenario builds a three-server cluster joined to the panel in one go.")}</span>
-              <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={onScenarios}>{tx("去场景", "Open Scenarios")}</Button>
+              <span className="text-muted-foreground">{t("createWizard.practisingK8sHighAvailability")}</span>
+              <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={onScenarios}>{t("createWizard.openScenarios")}</Button>
             </div>
           </>)}
 
@@ -165,81 +166,81 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
                   <span className="num block text-xs text-muted-foreground [&>span]:whitespace-nowrap"><span>{item.cpus}C</span> · <span>{gb(item.memoryMb)}</span> · <span>{item.diskGb} GB</span></span>
                 </PlainButton>
               ))}
-              <div className={cn("rounded-xl border p-3 text-sm", preset === "custom" && "border-primary bg-primary/5")}><span className="block font-medium">{tx("自定义", "Custom")}</span><span className="block text-xs text-muted-foreground">{tx("在下面修改", "Change below")}</span></div>
+              <div className={cn("rounded-xl border p-3 text-sm", preset === "custom" && "border-primary bg-primary/5")}><span className="block font-medium">{t("createWizard.custom")}</span><span className="block text-xs text-muted-foreground">{t("createWizard.changeBelow")}</span></div>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">CPU（{tx("最多 {n} 核", "up to {n}", { n: engine.cpus })}）</span>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">CPU（{t("createWizard.upTo", { n: engine.cpus })}）</span>
                 <Input className={`w-auto ${field}`} type="number" min={1} max={engine.cpus} value={choice.cpus} onChange={(event) => set({ cpus: Number(event.target.value) })} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存", "Memory")}</span>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("createWizard.memory")}</span>
                 <Select className={`w-auto ${field}`} value={choice.memoryMb} onChange={(event) => set({ memoryMb: Number(event.target.value) })}>
                   {memoryChoices.filter((value) => value <= maxMemory).map((value) => <option key={value} value={value}>{gb(value)}</option>)}
                 </Select></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("硬盘 GB（按需占用）", "Disk GB (used as written)")}</span>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("createWizard.diskGbUsedAs")}</span>
                 <Input className={`w-auto ${field}`} type="number" min={minDisk} max={2048} value={choice.diskGb} onChange={(event) => set({ diskGb: Number(event.target.value) })} /></label>
             </div>
             <div className="grid gap-2 rounded-lg border p-3 text-xs sm:grid-cols-2">
-              <p className={cn(memoryAfter < 1024 ? "text-warning" : "text-muted-foreground")}>{tx("开机后这台电脑约剩 {m} 内存（现在可用 {f}）", "About {m} of memory left once running ({f} free now)", { m: gb(Math.max(0, memoryAfter)), f: gb(engine.freeMb) })}</p>
-              <p className={cn(engine.diskFreeMb && engine.diskFreeMb < diskNeed ? "text-destructive" : "text-muted-foreground")}>{tx("现在需要约 {n} 硬盘空间，剩余 {f}", "Needs about {n} of disk now; {f} free", { n: gb(diskNeed), f: gb(engine.diskFreeMb) })}</p>
+              <p className={cn(memoryAfter < 1024 ? "text-warning" : "text-muted-foreground")}>{t("createWizard.aboutOfMemoryLeft", { m: gb(Math.max(0, memoryAfter)), f: gb(engine.freeMb) })}</p>
+              <p className={cn(engine.diskFreeMb && engine.diskFreeMb < diskNeed ? "text-destructive" : "text-muted-foreground")}>{t("createWizard.needsAboutOfDisk", { n: gb(diskNeed), f: gb(engine.diskFreeMb) })}</p>
             </div>
-            {!engine.whpx && <p className="flex items-center gap-1.5 text-xs text-warning"><AlertTriangle className="h-3.5 w-3.5" />{tx("硬件加速未开启：首次开机可能需要 5 到 10 分钟。", "Without hardware acceleration the first boot can take 5 to 10 minutes.")}</p>}
+            {!engine.whpx && <p className="flex items-center gap-1.5 text-xs text-warning"><AlertTriangle className="h-3.5 w-3.5" />{t("createWizard.withoutHardwareAccelerationThe")}</p>}
           </>)}
 
           {step === 2 && (<>
-            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("登录用户（有 sudo 权限）", "User (with sudo)")}</span>
+            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{t("createWizard.userWithSudo")}</span>
               <Input className={`w-auto ${field}`} value={choice.username} onChange={(event) => set({ username: event.target.value })} /></label>
-            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("密码（已随机生成，可改；串口控制台和其他 SSH 工具登录用它。清空则只能用实验室密钥登录）", "Password (generated; change it if you like. The serial console and other SSH tools log in with it; clear it to allow the lab key only)")}</span>
+            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{t("createWizard.passwordGeneratedChangeIt")}</span>
               <span className="flex gap-1.5"><Input className={`w-auto ${cn(field, "font-mono")}`} type="text" autoComplete="off" spellCheck={false} value={password} onChange={(event) => setPassword(event.target.value)} />
-                <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={tx("复制密码", "Copy password")} aria-label={tx("复制密码", "Copy password")} disabled={!password} onClick={() => void navigator.clipboard.writeText(password).then(() => toast(tx("已复制密码", "Password copied"), ""), () => undefined)}><Copy className="h-4 w-4" /></Button>
-                <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={tx("重新生成", "Generate another")} aria-label={tx("重新生成", "Generate another")} onClick={() => setPassword(newPassword())}><RefreshCw className="h-4 w-4" /></Button></span>
-              {password !== "" && password.length < 8 && <span className="block text-xs text-destructive">{tx("密码至少 8 位", "At least 8 characters")}</span>}</label>
+                <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={t("createWizard.copyPassword")} aria-label={t("createWizard.copyPassword")} disabled={!password} onClick={() => void navigator.clipboard.writeText(password).then(() => toast(t("createWizard.passwordCopied"), ""), () => undefined)}><Copy className="h-4 w-4" /></Button>
+                <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={t("createWizard.generateAnother")} aria-label={t("createWizard.generateAnother")} onClick={() => setPassword(newPassword())}><RefreshCw className="h-4 w-4" /></Button></span>
+              {password !== "" && password.length < 8 && <span className="block text-xs text-destructive">{t("createWizard.atLeast8Characters")}</span>}</label>
             <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-1" checked={choice.agent} onChange={(event) => set({ agent: event.target.checked })} />
-              <span>{tx("安装面板 Agent 并自动接入面板（推荐）：开机后出现在主机列表，监控、终端、文件、Docker、K8s 等模块都能直接用。", "Install the panel's Agent and join the panel (recommended): it appears in the host list, and monitoring, terminal, files, Docker, K8s and the rest work on it.")}</span></label>
+              <span>{t("createWizard.installThePanelS")}</span></label>
             <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-1" checked={choice.labNetwork} onChange={(event) => set({ labNetwork: event.target.checked })} />
-              <span>{tx("加入实验室内网：虚拟机之间用固定地址 10.88.0.x 互通（搭集群需要）", "Join the lab network: machines reach each other at fixed 10.88.0.x addresses (needed for clusters)")}</span></label>
+              <span>{t("createWizard.joinTheLabNetwork")}</span></label>
             <label className="block space-y-1 text-sm">
-              <span className="flex items-center gap-2 text-muted-foreground">{tx("初始化脚本（可选）：首次开机联网后以 root 运行一次", "First-boot script (optional): runs once as root once the network is up")}
-                {!script && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setScript(scriptExample)}>{tx("填入示例", "Example")}</PlainButton>}</span>
+              <span className="flex items-center gap-2 text-muted-foreground">{t("createWizard.firstBootScriptOptional")}
+                {!script && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setScript(scriptExample)}>{t("createWizard.example")}</PlainButton>}</span>
               <Textarea className="min-h-[6rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 font-mono text-xs" spellCheck={false} maxLength={32768} value={script} onChange={(event) => setScript(event.target.value)}
-                placeholder={tx("#!/bin/sh\n# 例如安装软件、拉取代码、改配置", "#!/bin/sh\n# e.g. install software, fetch code, change settings")} />
-              <span className="block text-xs text-muted-foreground">{tx("没有 #! 行时用 sh 运行。创建会等脚本跑完；失败时虚拟机照常可用，输出在「日志 → 初始化脚本」。", "Run with sh when there is no #! line. Creating waits for it; if it fails, the machine still works and the output is under Logs → First-boot script.")}</span>
+                placeholder={t("createWizard.binShEG")} />
+              <span className="block text-xs text-muted-foreground">{t("createWizard.runWithShWhen")}</span>
             </label>
           </>)}
 
           {step === 3 && (<>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("名称（也是主机名）", "Name (also the host name)")}</span>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("createWizard.nameAlsoTheHost")}</span>
                 <span className="flex gap-1.5"><Input className={`w-auto ${field}`} value={name} autoFocus onChange={(event) => setName(event.target.value.toLowerCase())} />
-                  <Select className={`w-auto ${cn(field, "w-20 shrink-0")}`} value={count} onChange={(event) => setCount(Number(event.target.value))} aria-label={tx("数量", "How many")} title={tx("数量", "How many")}>
+                  <Select className={`w-auto ${cn(field, "w-20 shrink-0")}`} value={count} onChange={(event) => setCount(Number(event.target.value))} aria-label={t("createWizard.howMany")} title={t("createWizard.howMany")}>
                     {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>× {value}</option>)}
                   </Select></span>
-                <span className={cn("block text-xs", clash || !nameOk ? "text-destructive" : "text-muted-foreground")}>{clash ? tx("已有名为 {name} 的虚拟机", "A machine named {name} exists", { name: clash }) : !nameOk ? tx("小写字母开头，2–29 位小写字母、数字或 -", "Starts with a letter; 2–29 lowercase letters, digits or -") : machineNames.join(listSep())}</span></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组（可选）", "Group (optional)")}</span>
-                <Input className={`w-auto ${field}`} maxLength={40} value={choice.group} onChange={(event) => set({ group: event.target.value })} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
+                <span className={cn("block text-xs", clash || !nameOk ? "text-destructive" : "text-muted-foreground")}>{clash ? t("createWizard.aMachineNamedExists", { name: clash }) : !nameOk ? t("createWizard.startsWithALetter") : machineNames.join(listSep())}</span></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("createWizard.groupOptional")}</span>
+                <Input className={`w-auto ${field}`} maxLength={40} value={choice.group} onChange={(event) => set({ group: event.target.value })} placeholder={t("createWizard.eGK8sWeb")} /></label>
             </div>
             <dl className="grid gap-x-4 gap-y-1.5 rounded-lg border p-3 text-sm sm:grid-cols-2">
               {[
-                [tx("系统", "System"), template ? tx("模板 {t}", "template {t}", { t: template.name }) : image ? `${image.name} ${image.version}` : "—", 0],
-                [tx("配置", "Size"), `${choice.cpus} ${tx("核", "vCPU")} · ${gb(choice.memoryMb)} · ${choice.diskGb} GB`, 1],
-                [tx("登录", "Login"), `${choice.username}${password ? tx(" · 密码或密钥", " · password or key") : tx(" · 仅密钥", " · key only")}`, 2],
-                [tx("接入", "Joins"), [choice.agent ? tx("面板", "the panel") : "", choice.labNetwork ? tx("内网", "lab network") : "", script.trim() ? tx("初始化脚本", "script") : ""].filter(Boolean).join(" · ") || "—", 2],
+                [t("createWizard.system"), template ? t("createWizard.template", { t: template.name }) : image ? `${image.name} ${image.version}` : "—", 0],
+                [t("createWizard.size"), `${choice.cpus} ${t("createWizard.vcpu")} · ${gb(choice.memoryMb)} · ${choice.diskGb} GB`, 1],
+                [t("createWizard.login"), `${choice.username}${password ? t("createWizard.passwordOrKey") : t("createWizard.keyOnly")}`, 2],
+                [t("createWizard.joins"), [choice.agent ? t("createWizard.thePanel") : "", choice.labNetwork ? t("createWizard.labNetwork") : "", script.trim() ? t("createWizard.script") : ""].filter(Boolean).join(" · ") || "—", 2],
               ].map(([label, value, at]) => (
                 <div key={String(label)} className="flex items-baseline gap-2"><dt className="w-12 shrink-0 text-xs text-muted-foreground">{label}</dt><dd className="num min-w-0 flex-1 truncate">{value}</dd>
-                  <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{tx("修改", "Change")}</PlainButton></div>
+                  <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{t("createWizard.change")}</PlainButton></div>
               ))}
             </dl>
-            <label className="flex items-center gap-2 text-sm"><Checkbox checked={choice.start} onChange={(event) => set({ start: event.target.checked })} />{tx("创建后立即开机", "Start once created")}</label>
-            <label className="flex items-center gap-2 text-sm"><Checkbox checked={choice.autostart} onChange={(event) => set({ autostart: event.target.checked })} />{tx("电脑开机后自动启动（需要客户端随 Windows 启动）", "Start when the computer starts (the client must start with Windows)")}</label>
-            <p className="text-xs text-muted-foreground">{template || image?.cached ? tx("预计 1–3 分钟后可以登录。", "Ready to log in after about 1–3 minutes.") : tx("需要先下载镜像，预计 3–10 分钟（取决于网速）。", "The image is downloaded first: about 3–10 minutes, depending on the connection.")}{!engine.whpx ? tx(" 没有硬件加速，首次开机还要再多几分钟。", " Without acceleration the first boot takes a few minutes more.") : ""}</p>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={choice.start} onChange={(event) => set({ start: event.target.checked })} />{t("createWizard.startOnceCreated")}</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={choice.autostart} onChange={(event) => set({ autostart: event.target.checked })} />{t("createWizard.startWhenTheComputer")}</label>
+            <p className="text-xs text-muted-foreground">{template || image?.cached ? t("createWizard.readyToLogIn") : t("createWizard.theImageIsDownloaded")}{!engine.whpx ? t("createWizard.withoutAccelerationTheFirst") : ""}</p>
           </>)}
         </div>
 
         {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
         <div className="flex items-center justify-between gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>{tx("取消", "Cancel")}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>{t("createWizard.cancel")}</Button>
           <div className="flex gap-2">
-            {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>{tx("上一步", "Back")}</Button>}
-            {step < 3 ? <Button type="button" disabled={!canNext[step]} onClick={() => setStep(step + 1)}>{tx("下一步", "Next")}</Button>
-              : <Button type="button" disabled={submitting || !canNext.every(Boolean)} onClick={() => void submit()}>{submitting && <Loader2 className="h-4 w-4 animate-spin" />}{count > 1 ? tx("创建 {n} 台", "Create {n}", { n: count }) : tx("创建", "Create")}</Button>}
+            {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>{t("createWizard.back")}</Button>}
+            {step < 3 ? <Button type="button" disabled={!canNext[step]} onClick={() => setStep(step + 1)}>{t("createWizard.next")}</Button>
+              : <Button type="button" disabled={submitting || !canNext.every(Boolean)} onClick={() => void submit()}>{submitting && <Loader2 className="h-4 w-4 animate-spin" />}{count > 1 ? t("createWizard.create", { n: count }) : t("createWizard.create2")}</Button>}
           </div>
         </div>
       </DialogContent>

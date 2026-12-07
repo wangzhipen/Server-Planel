@@ -15,6 +15,8 @@ import { HostAuditCard } from "@/pages/host-workspace/host-audit";
 import { HostGuardCard } from "@/pages/host-workspace/host-guard";
 import { isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
 import { displayKernel, preferredAddresses, systemDisk } from "@/pages/host-workspace/overview-facts";
+import "@/i18n/pages/overview";
+import { translate } from "@/i18n";
 
 type OverviewMetric = { available?: boolean; value?: number };
 
@@ -97,9 +99,9 @@ export function WorkspaceOverview({
     [t("hosts.os"), [system.os, system.osVersion].filter(Boolean).join(" ") || host?.os],
     [t("hosts.kernel"), displayKernel(system.kernel, system.osVersion)],
     [t("hosts.architecture"), system.architecture],
-    [t("core.cpu"), [String(system.cpuModel || system.cpu || "").replace(/\s*\(\d+ cores?\)/, ""), cores ?localize("{count} 核", "{count} cores", { count: cores }) : ""].filter(Boolean).join(" · ")],
+    [t("core.cpu"), [String(system.cpuModel || system.cpu || "").replace(/\s*\(\d+ cores?\)/, ""), cores ?translate("overview.cores", { count: cores }) : ""].filter(Boolean).join(" · ")],
     [t("core.memory"), finiteNumber(memoryTotal) ? formatBytes(finiteNumber(memoryTotal)!) : undefined],
-    [localize("系统盘", "System disk"), finiteNumber(diskTotal) ? `${diskMount} · ${formatBytes(finiteNumber(diskTotal)!)}` : undefined],
+    [translate("overview.systemDisk"), finiteNumber(diskTotal) ? `${diskMount} · ${formatBytes(finiteNumber(diskTotal)!)}` : undefined],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat ? formatTimestamp(agent.lastHeartbeat) : undefined],
     ["IP", addresses.slice(0, 3).join(listSep()) || host?.address],
   ];
@@ -109,7 +111,7 @@ export function WorkspaceOverview({
         <RingMetric
           label={t("dashboard.cpu")}
           value={percentText(cpuUsage)}
-          detail={[cores ? localize("{count} 核", "{count} cores", { count: cores }) : "", load !== undefined ? localize("负载 {value}", "load {value}", { value: load.toFixed(2) }) : ""].filter(Boolean).join(" · ")}
+          detail={[cores ? translate("overview.cores", { count: cores }) : "", load !== undefined ? translate("overview.load", { value: load.toFixed(2) }) : ""].filter(Boolean).join(" · ")}
           color="stroke-primary"
         />
         <RingMetric
@@ -130,12 +132,12 @@ export function WorkspaceOverview({
         <Metric
           icon={Network}
           label={t("core.network")}
-          value={liveValue("networkReceive") !== undefined || liveValue("networkTransmit") !== undefined ? `↓ ${formatRate(liveValue("networkReceive"))}  ↑ ${formatRate(liveValue("networkTransmit"))}` : interfaces.length ? localize("{count} 块网卡", "{count} interfaces", { count: interfaces.length }) : "—"}
+          value={liveValue("networkReceive") !== undefined || liveValue("networkTransmit") !== undefined ? `↓ ${formatRate(liveValue("networkReceive"))}  ↑ ${formatRate(liveValue("networkTransmit"))}` : interfaces.length ? translate("overview.interfaces", { count: interfaces.length }) : "—"}
         />
       </section>
       <Card>
         <CardHeader>
-          <CardTitle>{localize("主机信息", "Host details")}</CardTitle>
+          <CardTitle>{translate("overview.hostDetails")}</CardTitle>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -174,7 +176,7 @@ function RingMetric({ label, value, detail, color }: { label: string; value: str
   const stroke = percent === undefined ? "stroke-muted-foreground/30" : percent >= 90 ? "stroke-destructive" : percent >= 75 ? "stroke-warning" : color;
   return (
     <Card className="flex items-center gap-4 p-4">
-      <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`${label} ${percent === undefined ? localize("未知", "unknown") : `${percent}%`}`} className="shrink-0">
+      <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`${label} ${percent === undefined ? translate("overview.unknown") : `${percent}%`}`} className="shrink-0">
         <circle cx="38" cy="38" r="30" fill="none" className="stroke-muted" strokeWidth="8" />
         <circle cx="38" cy="38" r="30" fill="none" className={`${stroke} transition-[stroke-dasharray] duration-700`} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${((percent ?? 0) / 100) * circumference} ${circumference}`} transform="rotate(-90 38 38)" />
         <text x="38" y="43" textAnchor="middle" className="num fill-foreground" fontSize="15" fontWeight="600">{percent === undefined ? "—" : `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`}</text>

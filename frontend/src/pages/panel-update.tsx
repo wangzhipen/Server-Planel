@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
+import "@/i18n/pages/panel-update";
 
 export type UpdateChannel = "stable" | "test";
 type Note = { release: number; date: string; items: { area: string; zh: string; en: string }[] };
@@ -92,7 +93,7 @@ export function PanelUpdateCard() {
       apply(reply.update);
       if (done) toast(done);
     } catch (error) {
-      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+      toast(t("panelUpdate.failed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -101,8 +102,8 @@ export function PanelUpdateCard() {
   const latest = update.latest;
   const upgrade = async () => {
     if (!latest) return;
-    const ok = await confirm(tx("面板会下载 {to}（{size}），校验签名后由系统服务安装：先备份数据库，新版本自检不通过会自动回滚。安装期间面板重启，约一到两分钟不可用。", "The panel downloads {to} ({size}); once its signature checks out a system service installs it: the database is backed up first and a release that fails its health check is rolled back automatically. The panel restarts and is unavailable for a minute or two.", { to: latest.version, size: formatBytes(latest.size) }), { title: tx("升级到 {to}？", "Upgrade to {to}?", { to: latest.version }), confirmLabel: tx("升级", "Upgrade") });
-    if (ok) await run("upgrade", panelUpdateApi.upgrade, tx("已开始下载", "Downloading"));
+    const ok = await confirm(t("panelUpdate.thePanelDownloadsOnce", { to: latest.version, size: formatBytes(latest.size) }), { title: t("panelUpdate.upgradeTo", { to: latest.version }), confirmLabel: t("panelUpdate.upgrade") });
+    if (ok) await run("upgrade", panelUpdateApi.upgrade, t("panelUpdate.downloading"));
   };
   const download = update.download;
   const last = update.last;
@@ -110,33 +111,33 @@ export function PanelUpdateCard() {
     <Card>
       {confirmDialog}
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><CloudDownload className="h-4 w-4" />{tx("面板更新", "Panel updates")}</CardTitle>
-        <CardDescription>{tx("从更新源检查新版本并一键升级。每个版本都带发布方的签名，面板和系统服务各校验一次，签名不对的包不会被安装。", "Check the update source for newer releases and upgrade in one step. Every release carries the publisher's signature, checked by the panel and again by the system service; a package that fails the check is never installed.")}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><CloudDownload className="h-4 w-4" />{t("panelUpdate.panelUpdates")}</CardTitle>
+        <CardDescription>{t("panelUpdate.checkTheUpdateSource")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <div className="grid gap-2 sm:grid-cols-[10rem_1fr_auto] sm:items-end">
           <label className="space-y-1">
-            <span className="text-xs text-muted-foreground">{tx("更新通道", "Channel")}</span>
+            <span className="text-xs text-muted-foreground">{t("panelUpdate.channel")}</span>
             <Select value={draft.channel} onChange={(event) => setDraft({ ...draft, channel: event.target.value as UpdateChannel })}>
-              <option value="stable">{tx("稳定版", "Stable")}</option>
-              <option value="test">{tx("测试版", "Test")}</option>
+              <option value="stable">{t("panelUpdate.stable")}</option>
+              <option value="test">{t("panelUpdate.test")}</option>
             </Select>
           </label>
           <label className="space-y-1">
-            <span className="text-xs text-muted-foreground">{tx("更新源地址", "Update source")}</span>
+            <span className="text-xs text-muted-foreground">{t("panelUpdate.updateSource")}</span>
             <Input value={draft.feedUrl} placeholder="https://updates.example.com/server-panel" onChange={(event) => setDraft({ ...draft, feedUrl: event.target.value })} />
           </label>
-          <Button variant="outline" disabled={!changed || !!busy} onClick={() => void run("save", () => panelUpdateApi.save(draft), tx("已保存", "Saved"))}>{busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+          <Button variant="outline" disabled={!changed || !!busy} onClick={() => void run("save", () => panelUpdateApi.save(draft), t("panelUpdate.saved"))}>{busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}{t("panelUpdate.save")}</Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span>{tx("当前版本", "Running")} <span className="font-mono">{update.current || "—"}</span></span>
-          {latest && (update.available ? <Badge variant="warning">{tx("有新版本 {v}", "New: {v}", { v: latest.version })}</Badge> : <Badge variant="success">{tx("已是最新", "Up to date")}</Badge>)}
-          <Button variant="outline" size="sm" disabled={!update.config.feedUrl || changed || !!busy || phase !== "idle"} onClick={() => void run("check", panelUpdateApi.check)}>{busy === "check" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("检查更新", "Check now")}</Button>
-          {update.checkedAt && <span className="text-xs text-muted-foreground">{tx("检查于 {at}", "Checked {at}", { at: formatTimestamp(update.checkedAt) })}</span>}
+          <span>{t("panelUpdate.running")} <span className="font-mono">{update.current || "—"}</span></span>
+          {latest && (update.available ? <Badge variant="warning">{t("panelUpdate.new", { v: latest.version })}</Badge> : <Badge variant="success">{t("panelUpdate.upToDate")}</Badge>)}
+          <Button variant="outline" size="sm" disabled={!update.config.feedUrl || changed || !!busy || phase !== "idle"} onClick={() => void run("check", panelUpdateApi.check)}>{busy === "check" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{t("panelUpdate.checkNow")}</Button>
+          {update.checkedAt && <span className="text-xs text-muted-foreground">{t("panelUpdate.checked", { at: formatTimestamp(update.checkedAt) })}</span>}
         </div>
-        {!update.config.feedUrl && <p className="text-muted-foreground">{tx("还没有设置更新源。填写发布方提供的地址后保存。", "No update source yet: enter the address your publisher gave you and save.")}</p>}
-        {update.checkError && <p className="text-destructive">{tx("检查失败：{message}", "Check failed: {message}", { message: update.checkError })}</p>}
+        {!update.config.feedUrl && <p className="text-muted-foreground">{t("panelUpdate.noUpdateSourceYet")}</p>}
+        {update.checkError && <p className="text-destructive">{t("panelUpdate.checkFailed", { message: update.checkError })}</p>}
 
         {latest && update.available && latest.notes && latest.notes.length > 0 && (
           <div className="max-h-56 space-y-2 overflow-auto rounded-md border bg-muted/30 p-3">
@@ -151,19 +152,19 @@ export function PanelUpdateCard() {
 
         {phase === "downloading" && download ? (
           <div className="space-y-1">
-            <p className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在下载 {v}：{got} / {all}", "Downloading {v}: {got} of {all}", { v: download.version, got: formatBytes(download.bytes), all: formatBytes(download.size) })}</p>
+            <p className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{t("panelUpdate.downloadingOf", { v: download.version, got: formatBytes(download.bytes), all: formatBytes(download.size) })}</p>
             <Progress value={download.size ? (download.bytes / download.size) * 100 : 0} />
           </div>
         ) : phase === "installing" ? (
-          <p className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在安装，面板会重启，恢复后页面自动刷新…", "Installing; the panel restarts and this page reloads once it is back…")}</p>
+          <p className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{t("panelUpdate.installingThePanelRestarts")}</p>
         ) : (
           <>
-            {download?.error && <p className="text-destructive">{tx("下载 {v} 失败：{message}", "Downloading {v} failed: {message}", { v: download.version, message: download.error })}</p>}
-            {last && <p className={last.state === "failed" ? "text-destructive" : "text-muted-foreground"}>{last.state === "succeeded" ? tx("上次升级：{from} → {to}，{at}", "Last upgrade: {from} → {to}, {at}", { from: last.from || "", to: last.to || "", at: formatTimestamp(last.at) }) : tx("上次升级失败（{at}），仍在运行原版本：{message}", "The last upgrade failed ({at}); the previous release is still running: {message}", { at: formatTimestamp(last.at), message: last.message || "" })}</p>}
+            {download?.error && <p className="text-destructive">{t("panelUpdate.downloadingFailed", { v: download.version, message: download.error })}</p>}
+            {last && <p className={last.state === "failed" ? "text-destructive" : "text-muted-foreground"}>{last.state === "succeeded" ? t("panelUpdate.lastUpgrade", { from: last.from || "", to: last.to || "", at: formatTimestamp(last.at) }) : t("panelUpdate.theLastUpgradeFailed", { at: formatTimestamp(last.at), message: last.message || "" })}</p>}
             {!update.installed ? (
-              <p className="text-muted-foreground">{tx("这台服务器还没有安装升级服务，下次手动升级时会自动装上。", "The upgrade service is not installed yet; the next manual upgrade installs it.")}</p>
+              <p className="text-muted-foreground">{t("panelUpdate.theUpgradeServiceIs")}</p>
             ) : latest && update.available ? (
-              <Button disabled={!!busy} onClick={() => void upgrade()}>{busy === "upgrade" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CloudDownload className="h-4 w-4" />}{tx("升级到 {v}", "Upgrade to {v}", { v: latest.version })}</Button>
+              <Button disabled={!!busy} onClick={() => void upgrade()}>{busy === "upgrade" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CloudDownload className="h-4 w-4" />}{t("panelUpdate.upgradeTo2", { v: latest.version })}</Button>
             ) : null}
           </>
         )}

@@ -70,3 +70,22 @@ describe("backdrops and the client's look", () => {
     expect(document.documentElement.dataset.photo).toBeUndefined();
   });
 });
+
+describe("the settings catalog", () => {
+  it("names exactly what applying a preference knows", async () => {
+    const lean = await import("./preferences");
+    const catalog = await import("./preferences-catalog");
+    const keys = (value: object) => Object.keys(value).sort();
+    expect(keys(catalog.backdrops)).toEqual(keys(lean.backdrops));
+    for (const name of Object.keys(lean.backdrops) as (keyof typeof lean.backdrops)[]) expect(catalog.backdrops[name].kind).toBe(lean.backdrops[name].kind);
+    expect(keys(catalog.backdropPhotos)).toEqual([...lean.backdropPhotoIds].sort());
+    expect(keys(catalog.palettes)).toEqual([...lean.paletteNames].sort());
+    expect(keys(catalog.aiAnswerStyles)).toEqual([...lean.aiAnswerNames].sort());
+    expect(keys(catalog.accents)).toEqual(keys(lean.accents));
+    for (const name of Object.keys(lean.accents) as (keyof typeof lean.accents)[]) {
+      expect(catalog.accents[name].light).toBe(lean.accents[name].light);
+      expect(catalog.accents[name].dark).toBe(lean.accents[name].dark);
+    }
+    for (const [set, pair] of Object.entries(lean.setPhotos)) for (const id of pair) expect(catalog.backdropPhotos[id]?.set).toBe(set);
+  });
+});

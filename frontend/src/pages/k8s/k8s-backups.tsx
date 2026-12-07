@@ -19,6 +19,8 @@ import { TaskView } from "./k8s-storage-ops";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-backups";
+import { translate } from "@/i18n";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -30,7 +32,7 @@ type Data = { backups: Backup[]; schedules: Schedule[]; targets: Target[]; local
 
 const KEY = "k8s-backups";
 
-const methodText = (method: string) => method === "mysql" ? localize("MySQL 导出", "MySQL dump") : method === "postgres" ? localize("PostgreSQL 导出", "PostgreSQL dump") : method === "mongodb" ? localize("MongoDB 导出", "MongoDB dump") : method === "redis" ? localize("Redis 导出", "Redis dump") : method === "snapshot" ? localize("存储快照", "Volume snapshot") : localize("文件打包", "Files");
+const methodText = (method: string) => method === "mysql" ? translate("k8sBackups.mysqlDump") : method === "postgres" ? translate("k8sBackups.postgresqlDump") : method === "mongodb" ? translate("k8sBackups.mongodbDump") : method === "redis" ? translate("k8sBackups.redisDump") : method === "snapshot" ? translate("k8sBackups.volumeSnapshot") : translate("k8sBackups.files");
 
 /** Backups of the cluster's namespaces, schedules and S3 targets (administrators). */
 export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
@@ -46,50 +48,50 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
   const [schedule, setSchedule] = useState<Schedule | "new" | null>(null);
   const [target, setTarget] = useState<Target | "new" | null>(null);
   const reload = () => { invalidateAsyncCache(KEY); data.reload(); };
-  if (session.data && !admin) return <EmptyState title={localize("备份包含密钥原文，只有管理员可以查看和操作。", "Backups contain secrets; only administrators can use them.")} className="py-6" />;
+  if (session.data && !admin) return <EmptyState title={translate("k8sBackups.backupsContainSecretsOnly")} className="py-6" />;
   if (data.error && !data.data) return <ErrorNotice error={data.error} onRetry={data.reload} />;
   if (!data.data) return <SkeletonRows rows={4} />;
   const { backups, schedules, targets } = data.data;
-  const targetName = (id: string) => id === "local" || !id ? localize("面板备份目录", "Panel backup folder") : targets.find((item) => item.id === id)?.name || id;
+  const targetName = (id: string) => id === "local" || !id ? translate("k8sBackups.panelBackupFolder") : targets.find((item) => item.id === id)?.name || id;
   const remove = async (backup: Backup) => {
-    if (!(await confirm(localize("删除 {ns} 在 {time} 的备份及其文件，无法恢复。", "Delete the backup of {ns} from {time} and its files. This cannot be undone.", { ns: backup.namespace, time: new Date(backup.createdAt).toLocaleString(uiLocale()) }), { title: localize("删除备份？", "Delete backup?"), confirmLabel: localize("删除", "Delete"), destructive: true }))) return;
+    if (!(await confirm(translate("k8sBackups.deleteTheBackupOf", { ns: backup.namespace, time: new Date(backup.createdAt).toLocaleString(uiLocale()) }), { title: translate("k8sBackups.deleteBackup"), confirmLabel: translate("k8sBackups.delete"), destructive: true }))) return;
     try {
       const response = await v8Api.deleteK8sBackup({ id: backup.id });
       if (!response.success) throw new Error((response as { message?: string }).message || "failed");
       reload();
     } catch (reason) {
-      toast(localize("删除失败", "Delete failed"), errorMessage(reason, t));
+      toast(translate("k8sBackups.deleteFailed"), errorMessage(reason, t));
     }
   };
-  const stateBadge = (backup: Backup) => backup.state === "done" ? <Badge variant="success">{localize("完成", "Done")}</Badge> : backup.state === "running" ? <Badge variant="warning">{localize("进行中", "Running")}</Badge> : <Badge variant="danger" title={backup.error}>{localize("失败", "Failed")}</Badge>;
+  const stateBadge = (backup: Backup) => backup.state === "done" ? <Badge variant="success">{translate("k8sBackups.done")}</Badge> : backup.state === "running" ? <Badge variant="warning">{translate("k8sBackups.running")}</Badge> : <Badge variant="danger" title={backup.error}>{translate("k8sBackups.failed")}</Badge>;
   return (
     <div className="space-y-5">
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="text-sm font-medium">{localize("备份", "Backups")}</h4>
-          <p className="text-xs text-muted-foreground">{localize("按命名空间备份对象（含密钥）和存储数据；数据库用自身工具导出，全部加密保存。可以恢复到任一集群。", "Backs up a namespace's objects (secrets included) and data; databases are exported by their own tools; everything is encrypted. Restore into any cluster.")}</p>
+          <h4 className="text-sm font-medium">{translate("k8sBackups.backups")}</h4>
+          <p className="text-xs text-muted-foreground">{translate("k8sBackups.backsUpANamespace")}</p>
           <div className="ml-auto flex gap-2">
-            <Button size="sm" variant="ghost" onClick={reload} aria-label={localize("刷新", "Refresh")}><RefreshCw className="h-4 w-4" /></Button>
-            <Button size="sm" onClick={() => setStarting(true)}><Archive className="h-4 w-4" />{localize("立即备份", "Back up now")}</Button>
+            <Button size="sm" variant="ghost" onClick={reload} aria-label={translate("k8sBackups.refresh")}><RefreshCw className="h-4 w-4" /></Button>
+            <Button size="sm" onClick={() => setStarting(true)}><Archive className="h-4 w-4" />{translate("k8sBackups.backUpNow")}</Button>
           </div>
         </div>
-        {backups.length === 0 ? <EmptyState title={localize("还没有备份", "No backups yet")} className="py-6" /> : (
+        {backups.length === 0 ? <EmptyState title={translate("k8sBackups.noBackupsYet")} className="py-6" /> : (
           <ul className="divide-y rounded-lg border">
             {backups.map((backup) => (
               <li key={backup.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
                 <div className="min-w-0 flex-1 basis-72">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{backup.namespace}</span>
-                    <span className="text-xs text-muted-foreground">{backup.clusterName}{backup.clusterId === cluster.id ? "" : localize("（其他集群）", " (another cluster)")}</span>
+                    <span className="text-xs text-muted-foreground">{backup.clusterName}{backup.clusterId === cluster.id ? "" : translate("k8sBackups.anotherCluster")}</span>
                     {stateBadge(backup)}
-                    {backup.scheduleId && <Badge variant="outline">{localize("定时", "Scheduled")}</Badge>}
+                    {backup.scheduleId && <Badge variant="outline">{translate("k8sBackups.scheduled")}</Badge>}
                   </div>
-                  <p className="text-xs text-muted-foreground">{new Date(backup.createdAt).toLocaleString(uiLocale())} · {formatBytes(backup.size)} · {localize("{n} 个对象", "{n} objects", { n: backup.objects })} · {backup.volumes.map((volume) => `${volume.claim}（${methodText(volume.method)}）`).join(listSep()) || localize("无存储", "no volumes")} · {targetName(backup.target)}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(backup.createdAt).toLocaleString(uiLocale())} · {formatBytes(backup.size)} · {translate("k8sBackups.objects", { n: backup.objects })} · {backup.volumes.map((volume) => `${volume.claim}（${methodText(volume.method)}）`).join(listSep()) || translate("k8sBackups.noVolumes")} · {targetName(backup.target)}</p>
                   {backup.state === "failed" && backup.error && <p className="text-xs text-destructive">{backup.error}</p>}
                 </div>
-                {backup.state === "running" && backup.taskId && <Button size="sm" variant="ghost" onClick={() => setTask(backup.taskId!)}>{localize("进度", "Progress")}</Button>}
-                {backup.state === "done" && <Button size="sm" variant="outline" onClick={() => setRestoring(backup)}><RotateCcw className="h-4 w-4" />{localize("恢复到此集群", "Restore here")}</Button>}
-                {backup.state !== "running" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => remove(backup)} aria-label={localize("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>}
+                {backup.state === "running" && backup.taskId && <Button size="sm" variant="ghost" onClick={() => setTask(backup.taskId!)}>{translate("k8sBackups.progress")}</Button>}
+                {backup.state === "done" && <Button size="sm" variant="outline" onClick={() => setRestoring(backup)}><RotateCcw className="h-4 w-4" />{translate("k8sBackups.restoreHere")}</Button>}
+                {backup.state !== "running" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => remove(backup)} aria-label={translate("k8sBackups.delete")}><Trash2 className="h-4 w-4" /></Button>}
               </li>
             ))}
           </ul>
@@ -98,18 +100,18 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="text-sm font-medium">{localize("定时备份", "Schedules")}</h4>
-          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setSchedule("new")}><Plus className="h-4 w-4" />{localize("添加计划", "Add schedule")}</Button>
+          <h4 className="text-sm font-medium">{translate("k8sBackups.schedules")}</h4>
+          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setSchedule("new")}><Plus className="h-4 w-4" />{translate("k8sBackups.addSchedule")}</Button>
         </div>
-        {schedules.filter((item) => item.clusterId === cluster.id).length === 0 ? <p className="text-sm text-muted-foreground">{localize("这个集群没有定时备份", "No schedules for this cluster")}</p> : (
+        {schedules.filter((item) => item.clusterId === cluster.id).length === 0 ? <p className="text-sm text-muted-foreground">{translate("k8sBackups.noSchedulesForThis")}</p> : (
           <ul className="divide-y rounded-lg border text-sm">
             {schedules.filter((item) => item.clusterId === cluster.id).map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                 <span className="font-medium">{item.namespace}</span>
-                <span className="text-xs text-muted-foreground">{item.everyHours >= 24 ? localize("每 {d} 天 {at}", "every {d} day(s) at {at}", { d: item.everyHours / 24, at: item.at || "" }) : localize("每 {h} 小时", "every {h} h", { h: item.everyHours })} · {localize("保留 {n} 份", "keep {n}", { n: item.keep })} · {targetName(item.target)}{item.quiesce ? localize(" · 暂停负载", " · quiesce") : ""}</span>
-                {!item.enabled && <Badge variant="secondary">{localize("已停用", "Disabled")}</Badge>}
+                <span className="text-xs text-muted-foreground">{item.everyHours >= 24 ? translate("k8sBackups.everyDaySAt", { d: item.everyHours / 24, at: item.at || "" }) : translate("k8sBackups.everyH", { h: item.everyHours })} · {translate("k8sBackups.keep", { n: item.keep })} · {targetName(item.target)}{item.quiesce ? translate("k8sBackups.quiesce") : ""}</span>
+                {!item.enabled && <Badge variant="secondary">{translate("k8sBackups.disabled")}</Badge>}
                 <ScheduleRuns schedule={item} backups={backups} />
-                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSchedule(item)}>{localize("编辑", "Edit")}</Button>
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSchedule(item)}>{translate("k8sBackups.edit")}</Button>
               </li>
             ))}
           </ul>
@@ -118,9 +120,9 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="text-sm font-medium">{localize("备份位置", "Backup locations")}</h4>
-          <p className="text-xs text-muted-foreground">{localize("默认存在面板的备份目录；数据量大时建议用 S3 / MinIO，数据分块直传，不占面板磁盘。", "By default backups go to the panel's backup folder; for large data use S3 / MinIO, streamed in parts without using the panel's disk.")}</p>
-          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setTarget("new")}><Cloud className="h-4 w-4" />{localize("添加 S3 / MinIO", "Add S3 / MinIO")}</Button>
+          <h4 className="text-sm font-medium">{translate("k8sBackups.backupLocations")}</h4>
+          <p className="text-xs text-muted-foreground">{translate("k8sBackups.byDefaultBackupsGo")}</p>
+          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setTarget("new")}><Cloud className="h-4 w-4" />{translate("k8sBackups.addS3Minio")}</Button>
         </div>
         {targets.length > 0 && (
           <ul className="divide-y rounded-lg border text-sm">
@@ -128,7 +130,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
               <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                 <span className="font-medium">{item.name}</span>
                 <span className="truncate text-xs text-muted-foreground">{item.endpoint}/{item.bucket}{item.prefix ? `/${item.prefix}` : ""}</span>
-                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setTarget(item)}>{localize("编辑", "Edit")}</Button>
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setTarget(item)}>{translate("k8sBackups.edit")}</Button>
               </li>
             ))}
           </ul>
@@ -140,9 +142,9 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
       {task && (
         <Dialog open onOpenChange={(open) => { if (!open) { setTask(null); reload(); } }}>
           <DialogContent className="max-w-2xl [&>*]:min-w-0">
-            <DialogHeader><DialogTitle>{localize("任务进度", "Task progress")}</DialogTitle><DialogDescription>{localize("可以关闭这个窗口，任务在后台继续；面板重启后也会接着做。", "You can close this; the task continues in the background, even across panel restarts.")}</DialogDescription></DialogHeader>
+            <DialogHeader><DialogTitle>{translate("k8sBackups.taskProgress")}</DialogTitle><DialogDescription>{translate("k8sBackups.youCanCloseThis")}</DialogDescription></DialogHeader>
             <DialogBody><TaskView cluster={cluster} taskId={task} /></DialogBody>
-            <DialogFooter><Button variant="outline" onClick={() => { setTask(null); reload(); }}>{localize("关闭", "Close")}</Button></DialogFooter>
+            <DialogFooter><Button variant="outline" onClick={() => { setTask(null); reload(); }}>{translate("k8sBackups.close")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>
       )}
@@ -158,7 +160,7 @@ function NamespaceSelect({ cluster, value, onChange }: { cluster: K8sCluster; va
   const names = sortObjects(namespaces.items).map((item) => meta(item).name || "").filter((name) => !["kube-system", "kube-public", "kube-node-lease"].includes(name));
   return (
     <Select className={`w-auto ${field}`} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{localize("选择命名空间", "Choose a namespace")}</option>
+      <option value="">{translate("k8sBackups.chooseANamespace")}</option>
       {names.map((name) => <option key={name} value={name}>{name}</option>)}
     </Select>
   );
@@ -167,7 +169,7 @@ function NamespaceSelect({ cluster, value, onChange }: { cluster: K8sCluster; va
 function TargetSelect({ targets, value, onChange }: { targets: Target[]; value: string; onChange: (value: string) => void }) {
   return (
     <Select className={`w-auto ${field}`} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="local">{localize("面板备份目录", "Panel backup folder")}</option>
+      <option value="local">{translate("k8sBackups.panelBackupFolder")}</option>
       {targets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
     </Select>
   );
@@ -188,7 +190,7 @@ function StartDialog({ cluster, targets, onClose, onStarted }: { cluster: K8sClu
       if (!response.success || !response.task) throw new Error(response.message || "failed");
       onStarted((response.task as { id: string }).id);
     } catch (reason) {
-      toast(localize("无法开始备份", "Cannot start the backup"), errorMessage(reason, t));
+      toast(translate("k8sBackups.cannotStartTheBackup"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
@@ -197,20 +199,20 @@ function StartDialog({ cluster, targets, onClose, onStarted }: { cluster: K8sClu
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{localize("立即备份", "Back up now")}</DialogTitle>
-          <DialogDescription>{localize("数据经集群的 API 通道传到面板（或直传 S3），大的存储需要一些时间。", "Data travels through the cluster's API channel to the panel (or straight to S3); large volumes take a while.")}</DialogDescription>
+          <DialogTitle>{translate("k8sBackups.backUpNow")}</DialogTitle>
+          <DialogDescription>{translate("k8sBackups.dataTravelsThroughThe")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span><NamespaceSelect cluster={cluster} value={namespace} onChange={setNamespace} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("保存到", "Save to")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.namespace")}</span><NamespaceSelect cluster={cluster} value={namespace} onChange={setNamespace} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.saveTo")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
           <label className="flex items-start gap-2"><Checkbox className="mt-1" checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />
-            <span>{localize("备份时暂停负载（短暂停机，数据最一致；数据库也按文件备份）", "Stop the workloads during the backup (short downtime, most consistent; databases are backed up as files)")}</span></label>
+            <span>{translate("k8sBackups.stopTheWorkloadsDuring")}</span></label>
           <label className="flex items-start gap-2"><Checkbox className="mt-1" checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />
-            <span>{localize("同时创建存储快照（存储驱动支持时；快照留在集群里，原位恢复更快，文件备份照常进行）", "Also take volume snapshots (where the storage driver supports them; they stay in the cluster for a fast in-place restore, the files are still backed up)")}</span></label>
+            <span>{translate("k8sBackups.alsoTakeVolumeSnapshots")}</span></label>
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button disabled={!namespace || busy} onClick={start}>{localize("开始备份", "Start")}</Button>
+          <Button variant="outline" onClick={onClose}>{translate("k8sBackups.cancel")}</Button>
+          <Button disabled={!namespace || busy} onClick={start}>{translate("k8sBackups.start")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -243,7 +245,7 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
       if (!response.success || !response.task) throw new Error(response.message || "failed");
       onStarted((response.task as { id: string }).id);
     } catch (reason) {
-      toast(localize("无法开始恢复", "Cannot start the restore"), errorMessage(reason, t));
+      toast(translate("k8sBackups.cannotStartTheRestore"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
@@ -254,20 +256,20 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{localize("恢复 {ns} 到 {cluster}", "Restore {ns} into {cluster}", { ns: backup.namespace, cluster: cluster.name })}</DialogTitle>
-          <DialogDescription>{localize("先创建存储申请并写回文件，再恢复对象，最后导入数据库。已存在的同名对象会被覆盖。", "Claims are created and filled first, then the objects are restored and the databases imported. Objects with the same names are overwritten.")}</DialogDescription>
+          <DialogTitle>{translate("k8sBackups.restoreInto", { ns: backup.namespace, cluster: cluster.name })}</DialogTitle>
+          <DialogDescription>{translate("k8sBackups.claimsAreCreatedAnd")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          <label className="block space-y-1"><span className="font-medium">{localize("恢复到命名空间", "Target namespace")}</span><Input className={`w-auto ${field}`} value={namespace} onChange={(event) => { setEdited(true); setNamespace(event.target.value.trim().toLowerCase()); }} /></label>
-          {namespaces.synced && !exists(namespace) && <p className="text-xs text-muted-foreground">{localize("命名空间 {ns} 不存在，恢复时会新建。", "Namespace {ns} does not exist; the restore creates it.", { ns: namespace })}</p>}
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.targetNamespace")}</span><Input className={`w-auto ${field}`} value={namespace} onChange={(event) => { setEdited(true); setNamespace(event.target.value.trim().toLowerCase()); }} /></label>
+          {namespaces.synced && !exists(namespace) && <p className="text-xs text-muted-foreground">{translate("k8sBackups.namespaceDoesNotExist", { ns: namespace })}</p>}
           {used.length > 0 && (
             <div className="space-y-1.5">
-              <span className="font-medium">{localize("存储类型对应", "Storage class mapping")}</span>
+              <span className="font-medium">{translate("k8sBackups.storageClassMapping")}</span>
               {used.map((name) => (
                 <label key={name} className="flex items-center gap-2">
-                  <span className="w-36 shrink-0 truncate font-mono text-xs">{name || localize("（默认）", "(default)")}</span>→
+                  <span className="w-36 shrink-0 truncate font-mono text-xs">{name || translate("k8sBackups.default")}</span>→
                   <Select className={`w-auto ${field}`} value={mapping[name] ?? ""} onChange={(event) => setMapping({ ...mapping, [name]: event.target.value })}>
-                    <option value="">{localize("这个集群的默认类型", "This cluster's default")}</option>
+                    <option value="">{translate("k8sBackups.thisClusterSDefault")}</option>
                     {classNames.map((item) => <option key={item} value={item}>{item}</option>)}
                   </Select>
                 </label>
@@ -276,14 +278,14 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
           )}
           {overwrite && (
             <label className="block space-y-1 rounded-md bg-warning/10 px-3 py-2 text-warning">
-              <span>{localize("将覆盖正在使用的命名空间 {ns}。输入命名空间名称确认：", "This overwrites the namespace {ns} in use. Type its name to confirm:", { ns: namespace })}</span>
+              <span>{translate("k8sBackups.thisOverwritesTheNamespace", { ns: namespace })}</span>
               <Input className={`w-auto ${field}`} value={typed} onChange={(event) => setTyped(event.target.value)} />
             </label>
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button disabled={busy || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(namespace) || (overwrite && typed !== namespace)} onClick={start}>{localize("开始恢复", "Restore")}</Button>
+          <Button variant="outline" onClick={onClose}>{translate("k8sBackups.cancel")}</Button>
+          <Button disabled={busy || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(namespace) || (overwrite && typed !== namespace)} onClick={start}>{translate("k8sBackups.restore")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -296,9 +298,9 @@ function ScheduleRuns({ schedule, backups }: { schedule: Schedule; backups: Back
   const when = (value: string) => new Date(value).toLocaleString(uiLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
     <span className="basis-full text-xs text-muted-foreground">
-      {last ? localize("上次 {time}：", "Last {time}: ", { time: when(last.createdAt) }) : schedule.lastRun && !schedule.lastRun.startsWith("0001") ? localize("上次 {time}", "Last {time}", { time: when(schedule.lastRun) }) : localize("还没运行过", "Not run yet")}
-      {last && <span className={last.state === "failed" ? "text-destructive" : last.state === "done" ? "text-success" : ""}>{last.state === "done" ? localize("成功", "succeeded") : last.state === "failed" ? localize("失败", "failed") + (last.error ? `（${last.error}）` : "") : localize("进行中", "running")}</span>}
-      {schedule.enabled && schedule.nextRun ? localize(" · 下次 {time}", " · next {time}", { time: when(schedule.nextRun) }) : ""}
+      {last ? translate("k8sBackups.last", { time: when(last.createdAt) }) : schedule.lastRun && !schedule.lastRun.startsWith("0001") ? translate("k8sBackups.last2", { time: when(schedule.lastRun) }) : translate("k8sBackups.notRunYet")}
+      {last && <span className={last.state === "failed" ? "text-destructive" : last.state === "done" ? "text-success" : ""}>{last.state === "done" ? translate("k8sBackups.succeeded") : last.state === "failed" ? translate("k8sBackups.failed2") + (last.error ? `（${last.error}）` : "") : translate("k8sBackups.running2")}</span>}
+      {schedule.enabled && schedule.nextRun ? translate("k8sBackups.next", { time: when(schedule.nextRun) }) : ""}
     </span>
   );
 }
@@ -322,7 +324,7 @@ function ScheduleDialog({ cluster, schedule, targets, onClose }: { cluster: K8sC
       if (!response.success) throw new Error(response.message || "failed");
       onClose();
     } catch (reason) {
-      toast(localize("保存失败", "Save failed"), errorMessage(reason, t));
+      toast(translate("k8sBackups.saveFailed"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
@@ -334,34 +336,34 @@ function ScheduleDialog({ cluster, schedule, targets, onClose }: { cluster: K8sC
       invalidateAsyncCache(KEY);
       onClose();
     } catch (reason) {
-      toast(localize("删除失败", "Delete failed"), errorMessage(reason, t));
+      toast(translate("k8sBackups.deleteFailed"), errorMessage(reason, t));
     }
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{schedule ? localize("编辑定时备份", "Edit schedule") : localize("添加定时备份", "Add schedule")}</DialogTitle>
-          <DialogDescription>{localize("超过保留份数时自动删除最旧的定时备份；手动备份不受影响。", "Older scheduled backups beyond the count are deleted; manual backups are kept.")}</DialogDescription>
+          <DialogTitle>{schedule ? translate("k8sBackups.editSchedule") : translate("k8sBackups.addSchedule2")}</DialogTitle>
+          <DialogDescription>{translate("k8sBackups.olderScheduledBackupsBeyond")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("命名空间", "Namespace")}</span><NamespaceSelect cluster={cluster} value={namespace} onChange={setNamespace} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("频率", "Every")}</span>
+          <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{translate("k8sBackups.namespace")}</span><NamespaceSelect cluster={cluster} value={namespace} onChange={setNamespace} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.every")}</span>
             <Select className={`w-auto ${field}`} value={everyHours} onChange={(event) => setEveryHours(Number(event.target.value))}>
-              {[[6, localize("6 小时", "6 hours")], [12, localize("12 小时", "12 hours")], [24, localize("每天", "Day")], [168, localize("每周", "Week")]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {[[6, translate("k8sBackups.n6Hours")], [12, translate("k8sBackups.n12Hours")], [24, translate("k8sBackups.day")], [168, translate("k8sBackups.week")]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </Select>
           </label>
-          {everyHours >= 24 && <label className="block space-y-1"><span className="font-medium">{localize("时间", "At")}</span><Input className={`w-auto ${field}`} type="time" value={at} onChange={(event) => setAt(event.target.value)} /></label>}
-          <label className="block space-y-1"><span className="font-medium">{localize("保留份数", "Keep")}</span><Input className={`w-auto ${field}`} type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Number(event.target.value) || 1)} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("保存到", "Save to")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
-          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />{localize("备份时暂停负载", "Stop the workloads during the backup")}</label>
-          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />{localize("同时创建存储快照（存储驱动支持时）", "Also take volume snapshots (where supported)")}</label>
-          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{localize("启用", "Enabled")}</label>
+          {everyHours >= 24 && <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.at")}</span><Input className={`w-auto ${field}`} type="time" value={at} onChange={(event) => setAt(event.target.value)} /></label>}
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.keep2")}</span><Input className={`w-auto ${field}`} type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Number(event.target.value) || 1)} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.saveTo")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />{translate("k8sBackups.stopTheWorkloadsDuring2")}</label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />{translate("k8sBackups.alsoTakeVolumeSnapshots2")}</label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{translate("k8sBackups.enabled")}</label>
         </DialogBody>
         <DialogFooter>
-          {schedule && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>{localize("删除计划", "Delete")}</Button>}
-          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button disabled={!namespace || busy} onClick={save}>{localize("保存", "Save")}</Button>
+          {schedule && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>{translate("k8sBackups.delete2")}</Button>}
+          <Button variant="outline" onClick={onClose}>{translate("k8sBackups.cancel")}</Button>
+          <Button disabled={!namespace || busy} onClick={save}>{translate("k8sBackups.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -379,10 +381,10 @@ function TargetDialog({ target, onClose }: { target?: Target; onClose: () => voi
     try {
       const response = await v8Api.saveK8sBackupTarget({ id: target?.id || "", ...form });
       if (!response.success) throw new Error(response.message || "failed");
-      toast(localize("已保存，测试写入成功", "Saved; a test write succeeded"));
+      toast(translate("k8sBackups.savedATestWrite"));
       onClose();
     } catch (reason) {
-      toast(localize("保存失败", "Save failed"), errorMessage(reason, t));
+      toast(translate("k8sBackups.saveFailed"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
@@ -393,30 +395,30 @@ function TargetDialog({ target, onClose }: { target?: Target; onClose: () => voi
       if (!response.success) throw new Error((response as { message?: string }).message || "failed");
       onClose();
     } catch (reason) {
-      toast(localize("删除失败", "Delete failed"), errorMessage(reason, t));
+      toast(translate("k8sBackups.deleteFailed"), errorMessage(reason, t));
     }
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{target ? localize("编辑备份位置", "Edit location") : localize("添加 S3 / MinIO", "Add S3 / MinIO")}</DialogTitle>
-          <DialogDescription>{localize("保存时会写入并删除一个测试文件。密钥加密保存，之后不再显示。", "Saving writes and deletes a test object. The secret is stored encrypted and not shown again.")}</DialogDescription>
+          <DialogTitle>{target ? translate("k8sBackups.editLocation") : translate("k8sBackups.addS3Minio")}</DialogTitle>
+          <DialogDescription>{translate("k8sBackups.savingWritesAndDeletes")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("地址", "Endpoint")}</span><Input className={`w-auto ${field}`} value={form.endpoint} onChange={(event) => set({ endpoint: event.target.value.trim() })} placeholder="https://minio.example.com" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("存储桶", "Bucket")}</span><Input className={`w-auto ${field}`} value={form.bucket} onChange={(event) => set({ bucket: event.target.value.trim() })} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("区域（可选）", "Region (optional)")}</span><Input className={`w-auto ${field}`} value={form.region} onChange={(event) => set({ region: event.target.value.trim() })} placeholder="us-east-1" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("路径前缀", "Prefix")}</span><Input className={`w-auto ${field}`} value={form.prefix} onChange={(event) => set({ prefix: event.target.value.trim() })} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.name")}</span><Input className={`w-auto ${field}`} value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.endpoint")}</span><Input className={`w-auto ${field}`} value={form.endpoint} onChange={(event) => set({ endpoint: event.target.value.trim() })} placeholder="https://minio.example.com" /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.bucket")}</span><Input className={`w-auto ${field}`} value={form.bucket} onChange={(event) => set({ bucket: event.target.value.trim() })} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.regionOptional")}</span><Input className={`w-auto ${field}`} value={form.region} onChange={(event) => set({ region: event.target.value.trim() })} placeholder="us-east-1" /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("k8sBackups.prefix")}</span><Input className={`w-auto ${field}`} value={form.prefix} onChange={(event) => set({ prefix: event.target.value.trim() })} /></label>
           <label className="block space-y-1"><span className="font-medium">Access Key</span><Input className={`w-auto ${field}`} autoComplete="off" value={form.accessKey} onChange={(event) => set({ accessKey: event.target.value.trim() })} /></label>
-          <label className="block space-y-1 sm:col-span-2"><span className="font-medium">Secret Key</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={form.secretKey} onChange={(event) => set({ secretKey: event.target.value })} placeholder={target ? localize("不修改请留空", "leave empty to keep") : ""} /></label>
-          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={form.pathStyle} onChange={(event) => set({ pathStyle: event.target.checked })} />{localize("路径方式访问（MinIO 选这个；阿里云 OSS、腾讯云 COS 取消）", "Path-style addressing (MinIO: on; Aliyun OSS / Tencent COS: off)")}</label>
+          <label className="block space-y-1 sm:col-span-2"><span className="font-medium">Secret Key</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={form.secretKey} onChange={(event) => set({ secretKey: event.target.value })} placeholder={target ? translate("k8sBackups.leaveEmptyToKeep") : ""} /></label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={form.pathStyle} onChange={(event) => set({ pathStyle: event.target.checked })} />{translate("k8sBackups.pathStyleAddressingMinio")}</label>
         </DialogBody>
         <DialogFooter>
-          {target && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>{localize("删除", "Delete")}</Button>}
-          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button disabled={busy || !form.name || !form.bucket || !form.accessKey || (!target && !form.secretKey)} onClick={save}>{localize("测试并保存", "Test and save")}</Button>
+          {target && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>{translate("k8sBackups.delete")}</Button>}
+          <Button variant="outline" onClick={onClose}>{translate("k8sBackups.cancel")}</Button>
+          <Button disabled={busy || !form.name || !form.bucket || !form.accessKey || (!target && !form.secretKey)} onClick={save}>{translate("k8sBackups.testAndSave")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

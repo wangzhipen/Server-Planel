@@ -1,0 +1,40 @@
+// Copy for pages/hosts/host-list.tsx, moved out of inline tx() calls (scripts/i18n-move.mjs).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "hostList",
+  {
+    hostIsDisabledRe: "主机已停用，请在主机管理重新启用",
+    system: "系统",
+    connection: "连接方式",
+    managementState: "管理状态",
+    managementStateNotAn: "管理启用状态，不代表在线或会话就绪",
+    hostIsDisabledRe2: "主机已停用，请先重新启用后测试连接",
+    ungrouped: "未分组",
+    groupTag: "分组/标签",
+    noHostsYet: "还没有主机",
+    searchNamesAddressesOr: "搜索名称、地址或系统",
+    onlyAdminsCanChange: "仅管理员可以修改主机配置",
+    group: "分组",
+    disable: "停用",
+    reEnable: "重新启用",
+    onlyAdminsCanDelete: "仅管理员可以删除主机",
+  },
+  {
+    hostIsDisabledRe: "Host is disabled; re-enable it in Hosts",
+    system: "System",
+    connection: "Connection",
+    managementState: "Management state",
+    managementStateNotAn: "Management state; not an online or session-ready indicator",
+    hostIsDisabledRe2: "Host is disabled; re-enable it before testing the connection",
+    ungrouped: "Ungrouped",
+    groupTag: "Group / tag",
+    noHostsYet: "No hosts yet",
+    searchNamesAddressesOr: "Search names, addresses or systems",
+    onlyAdminsCanChange: "Only admins can change host settings",
+    group: "Group",
+    disable: "Disable",
+    reEnable: "Re-enable",
+    onlyAdminsCanDelete: "Only admins can delete hosts",
+  },
+);

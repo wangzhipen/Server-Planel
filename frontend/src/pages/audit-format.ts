@@ -1,5 +1,7 @@
 import { localize, pickLanguage } from "@/i18n";
 import { namedActions } from "@/pages/audit-named";
+import "@/i18n/pages/audit-format";
+import { translate } from "@/i18n";
 
 type Pair = [string, string];
 
@@ -105,7 +107,7 @@ export function auditActionLabel(action: string) {
   if (parts[0] === "host_operation" && parts.length >= 3) parts = parts.slice(1);
   else if (parts[0] === "security" && parts[1] === "batch") {
     const job = securityJobs[parts.slice(2).join(".")];
-    return job ? `${localize("安全", "Security")} · ${localize(job[0], job[1])}` : code;
+    return job ? `${translate("auditFormat.security")} · ${localize(job[0], job[1])}` : code;
   }
   const area = areas[parts[0]];
   const rest = parts.slice(1).filter((part) => part !== "agent" && part !== "v8");

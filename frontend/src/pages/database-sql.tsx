@@ -16,6 +16,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AIFillButton } from "@/components/ai-entry/lazy";
+import "@/i18n/pages/database-sql";
 
 type Engine = "mysql" | "postgresql";
 type Column = { name: string };
@@ -200,9 +201,9 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">{tx("数据库", "Database")}</span>
+            <span className="text-muted-foreground">{t("databaseSql.database")}</span>
             <Select className="w-auto h-9 rounded-lg border bg-background px-2 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)}>
-              <option value="">{engine === "postgresql" ? "postgres" : tx("（不指定）", "(none)")}</option>
+              <option value="">{engine === "postgresql" ? "postgres" : t("databaseSql.none")}</option>
               {databases.map((name) => <option key={name} value={name}>{name}</option>)}
             </Select>
           </label>
@@ -210,17 +211,17 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
             type="button"
             onClick={() => setReadOnly(!readOnly)}
             aria-pressed={readOnly}
-            title={readOnly ? tx("只读：语句在只读会话中执行，数据库会拒绝任何写入", "Read-only: statements run in a read-only session, the database refuses any write") : tx("可写：修改数据的语句执行前会再确认一次", "Writable: statements that change data are confirmed first")}
+            title={readOnly ? t("databaseSql.readOnlyStatementsRun") : t("databaseSql.writableStatementsThatChange")}
             className={cn("inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm", readOnly ? "border-success/40 bg-success/10 text-success" : "border-warning/50 bg-warning/10 text-warning")}
           >
             {readOnly ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
-            {readOnly ? tx("只读模式", "Read-only") : tx("可写模式", "Writable")}
+            {readOnly ? t("databaseSql.readOnly") : t("databaseSql.writable")}
           </PlainButton>
           <div className="ml-auto flex flex-wrap gap-2">
             <AIFillButton kind="sql" value={sql} onFill={setSql} hostId={hostId} hint={`engine: ${engine}${database ? `, database: ${database}` : ""}`} />
-            <Button size="sm" variant="outline" disabled={running || !sql.trim()} onClick={explain} title={tx("查看执行计划，不会执行语句", "Show the plan without running the statement")}><Search className="h-4 w-4" />EXPLAIN</Button>
+            <Button size="sm" variant="outline" disabled={running || !sql.trim()} onClick={explain} title={t("databaseSql.showThePlanWithout")}><Search className="h-4 w-4" />EXPLAIN</Button>
             <Button size="sm" disabled={running || !sql.trim()} onClick={() => void run(current(), { readOnly })}>
-              {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}
+              {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{t("databaseSql.run")}
             </Button>
           </div>
         </div>
@@ -237,18 +238,18 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
           spellCheck={false}
           rows={8}
           placeholder={engine === "postgresql" ? "SELECT * FROM pg_stat_activity" : "SELECT * FROM information_schema.PROCESSLIST"}
-          aria-label={tx("SQL 语句", "SQL statement")}
+          aria-label={t("databaseSql.sqlStatement")}
           className="min-h-40 w-full resize-y rounded-lg border bg-muted/30 p-3 font-mono text-sm leading-relaxed outline-none focus:ring-2 focus:ring-ring"
         />
         <p className="text-xs text-muted-foreground">
-          {tx("Ctrl+Enter 执行；选中一部分只执行选中的语句。一次一条语句，最多返回 {n} 行，超过 25 秒会被中止。", "Ctrl+Enter runs; with a selection only the selection runs. One statement at a time, up to {n} rows, stopped after 25 seconds.", { n: 1000 })}
-          {pendingWrite && <span className="ml-1 text-warning">{tx("这条语句会修改数据，执行前会让你确认。", "This statement changes data; you will be asked to confirm.")}</span>}
+          {t("databaseSql.ctrlEnterRunsWith", { n: 1000 })}
+          {pendingWrite && <span className="ml-1 text-warning">{t("databaseSql.thisStatementChangesData")}</span>}
         </p>
 
         {failure && (
           <div role="alert" className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
             <p className="whitespace-pre-wrap break-words font-mono text-xs text-destructive">{failure}</p>
-            <AskAIButton compact hostId={hostId} label={tx("让 AI 看看这个错误", "Ask AI about this error")} prompt={() => tx("这条 {engine} 语句执行失败，请解释原因并给出改正后的语句：\n\n```sql\n{sql}\n```\n\n错误：{error}", "This {engine} statement failed. Explain why and give a corrected statement:\n\n```sql\n{sql}\n```\n\nError: {error}", { engine, sql: clip(current(), 3000), error: failure })} />
+            <AskAIButton compact hostId={hostId} label={t("databaseSql.askAiAboutThis")} prompt={() => t("databaseSql.thisStatementFailedExplain", { engine, sql: clip(current(), 3000), error: failure })} />
           </div>
         )}
 
@@ -256,15 +257,15 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {result.columns.length > 0
-                ? <span>{tx("{n} 行", "{n} rows", { n: result.records.length })}{result.hasMore ? tx("（只显示前 {n} 行）", " (first {n} only)", { n: result.records.length }) : ""}</span>
-                : <span>{tx("执行成功，影响 {n} 行", "Done, {n} rows affected", { n: result.affectedRows ?? 0 })}</span>}
+                ? <span>{t("databaseSql.rows", { n: result.records.length })}{result.hasMore ? t("databaseSql.firstOnly", { n: result.records.length }) : ""}</span>
+                : <span>{t("databaseSql.doneRowsAffected", { n: result.affectedRows ?? 0 })}</span>}
               {elapsed !== null && <span>· {elapsed} ms</span>}
               {result.columns.length > 0 && (
                 <>
-                  <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={tx("在结果里筛选", "Filter results")} className="ml-auto h-7 w-40 rounded-md border bg-background px-2 text-xs" />
+                  <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={t("databaseSql.filterResults")} className="ml-auto h-7 w-40 rounded-md border bg-background px-2 text-xs" />
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => save(new Blob(["﻿" + resultCsv(result)], { type: "text/csv;charset=utf-8" }), `${exportName}.csv`)}><Download className="h-3.5 w-3.5" />CSV</Button>
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => save(new Blob([JSON.stringify(result.records.map((row) => Object.fromEntries(result.columns.map((column, index) => [column.name, row[index] ?? null]))), null, 2)], { type: "application/json" }), `${exportName}.json`)}><Download className="h-3.5 w-3.5" />JSON</Button>
-                  <AskAIButton compact hostId={hostId} prompt={() => tx("请分析这条 {engine} 语句和它的结果（{n} 行），指出值得注意的地方和优化建议：\n\n```sql\n{sql}\n```\n\n结果（CSV，可能已截断）：\n```\n{csv}\n```", "Look at this {engine} statement and its result ({n} rows); point out anything notable and how to improve it:\n\n```sql\n{sql}\n```\n\nResult (CSV, may be truncated):\n```\n{csv}\n```", { engine, n: result.records.length, sql: clip(current(), 2000), csv: clip(resultCsv({ ...result, records: result.records.slice(0, 60) }), 5000) })} />
+                  <AskAIButton compact hostId={hostId} prompt={() => t("databaseSql.lookAtThisStatement", { engine, n: result.records.length, sql: clip(current(), 2000), csv: clip(resultCsv({ ...result, records: result.records.slice(0, 60) }), 5000) })} />
                 </>
               )}
             </div>
@@ -286,7 +287,7 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
                     ))}
                   </TableBody>
                 </Table>
-                {shown.length === 0 && <p className="p-4 text-center text-xs text-muted-foreground">{filter ? tx("没有匹配的行", "No matching rows") : tx("没有返回行", "No rows")}</p>}
+                {shown.length === 0 && <p className="p-4 text-center text-xs text-muted-foreground">{filter ? t("databaseSql.noMatchingRows") : t("databaseSql.noRows")}</p>}
               </div>
             )}
           </div>
@@ -295,8 +296,8 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
 
       <aside className="min-w-0 space-y-2">
         <TabBar>
-          <TabBarItem active={panel === "templates"} onClick={() => setPanel("templates")}>{tx("常用", "Common")}</TabBarItem>
-          <TabBarItem active={panel === "history"} onClick={() => setPanel("history")}>{tx("历史 ({n})", "History ({n})", { n: history.length })}</TabBarItem>
+          <TabBarItem active={panel === "templates"} onClick={() => setPanel("templates")}>{t("databaseSql.common")}</TabBarItem>
+          <TabBarItem active={panel === "history"} onClick={() => setPanel("history")}>{t("databaseSql.history", { n: history.length })}</TabBarItem>
         </TabBar>
         {panel === "templates" ? (
           <ul className="space-y-1">
@@ -311,18 +312,18 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
           </ul>
         ) : (
           <div className="space-y-1">
-            {history.length === 0 && <p className="p-2 text-xs text-muted-foreground"><History className="mr-1 inline h-3.5 w-3.5" />{tx("执行过的语句会记在这台电脑的浏览器里。", "Statements you run are kept in this browser.")}</p>}
+            {history.length === 0 && <p className="p-2 text-xs text-muted-foreground"><History className="mr-1 inline h-3.5 w-3.5" />{t("databaseSql.statementsYouRunAre")}</p>}
             {history.map((entry) => (
               <PlainButton key={`${entry.at}-${entry.sql}`} type="button" title={entry.sql} className="block w-full rounded-lg border p-2 text-left hover:bg-muted/50" onClick={() => { setSql(entry.sql); setDatabase(databases.includes(entry.database) ? entry.database : ""); }}>
                 <span className="line-clamp-2 break-all font-mono text-xs">{entry.sql}</span>
                 <span className={cn("mt-0.5 block text-micro", entry.error ? "text-destructive" : "text-muted-foreground")}>
                   {new Date(entry.at).toLocaleString()}{entry.database ? ` · ${entry.database}` : ""}
-                  {entry.error ? ` · ${tx("失败", "failed")}` : entry.ms !== undefined ? ` · ${entry.ms} ms` : ""}
-                  {!entry.readOnly ? ` · ${tx("可写", "write")}` : ""}
+                  {entry.error ? ` · ${t("databaseSql.failed")}` : entry.ms !== undefined ? ` · ${entry.ms} ms` : ""}
+                  {!entry.readOnly ? ` · ${t("databaseSql.write")}` : ""}
                 </span>
               </PlainButton>
             ))}
-            {history.length > 0 && <Button size="sm" variant="ghost" onClick={() => { setHistory([]); writeHistory(hostId, engine, []); }}><Trash2 className="h-4 w-4" />{tx("清空历史", "Clear history")}</Button>}
+            {history.length > 0 && <Button size="sm" variant="ghost" onClick={() => { setHistory([]); writeHistory(hostId, engine, []); }}><Trash2 className="h-4 w-4" />{t("databaseSql.clearHistory")}</Button>}
           </div>
         )}
       </aside>
@@ -330,13 +331,13 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
       <Dialog open={confirming !== null} onOpenChange={(open) => { if (!open) setConfirming(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{tx("执行会修改数据的语句？", "Run a statement that changes data?")}</DialogTitle>
-            <DialogDescription>{tx("这条语句会直接在{db}上执行，不能撤销。重要数据请先备份。", "It runs directly on {db} and cannot be undone. Back up important data first.", { db: database || (engine === "postgresql" ? "postgres" : tx("数据库服务器", "the database server")) })}</DialogDescription>
+            <DialogTitle>{t("databaseSql.runAStatementThat")}</DialogTitle>
+            <DialogDescription>{t("databaseSql.itRunsDirectlyOn", { db: database || (engine === "postgresql" ? "postgres" : t("databaseSql.theDatabaseServer")) })}</DialogDescription>
           </DialogHeader>
           <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs">{confirming}</pre>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setConfirming(null)}>{tx("取消", "Cancel")}</Button>
-            <Button variant="destructive" onClick={() => { const statement = confirming || ""; setConfirming(null); void run(statement, { readOnly: false, confirm: true }); }}>{tx("确认执行", "Run it")}</Button>
+            <Button variant="outline" onClick={() => setConfirming(null)}>{t("databaseSql.cancel")}</Button>
+            <Button variant="destructive" onClick={() => { const statement = confirming || ""; setConfirming(null); void run(statement, { readOnly: false, confirm: true }); }}>{t("databaseSql.runIt")}</Button>
           </div>
         </DialogContent>
       </Dialog>

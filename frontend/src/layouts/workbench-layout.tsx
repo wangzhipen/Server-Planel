@@ -20,6 +20,8 @@ import { onAskAI } from "@/lib/ask-ai";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { moduleSectionOf } from "@/layouts/host-module-section";
+import "@/i18n/pages/workbench-layout";
+import { translate } from "@/i18n";
 
 // The task and transfer lists open on demand in the bottom panel.
 // The floating assistant and the mobile shell load on demand, not with the
@@ -101,13 +103,13 @@ export function hostStatus(host: V8Host, workspace?: { agent?: { status?: string
 export function connectionLabel(value: string, t: (key: string) => string) {
   if (value === "online") return statusLabel("online", t);
   if (value === "offline" || value === "disabled") return statusLabel(value, t);
-  if (value === "checking") return localize("检测中", "Checking");
-  if (value === "connecting") return localize("连接中", "Connecting");
-  if (value === "degraded") return localize("部分可用", "Degraded");
-  if (value === "auth_failed") return localize("认证失败", "Authentication failed");
-  if (value === "host_key_failed") return localize("主机密钥异常", "Host key mismatch");
-  if (value === "timeout") return localize("连接超时", "Timed out");
-  if (value === "permission_denied") return localize("无权访问", "Access denied");
+  if (value === "checking") return translate("workbenchLayout.checking");
+  if (value === "connecting") return translate("workbenchLayout.connecting");
+  if (value === "degraded") return translate("workbenchLayout.degraded");
+  if (value === "auth_failed") return translate("workbenchLayout.authenticationFailed");
+  if (value === "host_key_failed") return translate("workbenchLayout.hostKeyMismatch");
+  if (value === "timeout") return translate("workbenchLayout.timedOut");
+  if (value === "permission_denied") return translate("workbenchLayout.accessDenied");
   return statusLabel(value, t);
 }
 
@@ -154,15 +156,15 @@ export function HostResourceTree({
   return (
     <div data-testid="workbench-host-tree" className="flex h-full min-h-0 flex-col">
       <div className="flex h-[3.75rem] shrink-0 items-center justify-between border-b border-border/70 px-3">
-        <div className="flex min-w-0 items-center gap-2.5 text-body-sm font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-accent-foreground"><FolderTree className="h-4 w-4" /></span><span className="truncate">{localize("主机资源", "Host resources")}</span></div>
-        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={localize("收起主机资源树", "Collapse host tree")} title={localize("收起主机资源树", "Collapse host tree")} onClick={onCollapse}><ChevronLeft className="h-4 w-4" /></Button>
+        <div className="flex min-w-0 items-center gap-2.5 text-body-sm font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-accent-foreground"><FolderTree className="h-4 w-4" /></span><span className="truncate">{translate("workbenchLayout.hostResources")}</span></div>
+        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={translate("workbenchLayout.collapseHostTree")} title={translate("workbenchLayout.collapseHostTree")} onClick={onCollapse}><ChevronLeft className="h-4 w-4" /></Button>
       </div>
       <label className="relative mx-3 mt-3 block">
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={localize("搜索主机或模块", "Search hosts or modules")} aria-label={localize("搜索主机或模块", "Search hosts or modules")} className="h-9 w-full rounded-lg border bg-background/80 pl-8 pr-2 text-xs" />
+        <Input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={translate("workbenchLayout.searchHostsOrModules")} aria-label={translate("workbenchLayout.searchHostsOrModules")} className="h-9 w-full rounded-lg border bg-background/80 pl-8 pr-2 text-xs" />
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-3">
-        <p className="flex items-center justify-between px-2 pb-1.5 text-micro font-semibold tracking-wider text-muted-foreground"><span>{localize("主机", "Hosts")}</span><span className="rounded-full bg-muted px-1.5 text-micro font-medium">{hosts.length}</span></p>
+        <p className="flex items-center justify-between px-2 pb-1.5 text-micro font-semibold tracking-wider text-muted-foreground"><span>{translate("workbenchLayout.hosts")}</span><span className="rounded-full bg-muted px-1.5 text-micro font-medium">{hosts.length}</span></p>
         {visibleHosts.map((host) => {
           const isExpanded = expanded.has(host.id) || Boolean(needle);
           const selected = activeHostId === host.id;
@@ -176,11 +178,11 @@ export function HostResourceTree({
           });
           return <div key={host.id} data-workbench-host={host.id} className="mb-1">
             <div className={`group flex min-w-0 items-center rounded-lg transition-colors ${selected ? "bg-accent/80 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]" : "hover:bg-muted/80"}`}>
-              <PlainButton type="button" aria-label={`${isExpanded ? localize("折叠", "Collapse") : localize("展开", "Expand")} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-9 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></PlainButton>
+              <PlainButton type="button" aria-label={`${isExpanded ? translate("workbenchLayout.collapse") : translate("workbenchLayout.expand")} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-9 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></PlainButton>
               <PlainButton type="button" onClick={() => host.enabled ? openHost(host.id, "overview") : onOpen("/hosts")} title={`${host.name || host.address} · ${host.address}`} className="flex h-9 min-w-0 flex-1 items-center gap-2 text-left">
                 <span className="status-dot" data-status={(() => { const value = hostStatus(host, { connection: { status: host.id === activeHostId ? activeHostStatus : hostStatuses[host.id] } }); return value === "online" ? "online" : value === "offline" ? "offline" : "unknown"; })()} />
                 <span className="min-w-0 flex-1 truncate text-body-sm font-medium">{host.name || host.address}</span>
-                <span className="max-w-20 truncate pr-2 text-micro text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : !host.enabled ? statusLabel("disabled", t) : hostStatuses[host.id] ? connectionLabel(hostStatus(host, { connection: { status: hostStatuses[host.id] } }), t) : localize("未检测", "Not checked")}</span>
+                <span className="max-w-20 truncate pr-2 text-micro text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : !host.enabled ? statusLabel("disabled", t) : hostStatuses[host.id] ? connectionLabel(hostStatus(host, { connection: { status: hostStatuses[host.id] } }), t) : translate("workbenchLayout.notChecked")}</span>
               </PlainButton>
             </div>
             {isExpanded && <div className="mb-1 ml-[1.1rem] mt-0.5 border-l border-border/80 pl-2">
@@ -190,16 +192,16 @@ export function HostResourceTree({
                 const path = `/hosts/${encodeURIComponent(host.id)}/${module.section}`;
                 const isActive = pathHostId(activePath) === host.id && moduleSectionOf(appRelativePath(activePath).split("?", 1)[0].match(/^\/hosts\/[^/]+\/([^/]+)\/?$/)?.[1] || "") === module.section;
                 const Icon = item.icon;
-                return <PlainButton key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : localize("主机已停用，请在主机管理重新启用", "Host is disabled; re-enable it in Hosts")} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></PlainButton>;
+                return <PlainButton key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : translate("workbenchLayout.hostIsDisabledRe")} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></PlainButton>;
               })}
             </div>}
           </div>;
         })}
-        {loading && <p role="status" className="px-2 py-3 text-xs text-muted-foreground">{localize("正在加载主机…", "Loading hosts…")}</p>}
-        {!loading && error && <div role="alert" className="mx-1 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs"><p className="text-destructive">{localize("主机列表加载失败：{message}", "Failed to load hosts: {message}", { message: error.message })}</p><PlainButton type="button" className="mt-1 text-primary underline" onClick={onRetry}>{localize("重试", "Retry")}</PlainButton></div>}
-        {!loading && !error && hosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">{localize("尚未添加主机。", "No hosts yet.")}<PlainButton className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>{localize("添加主机", "Add host")}</PlainButton></p>}
-        {!loading && !error && hosts.length > 0 && visibleHosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">{localize("没有匹配的主机或模块。", "No matching hosts or modules.")}</p>}
-        {!!hosts.length && <PlainButton type="button" onClick={() => onOpen("/hosts")} className="mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg border border-dashed border-border px-2 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-accent-foreground"><Plus className="h-4 w-4" />{localize("添加或管理主机", "Add or manage hosts")}</PlainButton>}
+        {loading && <p role="status" className="px-2 py-3 text-xs text-muted-foreground">{translate("workbenchLayout.loadingHosts")}</p>}
+        {!loading && error && <div role="alert" className="mx-1 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs"><p className="text-destructive">{translate("workbenchLayout.failedToLoadHosts", { message: error.message })}</p><PlainButton type="button" className="mt-1 text-primary underline" onClick={onRetry}>{translate("workbenchLayout.retry")}</PlainButton></div>}
+        {!loading && !error && hosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">{translate("workbenchLayout.noHostsYet")}<PlainButton className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>{translate("workbenchLayout.addHost")}</PlainButton></p>}
+        {!loading && !error && hosts.length > 0 && visibleHosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">{translate("workbenchLayout.noMatchingHostsOr")}</p>}
+        {!!hosts.length && <PlainButton type="button" onClick={() => onOpen("/hosts")} className="mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg border border-dashed border-border px-2 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-accent-foreground"><Plus className="h-4 w-4" />{translate("workbenchLayout.addOrManageHosts")}</PlainButton>}
       </div>
     </div>
   );
@@ -266,7 +268,7 @@ export function WorkbenchLayout({
   const activeHost = hosts.find((host) => host.id === activeHostId);
   const activeWorkspace = useV8Query(
     (signal) => activeHostId ? v8Api.getHostWorkspace(activeHostId, { signal }).then((result) => {
-      if (result.success !== true) throw new Error(localize("无法读取主机连接状态", "Unable to read the host connection status"));
+      if (result.success !== true) throw new Error(translate("workbenchLayout.unableToReadThe"));
       return result;
     }) : Promise.resolve(undefined),
     [activeHostId, activeHost?.enabled],
@@ -399,11 +401,11 @@ export function WorkbenchLayout({
       <Sidebar compact={navCollapsed || viewportWidth < 768 || (showTree && !treeCollapsed && viewportWidth < 1680)} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
       <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/50 transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
         <HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
-        {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label={localize("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
+        {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label={translate("workbenchLayout.resizeHostTree")} tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
-      {treeCollapsed && showTree && <PlainButton type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title={localize("展开主机资源树", "Expand host tree")} aria-label={localize("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></PlainButton>}
+      {treeCollapsed && showTree && <PlainButton type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title={translate("workbenchLayout.expandHostTree")} aria-label={translate("workbenchLayout.expandHostTree")} onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></PlainButton>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header actionsSlot={setBarSlot} title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
+        <Header actionsSlot={setBarSlot} title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? translate("workbenchLayout.connectionStatusUnavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? translate("workbenchLayout.directSsh") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1">
           <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -430,16 +432,16 @@ export function WorkbenchLayout({
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >
-                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{localize("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<PlainButton type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{localize("前往主机管理", "Go to Hosts")}</PlainButton></div>}<PageBarSlotContext.Provider value={visible && tab.path === activePath && !disabledHost ? barSlot : null}><WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider></PageBarSlotContext.Provider>
+                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{translate("workbenchLayout.theHostIsDisabled")}<PlainButton type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{translate("workbenchLayout.goToHosts")}</PlainButton></div>}<PageBarSlotContext.Provider value={visible && tab.path === activePath && !disabledHost ? barSlot : null}><WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider></PageBarSlotContext.Provider>
                 </div>;
               })}
-              {splitPath && <div role="separator" aria-label={localize("调整分屏大小", "Resize split")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}
+              {splitPath && <div role="separator" aria-label={translate("workbenchLayout.resizeSplit")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}
             </div>
             {bottomOpen && <div className="mx-4 mb-4 shrink-0 overflow-hidden rounded-2xl border border-border/70 bg-card shadow-elev2 md:mx-8">
               <>
-                <div role="separator" aria-label={localize("调整任务面板高度", "Resize task panel")} aria-orientation="horizontal" tabIndex={0} className="h-1 cursor-row-resize bg-transparent hover:bg-primary/40" onPointerDown={bottomResizeStart} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setBottomHeight((value) => Math.min(420, Math.max(180, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
+                <div role="separator" aria-label={translate("workbenchLayout.resizeTaskPanel")} aria-orientation="horizontal" tabIndex={0} className="h-1 cursor-row-resize bg-transparent hover:bg-primary/40" onPointerDown={bottomResizeStart} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setBottomHeight((value) => Math.min(420, Math.max(180, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
                 <div style={{ height: bottomHeight }} className="min-h-0 overflow-auto p-3">
-                  <div className="mb-2 flex items-center gap-1"><PlainButton type="button" onClick={() => setBottomTab("tasks")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "tasks" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.tasks.label")}</PlainButton><PlainButton type="button" onClick={() => setBottomTab("transfers")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "transfers" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.transfers.label")}</PlainButton><PlainButton type="button" className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted" aria-label={localize("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setBottomOpen(false)}><ChevronDown className="h-4 w-4" /></PlainButton></div>
+                  <div className="mb-2 flex items-center gap-1"><PlainButton type="button" onClick={() => setBottomTab("tasks")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "tasks" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.tasks.label")}</PlainButton><PlainButton type="button" onClick={() => setBottomTab("transfers")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "transfers" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.transfers.label")}</PlainButton><PlainButton type="button" className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted" aria-label={translate("workbenchLayout.collapseTasksAndTransfers")} onClick={() => setBottomOpen(false)}><ChevronDown className="h-4 w-4" /></PlainButton></div>
                   <div className="workbench-bottom-content"><Suspense fallback={null}>{bottomTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</Suspense></div>
                 </div>
               </>
@@ -452,7 +454,7 @@ export function WorkbenchLayout({
       <Suspense fallback={null}>{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}<SlowRequestIndicator /><UnsentNotice /></Suspense>
       <ContextMenuHost /><HostDropBar />
       <Suspense fallback={null}><TaskTray onNavigate={onNavigate} /></Suspense>
-      <div className="sr-only" aria-live="polite">{activeHost ? localize("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : localize("未选择主机", "No host selected")}</div>
+      <div className="sr-only" aria-live="polite">{activeHost ? translate("workbenchLayout.currentHost", { name: activeHost.name || activeHost.address }) : translate("workbenchLayout.noHostSelected")}</div>
     </div>
   );
 }

@@ -40,6 +40,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/pages-security-center-page";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -98,12 +99,12 @@ function scoreTone(score: number) {
 }
 
 function useLabels() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   return useMemo(() => ({
-    severity: (value: string) => ({ critical: tx("严重", "Critical"), high: tx("高危", "High"), medium: tx("中危", "Medium"), low: tx("低危", "Low"), info: tx("提示", "Info") } as Record<string, string>)[value] || value,
-    status: (value: string) => ({ open: tx("待处理", "Open"), resolved: tx("已处理", "Resolved"), ignored: tx("已忽略", "Ignored") } as Record<string, string>)[value] || value,
-    category: (value: string) => ({ login: tx("登录安全", "Login"), baseline: tx("安全基线", "Baseline"), exposure: tx("暴露面", "Exposure"), intrusion: tx("入侵检测", "Intrusion"), malware: tx("病毒木马", "Malware"), vulnerability: tx("漏洞", "Vulnerability"), system: tx("系统", "System") } as Record<string, string>)[value] || value,
-    whitelist: (value: string) => ({ ip: tx("IP / 网段", "IP / range"), device: tx("浏览器指纹", "Browser fingerprint"), rule: tx("检测规则", "Rule"), path: tx("文件路径", "File path"), hash: tx("文件 SHA-256", "File SHA-256"), process: tx("进程名", "Process"), user: tx("账号", "Account") } as Record<string, string>)[value] || value,
+    severity: (value: string) => ({ critical: t("pagesSecurityCenterPage.critical"), high: t("pagesSecurityCenterPage.high"), medium: t("pagesSecurityCenterPage.medium"), low: t("pagesSecurityCenterPage.low"), info: t("pagesSecurityCenterPage.info") } as Record<string, string>)[value] || value,
+    status: (value: string) => ({ open: t("pagesSecurityCenterPage.open"), resolved: t("pagesSecurityCenterPage.resolved"), ignored: t("pagesSecurityCenterPage.ignored") } as Record<string, string>)[value] || value,
+    category: (value: string) => ({ login: t("pagesSecurityCenterPage.login"), baseline: t("pagesSecurityCenterPage.baseline"), exposure: t("pagesSecurityCenterPage.exposure"), intrusion: t("pagesSecurityCenterPage.intrusion"), malware: t("pagesSecurityCenterPage.malware"), vulnerability: t("pagesSecurityCenterPage.vulnerability"), system: t("pagesSecurityCenterPage.system") } as Record<string, string>)[value] || value,
+    whitelist: (value: string) => ({ ip: t("pagesSecurityCenterPage.ipRange"), device: t("pagesSecurityCenterPage.browserFingerprint"), rule: t("pagesSecurityCenterPage.rule"), path: t("pagesSecurityCenterPage.filePath"), hash: t("pagesSecurityCenterPage.fileSha256"), process: t("pagesSecurityCenterPage.process"), user: t("pagesSecurityCenterPage.account") } as Record<string, string>)[value] || value,
   }), [tx]);
 }
 
@@ -121,7 +122,7 @@ function useHostNames() {
 const AuditHealthCard = lazy(() => import("@/pages/audit-keep").then((module) => ({ default: module.AuditHealthCard })));
 
 export function SecurityCenterPage() {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [tab, setTab] = useState<"fixes" | "fleet" | "events" | "keys" | "cis" | "report" | "advanced" | "policies" | "components" | "whitelist" | "settings">("fixes");
   const [drawerEvent, setDrawerEvent] = useState<SecurityEvent | null>(null);
   const labels = useLabels();
@@ -129,7 +130,7 @@ export function SecurityCenterPage() {
   const [openHost, setOpenHost] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
-  const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || hostDisplayName(id, hostNames.size ? [] : undefined, t);
+  const hostLabel = (id: string) => id === "" || id === "panel" ? t("pagesSecurityCenterPage.panel") : hostNames.get(id) || hostDisplayName(id, hostNames.size ? [] : undefined, t);
   // Checks and fixes keep running in the background; keep the score live.
   const [liveTick, setLiveTick] = useState(0);
   useEffect(() => {
@@ -142,18 +143,18 @@ export function SecurityCenterPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
-          <p className="text-2xl font-semibold tracking-tight">{tx("安全中心", "Security Center")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{tx("集中查看面板与主机的安全威胁，追溯来源并一键处置。", "Security threats across the panel and hosts, traced to their source and handled in one place.")}</p>
+          <p className="text-2xl font-semibold tracking-tight">{t("pagesSecurityCenterPage.securityCenter")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("pagesSecurityCenterPage.securityThreatsAcrossThe")}</p>
         </div>
         <PageBarActions>
-          <Button variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
+          <Button variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{t("pagesSecurityCenterPage.refresh")}</Button>
         </PageBarActions>
       </div>
       <IsolatedHostsBanner refreshKey={refreshKey} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <Suspense fallback={null}><AuditHealthCard onOpen={() => openAppPath(appPath("/audit?view=protect"))} /></Suspense>
       <ModuleTabs label={t("nav.security.label")} value={tab} onValueChange={(key) => { setTab(key); setOpenHost(""); }}
-        items={([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["advanced", translate("security-center-page.surfaceFleet")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([value, label]) => ({ value, label, badge: value === "fixes" && overview.data?.must ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-micro font-semibold tabular-nums text-destructive">{overview.data.must}</span> : undefined }))} />
+        items={([["fixes", t("pagesSecurityCenterPage.toFix")], ["fleet", t("pagesSecurityCenterPage.hosts")], ["events", t("pagesSecurityCenterPage.events")], ["keys", t("pagesSecurityCenterPage.sshKeys")], ["cis", t("pagesSecurityCenterPage.cisBaseline")], ["report", t("pagesSecurityCenterPage.reports")], ["advanced", translate("security-center-page.surfaceFleet")], ["policies", t("pagesSecurityCenterPage.policies")], ["components", t("pagesSecurityCenterPage.components")], ["whitelist", t("pagesSecurityCenterPage.whitelist")], ["settings", t("pagesSecurityCenterPage.settings")]] as const).map(([value, label]) => ({ value, label, badge: value === "fixes" && overview.data?.must ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-micro font-semibold tabular-nums text-destructive">{overview.data.must}</span> : undefined }))} />
       <EventDrawer key={drawerEvent?.id || "closed"} event={drawerEvent} hostLabel={hostLabel} onClose={() => setDrawerEvent(null)} onChanged={(next) => { setDrawerEvent(next); refresh(); }} onOpenHost={(id) => { setDrawerEvent(null); setTab("fleet"); setOpenHost(id); }} />
       {tab === "fixes" ? <FixCenter hostLabel={hostLabel} knownHosts={hostNames.size ? hostNames : undefined} refreshKey={refreshKey} onChanged={refresh} onOpenEvent={setDrawerEvent} onOpenPolicies={() => setTab("policies")} />
         : tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
@@ -171,7 +172,7 @@ export function SecurityCenterPage() {
 }
 
 function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { overview?: Overview; loading: boolean; error?: Error | null; hostLabel: (id: string) => string; onOpenHost: (hostId: string) => void }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const labels = useLabels();
   if (loading && !overview) return <Card><CardContent className="py-10"><LoadingState className="py-4" /></CardContent></Card>;
   if (error) return <Card><CardContent className="py-6 text-sm text-destructive" role="alert">{errorMessage(error, t)}</CardContent></Card>;
@@ -184,37 +185,37 @@ function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { ov
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
-        <CardHeader className="pb-2"><CardDescription title={t("securityTier.scoreHelp")}>{tx("安全评分", "Security score")}</CardDescription></CardHeader>
+        <CardHeader className="pb-2"><CardDescription title={t("securityTier.scoreHelp")}>{t("pagesSecurityCenterPage.securityScore")}</CardDescription></CardHeader>
         <CardContent>
           <div className="flex items-end gap-3">
             <span className={cn("text-5xl font-semibold tabular-nums", noneChecked ? "text-muted-foreground" : scoreTone(overview.score))} data-testid="security-score">{noneChecked ? "—" : overview.score}</span>
             <span className="pb-2 text-sm text-muted-foreground">/ 100</span>
-            {overview.open === 0 ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("暂无待处理威胁", "No open threats")}</span> : overview.must ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-destructive"><ShieldAlert className="h-4 w-4" />{t("securityTier.mustCount", { count: overview.must })}</span> : <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{t("securityTier.noneMust")}</span>}
+            {overview.open === 0 ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{t("pagesSecurityCenterPage.noOpenThreats")}</span> : overview.must ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-destructive"><ShieldAlert className="h-4 w-4" />{t("securityTier.mustCount", { count: overview.must })}</span> : <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{t("securityTier.noneMust")}</span>}
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {SEVERITIES.filter((key) => severity[key]).map((key) => <Badge key={key} variant={severityVariant(key)}>{labels.severity(key)} {severity[key]}</Badge>)}
             <span className="w-full text-xs text-muted-foreground">{t("securityTier.summary", { must: overview.must || 0, advice: overview.advice || 0, records: overview.records || 0 })}</span>
-            <span className="text-xs text-muted-foreground">{tx("近 24 小时活跃 {n}", "{n} active in 24h", { n: overview.last24h })}</span>
+            <span className="text-xs text-muted-foreground">{t("pagesSecurityCenterPage.activeIn24h", { n: overview.last24h })}</span>
           </div>
-          {noneChecked ? <p className="mt-3 text-xs text-warning">{t("securityPolish.noneChecked", { n: unchecked })}</p> : unchecked > 0 ? <p className="mt-3 text-xs text-warning">{tx("另有 {n} 台主机未检测、检测失败或无法连接，评分未包含它们。", "{n} hosts are unchecked, failed or unreachable and are not in the score.", { n: unchecked })}</p> : null}
+          {noneChecked ? <p className="mt-3 text-xs text-warning">{t("securityPolish.noneChecked", { n: unchecked })}</p> : unchecked > 0 ? <p className="mt-3 text-xs text-warning">{t("pagesSecurityCenterPage.hostsAreUncheckedFailed", { n: unchecked })}</p> : null}
           <HostStateChips states={hostStates} />
         </CardContent>
       </Card>
       <Card>
-        <CardHeader className="pb-2"><CardDescription>{tx("风险最高的主机", "Most at-risk")}</CardDescription></CardHeader>
+        <CardHeader className="pb-2"><CardDescription>{t("pagesSecurityCenterPage.mostAtRisk")}</CardDescription></CardHeader>
         <CardContent className="space-y-2">
-          {overview.hosts.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有待处理事件（未检测的主机不在此列）。", "No open events (unchecked hosts are not listed).")}</p> : overview.hosts.slice(0, 5).map((host) => (
+          {overview.hosts.length === 0 ? <p className="text-sm text-muted-foreground">{t("pagesSecurityCenterPage.noOpenEventsUnchecked")}</p> : overview.hosts.slice(0, 5).map((host) => (
             <div key={host.hostId} className="flex items-center justify-between text-sm">
               {host.hostId === "panel" ? <span className="truncate">{hostLabel(host.hostId)}</span> : <PlainButton type="button" className="truncate text-left text-primary hover:underline" onClick={() => onOpenHost(host.hostId)}>{hostLabel(host.hostId)}</PlainButton>}
-              <span className="flex items-center gap-3"><span className="text-xs text-muted-foreground">{tx("{n} 个事件", "{n} events", { n: host.open })}</span><span className={cn("w-8 text-right font-semibold tabular-nums", scoreTone(host.score))}>{host.score}</span></span>
+              <span className="flex items-center gap-3"><span className="text-xs text-muted-foreground">{t("pagesSecurityCenterPage.events2", { n: host.open })}</span><span className={cn("w-8 text-right font-semibold tabular-nums", scoreTone(host.score))}>{host.score}</span></span>
             </div>
           ))}
         </CardContent>
       </Card>
       <Card>
-        <CardHeader className="pb-2"><CardDescription>{tx("攻击来源 IP（按次数）", "Top source IPs")}</CardDescription></CardHeader>
+        <CardHeader className="pb-2"><CardDescription>{t("pagesSecurityCenterPage.topSourceIps")}</CardDescription></CardHeader>
         <CardContent className="space-y-2">
-          {overview.topSources.length === 0 ? <p className="text-sm text-muted-foreground">{tx("暂无来源记录。", "No sources recorded.")}</p> : overview.topSources.slice(0, 5).map((source) => (
+          {overview.topSources.length === 0 ? <p className="text-sm text-muted-foreground">{t("pagesSecurityCenterPage.noSourcesRecorded")}</p> : overview.topSources.slice(0, 5).map((source) => (
             <div key={source.ip} className="flex items-center justify-between font-mono text-sm"><span>{source.ip}</span><span className="text-muted-foreground">{source.count}</span></div>
           ))}
         </CardContent>
@@ -231,7 +232,7 @@ function HostStateChips({ states }: { states: Record<string, number> }) {
 }
 
 function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void; onOpenHost: (hostId: string) => void }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const labels = useLabels();
   const [status, setStatus] = useRemembered("security.status", "open");
   const [severity, setSeverity] = useRemembered("security.severity", "");
@@ -270,19 +271,19 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
     const ids = shown.filter((event) => checked.has(event.id)).map((event) => event.id);
     if (!ids.length) return;
     const label = labels.status(target);
-    const verb = target === "resolved" ? tx("标记已处理", "Mark resolved") : target === "ignored" ? tx("忽略", "Ignore") : tx("重新打开", "Reopen");
-    if (!await confirm(tx("把选中的 {n} 个事件标记为「{s}」？", "Mark the {n} selected events as {s}?", { n: ids.length, s: label }), { title: tx("批量处理", "Bulk update"), confirmLabel: verb })) return;
+    const verb = target === "resolved" ? t("pagesSecurityCenterPage.markResolved") : target === "ignored" ? t("pagesSecurityCenterPage.ignore") : t("pagesSecurityCenterPage.reopen");
+    if (!await confirm(t("pagesSecurityCenterPage.markTheSelectedEvents", { n: ids.length, s: label }), { title: t("pagesSecurityCenterPage.bulkUpdate"), confirmLabel: verb })) return;
     setBulk(target);
     let failed = 0;
     const queue = [...ids];
     await Promise.all([0, 1, 2].map(async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
-        try { requireOk(await v8Api.setSecurityEventStatus(id, { status: target, note: tx("批量处理", "Bulk update") })); } catch { failed++; }
+        try { requireOk(await v8Api.setSecurityEventStatus(id, { status: target, note: t("pagesSecurityCenterPage.bulkUpdate") })); } catch { failed++; }
       }
     }));
     setBulk("");
     setChecked(new Set());
-    toast(failed ? tx("部分失败", "Partly failed") : tx("已更新", "Updated"), failed ? tx("{f} 个事件未能更新", "{f} events were not updated", { f: failed }) : tx("{n} 个事件已标记为「{s}」", "{n} events marked {s}", { n: ids.length, s: label }));
+    toast(failed ? t("pagesSecurityCenterPage.partlyFailed") : t("pagesSecurityCenterPage.updated"), failed ? t("pagesSecurityCenterPage.eventsWereNotUpdated", { f: failed }) : t("pagesSecurityCenterPage.eventsMarked", { n: ids.length, s: label }));
     onChanged();
   };
   return (
@@ -290,32 +291,32 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
       <CardContent className="space-y-4 pt-5">
         {confirmDialog}
         <div className="flex flex-wrap gap-2">
-          <Select className={`w-auto ${select}`} value={status} onChange={(event) => setStatus(event.target.value)} aria-label={tx("状态", "Status")}>
-            <option value="open">{labels.status("open")}</option><option value="resolved">{labels.status("resolved")}</option><option value="ignored">{labels.status("ignored")}</option><option value="">{tx("全部状态", "All statuses")}</option>
+          <Select className={`w-auto ${select}`} value={status} onChange={(event) => setStatus(event.target.value)} aria-label={t("pagesSecurityCenterPage.status")}>
+            <option value="open">{labels.status("open")}</option><option value="resolved">{labels.status("resolved")}</option><option value="ignored">{labels.status("ignored")}</option><option value="">{t("pagesSecurityCenterPage.allStatuses")}</option>
           </Select>
-          <Select className={`w-auto ${select}`} value={severity} onChange={(event) => setSeverity(event.target.value)} aria-label={tx("级别", "Severity")}>
-            <option value="">{tx("全部级别", "All severities")}</option>{SEVERITIES.map((key) => <option key={key} value={key}>{labels.severity(key)}</option>)}
+          <Select className={`w-auto ${select}`} value={severity} onChange={(event) => setSeverity(event.target.value)} aria-label={t("pagesSecurityCenterPage.severity")}>
+            <option value="">{t("pagesSecurityCenterPage.allSeverities")}</option>{SEVERITIES.map((key) => <option key={key} value={key}>{labels.severity(key)}</option>)}
           </Select>
-          <Select className={`w-auto ${select}`} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={tx("类型", "Type")}>
-            <option value="">{tx("全部类型", "All types")}</option>{["login", "baseline", "exposure", "intrusion", "malware", "vulnerability", "system"].map((key) => <option key={key} value={key}>{labels.category(key)}</option>)}
+          <Select className={`w-auto ${select}`} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={t("pagesSecurityCenterPage.type")}>
+            <option value="">{t("pagesSecurityCenterPage.allTypes")}</option>{["login", "baseline", "exposure", "intrusion", "malware", "vulnerability", "system"].map((key) => <option key={key} value={key}>{labels.category(key)}</option>)}
           </Select>
-          <Select className={`w-auto ${select}`} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
-            <option value="">{tx("全部来源", "All sources")}</option><option value="panel">{tx("面板", "Panel")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
+          <Select className={`w-auto ${select}`} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={t("pagesSecurityCenterPage.host")}>
+            <option value="">{t("pagesSecurityCenterPage.allSources")}</option><option value="panel">{t("pagesSecurityCenterPage.panel")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
           </Select>
-          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-card px-3 text-sm" />
+          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("pagesSecurityCenterPage.searchTitleIpAccount")} aria-label={t("pagesSecurityCenterPage.search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-card px-3 text-sm" />
         </div>
         {events.loading && !events.data ? <LoadingState /> : events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : events.data && events.data.events.length === 0 ? (
-          <EmptyState title={status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")} />
+          <EmptyState title={status === "open" ? t("pagesSecurityCenterPage.noOpenSecurityEvents") : t("pagesSecurityCenterPage.noMatchingEvents")} />
         ) : (
           <div className="divide-y rounded-xl border">
             <div className="flex min-h-11 flex-wrap items-center gap-2 bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-              <Checkbox checked={allChecked} onChange={() => setChecked(allChecked ? new Set() : new Set(shown.map((event) => event.id)))} aria-label={tx("全选", "Select all")} />
-              <span>{checked.size ? tx("已选 {n} 个", "{n} selected", { n: checked.size }) : tx("全选当前列表", "Select all listed")}</span>
+              <Checkbox checked={allChecked} onChange={() => setChecked(allChecked ? new Set() : new Set(shown.map((event) => event.id)))} aria-label={t("pagesSecurityCenterPage.selectAll")} />
+              <span>{checked.size ? t("pagesSecurityCenterPage.selected", { n: checked.size }) : t("pagesSecurityCenterPage.selectAllListed")}</span>
               {checked.size ? <span className="ml-auto flex flex-wrap gap-2">
-                {status !== "resolved" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("resolved")}>{bulk === "resolved" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}{tx("标记已处理", "Mark resolved")}</Button> : null}
-                {status !== "ignored" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("ignored")}>{bulk === "ignored" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}{tx("忽略", "Ignore")}</Button> : null}
-                {status !== "open" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("open")}>{bulk === "open" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}{tx("重新打开", "Reopen")}</Button> : null}
-                <Button size="sm" variant="ghost" className="h-7" disabled={Boolean(bulk)} onClick={() => setChecked(new Set())}>{tx("取消选择", "Clear")}</Button>
+                {status !== "resolved" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("resolved")}>{bulk === "resolved" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}{t("pagesSecurityCenterPage.markResolved")}</Button> : null}
+                {status !== "ignored" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("ignored")}>{bulk === "ignored" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}{t("pagesSecurityCenterPage.ignore")}</Button> : null}
+                {status !== "open" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("open")}>{bulk === "open" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}{t("pagesSecurityCenterPage.reopen")}</Button> : null}
+                <Button size="sm" variant="ghost" className="h-7" disabled={Boolean(bulk)} onClick={() => setChecked(new Set())}>{t("pagesSecurityCenterPage.clear")}</Button>
               </span> : null}
             </div>
             {shown.map((event) => (
@@ -327,7 +328,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
                     <span className="block truncate text-sm font-medium">{event.title}</span>
                     <span className="block truncate text-xs text-muted-foreground">{labels.category(event.category)} · {hostLabel(event.hostId)}{event.sourceIp ? ` · ${event.sourceIp}` : ""}{event.username ? ` · ${event.username}` : ""}</span>
                   </span>
-                  <span className="text-xs text-muted-foreground">{event.count > 1 ? tx("{n} 次", "×{n}", { n: event.count }) : ""}</span>
+                  <span className="text-xs text-muted-foreground">{event.count > 1 ? t("pagesSecurityCenterPage.text", { n: event.count }) : ""}</span>
                   <span className="w-36 text-right text-xs text-muted-foreground">{formatTimestamp(event.lastSeen)}</span>
                 </PlainButton>
               </div>
@@ -335,9 +336,9 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
           </div>
         )}
         {events.data && events.data.total > PAGE_SIZE ? <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-          <span>{tx("共 {total} 条 · 第 {p} / {n} 页", "{total} in all · page {p} of {n}", { total: events.data.total, p: page + 1, n: Math.ceil(events.data.total / PAGE_SIZE) })}</span>
-          <Button size="sm" variant="outline" className="h-7" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>{tx("上一页", "Previous")}</Button>
-          <Button size="sm" variant="outline" className="h-7" disabled={(page + 1) * PAGE_SIZE >= events.data.total} onClick={() => setPage((value) => value + 1)}>{tx("下一页", "Next")}</Button>
+          <span>{t("pagesSecurityCenterPage.inAllPageOf", { total: events.data.total, p: page + 1, n: Math.ceil(events.data.total / PAGE_SIZE) })}</span>
+          <Button size="sm" variant="outline" className="h-7" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>{t("pagesSecurityCenterPage.previous")}</Button>
+          <Button size="sm" variant="outline" className="h-7" disabled={(page + 1) * PAGE_SIZE >= events.data.total} onClick={() => setPage((value) => value + 1)}>{t("pagesSecurityCenterPage.next")}</Button>
         </div> : null}
       </CardContent>
       <EventDrawer key={selected?.id || "closed"} event={selected} hostLabel={hostLabel} onClose={() => setSelected(null)} onChanged={(next) => { setSelected(next); onChanged(); }} onOpenHost={(id) => { setSelected(null); onOpenHost(id); }} />
@@ -346,8 +347,8 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
 }
 
 function useEvidenceLabel() {
-  const { tx } = useI18n();
-  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action"), method: tx("检测方式", "Detected by"), advisory: tx("安全公告", "Advisory"), severity: tx("公告等级", "Advisory severity"), packages: tx("涉及软件包数", "Packages"), packageManager: tx("包管理器", "Package manager"), os: tx("操作系统", "OS"), backend: tx("防火墙", "Firewall"), process: tx("进程名", "Process"), failures24h: tx("24 小时失败次数", "Failures in 24h"), baselineAt: tx("基线时间", "Baseline"), loginMethod: tx("登录方式", "Login method"), log: tx("日志文件", "Log file"), requests: tx("可疑请求数", "Suspicious requests"), ports: tx("端口范围", "Ports"), mode: tx("模式", "Mode"), setting: tx("配置项", "Setting"), value: tx("当前值", "Value"), current: tx("当前值", "Current"), want: tx("期望值", "Expected"), target: tx("检查对象", "Target"), changes: tx("变化", "Changes"), time: tx("时间", "Time"), advisories: tx("公告数", "Advisories"), pid: "PID", killed: tx("已结束进程", "Process ended") } as Record<string, string>)[key] || key;
+  const { t } = useI18n();
+  return (key: string) => ({ reason: t("pagesSecurityCenterPage.reason"), tool: t("pagesSecurityCenterPage.tool"), test: t("pagesSecurityCenterPage.check"), reference: t("pagesSecurityCenterPage.reference"), path: t("pagesSecurityCenterPage.path"), signature: t("pagesSecurityCenterPage.signature"), sha256: "SHA-256", size: t("pagesSecurityCenterPage.sizeBytes"), modified: t("pagesSecurityCenterPage.modified"), jail: t("pagesSecurityCenterPage.jail"), quarantine: t("pagesSecurityCenterPage.fileAction"), method: t("pagesSecurityCenterPage.detectedBy"), advisory: t("pagesSecurityCenterPage.advisory"), severity: t("pagesSecurityCenterPage.advisorySeverity"), packages: t("pagesSecurityCenterPage.packages"), packageManager: t("pagesSecurityCenterPage.packageManager"), os: t("pagesSecurityCenterPage.os"), backend: t("pagesSecurityCenterPage.firewall"), process: t("pagesSecurityCenterPage.process"), failures24h: t("pagesSecurityCenterPage.failuresIn24h"), baselineAt: t("pagesSecurityCenterPage.baseline2"), loginMethod: t("pagesSecurityCenterPage.loginMethod"), log: t("pagesSecurityCenterPage.logFile"), requests: t("pagesSecurityCenterPage.suspiciousRequests"), ports: t("pagesSecurityCenterPage.ports"), mode: t("pagesSecurityCenterPage.mode"), setting: t("pagesSecurityCenterPage.setting"), value: t("pagesSecurityCenterPage.value"), current: t("pagesSecurityCenterPage.current"), want: t("pagesSecurityCenterPage.expected"), target: t("pagesSecurityCenterPage.target"), changes: t("pagesSecurityCenterPage.changes"), time: t("pagesSecurityCenterPage.time"), advisories: t("pagesSecurityCenterPage.advisories"), pid: "PID", killed: t("pagesSecurityCenterPage.processEnded") } as Record<string, string>)[key] || key;
 }
 
 function Field({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
@@ -355,7 +356,7 @@ function Field({ label, children, mono }: { label: string; children: React.React
 }
 
 function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOpenHost }: { event: SecurityEvent | null; hostLabel: (id: string) => string; onClose: () => void; onChanged: (event: SecurityEvent | null) => void; onOpenHost: (hostId: string) => void }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const labels = useLabels();
   const evidenceLabel = useEvidenceLabel();
   const methodLabel = useMethodLabel();
@@ -373,24 +374,24 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
     try {
       const days = status === "ignored" ? ignoreDays : 0;
       const record = requireOk(await v8Api.setSecurityEventStatus(event.id, { status, note, days }));
-      toast(tx("已更新", "Updated"), days ? tx("{d} 天内同一问题不再上报，到期后重新检测", "The same finding stays quiet for {d} days, then is checked again", { d: days }) : labels.status(status));
+      toast(t("pagesSecurityCenterPage.updated"), days ? t("pagesSecurityCenterPage.theSameFindingStays", { d: days }) : labels.status(status));
       onChanged(record.event as SecurityEvent);
     } catch (error) {
-      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+      toast(t("pagesSecurityCenterPage.failed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
   };
   const allow = async (kind: string, value: string, scopeHost: string) => {
-    if (!await confirm(tx("加入白名单后，同类事件将不再上报。确定把「{value}」加入白名单吗？", "Matching events will no longer be reported. Whitelist \"{value}\"?", { value }), { title: tx("加入白名单", "Whitelist"), confirmLabel: tx("加入", "Add") })) return;
+    if (!await confirm(t("pagesSecurityCenterPage.matchingEventsWillNo", { value }), { title: t("pagesSecurityCenterPage.whitelist2"), confirmLabel: t("pagesSecurityCenterPage.add") })) return;
     setBusy("allow:" + kind);
     try {
       requireOk(await v8Api.addSecurityWhitelist({ kind, value, hostId: scopeHost, note: event.title }));
-      requireOk(await v8Api.setSecurityEventStatus(event.id, { status: "ignored", note: tx("已加入白名单", "Whitelisted") }));
-      toast(tx("已加入白名单", "Whitelisted"), value);
+      requireOk(await v8Api.setSecurityEventStatus(event.id, { status: "ignored", note: t("pagesSecurityCenterPage.whitelisted") }));
+      toast(t("pagesSecurityCenterPage.whitelisted"), value);
       onChanged(null);
     } catch (error) {
-      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+      toast(t("pagesSecurityCenterPage.failed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -398,34 +399,34 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
   const evidence = Object.entries(event.evidence || {});
   const fileAction = async (action: string) => {
     const messages: Record<string, string> = {
-      kill: tx("立即结束进程 {pid}（{p}）。只有当这个 PID 仍在运行同一个程序时才会执行。结束后请继续排查它是怎么启动的（计划任务、自启服务、网站漏洞），否则可能会再次出现。确定结束吗？", "End process {pid} ({p}) now. It is only done while the PID still runs the same program. Afterwards find out how it started (cron, services, a web hole) or it may come back. Continue?", { pid: event.evidence?.pid || "", p: event.evidence?.path || "" }),
-      quarantine: tx("把文件移到隔离区（仅 root 可访问、权限清零），之后可以恢复。确定隔离吗？", "Move the file into the root-only quarantine (it can be restored). Continue?"),
-      restore: tx("把文件放回原位置。只有确认是误报时才这样做。确定恢复吗？", "Put the file back. Only do this for a false positive. Continue?"),
-      purge: tx("永久删除隔离区里的这个文件，无法恢复。确定删除吗？", "Permanently delete the quarantined file. This cannot be undone. Continue?"),
+      kill: t("pagesSecurityCenterPage.endProcessNowIt", { pid: event.evidence?.pid || "", p: event.evidence?.path || "" }),
+      quarantine: t("pagesSecurityCenterPage.moveTheFileInto"),
+      restore: t("pagesSecurityCenterPage.putTheFileBack"),
+      purge: t("pagesSecurityCenterPage.permanentlyDeleteTheQuarantined"),
     };
-    if (!await confirm(messages[action], { title: action === "kill" ? tx("结束进程", "End process") : tx("文件处置", "File action"), confirmLabel: action === "kill" ? tx("结束进程", "End process") : undefined, destructive: action === "purge" || action === "kill" })) return;
+    if (!await confirm(messages[action], { title: action === "kill" ? t("pagesSecurityCenterPage.endProcess") : t("pagesSecurityCenterPage.fileAction"), confirmLabel: action === "kill" ? t("pagesSecurityCenterPage.endProcess") : undefined, destructive: action === "purge" || action === "kill" })) return;
     setBusy("file:" + action);
     try {
       const record = requireOk(await v8Api.securityFileAction(event.id, { action }));
-      toast(tx("已完成", "Done"), "");
+      toast(t("pagesSecurityCenterPage.done"), "");
       onChanged(record.event as SecurityEvent);
     } catch (error) {
-      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+      toast(t("pagesSecurityCenterPage.failed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
   };
   const webAttack = event.rule === "web.attack" || event.rule === "web.autoblock";
   const ban = async (doBan: boolean) => {
-    if (doBan && !await confirm(webAttack ? tx("禁止 {ip} 访问这台主机的网站端口（80/443）24 小时？", "Block {ip} from this host's web ports (80/443) for 24 hours?", { ip: event.sourceIp }) : tx("禁止 {ip} 访问这台主机的全部端口 24 小时？", "Block {ip} from every port on this host for 24 hours?", { ip: event.sourceIp }), { title: tx("封禁地址", "Block address"), confirmLabel: tx("封禁", "Block"), destructive: true })) return;
+    if (doBan && !await confirm(webAttack ? t("pagesSecurityCenterPage.blockFromThisHost", { ip: event.sourceIp }) : t("pagesSecurityCenterPage.blockFromEveryPort", { ip: event.sourceIp }), { title: t("pagesSecurityCenterPage.blockAddress"), confirmLabel: t("pagesSecurityCenterPage.block"), destructive: true })) return;
     setBusy(doBan ? "ban" : "unban");
     try {
       if (event.rule === "fail2ban.banned") requireOk(await v8Api.setSecurityBan(event.hostId, { jail: event.evidence?.jail || "sshd", ip: event.sourceIp, ban: doBan }));
       else await guardAction(event.hostId, doBan ? { action: "block", ip: event.sourceIp, ports: webAttack ? "web" : "all", hours: 24, note: event.title.slice(0, 80) } : { action: "unblock", ip: event.sourceIp });
-      toast(doBan ? tx("已封禁", "Banned") : tx("已解封", "Unbanned"), event.sourceIp);
+      toast(doBan ? t("pagesSecurityCenterPage.banned") : t("pagesSecurityCenterPage.unbanned"), event.sourceIp);
       onChanged(null);
     } catch (error) {
-      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+      toast(t("pagesSecurityCenterPage.failed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -440,60 +441,60 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
           <p className="mt-2 text-sm text-muted-foreground">{event.detail}</p>
         </div>
         <div className="divide-y rounded-xl border px-4 py-1">
-          <Field label={tx("威胁类型", "Type")}>{labels.category(event.category)}</Field>
-          <Field label={tx("检测规则", "Rule")} mono>{event.rule}</Field>
-          <Field label={tx("所在位置", "Where")}>{hostLabel(event.hostId)}{event.hostId ? <PlainButton type="button" className="ml-2 text-xs text-primary hover:underline" onClick={() => onOpenHost(event.hostId!)}>{tx("查看主机安全并处理", "Open host security")}</PlainButton> : null}</Field>
-          {event.sourceIp ? <Field label={tx("来源 IP", "Source IP")} mono>{event.sourceIp}</Field> : null}
-          {event.username ? <Field label={tx("账号", "Account")}>{event.username}</Field> : null}
-          {event.evidence?.browser ? <Field label={tx("浏览器", "Browser")}>{event.evidence.browser}</Field> : null}
-          {event.deviceId ? <Field label={tx("浏览器指纹", "Fingerprint")} mono>{event.deviceId}</Field> : null}
+          <Field label={t("pagesSecurityCenterPage.type2")}>{labels.category(event.category)}</Field>
+          <Field label={t("pagesSecurityCenterPage.rule")} mono>{event.rule}</Field>
+          <Field label={t("pagesSecurityCenterPage.where")}>{hostLabel(event.hostId)}{event.hostId ? <PlainButton type="button" className="ml-2 text-xs text-primary hover:underline" onClick={() => onOpenHost(event.hostId!)}>{t("pagesSecurityCenterPage.openHostSecurity")}</PlainButton> : null}</Field>
+          {event.sourceIp ? <Field label={t("pagesSecurityCenterPage.sourceIp")} mono>{event.sourceIp}</Field> : null}
+          {event.username ? <Field label={t("pagesSecurityCenterPage.account")}>{event.username}</Field> : null}
+          {event.evidence?.browser ? <Field label={t("pagesSecurityCenterPage.browser")}>{event.evidence.browser}</Field> : null}
+          {event.deviceId ? <Field label={t("pagesSecurityCenterPage.fingerprint")} mono>{event.deviceId}</Field> : null}
           {event.userAgent ? <Field label="User-Agent" mono>{event.userAgent}</Field> : null}
-          <Field label={tx("发生次数", "Occurrences")}>{event.count}</Field>
-          <Field label={tx("首次发现", "First seen")}>{formatTimestamp(event.firstSeen)}</Field>
-          <Field label={tx("最近发生", "Last seen")}>{formatTimestamp(event.lastSeen)}</Field>
-          {event.resolvedAt ? <Field label={tx("处理人", "Handled by")}>{event.resolvedBy} · {formatTimestamp(event.resolvedAt)}{event.note ? ` · ${event.note}` : ""}</Field> : null}
+          <Field label={t("pagesSecurityCenterPage.occurrences")}>{event.count}</Field>
+          <Field label={t("pagesSecurityCenterPage.firstSeen")}>{formatTimestamp(event.firstSeen)}</Field>
+          <Field label={t("pagesSecurityCenterPage.lastSeen")}>{formatTimestamp(event.lastSeen)}</Field>
+          {event.resolvedAt ? <Field label={t("pagesSecurityCenterPage.handledBy")}>{event.resolvedBy} · {formatTimestamp(event.resolvedAt)}{event.note ? ` · ${event.note}` : ""}</Field> : null}
           {evidence.filter(([key, value]) => key !== "browser" && key !== "device" && value !== "").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono={key !== "method" && key !== "baselineAt" && key !== "modified" && key !== "killed"}>{key === "reference" && /^https?:\/\//i.test(value.trim()) ? <a href={value.trim()} target="_blank" rel="noreferrer noopener" className="text-primary hover:underline">{value}</a> : key === "method" ? methodLabel(value) : key === "baselineAt" || key === "killed" ? formatTimestamp(value) : key === "modified" && /^\d{9,}$/.test(value) ? formatTimestamp(new Date(Number(value) * 1000).toISOString()) : value}</Field>)}
         </div>
         <div className="space-y-3">
           {event.status === "open" ? <>
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder={tx("处理备注（可选）", "Note (optional)")} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder={t("pagesSecurityCenterPage.noteOptional")} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => void setStatus("resolved")} disabled={!!busy}>{busy === "resolved" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("标记已处理", "Mark resolved")}</Button>
+              <Button onClick={() => void setStatus("resolved")} disabled={!!busy}>{busy === "resolved" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t("pagesSecurityCenterPage.markResolved")}</Button>
               <span className="inline-flex">
-                <Button variant="outline" className="rounded-r-none" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{ignoreDays ? tx("接受 {d} 天", "Accept for {d} days", { d: ignoreDays }) : tx("忽略", "Ignore")}</Button>
-                <Select aria-label={tx("忽略期限", "Ignore for")} value={ignoreDays} onChange={(e) => setIgnoreDays(Number(e.target.value))} disabled={!!busy} className="w-auto h-9 rounded-r-lg border border-l-0 bg-background px-2 text-sm">
-                  <option value={0}>{tx("仅本次", "This time only")}</option>
-                  {[7, 30, 90, 180].map((d) => <option key={d} value={d}>{tx("{d} 天内不再上报", "Quiet for {d} days", { d })}</option>)}
+                <Button variant="outline" className="rounded-r-none" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{ignoreDays ? t("pagesSecurityCenterPage.acceptForDays", { d: ignoreDays }) : t("pagesSecurityCenterPage.ignore")}</Button>
+                <Select aria-label={t("pagesSecurityCenterPage.ignoreFor")} value={ignoreDays} onChange={(e) => setIgnoreDays(Number(e.target.value))} disabled={!!busy} className="w-auto h-9 rounded-r-lg border border-l-0 bg-background px-2 text-sm">
+                  <option value={0}>{t("pagesSecurityCenterPage.thisTimeOnly")}</option>
+                  {[7, 30, 90, 180].map((d) => <option key={d} value={d}>{t("pagesSecurityCenterPage.quietForDays", { d })}</option>)}
                 </Select>
               </span>
             </div>
-            {ignoreDays ? <p className="text-xs text-muted-foreground">{tx("作为例外接受：期限内同一问题不再上报，到期后重新检测，仍存在就重新打开。建议在备注里写明原因。可在「白名单」页提前结束。", "Accepted as an exception: the same finding is not reported until then; afterwards it is checked again and reopens if still there. Note the reason. End it early on the Whitelist tab.")}</p> : null}
-          </> : <Button variant="outline" onClick={() => void setStatus("open")} disabled={!!busy}><RotateCcw className="h-4 w-4" />{tx("重新打开", "Reopen")}</Button>}
+            {ignoreDays ? <p className="text-xs text-muted-foreground">{t("pagesSecurityCenterPage.acceptedAsAnException")}</p> : null}
+          </> : <Button variant="outline" onClick={() => void setStatus("open")} disabled={!!busy}><RotateCcw className="h-4 w-4" />{t("pagesSecurityCenterPage.reopen")}</Button>}
           {event.rule === "clamav.detection" || event.rule === "webshell.file" ? <div className="rounded-xl border p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("文件处置", "File action")}</p>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{t("pagesSecurityCenterPage.fileAction")}</p>
             <div className="flex flex-wrap gap-2">
               {event.evidence?.quarantine === "quarantine" ? <>
-                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void fileAction("restore")}>{tx("从隔离区恢复", "Restore")}</Button>
-                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void fileAction("purge")}>{tx("永久删除", "Delete permanently")}</Button>
-              </> : event.evidence?.quarantine === "purge" ? <span className="text-xs text-muted-foreground">{tx("文件已永久删除。", "The file was deleted.")}</span> : <Button size="sm" disabled={!!busy} onClick={() => void fileAction("quarantine")}>{tx("一键隔离文件", "Quarantine the file")}</Button>}
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void fileAction("restore")}>{t("pagesSecurityCenterPage.restore")}</Button>
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void fileAction("purge")}>{t("pagesSecurityCenterPage.deletePermanently")}</Button>
+              </> : event.evidence?.quarantine === "purge" ? <span className="text-xs text-muted-foreground">{t("pagesSecurityCenterPage.theFileWasDeleted")}</span> : <Button size="sm" disabled={!!busy} onClick={() => void fileAction("quarantine")}>{t("pagesSecurityCenterPage.quarantineTheFile")}</Button>}
             </div>
           </div> : null}
           {(event.rule === "int.miner" || event.rule === "int.tmpexe" || event.rule === "int.revshell") && event.evidence?.pid ? <div className="rounded-xl border p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("进程处置", "Process")}</p>
-            {event.evidence.killed ? <span className="text-xs text-muted-foreground">{tx("进程已结束（{t}）。", "The process was ended ({t}).", { t: formatTimestamp(event.evidence.killed) })}</span> : <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => void fileAction("kill")}>{busy === "file:kill" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{tx("结束进程 PID {pid}", "End process {pid}", { pid: event.evidence.pid })}</Button>}
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{t("pagesSecurityCenterPage.process2")}</p>
+            {event.evidence.killed ? <span className="text-xs text-muted-foreground">{t("pagesSecurityCenterPage.theProcessWasEnded", { t: formatTimestamp(event.evidence.killed) })}</span> : <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => void fileAction("kill")}>{busy === "file:kill" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{t("pagesSecurityCenterPage.endProcess2", { pid: event.evidence.pid })}</Button>}
           </div> : null}
           {event.hostId && event.sourceIp ? <div className="rounded-xl border p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">{event.rule === "fail2ban.banned" ? tx("来源 IP 处置（fail2ban）", "Source IP (fail2ban)") : tx("来源 IP 处置（主机防护）", "Source IP (host guard)")}</p>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{event.rule === "fail2ban.banned" ? t("pagesSecurityCenterPage.sourceIpFail2ban") : t("pagesSecurityCenterPage.sourceIpHostGuard")}</p>
             <div className="flex flex-wrap gap-2">
-              {event.rule === "fail2ban.banned" || event.rule === "web.autoblock" ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(false)}>{tx("解封此 IP", "Unban this IP")}</Button> : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(true)}>{webAttack ? tx("封禁此 IP 的网站访问（24 小时）", "Block web access from this IP (24 h)") : tx("在这台主机封禁此 IP（24 小时）", "Block this IP on the host (24 h)")}</Button>}
+              {event.rule === "fail2ban.banned" || event.rule === "web.autoblock" ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(false)}>{t("pagesSecurityCenterPage.unbanThisIp")}</Button> : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(true)}>{webAttack ? t("pagesSecurityCenterPage.blockWebAccessFrom") : t("pagesSecurityCenterPage.blockThisIpOn")}</Button>}
             </div>
           </div> : null}
           <div className="rounded-xl border p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("加入白名单（以后不再上报）", "Whitelist (stop reporting)")}</p>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{t("pagesSecurityCenterPage.whitelistStopReporting")}</p>
             <div className="flex flex-wrap gap-2">
-              {event.sourceIp ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("ip", event.sourceIp, "")}>{tx("信任此 IP", "Trust this IP")}</Button> : null}
-              {event.deviceId ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("device", event.deviceId, "")}>{tx("信任此浏览器", "Trust this browser")}</Button> : null}
-              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("rule", event.rule, event.hostId)}>{event.hostId ? tx("此主机忽略该规则", "Ignore rule on this host") : tx("忽略该规则", "Ignore this rule")}</Button>
+              {event.sourceIp ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("ip", event.sourceIp, "")}>{t("pagesSecurityCenterPage.trustThisIp")}</Button> : null}
+              {event.deviceId ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("device", event.deviceId, "")}>{t("pagesSecurityCenterPage.trustThisBrowser")}</Button> : null}
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("rule", event.rule, event.hostId)}>{event.hostId ? t("pagesSecurityCenterPage.ignoreRuleOnThis") : t("pagesSecurityCenterPage.ignoreThisRule")}</Button>
             </div>
           </div>
         </div>
@@ -503,7 +504,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
 }
 
 function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const labels = useLabels();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -515,54 +516,54 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
     try {
       requireOk(await v8Api.addSecurityWhitelist(form));
       setForm((value) => ({ ...value, value: "", note: "" }));
-      toast(tx("已添加", "Added"), form.value);
+      toast(t("pagesSecurityCenterPage.added"), form.value);
       onChanged();
     } catch (error) {
-      toast(tx("添加失败", "Failed"), errorMessage(error, t));
+      toast(t("pagesSecurityCenterPage.failed2"), errorMessage(error, t));
     } finally {
       setSaving(false);
     }
   };
   const remove = async (entry: WhitelistEntry) => {
-    if (!await confirm(tx("确定删除白名单「{value}」吗？删除后匹配的事件会重新上报。", "Remove \"{value}\" from the whitelist? Matching events will be reported again.", { value: entry.value }), { title: tx("删除白名单", "Remove from whitelist"), confirmLabel: tx("删除", "Remove"), destructive: true })) return;
+    if (!await confirm(t("pagesSecurityCenterPage.removeFromTheWhitelist", { value: entry.value }), { title: t("pagesSecurityCenterPage.removeFromWhitelist"), confirmLabel: t("pagesSecurityCenterPage.remove"), destructive: true })) return;
     try {
       requireOk(await v8Api.deleteSecurityWhitelist(entry.id));
       onChanged();
     } catch (error) {
-      toast(tx("删除失败", "Failed"), errorMessage(error, t));
+      toast(t("pagesSecurityCenterPage.failed3"), errorMessage(error, t));
     }
   };
-  const placeholder = ({ ip: "203.0.113.5 / 10.0.0.0/8", device: tx("登录事件中的指纹", "Fingerprint from a login event"), rule: "panel.new_ip", path: "/var/www/uploads", hash: "sha256", process: "java", user: "deploy" } as Record<string, string>)[form.kind];
+  const placeholder = ({ ip: "203.0.113.5 / 10.0.0.0/8", device: t("pagesSecurityCenterPage.fingerprintFromALogin"), rule: "panel.new_ip", path: "/var/www/uploads", hash: "sha256", process: "java", user: "deploy" } as Record<string, string>)[form.kind];
   const input = "h-9 rounded-lg border bg-background px-3 text-sm";
   return (
     <div className="space-y-4">
       {confirmDialog}
       <Card>
-        <CardHeader><CardTitle className="text-base">{tx("添加白名单", "Add to whitelist")}</CardTitle><CardDescription>{tx("白名单内的 IP 不会被封禁，匹配的事件不再上报。", "Whitelisted IPs are never blocked and matching events are not reported.")}</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">{t("pagesSecurityCenterPage.addToWhitelist")}</CardTitle><CardDescription>{t("pagesSecurityCenterPage.whitelistedIpsAreNever")}</CardDescription></CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <Select className={`w-auto ${input}`} value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })} aria-label={tx("类型", "Kind")}>
+          <Select className={`w-auto ${input}`} value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })} aria-label={t("pagesSecurityCenterPage.kind")}>
             {["ip", "device", "rule", "user", "path", "hash", "process"].map((kind) => <option key={kind} value={kind}>{labels.whitelist(kind)}</option>)}
           </Select>
-          <Input className={cn(input, "min-w-[14rem] flex-1 font-mono")} value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} placeholder={placeholder} aria-label={tx("值", "Value")} />
-          <Select className={`w-auto ${input}`} value={form.hostId} onChange={(event) => setForm({ ...form, hostId: event.target.value })} aria-label={tx("范围", "Scope")}>
-            <option value="">{tx("全部主机", "All hosts")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
+          <Input className={cn(input, "min-w-[14rem] flex-1 font-mono")} value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} placeholder={placeholder} aria-label={t("pagesSecurityCenterPage.value2")} />
+          <Select className={`w-auto ${input}`} value={form.hostId} onChange={(event) => setForm({ ...form, hostId: event.target.value })} aria-label={t("pagesSecurityCenterPage.scope")}>
+            <option value="">{t("pagesSecurityCenterPage.allHosts")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
           </Select>
-          <Input className={`w-auto ${cn(input, "min-w-[10rem]")}`} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder={tx("备注", "Note")} maxLength={300} aria-label={tx("备注", "Note")} />
-          <Button onClick={() => void add()} disabled={saving || !form.value.trim()}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("添加", "Add")}</Button>
+          <Input className={`w-auto ${cn(input, "min-w-[10rem]")}`} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder={t("pagesSecurityCenterPage.note")} maxLength={300} aria-label={t("pagesSecurityCenterPage.note")} />
+          <Button onClick={() => void add()} disabled={saving || !form.value.trim()}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{t("pagesSecurityCenterPage.add2")}</Button>
         </CardContent>
       </Card>
       <Card>
         <CardContent className="pt-5">
-          {list.loading && !list.data ? <LoadingState className="py-8" /> : list.error ? <ErrorNotice error={list.error} onRetry={list.reload} compact /> : !list.data?.length ? <EmptyState title={tx("白名单为空。", "The whitelist is empty.")} className="py-8" /> : (
+          {list.loading && !list.data ? <LoadingState className="py-8" /> : list.error ? <ErrorNotice error={list.error} onRetry={list.reload} compact /> : !list.data?.length ? <EmptyState title={t("pagesSecurityCenterPage.theWhitelistIsEmpty")} className="py-8" /> : (
             <div className="divide-y rounded-xl border">
               {list.data.map((entry) => (
                 <div key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
                   <Badge variant="secondary">{labels.whitelist(entry.kind)}</Badge>
                   <span className="min-w-0 flex-1 break-all font-mono text-xs">{entry.value}</span>
-                  <span className="text-xs text-muted-foreground">{entry.hostId ? hostLabel(entry.hostId) : tx("全部主机", "All hosts")}</span>
+                  <span className="text-xs text-muted-foreground">{entry.hostId ? hostLabel(entry.hostId) : t("pagesSecurityCenterPage.allHosts")}</span>
                   {entry.note ? <span className="max-w-[16rem] truncate text-xs text-muted-foreground">{entry.note}</span> : null}
                   <span className="text-xs text-muted-foreground">{entry.createdBy} · {formatTimestamp(entry.createdAt)}</span>
-                  <Button size="sm" variant="ghost" aria-label={tx("删除", "Remove")} onClick={() => void remove(entry)}><Trash2 className="h-4 w-4" /></Button>
+                  <Button size="sm" variant="ghost" aria-label={t("pagesSecurityCenterPage.remove")} onClick={() => void remove(entry)}><Trash2 className="h-4 w-4" /></Button>
                 </div>
               ))}
             </div>

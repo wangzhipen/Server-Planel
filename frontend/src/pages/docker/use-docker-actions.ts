@@ -10,6 +10,8 @@ import { imageNames, unanswered, useImageWatch } from "@/pages/docker/image-watc
 import { errorMessage } from "@/errors";
 import { inspectText, requireSuccess } from "@/pages/docker/shared";
 import type { useDockerState } from "@/pages/docker/use-docker-state";
+import "@/i18n/pages/use-docker-actions";
+import { translate } from "@/i18n";
 
 export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
   const { acceptanceCPU, acceptanceImage, acceptanceMemory, acceptanceName, actionLock, activeHostId, activeHostIdRef, activeTaskHostId, activeTaskId, composeFile, confirm, containerCommand, containerPorts, dataTarget, effectiveHostReady, localImages, setAcceptanceImage, setActing, setActiveTaskHostId, setActiveTaskId, setCreateError, setInspect, setNetworkDetail, setPendingAction, setTaskUnresolved, setVolumes, snapshot, t, taskUnresolved, toast } = ctx;
@@ -25,9 +27,9 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
       action: "project_policy_get", containerId: "", containerName: "", imageRef: "", commandProfile: "", cpuMilli: 0, memoryMiB: 0, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 0, confirm: false,
     }, { signal }), t("core.operationFailed"));
     const envelope = response.response as { docker?: { output?: string; success?: boolean } };
-    if (!envelope?.docker?.success || !envelope.docker.output) throw new Error(localize("镜像与资源策略未返回", "The image and resource policy was not returned"));
+    if (!envelope?.docker?.success || !envelope.docker.output) throw new Error(translate("useDockerActions.theImageAndResource"));
     const policy = JSON.parse(envelope.docker.output) as { images: string[]; cpuMilli: number; memoryMiB: number; portMin: number; portMax: number };
-    if (!Array.isArray(policy.images) || policy.images.some(image => typeof image !== "string") || !Number.isFinite(policy.cpuMilli) || !Number.isFinite(policy.memoryMiB)) throw new Error(localize("镜像与资源策略不可用", "The image and resource policy is unavailable"));
+    if (!Array.isArray(policy.images) || policy.images.some(image => typeof image !== "string") || !Number.isFinite(policy.cpuMilli) || !Number.isFinite(policy.memoryMiB)) throw new Error(translate("useDockerActions.theImageAndResource2"));
     return { hostId: activeHostId, policy };
   }, [activeHostId, effectiveHostReady], { enabled: Boolean(activeHostId && effectiveHostReady), passSignal: true });
   const createPolicy = containerPolicy.data?.hostId === activeHostId ? containerPolicy.data.policy : undefined;
@@ -49,9 +51,9 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
       const count = Object.values(items).filter((item) => item.update).length;
       const missing = Object.values(items).filter((item) => unanswered(item.error)).length;
       if (missing && !count) toast(t("imageWatch.unchecked", { count: missing }), t("imageWatch.uncheckedHint"));
-      else toast(count ? localize("{n} 个镜像有新版本", "{n} images have a newer version", { n: count }) : localize("镜像都是最新的", "All images are up to date"));
+      else toast(count ? translate("useDockerActions.imagesHaveANewer", { n: count }) : translate("useDockerActions.allImagesAreUp"));
     } catch (error) {
-      toast(localize("检查失败", "Check failed"), errorMessage(error, t));
+      toast(translate("useDockerActions.checkFailed"), errorMessage(error, t));
     } finally {
       setCheckingUpdates(false);
     }
@@ -72,7 +74,7 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
   function prepareContainer() {
     try {
       const command = JSON.parse(containerCommand);
-      if (!Array.isArray(command) || command.some(value => typeof value !== "string") || command.length > 32) throw new Error(localize("启动命令须为不超过32项的JSON字符串数组；留空数组使用镜像默认命令", "The command must be a JSON array of at most 32 strings; an empty array uses the image default"));
+      if (!Array.isArray(command) || command.some(value => typeof value !== "string") || command.length > 32) throw new Error(translate("useDockerActions.theCommandMustBe"));
       setCreateError("");
       setPendingAction({ action: "create", containerName: acceptanceName.trim(), imageRef: acceptanceImage, commandProfile: "managed-default", cpuMilli: acceptanceCPU, memoryMiB: acceptanceMemory, command, ports: containerPorts.split(/\r?\n/).map(value => value.trim()).filter(Boolean), dataTarget });
     } catch (error) { setCreateError(errorMessage(error, t)); }
@@ -227,7 +229,7 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
     actionLock.current = true; setActing(true);
     try {
       const result = await waitForDockerTask(activeTaskId, activeTaskHostId);
-      if (result.status === "pending") { setCreateError(localize("原任务仍在执行；继续查询原任务，不会重新提交写操作", "The original task is still running; keep checking it. The change will not be resubmitted")); return; }
+      if (result.status === "pending") { setCreateError(translate("useDockerActions.theOriginalTaskIs")); return; }
       setTaskUnresolved(false);
       setCreateError(result.status === "success" ? "" : dockerFailure(result.errorMessage || result.message || t("core.operationFailed")));
       snapshot.reload();

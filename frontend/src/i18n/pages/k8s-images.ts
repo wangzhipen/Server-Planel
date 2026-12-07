@@ -1,0 +1,40 @@
+// Copy for pages/k8s/k8s-images.tsx, moved out of inline tx() calls (scripts/i18n-move.mjs).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "k8sImages",
+  {
+    image: "镜像",
+    searchImages: "搜索镜像",
+    theClusterHasNo: "集群没有为 Docker Hub 配置加速，已补全为加速地址。",
+    undo: "改回原样",
+    fromDockerHubThrough: "从 Docker Hub 拉取，集群已配置加速（{mirror}）。",
+    eGNginx1: "例如 nginx:1.27；可以从下拉建议里选集群里在用的或用过的镜像。",
+    imageNameEG: "镜像名称，例如 redis",
+    search: "搜索",
+    searchingTheRegistriesOf: "在凭据 {secret} 的仓库和 Docker Hub 里搜索。",
+    searchingDockerHubPick: "在 Docker Hub 里搜索；选择了镜像拉取凭据时也会搜索私有仓库。",
+    official: "官方",
+    nothingFound: "没有找到",
+    pickATag: "选择版本（标签）",
+    choose: "选择…",
+    noTagsFoundType: "读不到标签，请手动填写",
+  },
+  {
+    image: "Image",
+    searchImages: "Search images",
+    theClusterHasNo: "The cluster has no Docker Hub mirror; the image now uses one.",
+    undo: "Undo",
+    fromDockerHubThrough: "From Docker Hub through the cluster's mirror ({mirror}).",
+    eGNginx1: "e.g. nginx:1.27; suggestions list images in use and used before.",
+    imageNameEG: "Image name, e.g. redis",
+    search: "Search",
+    searchingTheRegistriesOf: "Searching the registries of {secret} and Docker Hub.",
+    searchingDockerHubPick: "Searching Docker Hub; pick a pull secret to search a private registry too.",
+    official: "official",
+    nothingFound: "Nothing found",
+    pickATag: "Pick a tag",
+    choose: "Choose…",
+    noTagsFoundType: "No tags found; type one",
+  },
+);

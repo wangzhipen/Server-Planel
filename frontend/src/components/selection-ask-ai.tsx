@@ -3,6 +3,7 @@ import { Sparkles } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { askAI, clip } from "@/lib/ask-ai";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/selection-ask-ai";
 
 const MIN = 2;
 const MAX = 8000;
@@ -18,7 +19,7 @@ export function selectionPrompt(text: string, page: string, tx: ReturnType<typeo
 
 /** Select any text on a page and ask the AI about it from a small button next to it. */
 export function SelectionAskAI({ hostId, page }: { hostId?: string; page: string }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [spot, setSpot] = useState<{ x: number; y: number; text: string } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
 
@@ -72,7 +73,7 @@ export function SelectionAskAI({ hostId, page }: { hostId?: string; page: string
         setSpot(null);
       }}
     >
-      <Sparkles className="h-3.5 w-3.5" />{tx("问 AI", "Ask AI")}
+      <Sparkles className="h-3.5 w-3.5" />{t("selectionAskAi.askAi")}
     </PlainButton>
   );
 }

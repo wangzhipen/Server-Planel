@@ -14,6 +14,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { ProcessDetailDialog, ProcessTree } from "@/pages/process-detail";
 import { Busy, type JsonRecord, Output, type ReadyProps, Shell, structuredRows, text } from "@/pages/operations/shared";
 import { Checkbox } from "@/components/ui/checkbox";
+import "@/i18n/pages/processes-page";
 
 type ProcessRow = {
   pid: number;
@@ -102,22 +103,22 @@ export function ProcessesPage({
           { key: "cpu", header: t("core.cpu"), value: (row) => Number(row.cpu), className: "tabular-nums", cell: (row) => `${row.cpu}%` },
           { key: "memory", header: t("core.memory"), value: (row) => Number(row.memory), className: "tabular-nums", cell: (row) => `${row.memory}%` },
           {
-            key: "uptime", header: tx("已运行", "Uptime"), value: (row) => row.elapsedSeconds, className: "whitespace-nowrap",
-            cell: (row) => <span title={row.startTime && row.startTime !== "-" ? tx("启动于 {time}", "Started {time}", { time: formatTimestamp(row.startTime) === "—" ? row.startTime : formatTimestamp(row.startTime) }) : undefined}>{formatUptime(row.elapsedSeconds, tx)}</span>,
+            key: "uptime", header: t("processesPage.uptime"), value: (row) => row.elapsedSeconds, className: "whitespace-nowrap",
+            cell: (row) => <span title={row.startTime && row.startTime !== "-" ? t("processesPage.started", { time: formatTimestamp(row.startTime) === "—" ? row.startTime : formatTimestamp(row.startTime) }) : undefined}>{formatUptime(row.elapsedSeconds, tx)}</span>,
           },
           {
             key: "actions", header: t("core.actions"), required: true, align: "right", className: "whitespace-nowrap",
             cell: (row) => <>
-              {linuxHost && <Button size="sm" variant="ghost" onClick={() => setDetailPid(Number(row.pid))} disabled={!state.ready}>{tx("详情", "Details")}</Button>}
+              {linuxHost && <Button size="sm" variant="ghost" onClick={() => setDetailPid(Number(row.pid))} disabled={!state.ready}>{t("processesPage.details")}</Button>}
               <Button
                 size="sm"
                 variant="ghost"
                 className="text-destructive hover:text-destructive"
                 onClick={() => setSelected(row)}
                 disabled={!state.ready || Number(row.pid) < 2}
-                disabledReason={Number(row.pid) < 2 ? tx("系统的第一个进程不能结束", "The system's first process cannot be ended") : undefined}
+                disabledReason={Number(row.pid) < 2 ? t("processesPage.theSystemSFirst") : undefined}
               >
-                {tx("结束", "End")}
+                {t("processesPage.end")}
               </Button>
             </>,
           },
@@ -145,7 +146,7 @@ export function ProcessesPage({
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {linuxHost && <Button size="sm" variant={treeView ? "default" : "outline"} onClick={() => setTreeView(!treeView)} disabled={!state.ready} title={tx("按父子关系显示进程", "Show processes by parent")}><ListTree className="h-4 w-4" />{tx("进程树", "Tree")}</Button>}
+                    {linuxHost && <Button size="sm" variant={treeView ? "default" : "outline"} onClick={() => setTreeView(!treeView)} disabled={!state.ready} title={t("processesPage.showProcessesByParent")}><ListTree className="h-4 w-4" />{t("processesPage.tree")}</Button>}
                     <PageActions><Button
                       variant="outline"
                       onClick={() => void state.run("list")}
@@ -182,11 +183,11 @@ export function ProcessesPage({
                     columns={columns}
                     rows={rows}
                     rowKey={(row) => `${row.pid}-${row.command}`}
-                    searchPlaceholder={tx("搜索进程名、命令、用户、PID", "Search name, command, user, PID")}
+                    searchPlaceholder={t("processesPage.searchNameCommandUser")}
                     searchText={(row) => row.raw}
                     initialSort={{ key: "cpu", direction: "desc" }}
                     exportName="processes"
-                    toolbar={kernelCount > 0 && <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm text-muted-foreground"><Checkbox checked={showKernel} onChange={(event) => setShowKernel(event.target.checked)} />{tx("显示内核线程（{n}）", "Kernel threads ({n})", { n: kernelCount })}</label>}
+                    toolbar={kernelCount > 0 && <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm text-muted-foreground"><Checkbox checked={showKernel} onChange={(event) => setShowKernel(event.target.checked)} />{t("processesPage.kernelThreads", { n: kernelCount })}</label>}
                   />
                 ) : (
                   <Output
@@ -206,7 +207,7 @@ export function ProcessesPage({
                 <DialogHeader>
                   <DialogTitle>{t("core.confirmAction")}</DialogTitle>
                   <DialogDescription>
-                    {tx("向进程 {name}（PID {pid}）发送结束信号（SIGTERM）。如果它是系统或面板依赖的服务，结束后相关功能会中断。", "Send SIGTERM to {name} (PID {pid}). If it is a system service or something the panel relies on, those features stop.", { name: selected?.name || selected?.command || "", pid: selected?.pid || "—" })}
+                    {t("processesPage.sendSigtermToPid", { name: selected?.name || selected?.command || "", pid: selected?.pid || "—" })}
                   </DialogDescription>
                 </DialogHeader>
                 <div className="flex justify-end gap-2">

@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { printElement } from "@/lib/print";
+import "@/i18n/pages/security-cis";
 
 /* CIS gap report: the panel's stored checks of each Linux host mapped to
    CIS Benchmark recommendations, with what is missing and where to fix it. */
@@ -105,11 +106,11 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
     else if (control.fix === "vuln" || control.fix === "integrity") onOpenHost(hostId);
     else onOpenTab("policies");
   };
-  const fixLabel = (fix: string) => ({ hardening: tx("策略管理 · 系统加固", "Policies · hardening"), ssh: tx("策略管理 · SSH 策略", "Policies · SSH"), firewall: tx("策略管理 · 防火墙", "Policies · firewall"), fail2ban: tx("策略管理 · 防爆破", "Policies · brute force"), integrity: tx("主机安全 · 完整性", "Host · integrity"), vuln: tx("主机安全 · 安全更新", "Host · updates"), keys: tx("SSH 公钥", "SSH keys") } as Record<string, string>)[fix] || fix;
+  const fixLabel = (fix: string) => ({ hardening: t("securityCis.policiesHardening"), ssh: t("securityCis.policiesSsh"), firewall: t("securityCis.policiesFirewall"), fail2ban: t("securityCis.policiesBruteForce"), integrity: t("securityCis.hostIntegrity"), vuln: t("securityCis.hostUpdates"), keys: t("securityCis.sshKeys") } as Record<string, string>)[fix] || fix;
   async function fill() {
     const actions = Object.entries(pending);
     if (!actions.length) return;
-    if (!await confirm(tx("运行 {n} 项只读检查来补齐未知项（系统加固、SSH、防火墙、fail2ban 状态、安全更新中缺的那些），不修改主机。安全更新检查可能要几分钟。", "Run {n} read-only checks to fill in the unknown controls (whichever of hardening, SSH, firewall, fail2ban state and security updates are missing); nothing on the hosts changes. The update check can take a few minutes.", { n: actions.length }), { title: tx("补齐检查", "Fill in checks"), confirmLabel: tx("开始检查", "Check") })) return;
+    if (!await confirm(t("securityCis.runReadOnlyChecks", { n: actions.length }), { title: t("securityCis.fillInChecks"), confirmLabel: t("securityCis.check") })) return;
     setBusy(true);
     let started = 0;
     try {
@@ -117,9 +118,9 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
         await v8Api.startSecurityBatch({ action, hostIds });
         started++;
       }
-      toast(tx("已开始 {n} 项检查", "{n} checks started", { n: started }), tx("进度在任务中心；完成后点「刷新」。", "Follow them in the task center, then refresh."));
+      toast(t("securityCis.checksStarted", { n: started }), t("securityCis.followThemInThe"));
     } catch (error) {
-      toast(tx("无法开始", "Could not start"), errorMessage(error, t));
+      toast(t("securityCis.couldNotStart"), errorMessage(error, t));
     } finally {
       setBusy(false);
       if (started) {
@@ -132,9 +133,9 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
     }
   }
   const cell = (result?: CISResult) => {
-    if (result?.status === "pass") return <Check className="mx-auto h-4 w-4 text-success" aria-label={tx("符合", "Pass")} />;
-    if (result?.status === "fail") return <X className="mx-auto h-4 w-4 text-destructive" aria-label={tx("不符合", "Gap")} />;
-    return <HelpCircle className="mx-auto h-4 w-4 text-muted-foreground/60" aria-label={tx("未检查", "Not checked")} />;
+    if (result?.status === "pass") return <Check className="mx-auto h-4 w-4 text-success" aria-label={t("securityCis.pass")} />;
+    if (result?.status === "fail") return <X className="mx-auto h-4 w-4 text-destructive" aria-label={t("securityCis.gap")} />;
+    return <HelpCircle className="mx-auto h-4 w-4 text-muted-foreground/60" aria-label={t("securityCis.notChecked")} />;
   };
   if (query.loading && !report) return <SkeletonRows rows={6} />;
   if (query.error && !report) return <ErrorNotice error={query.error} onRetry={() => setTick((value) => value + 1)} />;
@@ -146,29 +147,29 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
           <div>
-            <CardTitle className="text-base">{tx("CIS 基线差距报告", "CIS gap report")}</CardTitle>
-            <CardDescription>{tx("把面板已有的检查结果对照 CIS Benchmark 建议；没检查过的项算「未检查」，不算通过。编号因发行版不同，这里按章节列出。生成于 {t}", "The panel's existing checks against CIS Benchmark recommendations; anything never checked counts as not checked, not as passed. Numbers differ by distribution, so controls are listed by chapter. Generated {t}", { t: formatTimestamp(report.generatedAt) })}</CardDescription>
+            <CardTitle className="text-base">{t("securityCis.cisGapReport")}</CardTitle>
+            <CardDescription>{t("securityCis.thePanelSExisting", { t: formatTimestamp(report.generatedAt) })}</CardDescription>
           </div>
           <div data-print-hide className="flex flex-wrap gap-2">
-            {pendingCount ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void fill()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("补齐检查", "Fill in checks")}</Button> : null}
-            <Button size="sm" variant="outline" onClick={() => setTick((value) => value + 1)} disabled={query.loading}><RefreshCw className={cn("h-4 w-4", query.loading && "animate-spin")} />{tx("刷新", "Refresh")}</Button>
-            <Button size="sm" variant="outline" disabled={!report.hosts.length} onClick={() => printElement(root.current, tx("CIS 基线差距报告", "CIS gap report"))}><Printer className="h-4 w-4" />{tx("打印 / PDF", "Print / PDF")}</Button>
+            {pendingCount ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void fill()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{t("securityCis.fillInChecks")}</Button> : null}
+            <Button size="sm" variant="outline" onClick={() => setTick((value) => value + 1)} disabled={query.loading}><RefreshCw className={cn("h-4 w-4", query.loading && "animate-spin")} />{t("securityCis.refresh")}</Button>
+            <Button size="sm" variant="outline" disabled={!report.hosts.length} onClick={() => printElement(root.current, t("securityCis.cisGapReport"))}><Printer className="h-4 w-4" />{t("securityCis.printPdf")}</Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <div className="flex flex-wrap gap-2">
-            <Badge variant={report.fail ? "danger" : "success"}>{tx("符合率 {p}%", "{p}% met", { p: checked ? Math.round((report.pass * 100) / checked) : 0 })}</Badge>
-            <Badge variant="success">{tx("符合 {n}", "Pass {n}", { n: report.pass })}</Badge>
-            <Badge variant={report.fail ? "danger" : "secondary"}>{tx("差距 {n}", "Gaps {n}", { n: report.fail })}</Badge>
-            <Badge variant="secondary">{tx("未检查 {n}", "Not checked {n}", { n: report.unknown })}</Badge>
+            <Badge variant={report.fail ? "danger" : "success"}>{t("securityCis.met", { p: checked ? Math.round((report.pass * 100) / checked) : 0 })}</Badge>
+            <Badge variant="success">{t("securityCis.pass2", { n: report.pass })}</Badge>
+            <Badge variant={report.fail ? "danger" : "secondary"}>{t("securityCis.gaps", { n: report.fail })}</Badge>
+            <Badge variant="secondary">{t("securityCis.notChecked2", { n: report.unknown })}</Badge>
           </div>
-          {report.skipped.length ? <p className="text-xs text-muted-foreground">{tx("未纳入（Windows 或已停用）：{n}", "Not included (Windows or disabled): {n}", { n: report.skipped.join(listSep()) })}</p> : null}
-          {!report.hosts.length ? <p className="text-muted-foreground">{tx("没有启用的 Linux 主机。", "No enabled Linux hosts.")}</p> : (
+          {report.skipped.length ? <p className="text-xs text-muted-foreground">{t("securityCis.notIncludedWindowsOr", { n: report.skipped.join(listSep()) })}</p> : null}
+          {!report.hosts.length ? <p className="text-muted-foreground">{t("securityCis.noEnabledLinuxHosts")}</p> : (
             <div className="overflow-x-auto">
               <Table className="min-w-[560px]">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{tx("建议项", "Recommendation")}</TableHead>
+                    <TableHead>{t("securityCis.recommendation")}</TableHead>
                     {report.hosts.map((host) => <TableHead key={host.hostId} className="text-center"><span className="block max-w-[110px] truncate" title={host.name}>{host.name}</span><span className={cn("num", host.percent < 0 ? "" : host.fail ? "text-destructive" : "text-success")}>{host.percent < 0 ? "—" : `${host.percent}%`}</span></TableHead>)}
                   </TableRow>
                 </TableHeader>
@@ -180,7 +181,7 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
                       <TableRow key={`c${chapter}`}><TableCell colSpan={report.hosts.length + 1} className="text-xs font-semibold text-muted-foreground">{tx(zh, enLabel)}</TableCell></TableRow>,
                       ...controls.map((control) => (
                         <TableRow key={control.id}>
-                          <TableCell><span>{title(control)}</span>{control.extra ? <span className="ml-1.5 text-xs text-muted-foreground">{tx("（补充项）", "(addition)")}</span> : null}<span className="block text-xs text-muted-foreground">{want(control)}</span></TableCell>
+                          <TableCell><span>{title(control)}</span>{control.extra ? <span className="ml-1.5 text-xs text-muted-foreground">{t("securityCis.addition")}</span> : null}<span className="block text-xs text-muted-foreground">{want(control)}</span></TableCell>
                           {report.hosts.map((host) => { const result = host.results.find((item) => item.id === control.id); return <TableCell key={host.hostId} className="text-center" title={result?.current || undefined}>{cell(result)}</TableCell>; })}
                         </TableRow>
                       )),
@@ -194,21 +195,21 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
       </Card>
       {gapRows.length ? (
         <Card className="break-before-page">
-          <CardHeader><CardTitle className="text-base">{tx("差距清单", "Gaps to close")}</CardTitle><CardDescription>{tx("按严重程度排列，点「去处理」打开对应的策略或主机。", "Most severe first; \"Fix\" opens the policy or host that closes it.")}</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="text-base">{t("securityCis.gapsToClose")}</CardTitle><CardDescription>{t("securityCis.mostSevereFirstFix")}</CardDescription></CardHeader>
           <CardContent className="space-y-3 text-sm">
             {gapRows.map(({ control, hosts }) => (
               <div key={control.id} className="rounded-lg border p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={control.severity === "critical" || control.severity === "high" ? "danger" : control.severity === "medium" ? "warning" : "secondary"}>{{ critical: tx("严重", "Critical"), high: tx("高", "High"), medium: tx("中", "Medium"), low: tx("低", "Low") }[control.severity] || control.severity}</Badge>
+                  <Badge variant={control.severity === "critical" || control.severity === "high" ? "danger" : control.severity === "medium" ? "warning" : "secondary"}>{{ critical: t("securityCis.critical"), high: t("securityCis.high"), medium: t("securityCis.medium"), low: t("securityCis.low") }[control.severity] || control.severity}</Badge>
                   <span className="font-medium">{title(control)}</span>
-                  <span className="text-xs text-muted-foreground">{tx("应为：{w}", "Should be: {w}", { w: want(control) })}</span>
+                  <span className="text-xs text-muted-foreground">{t("securityCis.shouldBe", { w: want(control) })}</span>
                 </div>
                 <ul className="mt-2 space-y-1">
                   {hosts.map(({ host, current }) => (
                     <li key={host.hostId} className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-medium">{host.name}</span>
                       {current ? <span className="break-all font-mono text-muted-foreground">{current}</span> : null}
-                      <Button size="sm" variant="ghost" data-print-hide className="h-6 px-2 text-xs" onClick={() => fixTarget(control, host.hostId)}>{tx("去处理", "Fix")} · {fixLabel(control.fix)}</Button>
+                      <Button size="sm" variant="ghost" data-print-hide className="h-6 px-2 text-xs" onClick={() => fixTarget(control, host.hostId)}>{t("securityCis.fix")} · {fixLabel(control.fix)}</Button>
                     </li>
                   ))}
                 </ul>

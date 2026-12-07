@@ -34,6 +34,7 @@ import { BlueprintLaunch, type BlueprintSummary } from "@/pages/operations/bluep
 import "@/i18n/pages/blueprints";
 import "@/i18n/pages/ai-phone";
 import { onPanelNavigate, prefillFor } from "@/lib/panel-links";
+import "@/i18n/pages/product-website-page";
 
 type SiteAction = { icon: ReactNode; label: string; title?: string; disabled?: boolean; destructive?: boolean; onSelect: () => void };
 
@@ -93,7 +94,7 @@ export function ProductWebsitePage({
     <Shell
       area="website"
       title={t("nav.websites.label")}
-      description={tx("用 Nginx 托管静态网站或反向代理到本机服务，一键申请免费 HTTPS 证书并自动续期。", "Host static sites or reverse-proxy local services with Nginx, with free HTTPS certificates renewed automatically.")}
+      description={t("productWebsitePage.hostStaticSitesOr")}
       preferredHostId={hostId}
       capability="website"
       requestedReady={hostReady}
@@ -129,32 +130,32 @@ export function ProductWebsitePage({
               port: Number(draft.port),
               confirm: true,
             });
-            toast(editing.site ? tx("网站已更新", "Site updated") : tx("网站已创建", "Site created"), draft.domain);
+            toast(editing.site ? t("productWebsitePage.siteUpdated") : t("productWebsitePage.siteCreated"), draft.domain);
             // The site exists now: a backup that cannot be set up is
             // reported, never a reason to call the creation failed.
             if (!editing.site && draft.backup && draft.mode !== "proxy") {
               const domain = draft.domain.trim().toLowerCase();
               try {
-                if (await ensureSiteBackup(state.hostId, domain, draft.root.trim(), tx) === "created") toast(tx("已开启每日备份", "Daily backup on"), tx("网站目录每天备份一次，保留 7 份；可在网站的「备份」里修改。", "The site folder is backed up daily, 7 copies kept; change it under the site's Backup."));
+                if (await ensureSiteBackup(state.hostId, domain, draft.root.trim(), tx) === "created") toast(t("productWebsitePage.dailyBackupOn"), t("productWebsitePage.theSiteFolderIs"));
               } catch (error) {
-                toast(tx("网站已创建，但每日备份没有开启", "Site created, but the daily backup is not on"), errorMessage(error, t));
+                toast(t("productWebsitePage.siteCreatedButThe"), errorMessage(error, t));
               }
             }
             setEditing(null);
             void state.run("list");
           } catch (error) {
-            toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+            toast(t("productWebsitePage.saveFailed"), errorMessage(error, t));
             throw error;
           } finally {
             setSaving(false);
           }
         }
         async function show(site: ManagedSite, action: "config" | "access_logs" | "error_logs") {
-          const titles = { config: tx("配置文件", "Configuration"), access_logs: tx("访问日志", "Access log"), error_logs: tx("错误日志", "Error log") };
+          const titles = { config: t("productWebsitePage.configuration"), access_logs: t("productWebsitePage.accessLog"), error_logs: t("productWebsitePage.errorLog") };
           setViewer({ title: `${site.domain} · ${titles[action]}`, output: "", loading: true });
           try {
             const output = await call(action, { domain: site.domain });
-            setViewer({ title: `${site.domain} · ${titles[action]}`, output: output.trim() || tx("（暂无内容）", "(empty)"), loading: false });
+            setViewer({ title: `${site.domain} · ${titles[action]}`, output: output.trim() || t("productWebsitePage.empty"), loading: false });
           } catch (error) {
             setViewer({ title: `${site.domain} · ${titles[action]}`, output: errorMessage(error, t), loading: false });
           }
@@ -168,11 +169,11 @@ export function ProductWebsitePage({
               const site = pending.site;
               await removeSiteBackups(state.hostId, site.domain, site.root || "").then((n) => { if (n) toast(t("siteDelete.removed", { n: String(n) }), site.domain); }, (error) => toast(t("siteDelete.notRemoved", { error: errorMessage(error, t) }), site.domain));
             }
-            toast(pending.action === "delete" ? tx("网站已删除", "Site deleted") : pending.action === "enable" ? tx("网站已启用", "Site enabled") : tx("网站已停用", "Site disabled"), pending.site.domain);
+            toast(pending.action === "delete" ? t("productWebsitePage.siteDeleted") : pending.action === "enable" ? t("productWebsitePage.siteEnabled") : t("productWebsitePage.siteDisabled"), pending.site.domain);
             setPending(null);
             void state.run("list");
           } catch (error) {
-            toast(tx("操作失败", "Action failed"), errorMessage(error, t));
+            toast(t("productWebsitePage.actionFailed"), errorMessage(error, t));
           } finally {
             setSaving(false);
           }
@@ -181,45 +182,45 @@ export function ProductWebsitePage({
           setSaving(true);
           try {
             const output = await call("install", { confirm: true });
-            toast(tx("Nginx 已安装并启动", "nginx installed and started"), output.trim());
+            toast(t("productWebsitePage.nginxInstalledAndStarted"), output.trim());
             void state.run("list");
           } catch (error) {
-            toast(tx("安装失败", "Install failed"), errorMessage(error, t));
+            toast(t("productWebsitePage.installFailed"), errorMessage(error, t));
           } finally {
             setSaving(false);
           }
         }
         const certFor = (site: ManagedSite) => certs.find((cert) => cert.domain === site.domain);
-        const siteState = (site: ManagedSite) => <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span>;
+        const siteState = (site: ManagedSite) => <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? t("productWebsitePage.enabled") : t("productWebsitePage.disabled")}</span>;
         const siteTags = (site: ManagedSite) => <span className="flex flex-wrap gap-1">
-          <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : site.kind === "php" ? "PHP" : tx("静态网站", "Static site")}</Badge>
-          {site.authUser ? <Badge variant="outline">{tx("密码保护", "Password")}</Badge> : null}
-          {site.allow?.length ? <Badge variant="outline">{tx("IP 白名单", "Allowlist")}</Badge> : null}
-          {site.rateLimit ? <Badge variant="outline">{tx("限流 {n}/s", "Limit {n}/s", { n: site.rateLimit })}</Badge> : null}
-          {site.k8s ? <Badge variant="outline" title={tx("由 K8s 模块发布：{ref}", "Published by the K8s module: {ref}", { ref: site.k8s.split(" ")[1] || "" })}>{tx("来自 K8s", "From K8s")}</Badge> : null}
+          <Badge variant="secondary">{site.proxy ? t("productWebsitePage.reverseProxy") : site.kind === "php" ? "PHP" : t("productWebsitePage.staticSite")}</Badge>
+          {site.authUser ? <Badge variant="outline">{t("productWebsitePage.password")}</Badge> : null}
+          {site.allow?.length ? <Badge variant="outline">{t("productWebsitePage.allowlist")}</Badge> : null}
+          {site.rateLimit ? <Badge variant="outline">{t("productWebsitePage.limitS", { n: site.rateLimit })}</Badge> : null}
+          {site.k8s ? <Badge variant="outline" title={t("productWebsitePage.publishedByTheK8s", { ref: site.k8s.split(" ")[1] || "" })}>{t("productWebsitePage.fromK8s")}</Badge> : null}
         </span>;
         const siteButtons = (site: ManagedSite, look: "ghost" | "outline" = "ghost") => <>
-          <Button size="sm" variant={look} onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? tx("这个站点由 K8s 模块管理，请在 K8s 的网络页修改", "Managed by the K8s module; change it on the K8s network page") : undefined}>{tx("编辑", "Edit")}</Button>
+          <Button size="sm" variant={look} onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? t("productWebsitePage.managedByTheK8s") : undefined}>{t("productWebsitePage.edit")}</Button>
           {state.hostId && !windowsHost ? <Button size="sm" variant={look} onClick={() => setSslSite(site)}>HTTPS</Button> : null}
           {state.hostId && !windowsHost && site.enabled && !site.k8s ? <Button size="sm" variant={look} onClick={() => { setSettingsTab("waf"); setSettingsSite(site); }} title={t("siteWaf.listHint")}><ShieldCheck className="h-4 w-4" />{t("siteWaf.listButton")}</Button> : null}
         </>;
         // Everything else a site can do: the row's menu and the drawer's buttons.
         const siteActions = (site: ManagedSite) => ([
-          state.hostId && !windowsHost && { icon: <Settings2 />, label: tx("设置", "Settings"), disabled: !site.enabled, title: !site.enabled ? tx("请先启用网站", "Enable the site first") : undefined, onSelect: () => { setSettingsTab("aliases"); setSettingsSite(site); } },
-          state.hostId && !site.proxy && site.root && { icon: <Archive />, label: tx("备份", "Backup"), onSelect: () => setBackupSite(site) },
+          state.hostId && !windowsHost && { icon: <Settings2 />, label: t("productWebsitePage.settings"), disabled: !site.enabled, title: !site.enabled ? t("productWebsitePage.enableTheSiteFirst") : undefined, onSelect: () => { setSettingsTab("aliases"); setSettingsSite(site); } },
+          state.hostId && !site.proxy && site.root && { icon: <Archive />, label: t("productWebsitePage.backup"), onSelect: () => setBackupSite(site) },
           state.hostId && !windowsHost && !site.proxy && site.root && site.kind !== "php" && !site.k8s && { icon: <Copy />, label: t("staging.menu"), disabled: !site.enabled, title: !site.enabled ? t("staging.enableFirst") : undefined, onSelect: () => setStagingSite(site) },
           state.hostId && !windowsHost && !site.k8s && { icon: <Truck />, label: t("siteMove.menu"), onSelect: () => setMovingSite(site) },
-          !site.proxy && state.hostId && { icon: <FolderOpen />, label: tx("打开网站目录", "Open site folder"), onSelect: () => { window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } })); } },
-          { icon: <FileText />, label: tx("查看配置文件", "View config"), onSelect: () => { void show(site, "config"); } },
-          { icon: <ScrollText />, label: tx("访问日志", "Access log"), onSelect: () => { void show(site, "access_logs"); } },
-          { icon: <ScrollText />, label: tx("错误日志", "Error log"), onSelect: () => { void show(site, "error_logs"); } },
-          state.hostId && !windowsHost && { icon: <BarChart3 />, label: tx("访问统计", "Traffic"), onSelect: () => { setStatsSite(site); } },
-          state.hostId && !windowsHost && !site.k8s && { icon: <Lock />, label: tx("访问控制", "Access control"), onSelect: () => { setAccessSite(site); } },
-          state.hostId && !windowsHost && { icon: <Gauge />, label: tx("测速与优化", "Speed and tuning"), onSelect: () => { setCare({ site, kind: "speed" }); } },
-          state.hostId && !windowsHost && { icon: <ShieldCheck />, label: tx("防篡改", "Tamper protection"), onSelect: () => { setCare({ site, kind: "tamper" }); } },
-          { icon: <Radar />, label: tx("添加拨测", "Add a probe"), onSelect: () => { const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); } },
-          { icon: <Power />, label: site.enabled ? tx("停用网站", "Disable site") : tx("启用网站", "Enable site"), onSelect: () => { setPending({ site, action: site.enabled ? "disable" : "enable" }); } },
-          !site.k8s && { icon: <Trash2 />, label: tx("删除网站", "Delete site"), destructive: true, onSelect: () => { setPending({ site, action: "delete" }); } },
+          !site.proxy && state.hostId && { icon: <FolderOpen />, label: t("productWebsitePage.openSiteFolder"), onSelect: () => { window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } })); } },
+          { icon: <FileText />, label: t("productWebsitePage.viewConfig"), onSelect: () => { void show(site, "config"); } },
+          { icon: <ScrollText />, label: t("productWebsitePage.accessLog"), onSelect: () => { void show(site, "access_logs"); } },
+          { icon: <ScrollText />, label: t("productWebsitePage.errorLog"), onSelect: () => { void show(site, "error_logs"); } },
+          state.hostId && !windowsHost && { icon: <BarChart3 />, label: t("productWebsitePage.traffic"), onSelect: () => { setStatsSite(site); } },
+          state.hostId && !windowsHost && !site.k8s && { icon: <Lock />, label: t("productWebsitePage.accessControl"), onSelect: () => { setAccessSite(site); } },
+          state.hostId && !windowsHost && { icon: <Gauge />, label: t("productWebsitePage.speedAndTuning"), onSelect: () => { setCare({ site, kind: "speed" }); } },
+          state.hostId && !windowsHost && { icon: <ShieldCheck />, label: t("productWebsitePage.tamperProtection"), onSelect: () => { setCare({ site, kind: "tamper" }); } },
+          { icon: <Radar />, label: t("productWebsitePage.addAProbe"), onSelect: () => { const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); } },
+          { icon: <Power />, label: site.enabled ? t("productWebsitePage.disableSite") : t("productWebsitePage.enableSite"), onSelect: () => { setPending({ site, action: site.enabled ? "disable" : "enable" }); } },
+          !site.k8s && { icon: <Trash2 />, label: t("productWebsitePage.deleteSite"), destructive: true, onSelect: () => { setPending({ site, action: "delete" }); } },
         ] as Array<SiteAction | false | undefined | "">).filter(Boolean) as SiteAction[];
         const nginxForeign = listed.nginx?.foreign;
         const nginxMissing = listed.nginx && !listed.nginx.installed;
@@ -229,24 +230,24 @@ export function ProductWebsitePage({
             {!windowsHost && <SiteCertsSync hostId={state.hostId} tick={certTick} listed={state.output} onCerts={setCerts} />}
             {dnsOpen && <DnsManagerDialog open={dnsOpen} onOpenChange={closeOrOpenDns} />}
             <CertOverviewDialog open={certOverview} onOpenChange={(open) => { setCertOverview(open); if (!open) setCertTick((value) => value + 1); }} />
-            {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机已有另一套 Nginx 在运行（{path}），通常由宝塔等其他面板管理。为避免端口冲突和改坏现有网站，本面板不会接管它，也请不要再安装第二个 Nginx；请继续在原管理工具中维护这些网站。", "Another nginx is already running on this host ({path}), usually managed by another panel such as BaoTa. To avoid port conflicts and breaking existing sites, this panel will not take it over; don't install a second nginx, and keep managing these sites in the original tool.", { path: nginxForeign })}</div>
+            {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{t("productWebsitePage.anotherNginxIsAlready", { path: nginxForeign })}</div>
               : nginxMissing && (windowsHost
-                ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm"><span className="min-w-0 flex-1">{tx("Windows 主机的网站运行在面板托管的 Nginx for Windows 上（安装到 ProgramData\\ServerPanel\\nginx，开机由 Agent 自动拉起，并自动放行防火墙）。安装后即可创建静态网站和反向代理。", "Sites on Windows run on a panel-managed nginx for Windows (installed in ProgramData\\ServerPanel\\nginx, started by the Agent at boot, allowed through the firewall). Install it to create static sites and reverse proxies.")}</span><Button size="sm" onClick={() => void installNginx()} disabled={saving || !state.ready}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("安装 Nginx", "Install nginx")}</Button></div>
+                ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm"><span className="min-w-0 flex-1">{t("productWebsitePage.sitesOnWindowsRun")}</span><Button size="sm" onClick={() => void installNginx()} disabled={saving || !state.ready}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{t("productWebsitePage.installNginx")}</Button></div>
                 : listed.apache
                   ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{t("aiPhone.apacheHolds", { unit: listed.apache.unit, count: listed.apache.vhosts ? t("aiPhone.apacheVhosts", { n: listed.apache.vhosts }) : "" })}</div>
-                  : <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机还没有安装 Nginx。请先到「软件清单」安装 Nginx，再创建网站。", "Nginx is not installed on this host. Install it from Software first.")}</div>)}
-            {listed.iis && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机的 IIS（W3SVC）正在运行，通常占用 80/443 端口。请给面板网站使用其他端口，或在「服务管理」中停止 IIS 后再使用 80 端口。", "IIS (W3SVC) is running on this host and usually holds ports 80/443. Use other ports for panel sites, or stop IIS in Services before using port 80.")}</div>}
-            {windowsHost && !nginxMissing && <p className="text-xs text-muted-foreground">{tx("Windows 主机支持网站创建、编辑、启停、配置与日志；一键 HTTPS、站点设置、测速和防篡改目前仅支持 Linux 主机。", "On Windows, sites can be created, edited, enabled, disabled and inspected; one-click HTTPS, site settings, speed tuning and tamper protection are Linux-only for now.")}</p>}
-            {nginxStopped && <div role="status" className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm text-muted-foreground">{tx("Nginx 当前未运行，创建或更新网站时会自动启动。", "Nginx is not running; creating or updating a site starts it.")}</div>}
+                  : <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{t("productWebsitePage.nginxIsNotInstalled")}</div>)}
+            {listed.iis && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{t("productWebsitePage.iisW3svcIsRunning")}</div>}
+            {windowsHost && !nginxMissing && <p className="text-xs text-muted-foreground">{t("productWebsitePage.onWindowsSitesCan")}</p>}
+            {nginxStopped && <div role="status" className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm text-muted-foreground">{t("productWebsitePage.nginxIsNotRunning")}</div>}
             <Card>
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <CardTitle>{tx("网站列表", "Sites")}</CardTitle>
-                    <CardDescription>{tx("共 {count} 个网站", "{count} sites", { count: listed.sites.length })}</CardDescription>
+                    <CardTitle>{t("productWebsitePage.sites")}</CardTitle>
+                    <CardDescription>{t("productWebsitePage.sites2", { count: listed.sites.length })}</CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <PageActions primary={<Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>}><Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>{!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{tx("证书总览", "All certificates")}</Button>}{isAdmin && <Button variant="outline" size="sm" onClick={() => setDnsOpen(true)}><Globe className="h-4 w-4" />{t("dnsManage.menu")}</Button>}</PageActions>
+                    <PageActions primary={<Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{t("productWebsitePage.newSite")}</Button>}><Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>{!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{t("productWebsitePage.allCertificates")}</Button>}{isAdmin && <Button variant="outline" size="sm" onClick={() => setDnsOpen(true)}><Globe className="h-4 w-4" />{t("dnsManage.menu")}</Button>}</PageActions>
                   </div>
                 </div>
               </CardHeader>
@@ -258,9 +259,9 @@ export function ProductWebsitePage({
                   loading={state.busy && !listed.sites.length}
                   error={state.error || undefined}
                   onRetry={() => void state.run("list")}
-                  emptyTitle={tx("还没有网站", "No sites yet")}
-                  emptyAction={!nginxMissing ? <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready}><Plus className="h-4 w-4" />{tx("创建第一个网站", "Create your first site")}</Button> : undefined}
-                  searchPlaceholder={tx("搜索域名或目录", "Search domain or path")}
+                  emptyTitle={t("productWebsitePage.noSitesYet")}
+                  emptyAction={!nginxMissing ? <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready}><Plus className="h-4 w-4" />{t("productWebsitePage.createYourFirstSite")}</Button> : undefined}
+                  searchPlaceholder={t("productWebsitePage.searchDomainOrPath")}
                   searchText={(site) => `${site.domain} ${site.root} ${site.proxy}`}
                   onRowClick={(site) => setDetailFile(site.file)}
                   activeKey={detailFile}
@@ -274,7 +275,7 @@ export function ProductWebsitePage({
                     { key: "cert", header: "HTTPS", width: 130, value: (site) => certFor(site)?.notAfter || "", cell: (site) => <SiteCertBadge cert={certFor(site)} /> },
                     { key: "actions", header: t("core.actions"), required: true, align: "right", width: 260, cell: (site) => <span className="flex justify-end gap-1">
                           {siteButtons(site)}
-                          <Popover open={menuSite === site.file} onOpenChange={(open) => setMenuSite(open ? site.file : "")} trigger={<Button size="sm" variant="ghost" aria-label={tx("更多操作", "More actions")} onClick={() => setMenuSite(menuSite === site.file ? "" : site.file)}><MoreHorizontal className="h-4 w-4" /></Button>}>
+                          <Popover open={menuSite === site.file} onOpenChange={(open) => setMenuSite(open ? site.file : "")} trigger={<Button size="sm" variant="ghost" aria-label={t("productWebsitePage.moreActions")} onClick={() => setMenuSite(menuSite === site.file ? "" : site.file)}><MoreHorizontal className="h-4 w-4" /></Button>}>
                             {siteActions(site).map((action) => <MenuItem key={action.label} icon={action.icon} destructive={action.destructive} disabled={action.disabled} onSelect={() => { setMenuSite(""); action.onSelect(); }}>{action.label}</MenuItem>)}
                           </Popover>
                     </span> },
@@ -307,22 +308,22 @@ export function ProductWebsitePage({
                   return (
                     <div className="mt-5 space-y-2">
                       <div>
-                        <p className="text-sm font-medium">{tx("服务器上已有的站点（{n}）", "Sites already on this server ({n})", { n: existing.length })}</p>
-                        <p className="text-xs text-muted-foreground">{tx("这些站点不是面板创建的，从 Nginx 当前生效的配置中读取。可以在文件管理中打开配置文件修改，改完在服务页重新加载 Nginx。", "Not created by the panel; read from Nginx's live configuration. Open the config file in Files to change it, then reload Nginx on the Services page.")}</p>
+                        <p className="text-sm font-medium">{t("productWebsitePage.sitesAlreadyOnThis", { n: existing.length })}</p>
+                        <p className="text-xs text-muted-foreground">{t("productWebsitePage.notCreatedByThe")}</p>
                       </div>
                       <ul className="divide-y rounded-lg border">
                         {existing.map((site, index) => (
                           <li key={`${site.file}:${index}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-3 text-sm">
                             <div className="min-w-0 flex-1 basis-72">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium">{site.names[0] || tx("（默认站点）", "(default site)")}</span>
+                                <span className="font-medium">{site.names[0] || t("productWebsitePage.defaultSite")}</span>
                                 {site.names.slice(1).map((name) => <Badge key={name} variant="secondary">{name}</Badge>)}
                                 <span className="text-xs text-muted-foreground">:{site.listen.join(", :")}</span>
                               </div>
-                              <p className="mt-1 break-all text-xs text-muted-foreground">{site.proxy ? tx("反向代理 → {p}", "Proxy → {p}", { p: site.proxy }) : site.root ? tx("目录 {r}", "Root {r}", { r: site.root }) : tx("无根目录或代理", "No root or proxy")}</p>
+                              <p className="mt-1 break-all text-xs text-muted-foreground">{site.proxy ? t("productWebsitePage.proxy", { p: site.proxy }) : site.root ? t("productWebsitePage.root", { r: site.root }) : t("productWebsitePage.noRootOrProxy")}</p>
                               <p className="break-all font-mono text-micro text-muted-foreground">{site.file}</p>
                             </div>
-                            <Button size="sm" variant="ghost" onClick={() => { window.location.href = `/app/files?hostId=${encodeURIComponent(state.hostId)}&path=${encodeURIComponent(site.file.replace(/\/[^/]*$/, "") || "/")}`; }}>{tx("打开配置目录", "Open config folder")}</Button>
+                            <Button size="sm" variant="ghost" onClick={() => { window.location.href = `/app/files?hostId=${encodeURIComponent(state.hostId)}&path=${encodeURIComponent(site.file.replace(/\/[^/]*$/, "") || "/")}`; }}>{t("productWebsitePage.openConfigFolder")}</Button>
                           </li>
                         ))}
                       </ul>
@@ -335,8 +336,8 @@ export function ProductWebsitePage({
             <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !saving) { if (launch) void state.run("list"); setEditing(null); setLaunch(null); } }}>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>{editing?.site ? tx("编辑网站", "Edit site") : launch ? t("blueprints.fromBlueprint") : tx("创建网站", "New site")}</DialogTitle>
-                  <DialogDescription>{editing?.site ? tx("保存前会用 nginx -t 校验配置，失败时自动回滚。", "The config is checked with nginx -t and rolled back if it fails.") : launch ? t("blueprints.fromBlueprintHint") : tx("三步：类型、地址、备份与确认。", "Three steps: kind, address, backup and review.")}</DialogDescription>
+                  <DialogTitle>{editing?.site ? t("productWebsitePage.editSite") : launch ? t("blueprints.fromBlueprint") : t("productWebsitePage.newSite")}</DialogTitle>
+                  <DialogDescription>{editing?.site ? t("productWebsitePage.theConfigIsChecked") : launch ? t("blueprints.fromBlueprintHint") : t("productWebsitePage.threeStepsKindAddress")}</DialogDescription>
                 </DialogHeader>
                 {editing && launch && state.hostId ? <BlueprintLaunch blueprint={launch} hostId={state.hostId} initial={editing.draft.domain ? { domain: editing.draft.domain } : undefined} onBack={() => setLaunch(null)} onNavigate={(path) => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path } }))} />
                   : editing && <SiteForm draft={editing.draft} onChange={(draft) => setEditing({ ...editing, draft })} site={editing.site} windowsHost={windowsHost} rootBase={rootBase} saving={saving} onCancel={() => setEditing(null)} onSave={persist} onBlueprint={editing.site ? undefined : setLaunch} taken={listed.sites.map((site) => site.domain)} />}
@@ -347,7 +348,7 @@ export function ProductWebsitePage({
               <DialogContent className="max-w-3xl">
                 <DialogHeader>
                   <DialogTitle>{viewer?.title}</DialogTitle>
-                  <DialogDescription>{tx("只读查看，最近 100 行", "Read-only, last 100 lines")}</DialogDescription>
+                  <DialogDescription>{t("productWebsitePage.readOnlyLast100")}</DialogDescription>
                 </DialogHeader>
                 <Output value={viewer?.output || ""} busy={Boolean(viewer?.loading)} placeholder="" />
               </DialogContent>
@@ -365,11 +366,11 @@ export function ProductWebsitePage({
             <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !saving && setPending(null)}>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>{pending?.action === "delete" ? tx("删除网站", "Delete site") : pending?.action === "enable" ? tx("启用网站", "Enable site") : tx("停用网站", "Disable site")}</DialogTitle>
+                  <DialogTitle>{pending?.action === "delete" ? t("productWebsitePage.deleteSite") : pending?.action === "enable" ? t("productWebsitePage.enableSite") : t("productWebsitePage.disableSite")}</DialogTitle>
                   <DialogDescription>
                     {pending?.action === "delete"
-                      ? tx("将删除 {domain} 的 Nginx 配置并重载 Nginx；网站目录里的文件会保留。", "Removes the Nginx config for {domain} and reloads Nginx; files in the site directory are kept.", { domain: pending?.site.domain || "" }) + " " + t("siteDelete.backups")
-                      : tx("将{action} {domain} 并重载 Nginx。", "This will {action} {domain} and reload Nginx.", { domain: pending?.site.domain || "", action: pending?.action === "enable" ? tx("启用", "enable") : tx("停用", "disable") })}
+                      ? t("productWebsitePage.removesTheNginxConfig", { domain: pending?.site.domain || "" }) + " " + t("siteDelete.backups")
+                      : t("productWebsitePage.thisWillAndReload", { domain: pending?.site.domain || "", action: pending?.action === "enable" ? t("productWebsitePage.enable") : t("productWebsitePage.disable") })}
                   </DialogDescription>
                 </DialogHeader>
                 <div className="flex justify-end gap-2">

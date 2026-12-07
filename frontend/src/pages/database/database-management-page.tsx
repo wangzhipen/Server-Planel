@@ -37,6 +37,7 @@ import "@/i18n/pages/usability-fixes";
 import { Select } from "@/components/ui/select";
 import { DatabaseImportDialog } from "@/pages/database-tools";
 import { credentialKey, databaseErrorMessage, type Engine, EngineCard, engineDefaults, inputClass, parseDatabaseEngines, type Pending, readSaved, requireSuccess, rows, systemDatabases } from "@/pages/database/parts";
+import "@/i18n/pages/database-management-page";
 
 export function DatabaseManagementPage({
   onBack,
@@ -186,7 +187,7 @@ export function DatabaseManagementPage({
   async function connect() {
     const portValue = Number(login.port);
     if (!login.username.trim() || !login.password || !Number.isInteger(portValue) || portValue < 1 || portValue > 65535) {
-      toast(tx("请填写完整", "Fill in the form"), tx("需要用户名、密码和有效端口", "Username, password and a valid port are required"));
+      toast(t("databaseManagementPage.fillInTheForm"), t("databaseManagementPage.usernamePasswordAndA"));
       return;
     }
     connectionAttempt.current?.abort();
@@ -223,9 +224,9 @@ export function DatabaseManagementPage({
       try { window.localStorage.setItem(credentialKey(hostId, engine), JSON.stringify(next)); } catch { /* preference only */ }
       setSaved(next);
       setLogin((value) => ({ ...value, password: "" }));
-      toast(tx("已连接 {engine}", "Connected to {engine}", { engine: engineDefaults[engine].label }), `${next.username}@127.0.0.1:${next.port}`);
+      toast(t("databaseManagementPage.connectedTo", { engine: engineDefaults[engine].label }), `${next.username}@127.0.0.1:${next.port}`);
     } catch (error) {
-      if (current()) toast(tx("连接失败", "Connection failed"), databaseErrorMessage(error, t, tx));
+      if (current()) toast(t("databaseManagementPage.connectionFailed"), databaseErrorMessage(error, t, tx));
     } finally {
       if (current()) setConnecting(false);
     }
@@ -256,7 +257,7 @@ export function DatabaseManagementPage({
       await act(action, done);
       return true;
     } catch (error) {
-      toast(tx("操作失败", "Action failed"), errorMessage(error, t));
+      toast(t("databaseManagementPage.actionFailed"), errorMessage(error, t));
       return false;
     }
   }
@@ -266,33 +267,33 @@ export function DatabaseManagementPage({
    * cannot be set up is reported, never a reason to call the creation failed. */
   async function createDatabaseFrom(draft: DatabaseDraft) {
     const name = draft.name;
-    await act(() => v8Api.createDatabase(hostId, { ...base, database: name }), tx("数据库已创建", "Database created"));
+    await act(() => v8Api.createDatabase(hostId, { ...base, database: name }), t("databaseManagementPage.databaseCreated"));
     setCreatingDatabase(false);
     if (draft.user.name) {
       const user = draft.user.name;
-      if (await run(() => v8Api.createDatabaseUser(hostId, { ...base, database: "", user, password: draft.user.password }), tx("用户已创建", "User created")))
-        await run(() => v8Api.updateDatabaseUserPermissions(hostId, user, { ...base, database: name, user, permission: draft.user.permission, action: "grant" }), tx("已授权 {user} 使用 {name}", "{user} can use {name}", { user, name }));
+      if (await run(() => v8Api.createDatabaseUser(hostId, { ...base, database: "", user, password: draft.user.password }), t("databaseManagementPage.userCreated")))
+        await run(() => v8Api.updateDatabaseUserPermissions(hostId, user, { ...base, database: name, user, permission: draft.user.permission, action: "grant" }), t("databaseManagementPage.canUse", { user, name }));
     }
     if (!draft.backup) return;
     try {
-      if (await ensureDatabaseBackup({ hostId, engine, port, credentialId, database: name }, tx) === "created") toast(tx("已开启每日备份", "Daily backup on"), tx("{name} 每天备份一次，保留 7 份；可在备份中心修改或推送到异地。", "{name} is backed up daily, 7 copies kept; change it or push it off-site in the backup center.", { name }));
+      if (await ensureDatabaseBackup({ hostId, engine, port, credentialId, database: name }, tx) === "created") toast(t("databaseManagementPage.dailyBackupOn"), t("databaseManagementPage.isBackedUpDaily", { name }));
     } catch (error) {
-      toast(tx("数据库已创建，但每日备份没有开启", "Database created, but the daily backup is not on"), databaseErrorMessage(error, t, tx));
+      toast(t("databaseManagementPage.databaseCreatedButThe"), databaseErrorMessage(error, t, tx));
     }
   }
   async function createUser() {
     const name = userDraft.name.trim();
-    if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name) || userDraft.password.length < 6) { toast(tx("请检查输入", "Check the form"), tx("用户名为字母数字，密码至少 6 位", "Letters/digits for the name, 6+ character password")); return; }
-    const ok = await run(() => v8Api.createDatabaseUser(hostId, { ...base, database: "", user: name, password: userDraft.password }), tx("用户已创建", "User created"));
-    if (ok && userDraft.database) await run(() => v8Api.updateDatabaseUserPermissions(hostId, name, { ...base, database: userDraft.database, user: name, permission: userDraft.permission, action: "grant" }), tx("已授权", "Granted"));
+    if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name) || userDraft.password.length < 6) { toast(t("databaseManagementPage.checkTheForm"), t("databaseManagementPage.lettersDigitsForThe")); return; }
+    const ok = await run(() => v8Api.createDatabaseUser(hostId, { ...base, database: "", user: name, password: userDraft.password }), t("databaseManagementPage.userCreated"));
+    if (ok && userDraft.database) await run(() => v8Api.updateDatabaseUserPermissions(hostId, name, { ...base, database: userDraft.database, user: name, permission: userDraft.permission, action: "grant" }), t("databaseManagementPage.granted"));
     if (ok) { setUserDraft({ name: "", password: "", database: "", permission: "ALL PRIVILEGES" }); setPending(null); }
   }
   async function confirmPending() {
     if (!pending) return;
     if (pending.kind === "dropDatabase") {
       const name = pending.name;
-      if (backupBeforeDrop && !(await run(() => v8Api.createDatabaseBackup(hostId, { ...base, database: name }), tx("已备份 {name}", "Backed up {name}", { name })))) return;
-      if (!(await run(() => v8Api.deleteDatabase(hostId, name, { confirm: true }, { query }), tx("数据库已删除", "Database deleted")))) return;
+      if (backupBeforeDrop && !(await run(() => v8Api.createDatabaseBackup(hostId, { ...base, database: name }), t("databaseManagementPage.backedUp", { name })))) return;
+      if (!(await run(() => v8Api.deleteDatabase(hostId, name, { confirm: true }, { query }), t("databaseManagementPage.databaseDeleted")))) return;
       setPending(null);
       try {
         const removed = await removeDatabaseBackups(hostId, engine, name);
@@ -301,30 +302,30 @@ export function DatabaseManagementPage({
         toast(t("databaseDelete.notRemoved", { error: errorMessage(error, t) }));
       }
     }
-    else if (pending.kind === "dropUser") { if (await run(() => v8Api.deleteDatabaseUser(hostId, pending.name, { confirm: true }, { query }), tx("用户已删除", "User deleted"))) setPending(null); }
+    else if (pending.kind === "dropUser") { if (await run(() => v8Api.deleteDatabaseUser(hostId, pending.name, { confirm: true }, { query }), t("databaseManagementPage.userDeleted"))) setPending(null); }
     else if (pending.kind === "password") {
-      if (newPassword.length < 6) { toast(tx("密码至少 6 位", "Use at least 6 characters")); return; }
-      if (await run(() => v8Api.updateDatabaseUserPassword(hostId, pending.name, { password: newPassword, confirm: true, engine, port, credentialId }), tx("密码已修改", "Password changed"))) { setNewPassword(""); setPending(null); }
+      if (newPassword.length < 6) { toast(t("databaseManagementPage.useAtLeast6")); return; }
+      if (await run(() => v8Api.updateDatabaseUserPassword(hostId, pending.name, { password: newPassword, confirm: true, engine, port, credentialId }), t("databaseManagementPage.passwordChanged"))) { setNewPassword(""); setPending(null); }
     }
   }
   async function changeGrant(action: "grant" | "revoke") {
     if (pending?.kind !== "grants" || !grantDraft.database) return;
-    if (await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database: grantDraft.database, user: pending.name, permission: grantDraft.permission, action }), action === "grant" ? tx("已授权", "Granted") : tx("已撤销", "Revoked"))) permissions.reload();
+    if (await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database: grantDraft.database, user: pending.name, permission: grantDraft.permission, action }), action === "grant" ? t("databaseManagementPage.granted") : t("databaseManagementPage.revoked"))) permissions.reload();
   }
 
   const current = engines?.[engine];
   const postgresAvailable = engines?.postgresql && engines.postgresql.state !== "missing";
   if (connected && dataDatabase) return <DatabaseDataBrowser key={`${hostId}:${engine}:${port}:${credentialId}:${dataDatabase}`} hostId={hostId} database={dataDatabase} credentialId={credentialId} port={port} engine={engine} onClose={() => setDataDatabase("")} />;
-  const label = { system: tx("系统库", "System"), browse: tx("浏览", "Browse"), drop: tx("删除", "Delete"), tables: tx("表", "Tables"), rows: tx("约行数", "≈ Rows"), size: tx("大小", "Size"), collation: tx("字符集", "Collation") };
+  const label = { system: t("databaseManagementPage.system"), browse: t("databaseManagementPage.browse"), drop: t("databaseManagementPage.delete"), tables: t("databaseManagementPage.tables"), rows: t("databaseManagementPage.rows"), size: t("databaseManagementPage.size"), collation: t("databaseManagementPage.collation") };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
           <p className="text-2xl font-semibold tracking-tight">{t("nav.database.label")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{tx("查看数据库服务状态，管理 MySQL / MariaDB 和 PostgreSQL 的库和用户。", "Database service status, and databases and users of MySQL / MariaDB and PostgreSQL.")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("databaseManagementPage.databaseServiceStatusAnd")}</p>
         </div>
         <PageBarActions className="ml-auto flex flex-wrap gap-2">
-          {onBack && <Button variant="outline" size="sm" className="max-md:hidden" onClick={onBack}><ArrowLeft className="h-4 w-4" />{tx("返回", "Back")}</Button>}
+          {onBack && <Button variant="outline" size="sm" className="max-md:hidden" onClick={onBack}><ArrowLeft className="h-4 w-4" />{t("databaseManagementPage.back")}</Button>}
           {!preferredHostId && (
             <Select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="w-auto h-9 rounded-lg border bg-background px-3 text-sm">
               <option value="">{t("common.selectHost")}</option>
@@ -355,10 +356,10 @@ export function DatabaseManagementPage({
                 ) : engineDefaults[engine].label}
               </CardTitle>
               <CardDescription>
-                {connected ? tx("已连接：{user}@127.0.0.1:{port}", "Connected as {user}@127.0.0.1:{port}", { user: saved?.username || "—", port }) : configured && databases.loading ? tx("正在验证已保存的数据库连接…", "Verifying the saved database connection…") : tx("填写数据库管理员账号后即可管理库和用户；密码加密保存在面板服务端。", "Sign in with a database admin account; the password is stored encrypted on the panel server.")}
+                {connected ? t("databaseManagementPage.connectedAs1270", { user: saved?.username || "—", port }) : configured && databases.loading ? t("databaseManagementPage.verifyingTheSavedDatabase") : t("databaseManagementPage.signInWithA")}
               </CardDescription>
             </div>
-            {connected && <Button variant="ghost" size="sm" className="ml-auto" onClick={disconnect}>{tx("更换账号", "Switch account")}</Button>}
+            {connected && <Button variant="ghost" size="sm" className="ml-auto" onClick={disconnect}>{t("databaseManagementPage.switchAccount")}</Button>}
           </div>
         </CardHeader>
         <CardContent>
@@ -366,23 +367,23 @@ export function DatabaseManagementPage({
           {configured && databases.error && <p role="alert" className="mb-3 text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p>}
           {!connected ? (
             current?.state === "missing" ? (
-              <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{tx("这台主机没有检测到 {engine}。可在「应用与软件」中安装后再来管理。", "No {engine} found on this host. Install it from Apps & software first.", { engine: engineDefaults[engine].label })}</p>
+              <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{t("databaseManagementPage.noFoundOnThis", { engine: engineDefaults[engine].label })}</p>
             ) : (
               <div className="grid gap-5 rounded-2xl border bg-muted/20 p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
                 <div className="space-y-3">
                   <span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary"><KeyRound className="h-5 w-5" /></span>
-                  <p className="text-base font-semibold">{tx("连接 {engine}", "Connect to {engine}", { engine: engineDefaults[engine].label })}</p>
+                  <p className="text-base font-semibold">{t("databaseManagementPage.connectTo", { engine: engineDefaults[engine].label })}</p>
                   <ul className="space-y-1.5 text-xs leading-relaxed text-muted-foreground">
-                    <li>· {tx("面板经主机 Agent 连接本机 127.0.0.1，不需要对外开放数据库端口。", "The panel connects to 127.0.0.1 through the host's Agent; the port need not be public.")}</li>
-                    <li>· {tx("密码加密保存在面板服务端，换浏览器也不用重新输入。", "The password is stored encrypted on the panel server, so other browsers don't ask again.")}</li>
-                    <li>· {tx("连接后可浏览每个库和表、增删改数据、管理用户与权限。", "Once connected: browse every database and table, edit rows, manage users and privileges.")}</li>
+                    <li>· {t("databaseManagementPage.thePanelConnectsTo")}</li>
+                    <li>· {t("databaseManagementPage.thePasswordIsStored")}</li>
+                    <li>· {t("databaseManagementPage.onceConnectedBrowseEvery")}</li>
                   </ul>
                 </div>
                 <form className="grid content-start gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
-                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("管理员用户名", "Admin user")}</span><Input className={inputClass} value={login.username} autoComplete="username" onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
-                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><Input className={inputClass} inputMode="numeric" value={login.port} onChange={(event) => setLogin({ ...login, port: event.target.value })} /></label>
-                  <label className="space-y-1.5 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("密码", "Password")}</span><Input className={inputClass} type="password" autoComplete="current-password" value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} placeholder={engine === "mysql" ? tx("安装时设置的 root 密码", "The root password set at install") : tx("postgres 用户的密码", "Password of the postgres user")} /></label>
-                  <Button type="submit" className="h-10 sm:col-span-2" disabled={!ready || connecting}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{connecting ? tx("正在验证…", "Checking…") : tx("连接", "Connect")}</Button>
+                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{t("databaseManagementPage.adminUser")}</span><Input className={inputClass} value={login.username} autoComplete="username" onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
+                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{t("databaseManagementPage.port")}</span><Input className={inputClass} inputMode="numeric" value={login.port} onChange={(event) => setLogin({ ...login, port: event.target.value })} /></label>
+                  <label className="space-y-1.5 text-sm sm:col-span-2"><span className="text-muted-foreground">{t("databaseManagementPage.password")}</span><Input className={inputClass} type="password" autoComplete="current-password" value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} placeholder={engine === "mysql" ? t("databaseManagementPage.theRootPasswordSet") : t("databaseManagementPage.passwordOfThePostgres")} /></label>
+                  <Button type="submit" className="h-10 sm:col-span-2" disabled={!ready || connecting}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{connecting ? t("databaseManagementPage.checking") : t("databaseManagementPage.connect")}</Button>
                 </form>
               </div>
             )
@@ -391,14 +392,14 @@ export function DatabaseManagementPage({
               <TabBar>
                 {(["databases", "users", ...(engine === "mysql" ? ["ops"] : []), ...(isAdmin ? ["sql", "replication", "pitr"] : [])] as Array<typeof tab>).map((value) => (
                   <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>
-                    {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : value === "sql" ? tx("SQL 查询", "SQL") : value === "replication" ? t("dbreplica.tab") : value === "pitr" ? t("dbPitr.tab") : tx("运维与性能", "Operations")}
+                    {value === "databases" ? t("databaseManagementPage.databases", { n: userDatabases.length }) : value === "users" ? t("databaseManagementPage.users", { n: userRows.length }) : value === "sql" ? t("databaseManagementPage.sql") : value === "replication" ? t("dbreplica.tab") : value === "pitr" ? t("dbPitr.tab") : t("databaseManagementPage.operations")}
                   </TabBarItem>
                 ))}
               </TabBar>
               {tab === "pitr" && isAdmin ? <DatabasePITR hostId={hostId} hostName={host?.name || hostId} engine={engine} databases={userDatabases} /> : tab === "replication" && isAdmin ? <DatabaseReplication hostId={hostId} hostName={host?.name || hostId} engine={engine} /> : tab === "sql" && isAdmin ? <DatabaseSQL hostId={hostId} engine={engine} port={port} credentialId={credentialId} databases={userDatabases} /> : tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button disabled={acting} onClick={() => setCreatingDatabase(true)}><Plus className="h-4 w-4" />{tx("新建数据库", "New database")}</Button>
+                    <Button disabled={acting} onClick={() => setCreatingDatabase(true)}><Plus className="h-4 w-4" />{t("databaseManagementPage.newDatabase")}</Button>
                   </div>
                   <DataTable
                     id={`databases-${engine}`}
@@ -412,7 +413,7 @@ export function DatabaseManagementPage({
                     activeKey={detailDatabase}
                     exportName="databases"
                     columns={[
-                      { key: "name", header: tx("数据库", "Database"), required: true, width: 240, value: (name) => name, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex items-center gap-2">
+                      { key: "name", header: t("databaseManagementPage.database"), required: true, width: 240, value: (name) => name, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex items-center gap-2">
                                   <Database className={`h-4 w-4 shrink-0 ${system ? "text-muted-foreground/60" : "text-primary"}`} />
                                   {browsable ? <PlainButton type="button" className="truncate text-left font-mono text-body-sm font-medium text-primary hover:underline" onClick={() => setDataDatabase(name)}>{name}</PlainButton> : <span className="truncate font-mono text-body-sm font-medium">{name}</span>}
                                   {system && <span className="shrink-0 rounded bg-muted px-1.5 text-micro">{label.system}</span>}
@@ -423,11 +424,11 @@ export function DatabaseManagementPage({
                         { key: "size", header: label.size, width: 110, align: "right" as const, value: (name: string) => schemaStats.get(name)?.bytes, cell: (name: string) => { const stats = schemaStats.get(name); return <span className="tabular-nums">{systemDatabases.has(name) ? "—" : stats ? formatBytes(stats.bytes) : schemaLoading ? "…" : "0 B"}</span>; } },
                         { key: "collation", header: label.collation, width: 170, value: (name: string) => schemaStats.get(name)?.collation || "", cell: (name: string) => <span className="font-mono text-xs text-muted-foreground">{schemaStats.get(name)?.collation || "—"}</span> },
                       ] : []),
-                      { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 280, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex justify-end gap-1">
+                      { key: "actions", header: t("databaseManagementPage.actions"), required: true, align: "right", width: 280, cell: (name) => { const system = systemDatabases.has(name); const browsable = engine === "mysql" && !system && rowsSupported; return <div className="flex justify-end gap-1">
                                   {browsable && <Button size="sm" variant="ghost" onClick={() => setDataDatabase(name)}>{label.browse}</Button>}
                                   {!system && <Button size="sm" variant="ghost" onClick={() => setTab("sql")}>SQL</Button>}
                                   {!system && isAdmin && <Button size="sm" variant="ghost" onClick={() => setImporting(name)}><Upload className="h-3.5 w-3.5" />{t("dbTools.importMenu")}</Button>}
-                                  {engine === "mysql" && !system && !rowsSupported && <span className="self-center text-xs text-muted-foreground" title={tx("升级此主机的 Agent 后可浏览和编辑表数据", "Upgrade this host's Agent to browse and edit table data")}>{tx("需升级 Agent", "Upgrade Agent")}</span>}
+                                  {engine === "mysql" && !system && !rowsSupported && <span className="self-center text-xs text-muted-foreground" title={t("databaseManagementPage.upgradeThisHostS")}>{t("databaseManagementPage.upgradeAgent")}</span>}
                                   {!system && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{label.drop}</Button>}
                                 </div>; } },
                     ]}
@@ -467,7 +468,7 @@ export function DatabaseManagementPage({
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button onClick={() => setPending({ kind: "createUser" })} disabled={acting}><Plus className="h-4 w-4" />{tx("创建用户", "Create user")}</Button>
+                    <Button onClick={() => setPending({ kind: "createUser" })} disabled={acting}><Plus className="h-4 w-4" />{t("databaseManagementPage.createUser")}</Button>
                   </div>
                   <DataTable
                     id={`database-users-${engine}`}
@@ -477,16 +478,16 @@ export function DatabaseManagementPage({
                     error={users.error ? databaseErrorMessage(users.error, t, tx) : undefined}
                     onRetry={users.reload}
                     columns={[
-                      { key: "name", header: tx("用户", "User"), required: true, width: 240, value: (item) => item.name, cell: (item) => <span className="font-mono text-body-sm font-medium">{item.name}</span> },
-                      { key: "host", header: engine === "postgresql" ? tx("类型", "Kind") : tx("允许来源", "Host"), width: 180, value: (item) => item.host, cell: (item) => <span className="font-mono text-xs text-muted-foreground">{engine === "postgresql" ? (item.host === "superuser" ? tx("超级用户", "Superuser") : tx("普通用户", "Login role")) : item.host}</span> },
-                      { key: "actions", header: tx("操作", "Actions"), required: true, align: "right", width: 240, cell: (item) => <div className="flex justify-end gap-1">
-                                {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setGrantDraft({ database: userDatabases[0] || "", permission: "ALL PRIVILEGES" }); setPending({ kind: "grants", name: item.name }); }}>{tx("权限", "Grants")}</Button>}
-                                {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setNewPassword(""); setPending({ kind: "password", name: item.name }); }}>{tx("改密码", "Password")}</Button>}
-                                {(item.host === "%" || engine === "postgresql" && item.host !== "superuser") && item.name !== saved?.username && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ kind: "dropUser", name: item.name })}>{tx("删除", "Delete")}</Button>}
+                      { key: "name", header: t("databaseManagementPage.user"), required: true, width: 240, value: (item) => item.name, cell: (item) => <span className="font-mono text-body-sm font-medium">{item.name}</span> },
+                      { key: "host", header: engine === "postgresql" ? t("databaseManagementPage.kind") : t("databaseManagementPage.host"), width: 180, value: (item) => item.host, cell: (item) => <span className="font-mono text-xs text-muted-foreground">{engine === "postgresql" ? (item.host === "superuser" ? t("databaseManagementPage.superuser") : t("databaseManagementPage.loginRole")) : item.host}</span> },
+                      { key: "actions", header: t("databaseManagementPage.actions"), required: true, align: "right", width: 240, cell: (item) => <div className="flex justify-end gap-1">
+                                {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setGrantDraft({ database: userDatabases[0] || "", permission: "ALL PRIVILEGES" }); setPending({ kind: "grants", name: item.name }); }}>{t("databaseManagementPage.grants")}</Button>}
+                                {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setNewPassword(""); setPending({ kind: "password", name: item.name }); }}>{t("databaseManagementPage.password2")}</Button>}
+                                {(item.host === "%" || engine === "postgresql" && item.host !== "superuser") && item.name !== saved?.username && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ kind: "dropUser", name: item.name })}>{t("databaseManagementPage.delete")}</Button>}
                               </div> },
                     ]}
                   />
-                  <p className="text-xs text-muted-foreground">{engine === "postgresql" ? tx("每个库可设为只读、读写、全部（所有者）或只连接；只读和读写也覆盖以后新建的表。远程登录还取决于 pg_hba.conf。", "Each database can be read only, read/write, all (owner) or connect only; read levels also cover tables created later. Remote logins also depend on pg_hba.conf.") : tx("面板创建的用户允许任意来源（%）登录；仅本机账号（localhost）只读显示。", "Users created here may connect from any host (%); localhost-only accounts are shown read-only.")}</p>
+                  <p className="text-xs text-muted-foreground">{engine === "postgresql" ? t("databaseManagementPage.eachDatabaseCanBe") : t("databaseManagementPage.usersCreatedHereMay")}</p>
                 </>
               )}
             </div>
@@ -502,7 +503,7 @@ export function DatabaseManagementPage({
 
       <Dialog open={creatingDatabase} onOpenChange={(open) => !open && !acting && setCreatingDatabase(false)}>
         <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>{tx("新建数据库", "New database")}</DialogTitle><DialogDescription>{tx("三步：库名、访问用户（可跳过）、备份与确认。", "Three steps: name, a user (optional), backup and review.")}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{t("databaseManagementPage.newDatabase")}</DialogTitle><DialogDescription>{t("databaseManagementPage.threeStepsNameA")}</DialogDescription></DialogHeader>
           {creatingDatabase && (engine === "mysql" || engine === "postgresql") && <DatabaseCreateWizard engine={engine} existing={databaseRows} onCancel={() => setCreatingDatabase(false)} onCreate={createDatabaseFrom} />}
         </DialogContent>
       </Dialog>
@@ -511,21 +512,21 @@ export function DatabaseManagementPage({
         <DialogContent className={pending?.kind === "grants" && engine === "mysql" ? "max-w-2xl" : undefined}>
           {pending?.kind === "createUser" && (
             <>
-              <DialogHeader><DialogTitle>{tx("创建数据库用户", "Create database user")}</DialogTitle><DialogDescription>{tx("可以顺便授予某个库的权限。", "Optionally grant access to one database.")}</DialogDescription></DialogHeader>
+              <DialogHeader><DialogTitle>{t("databaseManagementPage.createDatabaseUser")}</DialogTitle><DialogDescription>{t("databaseManagementPage.optionallyGrantAccessTo")}</DialogDescription></DialogHeader>
               <div className="space-y-3">
-                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><Input className={inputClass} value={userDraft.name} onChange={(event) => setUserDraft({ ...userDraft, name: event.target.value })} /></label>
-                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("密码", "Password")}</span><Input className={inputClass} type="password" autoComplete="new-password" value={userDraft.password} onChange={(event) => setUserDraft({ ...userDraft, password: event.target.value })} /></label>
+                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{t("databaseManagementPage.username")}</span><Input className={inputClass} value={userDraft.name} onChange={(event) => setUserDraft({ ...userDraft, name: event.target.value })} /></label>
+                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{t("databaseManagementPage.password")}</span><Input className={inputClass} type="password" autoComplete="new-password" value={userDraft.password} onChange={(event) => setUserDraft({ ...userDraft, password: event.target.value })} /></label>
                 <div className="grid grid-cols-2 gap-3">
-                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("授权数据库", "Database")}</span><Select className={inputClass} value={userDraft.database} onChange={(event) => setUserDraft({ ...userDraft, database: event.target.value })}><option value="">{tx("暂不授权", "None")}</option>{userDatabases.map((name) => <option key={name}>{name}</option>)}</Select></label>
-                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><Select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}>{engine === "mysql" ? <option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option> : PG_LEVELS.map((level) => <option key={level.id} value={level.id}>{tx(level.zh, level.en)}</option>)}{engine === "mysql" && PRESETS.filter((preset) => preset.id !== "all").map((preset) => <option key={preset.id} value={preset.keys.join(",")}>{tx(preset.zh, preset.en)}</option>)}</Select></label>
+                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{t("databaseManagementPage.database2")}</span><Select className={inputClass} value={userDraft.database} onChange={(event) => setUserDraft({ ...userDraft, database: event.target.value })}><option value="">{t("databaseManagementPage.none")}</option>{userDatabases.map((name) => <option key={name}>{name}</option>)}</Select></label>
+                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{t("databaseManagementPage.privilege")}</span><Select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}>{engine === "mysql" ? <option value="ALL PRIVILEGES">{t("databaseManagementPage.all")}</option> : PG_LEVELS.map((level) => <option key={level.id} value={level.id}>{tx(level.zh, level.en)}</option>)}{engine === "mysql" && PRESETS.filter((preset) => preset.id !== "all").map((preset) => <option key={preset.id} value={preset.keys.join(",")}>{tx(preset.zh, preset.en)}</option>)}</Select></label>
                 </div>
-                <div className="flex justify-end gap-2 pt-1"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void createUser()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button></div>
+                <div className="flex justify-end gap-2 pt-1"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void createUser()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{t("databaseManagementPage.create")}</Button></div>
               </div>
             </>
           )}
           {pending?.kind === "grants" && engine === "mysql" && (
             <>
-              <DialogHeader><DialogTitle>{tx("{name} 的权限", "Privileges of {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("按库勾选权限，或用预设一键设置；保存时只提交改动的部分。", "Tick privileges per database or use a preset; saving sends only what changed.")}</DialogDescription></DialogHeader>
+              <DialogHeader><DialogTitle>{t("databaseManagementPage.privilegesOf", { name: pending.name })}</DialogTitle><DialogDescription>{t("databaseManagementPage.tickPrivilegesPerDatabase")}</DialogDescription></DialogHeader>
               <GrantsEditor
                 user={pending.name}
                 lines={rows(permissions.data?.response, "permissions").map((item) => String(item.name || ""))}
@@ -533,8 +534,8 @@ export function DatabaseManagementPage({
                 databases={userDatabases}
                 busy={acting}
                 onApply={async (database, grant, revoke) => {
-                  if (revoke.length && !(await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: revoke.join(","), action: "revoke" }), tx("已撤销 {n} 项", "Revoked {n}", { n: revoke.length })))) return;
-                  if (grant.length) await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: grant.join(","), action: "grant" }), tx("已授予 {n} 项", "Granted {n}", { n: grant.length }));
+                  if (revoke.length && !(await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: revoke.join(","), action: "revoke" }), t("databaseManagementPage.revoked2", { n: revoke.length })))) return;
+                  if (grant.length) await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: grant.join(","), action: "grant" }), t("databaseManagementPage.granted2", { n: grant.length }));
                   permissions.reload();
                 }}
               />
@@ -542,7 +543,7 @@ export function DatabaseManagementPage({
           )}
           {pending?.kind === "grants" && engine !== "mysql" && (
             <>
-              <DialogHeader><DialogTitle>{tx("{name} 的权限", "Grants for {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("选一个库和权限级别；设置会替换这个库原有的级别。", "Pick a database and a level; it replaces the previous level on that database.")}</DialogDescription></DialogHeader>
+              <DialogHeader><DialogTitle>{t("databaseManagementPage.grantsFor", { name: pending.name })}</DialogTitle><DialogDescription>{t("databaseManagementPage.pickADatabaseAnd")}</DialogDescription></DialogHeader>
               <PgGrantsEditor
                 lines={rows(permissions.data?.response, "permissions").map((item) => String(item.name || ""))}
                 loading={permissions.loading}
@@ -552,23 +553,23 @@ export function DatabaseManagementPage({
                 onApply={async (database, action, level) => {
                   const found = PG_LEVELS.find((item) => item.id === level);
                   const label = found ? tx(found.zh, found.en) : level;
-                  if (await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: level, action }), action === "grant" ? tx("已设为「{level}」", "Set to {level}", { level: label }) : tx("已撤销", "Revoked"))) permissions.reload();
+                  if (await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: level, action }), action === "grant" ? t("databaseManagementPage.setTo", { level: label }) : t("databaseManagementPage.revoked"))) permissions.reload();
                 }}
               />
             </>
           )}
           {pending?.kind === "password" && (
             <>
-              <DialogHeader><DialogTitle>{tx("修改 {name} 的密码", "Change password for {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("新密码立即生效。", "Takes effect immediately.")}</DialogDescription></DialogHeader>
-              <Input className={inputClass} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder={tx("新密码（至少 6 位）", "New password (6+ chars)")} />
+              <DialogHeader><DialogTitle>{t("databaseManagementPage.changePasswordFor", { name: pending.name })}</DialogTitle><DialogDescription>{t("databaseManagementPage.takesEffectImmediately")}</DialogDescription></DialogHeader>
+              <Input className={inputClass} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder={t("databaseManagementPage.newPassword6Chars")} />
               <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void confirmPending()} disabled={acting}>{t("common.confirm")}</Button></div>
             </>
           )}
           {(pending?.kind === "dropDatabase" || pending?.kind === "dropUser") && (
             <>
-              <DialogHeader><DialogTitle>{pending.kind === "dropDatabase" ? tx("删除数据库", "Delete database") : tx("删除用户", "Delete user")}</DialogTitle><DialogDescription>{pending.kind === "dropDatabase" ? tx("将永久删除数据库 {name} 及其全部数据，建议先到「备份」中备份。", "Permanently deletes {name} and all its data; back it up first.", { name: pending.name }) + " " + t("databaseDelete.policies") : tx("将删除数据库用户 {name}。", "Deletes the database user {name}.", { name: pending.name })}</DialogDescription></DialogHeader>
-              {pending.kind === "dropDatabase" && <label className="flex items-center gap-2 text-sm"><Checkbox checked={backupBeforeDrop} onChange={(event) => setBackupBeforeDrop(event.target.checked)} />{tx("删除前先备份（备份失败则不删除，可在备份中恢复）", "Back up before deleting (cancels on failure; restorable from backups)")}</label>}
-              <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button variant="destructive" onClick={() => void confirmPending()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("删除", "Delete")}</Button></div>
+              <DialogHeader><DialogTitle>{pending.kind === "dropDatabase" ? t("databaseManagementPage.deleteDatabase") : t("databaseManagementPage.deleteUser")}</DialogTitle><DialogDescription>{pending.kind === "dropDatabase" ? t("databaseManagementPage.permanentlyDeletesAndAll", { name: pending.name }) + " " + t("databaseDelete.policies") : t("databaseManagementPage.deletesTheDatabaseUser", { name: pending.name })}</DialogDescription></DialogHeader>
+              {pending.kind === "dropDatabase" && <label className="flex items-center gap-2 text-sm"><Checkbox checked={backupBeforeDrop} onChange={(event) => setBackupBeforeDrop(event.target.checked)} />{t("databaseManagementPage.backUpBeforeDeleting")}</label>}
+              <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button variant="destructive" onClick={() => void confirmPending()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{t("databaseManagementPage.delete")}</Button></div>
             </>
           )}
         </DialogContent>

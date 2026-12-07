@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { ComposeManageDialog } from "./compose-manage";
+import "@/i18n/pages/compose-existing";
 
 export type ComposeProject = { name: string; status: string; files: string[] };
 
@@ -56,7 +57,7 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
   const projects = useV8Query(async (signal) => {
     const result = await v8Api.dockerAction(hostId, blankAction("compose_ls"), { signal });
     const docker = (result.response as { docker?: { success?: boolean; output?: string; error?: string } } | undefined)?.docker;
-    if (!result.success || !docker?.success) throw new Error(docker?.error || tx("读取 Compose 项目失败（需要 Docker Compose v2）", "Could not list Compose projects (needs Docker Compose v2)"));
+    if (!result.success || !docker?.success) throw new Error(docker?.error || t("composeExisting.couldNotListCompose"));
     return parseComposeList(docker.output || "");
   }, [hostId, ready], { enabled: Boolean(hostId && ready), passSignal: true, dedupKey: hostId ? `compose-ls-${hostId}` : undefined });
 
@@ -64,7 +65,7 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
     const file = project.files[0];
     const labels: Record<string, [string, string]> = { compose_start: ["启动", "Start"], compose_stop: ["停止", "Stop"], compose_restart: ["重启", "Restart"], compose_up: ["重新部署（up -d）", "Redeploy (up -d)"], compose_down: ["下线（down，删除容器，保留数据卷）", "Take down (down: removes containers, keeps volumes)"] };
     const [zh, en] = labels[action];
-    const ok = await confirm(tx("对项目 {name} 执行：{what}", "Run on {name}: {what}", { name: project.name, what: tx(zh, en) }), { title: tx("确认操作", "Confirm"), confirmLabel: tx(zh, en).split("（")[0], destructive: action === "compose_down" || action === "compose_stop" });
+    const ok = await confirm(t("composeExisting.runOn", { name: project.name, what: tx(zh, en) }), { title: t("composeExisting.confirm"), confirmLabel: tx(zh, en).split("（")[0], destructive: action === "compose_down" || action === "compose_stop" });
     if (!ok) return;
     setBusy(`${project.name}:${action}`);
     try {
@@ -72,11 +73,11 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
       const taskId = String((result.task as { id?: unknown } | undefined)?.id || "");
       if (!result.success || !taskId) throw new Error(t("core.operationFailed"));
       const done = await waitTask(taskId);
-      if (done.status === "pending") toast(tx("仍在执行，可在任务中心查看", "Still running; see the task center"));
+      if (done.status === "pending") toast(t("composeExisting.stillRunningSeeThe"));
       else if (done.status !== "success") throw new Error(done.message || t("core.operationFailed"));
-      else toast(tx("{name}：{what} 完成", "{name}: {what} done", { name: project.name, what: tx(zh, en).split("（")[0] }));
+      else toast(t("composeExisting.done", { name: project.name, what: tx(zh, en).split("（")[0] }));
     } catch (failure) {
-      toast(tx("操作失败", "Operation failed"), errorMessage(failure, t));
+      toast(t("composeExisting.operationFailed"), errorMessage(failure, t));
     } finally {
       setBusy("");
       projects.reload();
@@ -91,8 +92,8 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <div>
-            <CardTitle>{tx("服务器上的 Compose 项目", "Compose projects on this server")}</CardTitle>
-            <CardDescription>{tx("包括在服务器上手动用 docker compose 启动的项目；操作在项目自己的目录里执行。", "Including projects started by hand with docker compose; actions run in each project's own directory.")}</CardDescription>
+            <CardTitle>{t("composeExisting.composeProjectsOnThis")}</CardTitle>
+            <CardDescription>{t("composeExisting.includingProjectsStartedBy")}</CardDescription>
           </div>
           <Button size="sm" variant="outline" disabled={!ready || projects.loading} onClick={projects.reload}><RefreshCw className={`h-4 w-4 ${projects.loading ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
         </div>
@@ -100,7 +101,7 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
       <CardContent>
         {projects.error ? <ErrorNotice error={projects.error} onRetry={projects.reload} compact />
           : projects.loading && !list.length ? <LoadingState className="py-6" />
-          : !list.length ? <EmptyState title={tx("这台服务器上还没有 Compose 项目", "No Compose projects on this server yet")} className="py-6" />
+          : !list.length ? <EmptyState title={t("composeExisting.noComposeProjectsOn")} className="py-6" />
           : <div className="divide-y rounded-lg border">
             {list.map((project) => {
               const running = /running/i.test(project.status);
@@ -108,18 +109,18 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
               return (
                 <div key={project.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium">{project.name} <Badge variant={running ? "success" : "secondary"}>{running ? tx("运行中", "Running") : tx("已停止", "Stopped")}</Badge></p>
+                    <p className="font-medium">{project.name} <Badge variant={running ? "success" : "secondary"}>{running ? t("composeExisting.running") : t("composeExisting.stopped")}</Badge></p>
                     <p className="truncate font-mono text-xs text-muted-foreground" title={project.files.join(", ")}>{project.files.join(", ") || "—"} · {project.status}</p>
                   </div>
                   {manageable ? <div className="flex flex-wrap gap-1.5">
-                    <Button size="sm" disabled={!ready || Boolean(busy)} onClick={() => setManaging(project)}>{tx("管理", "Manage")}</Button>
+                    <Button size="sm" disabled={!ready || Boolean(busy)} onClick={() => setManaging(project)}>{t("composeExisting.manage")}</Button>
                     {(running ? ["compose_restart", "compose_stop", "compose_up", "compose_down"] : ["compose_start", "compose_up", "compose_down"]).map((action) => (
                       <Button key={action} size="sm" variant={action === "compose_down" ? "ghost" : "outline"} className={action === "compose_down" ? "text-destructive" : undefined} disabled={!ready || Boolean(busy)} onClick={() => void act(project, action)}>
                         {busy === `${project.name}:${action}` && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                        {{ compose_start: tx("启动", "Start"), compose_stop: tx("停止", "Stop"), compose_restart: tx("重启", "Restart"), compose_up: tx("重新部署", "Redeploy"), compose_down: tx("下线", "Down") }[action]}
+                        {{ compose_start: t("composeExisting.start"), compose_stop: t("composeExisting.stop"), compose_restart: t("composeExisting.restart"), compose_up: t("composeExisting.redeploy"), compose_down: t("composeExisting.down") }[action]}
                       </Button>
                     ))}
-                  </div> : <span className="text-xs text-muted-foreground">{tx("配置文件名不是标准的 compose.yml / docker-compose.yml，只能查看", "Non-standard compose file name; view only")}</span>}
+                  </div> : <span className="text-xs text-muted-foreground">{t("composeExisting.nonStandardComposeFile")}</span>}
                 </div>
               );
             })}

@@ -3,6 +3,8 @@ import { Badge } from "@/components/ui/badge";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { age, bytes, cores, formatBytes, formatCores, meta, podStatus, restarts, type K8sObject } from "./k8s-format";
+import "@/i18n/pages/k8s-node-detail";
+import { translate } from "@/i18n";
 
 export type NodeUsage = { cpu: string; memory: string };
 
@@ -65,40 +67,40 @@ export function NodeSummary({ node, pods, usage }: { node: K8sObject; pods?: K8s
         {conditions.map((condition) => {
           const healthy = condition.type === "Ready" ? condition.status === "True" : condition.status !== "True";
           const [zh, en] = conditionText[condition.type] || [condition.type, condition.type];
-          return <Badge key={condition.type} variant={healthy ? (condition.type === "Ready" ? "success" : "secondary") : "danger"} title={condition.message}>{localize(zh, en)}{condition.type !== "Ready" && (healthy ? localize("：正常", ": OK") : localize("：异常", ": problem"))}</Badge>;
+          return <Badge key={condition.type} variant={healthy ? (condition.type === "Ready" ? "success" : "secondary") : "danger"} title={condition.message}>{localize(zh, en)}{condition.type !== "Ready" && (healthy ? translate("k8sNodeDetail.ok") : translate("k8sNodeDetail.problem"))}</Badge>;
         })}
-        {node.spec?.unschedulable && <Badge variant="warning">{localize("已停止调度", "Cordoned")}</Badge>}
+        {node.spec?.unschedulable && <Badge variant="warning">{translate("k8sNodeDetail.cordoned")}</Badge>}
       </div>
       <div className="space-y-3 rounded-lg border p-3">
         {usage ? <>
-          <Meter label={localize("CPU 实际使用", "CPU in use")} used={cores(usage.cpu)} total={cpuTotal} format={formatCores} />
-          <Meter label={localize("内存实际使用", "Memory in use")} used={bytes(usage.memory)} total={memoryTotal} format={formatBytes} />
-        </> : <p className="text-xs text-muted-foreground">{localize("没有实时用量（集群里的 metrics-server 不可用）", "No live usage (metrics-server is not available)")}</p>}
+          <Meter label={translate("k8sNodeDetail.cpuInUse")} used={cores(usage.cpu)} total={cpuTotal} format={formatCores} />
+          <Meter label={translate("k8sNodeDetail.memoryInUse")} used={bytes(usage.memory)} total={memoryTotal} format={formatBytes} />
+        </> : <p className="text-xs text-muted-foreground">{translate("k8sNodeDetail.noLiveUsageMetrics")}</p>}
         {pods && <>
-          <Meter label={localize("CPU 已预留（Pod 请求）", "CPU reserved (pod requests)")} used={asked.cpu} total={cpuTotal} format={formatCores} hint={localize("调度器按预留量判断节点还能放多少 Pod；预留满了即使实际用得少也放不下新 Pod。", "The scheduler places pods by reservations; a fully reserved node takes no new pods even when it is idle.")} />
-          <Meter label={localize("内存已预留（Pod 请求）", "Memory reserved (pod requests)")} used={asked.memory} total={memoryTotal} format={formatBytes} />
-          <Meter label={localize("Pod 数量", "Pods")} used={live.length} total={podTotal} format={(value) => String(Math.round(value))} />
+          <Meter label={translate("k8sNodeDetail.cpuReservedPodRequests")} used={asked.cpu} total={cpuTotal} format={formatCores} hint={translate("k8sNodeDetail.theSchedulerPlacesPods")} />
+          <Meter label={translate("k8sNodeDetail.memoryReservedPodRequests")} used={asked.memory} total={memoryTotal} format={formatBytes} />
+          <Meter label={translate("k8sNodeDetail.pods")} used={live.length} total={podTotal} format={(value) => String(Math.round(value))} />
         </>}
       </div>
       <div className="divide-y rounded-lg border px-3 text-sm">
         {[
-          [localize("地址", "Addresses"), addresses.map((item) => `${item.address}（${item.type}）`).join("，")],
-          [localize("系统", "OS"), [info.osImage, info.kernelVersion, info.architecture].filter(Boolean).join(" · ")],
-          [localize("运行时", "Runtime"), [info.containerRuntimeVersion, info.kubeletVersion && `kubelet ${info.kubeletVersion}`].filter(Boolean).join(" · ")],
-          [localize("创建时间", "Created"), meta(node).creationTimestamp ? `${new Date(meta(node).creationTimestamp!).toLocaleString(uiLocale())}（${age(meta(node).creationTimestamp)}）` : "—"],
+          [translate("k8sNodeDetail.addresses"), addresses.map((item) => `${item.address}（${item.type}）`).join("，")],
+          [translate("k8sNodeDetail.os"), [info.osImage, info.kernelVersion, info.architecture].filter(Boolean).join(" · ")],
+          [translate("k8sNodeDetail.runtime"), [info.containerRuntimeVersion, info.kubeletVersion && `kubelet ${info.kubeletVersion}`].filter(Boolean).join(" · ")],
+          [translate("k8sNodeDetail.created"), meta(node).creationTimestamp ? `${new Date(meta(node).creationTimestamp!).toLocaleString(uiLocale())}（${age(meta(node).creationTimestamp)}）` : "—"],
         ].map(([label, value]) => (
           <div key={label} className="grid grid-cols-[6rem_1fr] gap-2 py-1.5"><span className="text-muted-foreground">{label}</span><span className="min-w-0 break-words">{value || "—"}</span></div>
         ))}
         <div className="grid grid-cols-[6rem_1fr] gap-2 py-1.5">
-          <span className="text-muted-foreground">{localize("污点", "Taints")}</span>
+          <span className="text-muted-foreground">{translate("k8sNodeDetail.taints")}</span>
           <span className="flex min-w-0 flex-wrap gap-1">
-            {taints.length ? taints.map((taint, index) => <span key={index} className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro" title={localize("没有对应容忍的 Pod 不会被调度到这里", "Pods without a matching toleration are not scheduled here")}>{taint.key}{taint.value ? `=${taint.value}` : ""}:{taint.effect}</span>) : <span className="text-muted-foreground">{localize("无（所有 Pod 都可以调度到这里）", "None (any pod may be scheduled here)")}</span>}
+            {taints.length ? taints.map((taint, index) => <span key={index} className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro" title={translate("k8sNodeDetail.podsWithoutAMatching")}>{taint.key}{taint.value ? `=${taint.value}` : ""}:{taint.effect}</span>) : <span className="text-muted-foreground">{translate("k8sNodeDetail.noneAnyPodMay")}</span>}
           </span>
         </div>
       </div>
       {pods && (
         <div className="space-y-2">
-          <p className="text-sm font-medium">{localize("节点上的 Pod（{n}）", "Pods on this node ({n})", { n: pods.length })}</p>
+          <p className="text-sm font-medium">{translate("k8sNodeDetail.podsOnThisNode", { n: pods.length })}</p>
           <ul className="divide-y rounded-lg border">
             {[...pods].sort((a, b) => `${meta(a).namespace}/${meta(a).name}`.localeCompare(`${meta(b).namespace}/${meta(b).name}`)).map((pod) => {
               const status = podStatus(pod);
@@ -107,11 +109,11 @@ export function NodeSummary({ node, pods, usage }: { node: K8sObject; pods?: K8s
                 <li key={meta(pod).uid || meta(pod).name} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 text-xs">
                   <span className="min-w-0 flex-1 truncate"><span className="text-muted-foreground">{meta(pod).namespace}/</span><span className="font-medium">{meta(pod).name}</span></span>
                   <Badge variant={status.tone}>{status.text}</Badge>
-                  <span className="tabular-nums text-muted-foreground">{own.cpu ? formatCores(own.cpu) : "—"} CPU · {own.memory ? formatBytes(own.memory) : "—"}{restarts(pod) ? ` · ${localize("重启 {n}", "{n} restarts", { n: restarts(pod) })}` : ""}</span>
+                  <span className="tabular-nums text-muted-foreground">{own.cpu ? formatCores(own.cpu) : "—"} CPU · {own.memory ? formatBytes(own.memory) : "—"}{restarts(pod) ? ` · ${translate("k8sNodeDetail.restarts", { n: restarts(pod) })}` : ""}</span>
                 </li>
               );
             })}
-            {pods.length === 0 && <li className="px-3 py-2 text-xs text-muted-foreground">{localize("这个节点上没有 Pod", "No pods on this node")}</li>}
+            {pods.length === 0 && <li className="px-3 py-2 text-xs text-muted-foreground">{translate("k8sNodeDetail.noPodsOnThis")}</li>}
           </ul>
         </div>
       )}

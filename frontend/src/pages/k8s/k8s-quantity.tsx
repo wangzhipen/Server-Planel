@@ -4,6 +4,8 @@ import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-quantity";
+import { translate } from "@/i18n";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -34,7 +36,7 @@ export function QuantityInput({ kind, value, onChange }: { kind: "cpu" | "memory
     <div className="flex gap-1">
       <Input type="number" min={0} step="any" inputMode="decimal" className={`w-auto ${field}`} value={number}
         onChange={(event) => onChange(event.target.value ? `${event.target.value}${current}` : "")} />
-      <Select className={`w-auto ${cn(field, "w-auto shrink-0 px-1.5")}`} aria-label={localize("单位", "Unit")} value={current}
+      <Select className={`w-auto ${cn(field, "w-auto shrink-0 px-1.5")}`} aria-label={translate("k8sQuantity.unit")} value={current}
         onChange={(event) => { setUnit(event.target.value); onChange(number ? `${number}${event.target.value}` : ""); }}>
         {options.map((option) => <option key={option.id} value={option.id}>{localize(option.zh, option.en)}</option>)}
       </Select>

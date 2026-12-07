@@ -19,6 +19,7 @@ import { rankPaletteMatches } from "@/lib/palette-rank";
 import { hostTarget, readFavouriteHosts, toggleFavouriteHost, type HostOpen } from "@/lib/quick-connect";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/command-palette";
 
 export type PaletteKind = "all" | "page" | "host" | "action";
 export const paletteKinds: PaletteKind[] = ["all", "page", "host", "action"];
@@ -127,17 +128,17 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   useEffect(() => { if (!open) { servicesAsked.current = false; setServices(null); } }, [open]);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [running, setRunning] = useState(false);
-  const verbLabel = (action: ServiceAction) => action === "restart" ? tx("重启", "restart") : action === "start" ? tx("启动", "start") : tx("停止", "stop");
+  const verbLabel = (action: ServiceAction) => action === "restart" ? t("commandPalette.restart") : action === "start" ? t("commandPalette.start") : t("commandPalette.stop");
   const runAction = async () => {
     if (!pending) return;
     setRunning(true);
     try {
       const result = await v8Api.serviceAction(pending.hostId, pending.service, { hostId: pending.hostId, serviceName: pending.service, action: pending.action, confirm: true });
-      if (result.success !== true) throw new Error(tx("操作没有成功", "The action didn't succeed"));
-      toast(tx("{service} 已{verb}", "{service}: {verb} done", { service: pending.service, verb: verbLabel(pending.action) }), pending.hostName);
+      if (result.success !== true) throw new Error(t("commandPalette.theActionDidnT"));
+      toast(t("commandPalette.done", { service: pending.service, verb: verbLabel(pending.action) }), pending.hostName);
       setPending(null);
     } catch (value) {
-      toast(tx("{service} {verb}失败", "{service}: {verb} failed", { service: pending.service, verb: verbLabel(pending.action) }), value instanceof Error ? value.message : String(value));
+      toast(t("commandPalette.failed", { service: pending.service, verb: verbLabel(pending.action) }), value instanceof Error ? value.message : String(value));
     } finally {
       setRunning(false);
     }
@@ -172,7 +173,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     // Every page, also those reached through another page's tabs (containers,
     // plugins, remote desktop…) and the settings sections: the palette used
     // to find only the top-level navigation.
-    const pagesGroup = tx("页面", "Pages");
+    const pagesGroup = t("commandPalette.pages");
     // Optional modules that are turned off are left out (lib/panel-modules.ts).
     const pages: Item[] = APP_ROUTES.filter((route) => routeShown(route.key, modules)).map((route) => {
       const Icon = route.icon;
@@ -185,32 +186,32 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     const settingsLabel = t("nav.settings.label");
     const settingsItems: Item[] = SETTINGS_SECTIONS.map(([section, keywords]) => ({ id: `settings:${section}`, group: pagesGroup, label: `${settingsLabel} · ${t(`settings.sections.${section}`)}`, keywords: `settings ${section} ${keywords}`, icon: <SettingsIcon />, path: `/settings/${section}` }));
     const actions: Item[] = [
-      { id: "new:site", group: tx("快捷操作", "Actions"), label: tx("创建网站", "New website"), keywords: "site website nginx new", icon: <Plus />, path: "/websites" },
-      { id: "new:cron", group: tx("快捷操作", "Actions"), label: tx("新建定时任务", "New scheduled task"), keywords: "cron task schedule", icon: <Plus />, path: "/cron" },
-      { id: "new:probe", group: tx("快捷操作", "Actions"), label: tx("新建拨测", "New probe"), keywords: "probe monitor uptime", icon: <Plus />, path: "/probe" },
-      { id: "new:backup", group: tx("快捷操作", "Actions"), label: tx("立即备份", "Back up now"), keywords: "backup", icon: <Plus />, path: "/backups" },
-      { id: "new:host", group: tx("快捷操作", "Actions"), label: tx("添加服务器", "Add server"), keywords: "host server agent add", icon: <Plus />, path: "/hosts" },
+      { id: "new:site", group: t("commandPalette.actions"), label: t("commandPalette.newWebsite"), keywords: "site website nginx new", icon: <Plus />, path: "/websites" },
+      { id: "new:cron", group: t("commandPalette.actions"), label: t("commandPalette.newScheduledTask"), keywords: "cron task schedule", icon: <Plus />, path: "/cron" },
+      { id: "new:probe", group: t("commandPalette.actions"), label: t("commandPalette.newProbe"), keywords: "probe monitor uptime", icon: <Plus />, path: "/probe" },
+      { id: "new:backup", group: t("commandPalette.actions"), label: t("commandPalette.backUpNow"), keywords: "backup", icon: <Plus />, path: "/backups" },
+      { id: "new:host", group: t("commandPalette.actions"), label: t("commandPalette.addServer"), keywords: "host server agent add", icon: <Plus />, path: "/hosts" },
     ];
     const hostItems: Item[] = (hosts.data?.hosts || []).flatMap((host) => {
       const name = host.name || host.address || host.id;
       const base = `/hosts/${encodeURIComponent(host.id)}`;
       const keywords = `${name} ${host.address || ""}`;
       return [
-        { id: `host:${host.id}`, group: tx("服务器", "Servers"), label: name, hint: host.address, keywords, icon: <Server />, path: `${base}/overview`, hostId: host.id },
-        { id: `host:${host.id}:terminal`, group: tx("服务器", "Servers"), label: `${name} · ${tx("终端", "Terminal")}`, keywords: `${keywords} terminal shell ssh`, icon: <TerminalSquare />, path: `${base}/terminal` },
-        { id: `host:${host.id}:files`, group: tx("服务器", "Servers"), label: `${name} · ${tx("文件", "Files")}`, keywords: `${keywords} files`, icon: <FolderOpen />, path: `${base}/files` },
+        { id: `host:${host.id}`, group: t("commandPalette.servers"), label: name, hint: host.address, keywords, icon: <Server />, path: `${base}/overview`, hostId: host.id },
+        { id: `host:${host.id}:terminal`, group: t("commandPalette.servers"), label: `${name} · ${t("commandPalette.terminal")}`, keywords: `${keywords} terminal shell ssh`, icon: <TerminalSquare />, path: `${base}/terminal` },
+        { id: `host:${host.id}:files`, group: t("commandPalette.servers"), label: `${name} · ${t("commandPalette.files")}`, keywords: `${keywords} files`, icon: <FolderOpen />, path: `${base}/files` },
       ];
     });
     const client: Item[] = !desktop ? [] : [
       native.settings.mutedUntil
-        ? { id: "client:unmute", group: tx("客户端", "Client"), label: tx("恢复通知", "Resume notifications"), keywords: "notify notification resume", icon: <BellRing />, path: "", run: () => desktopPost({ t: "mute", minutes: 0 }) }
-        : { id: "client:mute", group: tx("客户端", "Client"), label: tx("暂停通知 1 小时", "Pause notifications for an hour"), keywords: "notify notification mute pause quiet", icon: <BellOff />, path: "", run: () => desktopPost({ t: "mute", minutes: 60 }) },
-      ...(native.settings.lock.enabled ? [{ id: "client:lock", group: tx("客户端", "Client"), label: tx("锁定客户端", "Lock the client"), keywords: "lock", icon: <Lock />, path: "", run: () => desktopPost({ t: "lockNow" }) }] : []),
-      { id: "client:mini", group: tx("客户端", "Client"), label: tx("迷你监控", "Mini monitor"), keywords: "mini monitor", icon: <Gauge />, path: "", run: () => desktopPost({ t: "openMini" }) },
-      ...(native.panels.length > 1 ? [{ id: "client:overview", group: tx("客户端", "Client"), label: tx("所有面板", "All panels"), keywords: "panels overview", icon: <Layers />, path: "", run: () => window.dispatchEvent(new Event("server-panel:overview")) }] : []),
-      { id: "client:new-window", group: tx("客户端", "Client"), label: tx("新建窗口", "New window"), keywords: "window new", icon: <AppWindow />, path: "", run: () => desktopPost({ t: "newWindow" }) },
-      { id: "client:settings", group: tx("客户端", "Client"), label: tx("客户端设置", "Client settings"), keywords: "client settings", icon: <MonitorCog />, path: "", run: () => window.dispatchEvent(new Event("server-panel:client-settings")) },
-      { id: "client:update", group: tx("客户端", "Client"), label: tx("检查客户端更新", "Check for client updates"), keywords: "update version", icon: <Download />, path: "", run: () => { desktopPost({ t: "checkUpdate" }); window.dispatchEvent(new Event("server-panel:client-settings")); } },
+        ? { id: "client:unmute", group: t("commandPalette.client"), label: t("commandPalette.resumeNotifications"), keywords: "notify notification resume", icon: <BellRing />, path: "", run: () => desktopPost({ t: "mute", minutes: 0 }) }
+        : { id: "client:mute", group: t("commandPalette.client"), label: t("commandPalette.pauseNotificationsForAn"), keywords: "notify notification mute pause quiet", icon: <BellOff />, path: "", run: () => desktopPost({ t: "mute", minutes: 60 }) },
+      ...(native.settings.lock.enabled ? [{ id: "client:lock", group: t("commandPalette.client"), label: t("commandPalette.lockTheClient"), keywords: "lock", icon: <Lock />, path: "", run: () => desktopPost({ t: "lockNow" }) }] : []),
+      { id: "client:mini", group: t("commandPalette.client"), label: t("commandPalette.miniMonitor"), keywords: "mini monitor", icon: <Gauge />, path: "", run: () => desktopPost({ t: "openMini" }) },
+      ...(native.panels.length > 1 ? [{ id: "client:overview", group: t("commandPalette.client"), label: t("commandPalette.allPanels"), keywords: "panels overview", icon: <Layers />, path: "", run: () => window.dispatchEvent(new Event("server-panel:overview")) }] : []),
+      { id: "client:new-window", group: t("commandPalette.client"), label: t("commandPalette.newWindow"), keywords: "window new", icon: <AppWindow />, path: "", run: () => desktopPost({ t: "newWindow" }) },
+      { id: "client:settings", group: t("commandPalette.client"), label: t("commandPalette.clientSettings"), keywords: "client settings", icon: <MonitorCog />, path: "", run: () => window.dispatchEvent(new Event("server-panel:client-settings")) },
+      { id: "client:update", group: t("commandPalette.client"), label: t("commandPalette.checkForClientUpdates"), keywords: "update version", icon: <Download />, path: "", run: () => { desktopPost({ t: "checkUpdate" }); window.dispatchEvent(new Event("server-panel:client-settings")); } },
     ];
     const serviceItems: Item[] = !verb || !services ? [] : (hosts.data?.hosts || []).flatMap((host) => (services[host.id] || [])
       .filter((service) => verb === "restart" ? service.canRestart : verb === "start" ? service.canStart : service.canStop)
@@ -218,7 +219,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
         const hostName = host.name || host.address || host.id;
         return {
           id: `service:${host.id}:${service.name}:${verb}`,
-          group: tx("服务操作", "Services"),
+          group: t("commandPalette.services"),
           label: `${verbLabel(verb)} ${service.name}`,
           hint: `${hostName} · ${service.status}`,
           keywords: `${service.name} ${hostName} ${host.address || ""} restart start stop`,
@@ -235,24 +236,24 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   function paletteResults(): Item[] {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) {
-      const starred = favourites.flatMap((id) => items.filter((item) => item.id === `host:${id}`)).map((item) => ({ ...item, group: tx("收藏的服务器", "Starred servers") }));
-      const rest = recentFirst(items.filter((item) => !starred.some((star) => star.id === item.id)), recent, tx("最近使用", "Recent"), (item) => !item.id.includes(":terminal") && !item.id.includes(":files"));
+      const starred = favourites.flatMap((id) => items.filter((item) => item.id === `host:${id}`)).map((item) => ({ ...item, group: t("commandPalette.starredServers") }));
+      const rest = recentFirst(items.filter((item) => !starred.some((star) => star.id === item.id)), recent, t("commandPalette.recent"), (item) => !item.id.includes(":terminal") && !item.id.includes(":files"));
       return [...starred, ...rest].slice(0, 40);
     }
     const matches = rankPaletteMatches(items.filter((item) => {
       const text = `${item.label} ${item.hint || ""} ${item.keywords}`.toLowerCase();
       return words.every((word) => text.includes(word));
     }), words).slice(0, 40);
-    if (verb && !services) matches.unshift({ id: "services-loading", group: tx("服务操作", "Services"), label: tx("正在读取各服务器的服务…", "Reading each server's services…"), keywords: "", icon: <RotateCw />, path: "" });
+    if (verb && !services) matches.unshift({ id: "services-loading", group: t("commandPalette.services"), label: t("commandPalette.readingEachServerS"), keywords: "", icon: <RotateCw />, path: "" });
     // A question goes to the AI: first when nothing matches or it reads like
     // a sentence, last otherwise.
-    const ask: Item = { id: "ask-ai", group: tx("问 AI", "Ask AI"), label: tx("问 AI：{q}", "Ask AI: {q}", { q: query.trim() }), hint: currentHostId() ? tx("针对当前主机", "about this host") : undefined, keywords: "", icon: <Sparkles />, path: "" };
+    const ask: Item = { id: "ask-ai", group: t("commandPalette.askAi"), label: t("commandPalette.askAi2", { q: query.trim() }), hint: currentHostId() ? t("commandPalette.aboutThisHost") : undefined, keywords: "", icon: <Sparkles />, path: "" };
     const sentence = query.trim().length >= 24 || /[?？吗么呢怎为何]/.test(query);
     return !matches.length || sentence ? [ask, ...matches] : [...matches, ask];
   }
 
   useEffect(() => { setIndex(0); }, [query, kind]);
-  const kindLabel = (value: PaletteKind) => value === "all" ? tx("全部", "All") : value === "page" ? tx("页面", "Pages") : value === "host" ? tx("服务器", "Servers") : tx("操作", "Actions");
+  const kindLabel = (value: PaletteKind) => value === "all" ? t("commandPalette.all") : value === "page" ? t("commandPalette.pages") : value === "host" ? t("commandPalette.servers") : t("commandPalette.actions2");
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
@@ -285,17 +286,17 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     <>
     <Dialog open={Boolean(pending)} onOpenChange={(value) => { if (!value && !running) setPending(null); }}>
       <DialogContent className="max-w-md">
-        <DialogTitle>{pending && tx("{verb} {service}？", "{verb} {service}?", { verb: verbLabel(pending.action), service: pending.service })}</DialogTitle>
-        <p className="mt-2 text-sm text-muted-foreground">{pending && tx("在 {host} 上{verb}服务 {service}。正在使用它的连接可能会中断。", "This will {verb} {service} on {host}. Connections using it may drop.", { host: pending.hostName, verb: verbLabel(pending.action), service: pending.service })}</p>
+        <DialogTitle>{pending && t("commandPalette.text", { verb: verbLabel(pending.action), service: pending.service })}</DialogTitle>
+        <p className="mt-2 text-sm text-muted-foreground">{pending && t("commandPalette.thisWillOnConnections", { host: pending.hostName, verb: verbLabel(pending.action), service: pending.service })}</p>
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="outline" disabled={running} onClick={() => setPending(null)}>{tx("取消", "Cancel")}</Button>
+          <Button variant="outline" disabled={running} onClick={() => setPending(null)}>{t("commandPalette.cancel")}</Button>
           <Button variant={pending?.action === "stop" ? "destructive" : "default"} loading={running} onClick={() => void runAction()}>{pending && verbLabel(pending.action)}</Button>
         </div>
       </DialogContent>
     </Dialog>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="top-[15%] max-w-xl translate-y-0 gap-0 overflow-hidden p-0">
-        <DialogTitle className="sr-only">{tx("快速跳转", "Quick jump")}</DialogTitle>
+        <DialogTitle className="sr-only">{t("commandPalette.quickJump")}</DialogTitle>
         <div className="flex items-center gap-2 border-b pl-4 pr-12">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <Input
@@ -308,13 +309,13 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
               else if (event.key === "Tab") { event.preventDefault(); setKind((value) => paletteKinds[(paletteKinds.indexOf(value) + (event.shiftKey ? paletteKinds.length - 1 : 1)) % paletteKinds.length]); }
               else if (event.key === "Enter") { event.preventDefault(); choose(filtered[index], event.altKey ? "desktop" : event.shiftKey ? "files" : event.ctrlKey || event.metaKey ? "overview" : "terminal"); }
             }}
-            placeholder={tx("问 AI，或搜索页面、服务器、操作…", "Ask the AI, or search pages, servers, actions…")}
+            placeholder={t("commandPalette.askTheAiOr")}
             className="field-bare h-12 w-full border-0 bg-transparent text-sm"
           />
         </div>
-        <div className="flex gap-1 border-b px-3 py-1.5" role="tablist" aria-label={tx("类型", "Kind")}>
+        <div className="flex gap-1 border-b px-3 py-1.5" role="tablist" aria-label={t("commandPalette.kind")}>
           {paletteKinds.map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={kind === value} tabIndex={-1} onClick={() => setKind(value)} className={cn("rounded-md px-2 py-0.5 text-xs", kind === value ? "bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:bg-muted")}>{kindLabel(value)}</PlainButton>)}
-          <span className="ml-auto self-center text-micro text-muted-foreground">Tab {tx("切换", "switch")}</span>
+          <span className="ml-auto self-center text-micro text-muted-foreground">Tab {t("commandPalette.switch")}</span>
         </div>
         <ul ref={listRef} className="max-h-[60vh] overflow-y-auto p-1.5" role="listbox">
           {filtered.map((item, position) => {
@@ -339,8 +340,8 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
                     <span
                       role="button"
                       tabIndex={-1}
-                      aria-label={favourites.includes(item.hostId) ? tx("取消收藏", "Unstar") : tx("收藏", "Star")}
-                      title={favourites.includes(item.hostId) ? tx("取消收藏", "Unstar") : tx("收藏，空白搜索时排在最前", "Star: listed first when the search is empty")}
+                      aria-label={favourites.includes(item.hostId) ? t("commandPalette.unstar") : t("commandPalette.star")}
+                      title={favourites.includes(item.hostId) ? t("commandPalette.unstar") : t("commandPalette.starListedFirstWhen")}
                       onClick={(event) => { event.stopPropagation(); setFavourites(toggleFavouriteHost(item.hostId as string)); }}
                       className={cn("grid h-5 w-5 shrink-0 place-items-center rounded hover:bg-muted", favourites.includes(item.hostId) ? "text-amber-500" : "text-muted-foreground opacity-0 group-hover:opacity-100", position === index && "opacity-100")}
                     >
@@ -352,10 +353,10 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
               </li>
             );
           })}
-          {!filtered.length && <li className="py-10 text-center text-sm text-muted-foreground">{tx("没有匹配的结果", "No matches")}</li>}
+          {!filtered.length && <li className="py-10 text-center text-sm text-muted-foreground">{t("commandPalette.noMatches")}</li>}
         </ul>
         <div className="flex items-center gap-3 border-t px-4 py-2 text-micro text-muted-foreground">
-          <span>↑↓ {tx("选择", "move")}</span><span>Enter {tx("打开", "open")}</span>{filtered[index]?.hostId && <span>{tx("服务器：回车终端 · Shift 文件 · Alt 远程桌面 · Ctrl 概览", "Server: Enter terminal · Shift files · Alt remote desktop · Ctrl overview")}</span>}<span className="ml-auto">Ctrl / ⌘ + K</span>
+          <span>↑↓ {t("commandPalette.move")}</span><span>Enter {t("commandPalette.open")}</span>{filtered[index]?.hostId && <span>{t("commandPalette.serverEnterTerminalShift")}</span>}<span className="ml-auto">Ctrl / ⌘ + K</span>
         </div>
       </DialogContent>
     </Dialog>

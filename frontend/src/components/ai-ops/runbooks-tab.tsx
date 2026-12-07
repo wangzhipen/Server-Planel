@@ -9,13 +9,15 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
-import { askAI, askPrompts } from "@/lib/ask-ai";
+import { askAI } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { type HostRow } from "@/components/ai-ops/host-access-tab";
 import { field } from "@/components/ai-ops/shared";
+import "@/i18n/pages/runbooks-tab";
 
 type RunbookAction = { title: string; command: string; check?: string; rollback?: string; timeoutSeconds?: number };
 
@@ -46,7 +48,7 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
         setItems(list.runbooks || []);
         setHosts(hostList.hosts || []);
       })
-      .catch((error) => toast(tx("读取失败", "Load failed"), errorMessage(error, t)));
+      .catch((error) => toast(t("runbooksTab.loadFailed"), errorMessage(error, t)));
   }, [t, toast, tx]);
   async function save(next: Runbook[]) {
     setSaving(true);
@@ -55,7 +57,7 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
       setItems(response.runbooks || []);
       return true;
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("runbooksTab.saveFailed"), errorMessage(error, t));
       return false;
     } finally {
       setSaving(false);
@@ -71,7 +73,7 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
   }
   async function remove(index: number) {
     if (!items) return;
-    if (!(await confirm(tx("删除预案「{name}」？", "Delete runbook \"{name}\"?", { name: items[index].name }), { destructive: true, confirmLabel: tx("删除", "Delete") }))) return;
+    if (!(await confirm(t("runbooksTab.deleteRunbook", { name: items[index].name }), { destructive: true, confirmLabel: t("runbooksTab.delete") }))) return;
     await save(items.filter((_, position) => position !== index));
   }
   async function execute(index: number) {
@@ -81,10 +83,10 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
     setReview({ ...review, busy: true });
     try {
       await v8Api.call("POST", `/api/v8/ai/runbooks/${encodeURIComponent(item.id || "")}/run`, { hostId, steps: item.actions?.length || 0, confirm: true });
-      toast(tx("预案已开始执行", "Runbook started"), tx("进度和输出在任务中心；失败时已执行的步骤会自动回滚。", "Progress and output are in the task center; on a failure the steps already run are rolled back."));
+      toast(t("runbooksTab.runbookStarted"), t("runbooksTab.progressAndOutputAre"));
       setReview(null);
     } catch (error) {
-      toast(tx("执行失败", "Run failed"), errorMessage(error, t));
+      toast(t("runbooksTab.runFailed"), errorMessage(error, t));
       setReview({ ...review, busy: false });
     }
   }
@@ -92,7 +94,7 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
     if (!items) return;
     const hostId = runHost[index] || hosts[0]?.id || "";
     if (!hostId) {
-      toast(tx("请先选择主机", "Pick a host first"));
+      toast(t("runbooksTab.pickAHostFirst"));
       return;
     }
     askAI({ prompt: askPrompts.runbook(items[index].name, items[index].steps), hostId });
@@ -104,44 +106,44 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
     <div className="space-y-3">
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("把常见故障和例行操作写成预案：文字说明交给 AI 按情况处理（先只读确认，再把变更合成一次确认）；可执行步骤经你审批后按顺序运行，失败自动回滚，进度在任务中心。", "Write procedures for recurring incidents and chores: hand the written steps to the AI (it checks first, then asks for one confirmation), or run the executable steps after your approval - in order, rolled back on a failure, tracked in the task center.")}</p>
-        {!items.length && <Button size="sm" variant="outline" disabled={saving} onClick={() => void save(sampleRunbooks(tx))}>{tx("添加示例预案", "Add examples")}</Button>}
-        <Button size="sm" onClick={() => setDraft({ index: -1, name: "", description: "", steps: "" })}><Plus className="h-3.5 w-3.5" />{tx("新建预案", "New runbook")}</Button>
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("runbooksTab.writeProceduresForRecurring")}</p>
+        {!items.length && <Button size="sm" variant="outline" disabled={saving} onClick={() => void save(sampleRunbooks(tx))}>{t("runbooksTab.addExamples")}</Button>}
+        <Button size="sm" onClick={() => setDraft({ index: -1, name: "", description: "", steps: "" })}><Plus className="h-3.5 w-3.5" />{t("runbooksTab.newRunbook")}</Button>
       </div>
       {draft && (
         <div className="space-y-2 rounded-xl border p-3">
-          <Input className={`w-auto ${field}`} value={draft.name} maxLength={80} placeholder={tx("名称，例如：磁盘空间不足", "Name, e.g. Disk almost full")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-          <Input className={`w-auto ${field}`} value={draft.description || ""} maxLength={300} placeholder={tx("适用场景（可选）", "When to use it (optional)")} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
-          <Textarea className={cn(field, "min-h-32 font-mono text-xs")} value={draft.steps} maxLength={8000} placeholder={tx("给 AI 的说明（可选）：编号的步骤，检查什么、改什么、怎么验证", "Instructions for the AI (optional): numbered steps, what to check, change and verify")} onChange={(event) => setDraft({ ...draft, steps: event.target.value })} />
+          <Input className={`w-auto ${field}`} value={draft.name} maxLength={80} placeholder={t("runbooksTab.nameEGDisk")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          <Input className={`w-auto ${field}`} value={draft.description || ""} maxLength={300} placeholder={t("runbooksTab.whenToUseIt")} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+          <Textarea className={cn(field, "min-h-32 font-mono text-xs")} value={draft.steps} maxLength={8000} placeholder={t("runbooksTab.instructionsForTheAi")} onChange={(event) => setDraft({ ...draft, steps: event.target.value })} />
           <div className="space-y-2">
-            <p className="text-xs font-medium">{tx("可执行步骤（按顺序执行，审批后运行；某步失败时按倒序执行已完成步骤的回滚命令）", "Executable steps (run in order after approval; when one fails, the rollback commands of the steps already run are executed newest first)")}</p>
+            <p className="text-xs font-medium">{t("runbooksTab.executableStepsRunIn")}</p>
             {(draft.actions || []).map((action, position) => {
               const update = (patch: Partial<RunbookAction>) => setDraft({ ...draft, actions: (draft.actions || []).map((entry, at) => at === position ? { ...entry, ...patch } : entry) });
               return (
                 <div key={position} className="space-y-1.5 rounded-lg border bg-muted/20 p-2">
                   <div className="flex items-center gap-2">
                     <span className="num text-xs text-muted-foreground">{position + 1}</span>
-                    <Input className={`w-auto ${cn(field, "h-8 py-1")}`} value={action.title} maxLength={120} placeholder={tx("步骤名称", "Step name")} onChange={(event) => update({ title: event.target.value })} />
-                    <Input className={cn(field, "h-8 w-24 py-1")} type="number" min={0} max={1800} value={action.timeoutSeconds || ""} placeholder={tx("超时秒", "Timeout s")} aria-label={tx("超时秒数", "Timeout in seconds")} onChange={(event) => update({ timeoutSeconds: Number(event.target.value) || 0 })} />
-                    <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label={tx("删除步骤", "Remove step")} onClick={() => setDraft({ ...draft, actions: (draft.actions || []).filter((_, at) => at !== position) })}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    <Input className={`w-auto ${cn(field, "h-8 py-1")}`} value={action.title} maxLength={120} placeholder={t("runbooksTab.stepName")} onChange={(event) => update({ title: event.target.value })} />
+                    <Input className={cn(field, "h-8 w-24 py-1")} type="number" min={0} max={1800} value={action.timeoutSeconds || ""} placeholder={t("runbooksTab.timeoutS")} aria-label={t("runbooksTab.timeoutInSeconds")} onChange={(event) => update({ timeoutSeconds: Number(event.target.value) || 0 })} />
+                    <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label={t("runbooksTab.removeStep")} onClick={() => setDraft({ ...draft, actions: (draft.actions || []).filter((_, at) => at !== position) })}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>
-                  <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.command} maxLength={4000} placeholder={tx("命令，例如 systemctl restart nginx", "Command, e.g. systemctl restart nginx")} onChange={(event) => update({ command: event.target.value })} />
+                  <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.command} maxLength={4000} placeholder={t("runbooksTab.commandEGSystemctl")} onChange={(event) => update({ command: event.target.value })} />
                   <div className="grid gap-1.5 sm:grid-cols-2">
-                    <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.check || ""} maxLength={4000} placeholder={tx("检查命令（可选，非 0 退出算失败）", "Check (optional; non-zero exit fails)")} onChange={(event) => update({ check: event.target.value })} />
-                    <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.rollback || ""} maxLength={4000} placeholder={tx("回滚命令（可选）", "Rollback (optional)")} onChange={(event) => update({ rollback: event.target.value })} />
+                    <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.check || ""} maxLength={4000} placeholder={t("runbooksTab.checkOptionalNonZero")} onChange={(event) => update({ check: event.target.value })} />
+                    <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.rollback || ""} maxLength={4000} placeholder={t("runbooksTab.rollbackOptional")} onChange={(event) => update({ rollback: event.target.value })} />
                   </div>
                 </div>
               );
             })}
-            <Button size="sm" variant="outline" disabled={(draft.actions || []).length >= 30} onClick={() => setDraft({ ...draft, actions: [...(draft.actions || []), { title: "", command: "" }] })}><Plus className="h-3.5 w-3.5" />{tx("添加步骤", "Add step")}</Button>
+            <Button size="sm" variant="outline" disabled={(draft.actions || []).length >= 30} onClick={() => setDraft({ ...draft, actions: [...(draft.actions || []), { title: "", command: "" }] })}><Plus className="h-3.5 w-3.5" />{t("runbooksTab.addStep")}</Button>
           </div>
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button>
-            <Button size="sm" disabled={saving || !draft.name.trim() || (!draft.steps.trim() && !(draft.actions || []).some((action) => action.command.trim()))} onClick={() => void saveDraft()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button>
+            <Button size="sm" variant="outline" onClick={() => setDraft(null)}>{t("runbooksTab.cancel")}</Button>
+            <Button size="sm" disabled={saving || !draft.name.trim() || (!draft.steps.trim() && !(draft.actions || []).some((action) => action.command.trim()))} onClick={() => void saveDraft()}><Save className="h-3.5 w-3.5" />{t("runbooksTab.save")}</Button>
           </div>
         </div>
       )}
-      {!items.length && !draft && <EmptyState title={tx("还没有预案", "No runbooks yet")} className="py-6" />}
+      {!items.length && !draft && <EmptyState title={t("runbooksTab.noRunbooksYet")} className="py-6" />}
       <div className="space-y-2">
         {items.map((item, index) => (
           <div key={item.id || index} className="rounded-xl border p-3">
@@ -150,33 +152,33 @@ export function RunbooksTab({ onRun }: { onRun: () => void }) {
                 <p className="text-sm font-medium">{item.name}</p>
                 {item.description && <p className="text-xs text-muted-foreground">{item.description}</p>}
               </div>
-              <Select aria-label={tx("在哪台主机执行", "Host to run on")} className="h-8 max-w-44 rounded-md border bg-background px-2 text-xs" value={runHost[index] || hosts[0]?.id || ""} onChange={(event) => setRunHost({ ...runHost, [index]: event.target.value })}>
+              <Select aria-label={t("runbooksTab.hostToRunOn")} className="h-8 max-w-44 rounded-md border bg-background px-2 text-xs" value={runHost[index] || hosts[0]?.id || ""} onChange={(event) => setRunHost({ ...runHost, [index]: event.target.value })}>
                 {hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address || host.id}</option>)}
               </Select>
-              {!!item.actions?.length && <Button size="sm" disabled={!hosts.length || !item.id} onClick={() => setReview({ index, approved: false, busy: false })}><ListChecks className="h-3.5 w-3.5" />{tx("执行步骤", "Run steps")}</Button>}
-              {!!item.steps && <Button size="sm" variant={item.actions?.length ? "outline" : "default"} disabled={!hosts.length} onClick={() => run(index)}><Play className="h-3.5 w-3.5" />{tx("交给 AI 执行", "Run with AI")}</Button>}
-              <Button size="sm" variant="outline" onClick={() => setDraft({ ...item, index })}>{tx("编辑", "Edit")}</Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("删除", "Delete")} onClick={() => void remove(index)}><Trash2 className="h-3.5 w-3.5" /></Button>
+              {!!item.actions?.length && <Button size="sm" disabled={!hosts.length || !item.id} onClick={() => setReview({ index, approved: false, busy: false })}><ListChecks className="h-3.5 w-3.5" />{t("runbooksTab.runSteps")}</Button>}
+              {!!item.steps && <Button size="sm" variant={item.actions?.length ? "outline" : "default"} disabled={!hosts.length} onClick={() => run(index)}><Play className="h-3.5 w-3.5" />{t("runbooksTab.runWithAi")}</Button>}
+              <Button size="sm" variant="outline" onClick={() => setDraft({ ...item, index })}>{t("runbooksTab.edit")}</Button>
+              <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={t("runbooksTab.delete")} onClick={() => void remove(index)}><Trash2 className="h-3.5 w-3.5" /></Button>
             </div>
             {item.steps && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-2 text-xs text-muted-foreground">{item.steps}</pre>}
-            {!!item.actions?.length && review?.index !== index && <p className="mt-2 text-xs text-muted-foreground">{tx("{n} 个可执行步骤：", "{n} executable steps: ", { n: item.actions.length })}{item.actions.map((action) => action.title).join(" → ")}</p>}
+            {!!item.actions?.length && review?.index !== index && <p className="mt-2 text-xs text-muted-foreground">{t("runbooksTab.executableSteps", { n: item.actions.length })}{item.actions.map((action) => action.title).join(" → ")}</p>}
             {review?.index === index && item.actions && (
               <div className="mt-2 space-y-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
-                <p className="text-sm font-medium">{tx("审批：将在「{host}」上依次执行以下命令", "Approval: these commands run in order on \"{host}\"", { host: (() => { const host = hosts.find((entry) => entry.id === (runHost[index] || hosts[0]?.id)); return host?.name || host?.address || host?.id || ""; })() })}</p>
+                <p className="text-sm font-medium">{t("runbooksTab.approvalTheseCommandsRun", { host: (() => { const host = hosts.find((entry) => entry.id === (runHost[index] || hosts[0]?.id)); return host?.name || host?.address || host?.id || ""; })() })}</p>
                 <ol className="space-y-1.5 text-xs">
                   {item.actions.map((action, position) => (
                     <li key={position} className="rounded-md bg-background p-2">
-                      <p className="font-medium">{position + 1}. {action.title}{action.timeoutSeconds ? ` · ${tx("超时 {s} 秒", "timeout {s}s", { s: action.timeoutSeconds })}` : ""}</p>
+                      <p className="font-medium">{position + 1}. {action.title}{action.timeoutSeconds ? ` · ${t("runbooksTab.timeoutS2", { s: action.timeoutSeconds })}` : ""}</p>
                       <p className="break-all font-mono">$ {action.command}</p>
-                      {action.check && <p className="break-all font-mono text-muted-foreground">{tx("检查", "check")}: {action.check}</p>}
-                      {action.rollback ? <p className="break-all font-mono text-muted-foreground">{tx("回滚", "rollback")}: {action.rollback}</p> : <p className="text-muted-foreground">{tx("无回滚命令", "No rollback")}</p>}
+                      {action.check && <p className="break-all font-mono text-muted-foreground">{t("runbooksTab.check")}: {action.check}</p>}
+                      {action.rollback ? <p className="break-all font-mono text-muted-foreground">{t("runbooksTab.rollback")}: {action.rollback}</p> : <p className="text-muted-foreground">{t("runbooksTab.noRollback")}</p>}
                     </li>
                   ))}
                 </ol>
-                <label className="flex items-start gap-2 text-xs"><Checkbox className="mt-0.5" checked={review.approved} onChange={(event) => setReview({ ...review, approved: event.target.checked })} />{tx("我已逐条检查以上命令，确认在这台主机上执行", "I have reviewed every command above and approve running them on this host")}</label>
+                <label className="flex items-start gap-2 text-xs"><Checkbox className="mt-0.5" checked={review.approved} onChange={(event) => setReview({ ...review, approved: event.target.checked })} />{t("runbooksTab.iHaveReviewedEvery")}</label>
                 <div className="flex justify-end gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setReview(null)}>{tx("取消", "Cancel")}</Button>
-                  <Button size="sm" disabled={!review.approved || review.busy} onClick={() => void execute(index)}>{review.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}{tx("批准并执行", "Approve and run")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => setReview(null)}>{t("runbooksTab.cancel")}</Button>
+                  <Button size="sm" disabled={!review.approved || review.busy} onClick={() => void execute(index)}>{review.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}{t("runbooksTab.approveAndRun")}</Button>
                 </div>
               </div>
             )}

@@ -12,6 +12,8 @@ import "@/i18n/pages/k8s-glance";
 import { cn } from "@/lib/utils";
 import { age, bytes, cores, formatBytes, formatCores, type K8sCluster, type K8sObject } from "./k8s-format";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/k8s-overview";
+import { translate } from "@/i18n";
 
 type Node = { name: string; ready: boolean; unschedulable: boolean; roles: string[]; internalIp?: string; kubeletVersion: string; osImage: string; runtime: string; cpu: string; memory: string; pods: string; cpuUsage?: string; memoryUsage?: string; pressure?: string[] };
 type Diagnosis = { code: string; severity: "error" | "warning"; zh: string; en: string; fixZh: string; fixEn: string; detail?: string };
@@ -52,7 +54,7 @@ export function K8sOverview({ cluster, onOpen }: { cluster: K8sCluster; onOpen: 
   }, [cluster.id], { staleWhileRevalidate: true, timeoutMs: 30_000 });
   const data = overview.data;
   if (overview.error && !data) return <ErrorNotice error={overview.error} onRetry={overview.reload} />;
-  if (!data) return <p className="p-4 text-sm text-muted-foreground">{localize("正在读取集群…", "Reading the cluster…")}</p>;
+  if (!data) return <p className="p-4 text-sm text-muted-foreground">{translate("k8sOverview.readingTheCluster")}</p>;
   const pods = data.counts.pods || {};
   const totalPods = Object.entries(pods).filter(([key]) => !["notReady", "restarting"].includes(key)).reduce((sum, [, count]) => sum + count, 0);
   const readyNodes = data.nodes.filter((node) => node.ready).length;
@@ -64,32 +66,32 @@ export function K8sOverview({ cluster, onOpen }: { cluster: K8sCluster; onOpen: 
   const caps = data.capabilities;
   return (
     <div className="space-y-4">
-      <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={overview.reload}><RefreshCw className={cn("h-4 w-4", overview.loading && "animate-spin")} />{localize("刷新", "Refresh")}</Button></div>
+      <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={overview.reload}><RefreshCw className={cn("h-4 w-4", overview.loading && "animate-spin")} />{translate("k8sOverview.refresh")}</Button></div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={localize("节点就绪", "Nodes ready")} value={`${readyNodes}/${data.nodes.length}`} tone={readyNodes < data.nodes.length ? "danger" : undefined} onClick={() => onOpen("cluster/nodes")} />
-        <Stat label="Pod" value={String(totalPods)} detail={problems ? localize("{n} 个异常（等待、失败或反复重启）", "{n} with problems", { n: problems }) : localize("运行中 {n}", "{n} running", { n: pods.Running || 0 })} tone={problems ? "warning" : undefined} onClick={() => onOpen("workloads/pods")} />
-        <Stat label={localize("负载就绪", "Workloads ready")} value={`${wReady}/${wTotal}`} detail={localize("{d} 无状态 · {s} 有状态 · {ds} 守护", "{d} deploy · {s} stateful · {ds} daemon", { d: data.counts.deployments[0], s: data.counts.statefulSets[0], ds: data.counts.daemonSets[0] })} tone={wReady < wTotal ? "warning" : undefined} onClick={() => onOpen("workloads/deployments")} />
-        <Stat label={localize("存储申请", "Volume claims")} value={String(Object.values(claims).reduce((a, b) => a + b, 0))} detail={claims.Pending ? localize("{n} 个等待绑定", "{n} pending", { n: claims.Pending }) : localize("{n} 个存储卷", "{n} volumes", { n: data.counts.volumes })} tone={claims.Pending || claims.Lost ? "warning" : undefined} onClick={() => onOpen("storage/persistentvolumeclaims")} />
+        <Stat label={translate("k8sOverview.nodesReady")} value={`${readyNodes}/${data.nodes.length}`} tone={readyNodes < data.nodes.length ? "danger" : undefined} onClick={() => onOpen("cluster/nodes")} />
+        <Stat label="Pod" value={String(totalPods)} detail={problems ? translate("k8sOverview.withProblems", { n: problems }) : translate("k8sOverview.running", { n: pods.Running || 0 })} tone={problems ? "warning" : undefined} onClick={() => onOpen("workloads/pods")} />
+        <Stat label={translate("k8sOverview.workloadsReady")} value={`${wReady}/${wTotal}`} detail={translate("k8sOverview.deployStatefulDaemon", { d: data.counts.deployments[0], s: data.counts.statefulSets[0], ds: data.counts.daemonSets[0] })} tone={wReady < wTotal ? "warning" : undefined} onClick={() => onOpen("workloads/deployments")} />
+        <Stat label={translate("k8sOverview.volumeClaims")} value={String(Object.values(claims).reduce((a, b) => a + b, 0))} detail={claims.Pending ? translate("k8sOverview.pending", { n: claims.Pending }) : translate("k8sOverview.volumes", { n: data.counts.volumes })} tone={claims.Pending || claims.Lost ? "warning" : undefined} onClick={() => onOpen("storage/persistentvolumeclaims")} />
       </div>
 
       {data.problems?.length ? <ProblemList problems={data.problems} onOpen={onOpen} /> : null}
 
       <Card><CardContent className="space-y-3 pt-5">
-        <p className="text-sm font-medium">{localize("节点", "Nodes")}</p>
+        <p className="text-sm font-medium">{translate("k8sOverview.nodes")}</p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {data.nodes.map((node) => (
             <div key={node.name} className="min-w-0 space-y-2 rounded-lg border p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate text-sm font-medium">{node.name}</p>
-                <Badge variant={!node.ready ? "danger" : node.unschedulable ? "warning" : "success"}>{!node.ready ? "NotReady" : node.unschedulable ? localize("已停止调度", "Cordoned") : "Ready"}</Badge>
+                <Badge variant={!node.ready ? "danger" : node.unschedulable ? "warning" : "success"}>{!node.ready ? "NotReady" : node.unschedulable ? translate("k8sOverview.cordoned") : "Ready"}</Badge>
               </div>
-              <p className="truncate text-xs text-muted-foreground">{[node.roles.join(", ") || localize("工作节点", "worker"), node.internalIp, node.kubeletVersion, node.osImage].filter(Boolean).join(" · ")}</p>
+              <p className="truncate text-xs text-muted-foreground">{[node.roles.join(", ") || translate("k8sOverview.worker"), node.internalIp, node.kubeletVersion, node.osImage].filter(Boolean).join(" · ")}</p>
               {node.cpuUsage ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>*]:min-w-0">
                   <Meter label={`CPU ${formatCores(cores(node.cpuUsage))} / ${formatCores(cores(node.cpu))}`} used={cores(node.cpuUsage)} total={cores(node.cpu)} />
-                  <Meter label={`${localize("内存", "Memory")} ${formatBytes(bytes(node.memoryUsage))} / ${formatBytes(bytes(node.memory))}`} used={bytes(node.memoryUsage)} total={bytes(node.memory)} />
+                  <Meter label={`${translate("k8sOverview.memory")} ${formatBytes(bytes(node.memoryUsage))} / ${formatBytes(bytes(node.memory))}`} used={bytes(node.memoryUsage)} total={bytes(node.memory)} />
                 </div>
-              ) : <p className="text-xs text-muted-foreground">{localize("可分配 CPU {c} 核 · 内存 {m}（集群没有 metrics-server，看不到实时用量）", "Allocatable {c} CPU · {m} (no metrics-server, no live usage)", { c: formatCores(cores(node.cpu)), m: formatBytes(bytes(node.memory)) })}</p>}
+              ) : <p className="text-xs text-muted-foreground">{translate("k8sOverview.allocatableCpuNoMetrics", { c: formatCores(cores(node.cpu)), m: formatBytes(bytes(node.memory)) })}</p>}
               {node.pressure?.length ? <p className="flex items-center gap-1 text-xs text-warning"><AlertTriangle className="h-3.5 w-3.5" />{node.pressure.join(", ")}</p> : null}
             </div>
           ))}
@@ -97,21 +99,21 @@ export function K8sOverview({ cluster, onOpen }: { cluster: K8sCluster; onOpen: 
       </CardContent></Card>
 
       <Card><CardContent className="space-y-3 pt-5">
-        <p className="text-sm font-medium">{localize("集群能力", "Capabilities")}</p>
+        <p className="text-sm font-medium">{translate("k8sOverview.capabilities")}</p>
         <div className="flex flex-wrap gap-1.5 text-xs">
-          <Badge variant={caps.defaultStorage ? "success" : "warning"}>{caps.defaultStorage ? localize("默认存储：{s}", "Default storage: {s}", { s: caps.defaultStorage }) : localize("没有默认存储类型", "No default storage class")}</Badge>
-          <Badge variant={caps.ingressClasses?.length ? "success" : "secondary"}>{caps.ingressClasses?.length ? `Ingress：${caps.ingressClasses.join(", ")}` : localize("没有 Ingress 控制器", "No ingress controller")}</Badge>
-          <Badge variant={caps.metrics ? "success" : "secondary"}>{caps.metrics ? localize("实时用量可用", "Live usage") : localize("没有 metrics-server", "No metrics-server")}</Badge>
-          <Badge variant={caps.prometheus ? "success" : "secondary"}>{caps.prometheus ? `Prometheus：${caps.prometheus}` : localize("集群里没有 Prometheus", "No Prometheus in the cluster")}</Badge>
-          <Badge variant={caps.certManager ? "success" : "secondary"}>{caps.certManager ? "cert-manager" : localize("没有 cert-manager", "No cert-manager")}</Badge>
-          {caps.podSecurity?.length ? <Badge variant="outline">{localize("Pod 安全策略：", "Pod security: ")}{caps.podSecurity.join(", ")}</Badge> : null}
+          <Badge variant={caps.defaultStorage ? "success" : "warning"}>{caps.defaultStorage ? translate("k8sOverview.defaultStorage", { s: caps.defaultStorage }) : translate("k8sOverview.noDefaultStorageClass")}</Badge>
+          <Badge variant={caps.ingressClasses?.length ? "success" : "secondary"}>{caps.ingressClasses?.length ? `Ingress：${caps.ingressClasses.join(", ")}` : translate("k8sOverview.noIngressController")}</Badge>
+          <Badge variant={caps.metrics ? "success" : "secondary"}>{caps.metrics ? translate("k8sOverview.liveUsage") : translate("k8sOverview.noMetricsServer")}</Badge>
+          <Badge variant={caps.prometheus ? "success" : "secondary"}>{caps.prometheus ? `Prometheus：${caps.prometheus}` : translate("k8sOverview.noPrometheusInThe")}</Badge>
+          <Badge variant={caps.certManager ? "success" : "secondary"}>{caps.certManager ? "cert-manager" : translate("k8sOverview.noCertManager")}</Badge>
+          {caps.podSecurity?.length ? <Badge variant="outline">{translate("k8sOverview.podSecurity")}{caps.podSecurity.join(", ")}</Badge> : null}
         </div>
         {caps.storageClasses?.length ? (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {caps.storageClasses.map((item) => (
               <div key={item.name} className="rounded-md bg-muted/50 px-3 py-2 text-xs">
-                <p className="font-medium">{item.name}{item.default ? localize("（默认）", " (default)") : ""}</p>
-                <p className="text-muted-foreground">{item.provisioner} · {item.expandable ? localize("可在线扩容", "expandable") : localize("不能扩容", "not expandable")} · {item.reclaimPolicy === "Delete" ? localize("删除申请会删除数据", "deleting a claim deletes data") : localize("删除申请后数据保留", "data kept after the claim is deleted")}</p>
+                <p className="font-medium">{item.name}{item.default ? translate("k8sOverview.default") : ""}</p>
+                <p className="text-muted-foreground">{item.provisioner} · {item.expandable ? translate("k8sOverview.expandable") : translate("k8sOverview.notExpandable")} · {item.reclaimPolicy === "Delete" ? translate("k8sOverview.deletingAClaimDeletes") : translate("k8sOverview.dataKeptAfterThe")}</p>
               </div>
             ))}
           </div>
@@ -120,10 +122,10 @@ export function K8sOverview({ cluster, onOpen }: { cluster: K8sCluster; onOpen: 
 
       <Card><CardContent className="space-y-2 pt-5">
         <div className="flex items-center justify-between">
-          <p className="text-sm font-medium">{localize("最近的警告事件", "Recent warnings")}</p>
-          <Button size="sm" variant="ghost" onClick={() => onOpen("cluster/events")}>{localize("全部事件", "All events")}</Button>
+          <p className="text-sm font-medium">{translate("k8sOverview.recentWarnings")}</p>
+          <Button size="sm" variant="ghost" onClick={() => onOpen("cluster/events")}>{translate("k8sOverview.allEvents")}</Button>
         </div>
-        {data.warnings.length === 0 && <p className="text-sm text-muted-foreground">{localize("没有警告", "No warnings")}</p>}
+        {data.warnings.length === 0 && <p className="text-sm text-muted-foreground">{translate("k8sOverview.noWarnings")}</p>}
         <ul className="divide-y">
           {data.warnings.map((event, index) => (
             <li key={event.metadata?.uid || index} className="space-y-0.5 py-2 text-sm">
@@ -137,7 +139,7 @@ export function K8sOverview({ cluster, onOpen }: { cluster: K8sCluster; onOpen: 
           ))}
         </ul>
       </CardContent></Card>
-      {data.errors?.length ? <p className="text-xs text-muted-foreground">{localize("以下内容你在集群里没有权限读取或读取失败：", "Not readable with your cluster permissions: ")}{data.errors.join("；")}</p> : null}
+      {data.errors?.length ? <p className="text-xs text-muted-foreground">{translate("k8sOverview.notReadableWithYour")}{data.errors.join("；")}</p> : null}
     </div>
   );
 }
@@ -150,11 +152,11 @@ function ProblemList({ problems, onOpen }: { problems: Problem[]; onOpen: (path:
     <Card className="border-warning/40"><CardContent className="space-y-3 pt-5">
       <div className="flex flex-wrap items-center gap-2">
         <AlertTriangle className="h-4 w-4 text-warning" />
-        <p className="text-sm font-medium">{localize("需要处理的 Pod（{n}）", "Pods that need attention ({n})", { n: problems.length })}</p>
-        {system > 0 && <Badge variant="danger">{localize("{n} 个系统组件异常", "{n} system components", { n: system })}</Badge>}
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => onOpen("workloads/pods")}>{localize("全部 Pod", "All pods")}</Button>
+        <p className="text-sm font-medium">{translate("k8sOverview.podsThatNeedAttention", { n: problems.length })}</p>
+        {system > 0 && <Badge variant="danger">{translate("k8sOverview.systemComponents", { n: system })}</Badge>}
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => onOpen("workloads/pods")}>{translate("k8sOverview.allPods")}</Button>
       </div>
-      {system > 0 && <p className="text-xs text-muted-foreground">{localize("kube-system 里的组件（coredns、metrics-server、local-path、traefik）不正常时，集群里的负载会显示「不可用」。按下面的原因处理后，组件会自动恢复。", "When kube-system components are unhealthy, workloads show as unavailable; fix the causes below and they recover by themselves.")}</p>}
+      {system > 0 && <p className="text-xs text-muted-foreground">{translate("k8sOverview.whenKubeSystemComponents")}</p>}
       <ul className="divide-y">
         {problems.map((item) => {
           const first = item.diagnoses[0];
@@ -168,10 +170,10 @@ function ProblemList({ problems, onOpen }: { problems: Problem[]; onOpen: (path:
               {first ? (
                 <>
                   <p className="text-xs">{localize(first.zh, first.en)}</p>
-                  <p className="text-xs text-muted-foreground">{localize("处理：", "Fix: ")}{localize(first.fixZh, first.fixEn)}</p>
+                  <p className="text-xs text-muted-foreground">{translate("k8sOverview.fix")}{localize(first.fixZh, first.fixEn)}</p>
                   {first.detail && <p className="break-words rounded bg-muted/60 px-2 py-1 font-mono text-micro text-muted-foreground">{first.detail}</p>}
                 </>
-              ) : item.message ? <p className="break-words text-xs text-muted-foreground">{item.message}</p> : <p className="text-xs text-muted-foreground">{localize("容器还没有就绪，打开 Pod 查看事件和日志。", "Not ready yet; open the pod for events and logs.")}</p>}
+              ) : item.message ? <p className="break-words text-xs text-muted-foreground">{item.message}</p> : <p className="text-xs text-muted-foreground">{translate("k8sOverview.notReadyYetOpen")}</p>}
             </li>
           );
         })}

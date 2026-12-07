@@ -15,6 +15,7 @@ import { parseRuns, runActions, runToTray, type AIRunTask } from "@/lib/ai-runs"
 import { watchingConversation } from "@/lib/ai-sessions";
 import { bilingualText, taskSourceLabel, taskTitle } from "@/pages/task-format";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/task-tray";
 
 const POLL_MS = 5000;
 
@@ -43,7 +44,7 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
   const announce = useCallback((task: TrayTask) => {
     const failed = isFailedStatus(task.status);
     const cancelled = task.status === "cancelled";
-    const title = failed ? tx("任务失败：{name}", "Task failed: {name}", { name: taskTitle(task.name) }) : cancelled ? tx("任务已取消：{name}", "Task cancelled: {name}", { name: taskTitle(task.name) }) : tx("任务完成：{name}", "Task done: {name}", { name: taskTitle(task.name) });
+    const title = failed ? t("taskTray.taskFailed", { name: taskTitle(task.name) }) : cancelled ? t("taskTray.taskCancelled", { name: taskTitle(task.name) }) : t("taskTray.taskDone", { name: taskTitle(task.name) });
     const body = bilingualText(failed ? task.errorMessage || task.message || "" : task.message || "");
     const background = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
     const run = aiRun(task);
@@ -146,7 +147,7 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
       } else await v8Api.cancelTask(task.id);
       await load();
     } catch {
-      toast(tx("取消失败", "Could not cancel"), tx("任务可能已经结束，请到任务中心查看", "It may have finished already; see the task center"));
+      toast(t("taskTray.couldNotCancel"), t("taskTray.itMayHaveFinished"));
     } finally {
       setCancelling("");
     }
@@ -171,12 +172,12 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
   return (
     <div className={cn(docked ? "flex" : "pointer-events-none fixed bottom-4 right-[5.5rem] z-40 flex max-w-[calc(100vw-7rem)] flex-col items-end gap-2 max-md:bottom-20", className)} data-task-tray>
       {open && (
-        <div role="dialog" aria-label={tx("后台任务", "Background tasks")} className={cn("pointer-events-auto w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border bg-card shadow-2xl", docked && "fixed bottom-9 right-2 z-[60]")}>
+        <div role="dialog" aria-label={t("taskTray.backgroundTasks")} className={cn("pointer-events-auto w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border bg-card shadow-2xl", docked && "fixed bottom-9 right-2 z-[60]")}>
           <div className="flex items-center justify-between border-b px-4 py-2.5">
-            <span className="text-sm font-semibold">{tx("后台任务", "Background tasks")}</span>
+            <span className="text-sm font-semibold">{t("taskTray.backgroundTasks")}</span>
             <div className="flex items-center gap-1">
-              <PlainButton type="button" className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent" onClick={() => { setOpen(false); onNavigate("/tasks"); }}>{tx("任务中心", "Task center")}</PlainButton>
-              <PlainButton type="button" aria-label={tx("收起", "Collapse")} className="rounded-md p-1 text-muted-foreground hover:bg-accent" onClick={() => setOpen(false)}><ChevronDown className="h-4 w-4" /></PlainButton>
+              <PlainButton type="button" className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent" onClick={() => { setOpen(false); onNavigate("/tasks"); }}>{t("taskTray.taskCenter")}</PlainButton>
+              <PlainButton type="button" aria-label={t("taskTray.collapse")} className="rounded-md p-1 text-muted-foreground hover:bg-accent" onClick={() => setOpen(false)}><ChevronDown className="h-4 w-4" /></PlainButton>
             </div>
           </div>
           <ul className="max-h-[min(60vh,28rem)] divide-y overflow-y-auto">
@@ -199,7 +200,7 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
                     <PlainButton type="button" aria-label={t("aiRuns.resume")} title={t("aiRuns.resume")} disabled={cancelling === task.id} className="rounded-md p-1 text-primary hover:bg-accent disabled:opacity-50" onClick={() => void cancel(task, "resume")}><Play className="h-3.5 w-3.5" /></PlainButton>
                   )}
                   {task.status !== "cancelling" && (!actions || actions.cancel) && (
-                    <PlainButton type="button" aria-label={tx("取消任务", "Cancel task")} title={tx("取消任务", "Cancel task")} disabled={cancelling === task.id} className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive disabled:opacity-50" onClick={() => void cancel(task)}>
+                    <PlainButton type="button" aria-label={t("taskTray.cancelTask")} title={t("taskTray.cancelTask")} disabled={cancelling === task.id} className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive disabled:opacity-50" onClick={() => void cancel(task)}>
                       {cancelling === task.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
                     </PlainButton>
                   )}
@@ -217,12 +218,12 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
                     <p className="truncate text-sm hover:underline">{taskTitle(task.name)}</p>
                     <p className={cn("line-clamp-2 text-xs", failed ? "text-destructive" : "text-muted-foreground")}>{taskSourceLabel(task.source)} · {statusLabel(task.status, t)}{(failed ? task.errorMessage || task.message : task.message) ? ` · ${bilingualText((failed ? task.errorMessage || task.message : task.message) || "")}` : ""}</p>
                   </PlainButton>
-                  <PlainButton type="button" aria-label={tx("移除", "Dismiss")} className="rounded-md p-1 text-muted-foreground hover:bg-accent" onClick={() => setDismissed((current) => new Set([...current, task.id]))}><X className="h-3.5 w-3.5" /></PlainButton>
+                  <PlainButton type="button" aria-label={t("taskTray.dismiss")} className="rounded-md p-1 text-muted-foreground hover:bg-accent" onClick={() => setDismissed((current) => new Set([...current, task.id]))}><X className="h-3.5 w-3.5" /></PlainButton>
                 </li>
               );
             })}
           </ul>
-          {view.recent.length > 0 && <PlainButton type="button" className="w-full border-t px-4 py-2 text-left text-xs text-muted-foreground hover:bg-accent" onClick={dismissAll}>{tx("清除已结束的任务", "Clear finished")}</PlainButton>}
+          {view.recent.length > 0 && <PlainButton type="button" className="w-full border-t px-4 py-2 text-left text-xs text-muted-foreground hover:bg-accent" onClick={dismissAll}>{t("taskTray.clearFinished")}</PlainButton>}
         </div>
       )}
       <PlainButton
@@ -235,10 +236,10 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
         {busy && waiting
           ? running ? t("aiRuns.trayMixed", { running, waiting }) : t("aiRuns.trayWaiting", { n: waiting })
           : busy
-          ? tx("{n} 个任务进行中", "{n} running", { n: view.active.length })
+          ? t("taskTray.running", { n: view.active.length })
           : failures
-            ? tx("{n} 个任务失败", "{n} failed", { n: failures })
-            : tx("{n} 个任务已完成", "{n} done", { n: view.recent.length })}
+            ? t("taskTray.failed", { n: failures })
+            : t("taskTray.done", { n: view.recent.length })}
       </PlainButton>
     </div>
   );

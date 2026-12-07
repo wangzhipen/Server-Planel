@@ -21,9 +21,11 @@ file=${1:?file}
 dest=${2:?remote directory}
 parts=${UPLOAD_PARTS:-4}
 tries=${UPLOAD_TRIES:-3}
-# Two stalled delta tries say the connection is in a bad spell; the parallel
-# pieces below get through one far more often than a third rsync does. Two
-# tries of 3 minutes leave the pieces enough of the deploy step's time limit.
+# Two stalled tries of the changes say the connection is in a bad spell; the
+# whole package in parallel pieces gets through one more often than a third
+# try does. Worst case, with the time limits below: listing the changes (2
+# min), two tries of the changes (2 x 150 s), two tries of the finishing pass
+# (2 x 2 min), then the whole package (3 x 150 s): under 19 minutes.
 delta_tries=${UPLOAD_DELTA_TRIES:-2}
 limit=${UPLOAD_PART_TIMEOUT:-150}
 case "$dest" in (*[!A-Za-z0-9._/-]*|''|/*|*..*) echo "invalid remote directory: $dest" >&2; exit 2;; esac
@@ -41,6 +43,42 @@ summary() {
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$1" >> "$GITHUB_STEP_SUMMARY"
 }
 
+# streams sends the files listed in $1 (paths relative to the tree, one per
+# line) over $parts rsync connections at once, the biggest files spread first
+# so the connections finish together. A connection that runs over its time
+# limit is tried again and goes on from what it already sent (--partial).
+streams() {
+  local list=$1 tree=$2 n=0 k try failed=0
+  local pids=()
+  for k in $(seq 0 $((parts - 1))); do : > "$work/stream$k"; echo 0 > "$work/load$k"; done
+  # Largest first, each to the connection with the least so far.
+  while IFS=$'\t' read -r size path; do
+    local best=0 least
+    least=$(cat "$work/load0")
+    for k in $(seq 1 $((parts - 1))); do
+      if [ "$(cat "$work/load$k")" -lt "$least" ]; then best=$k; least=$(cat "$work/load$k"); fi
+    done
+    printf '%s\n' "$path" >> "$work/stream$best"
+    echo $((least + size)) > "$work/load$best"
+    n=$((n + 1))
+  done < <(while IFS= read -r path; do printf '%s\t%s\n' "$(stat -c %s "$tree/$path")" "$path"; done < "$list" | sort -t$'\t' -k1,1nr)
+  stream() {
+    local k=$1 try
+    for try in $(seq 1 "$delta_tries"); do
+      if timeout "$limit" rsync -a --partial -z --timeout=60 --files-from="$work/stream$k" -e ssh "$tree/" "panel:$dest/stage/"; then return 0; fi
+      echo "::warning::changes, connection $((k + 1)): try $try of $delta_tries did not finish within ${limit}s"
+    done
+    return 1
+  }
+  for k in $(seq 0 $((parts - 1))); do
+    [ -s "$work/stream$k" ] || continue
+    stream "$k" & pids+=("$!")
+  done
+  for k in "${pids[@]}"; do wait "$k" || failed=1; done
+  echo "$n changed files over ${#pids[@]} connections"
+  return "$failed"
+}
+
 delta() {
   [ "${UPLOAD_DELTA:-1}" = 1 ] || return 1
   command -v rsync >/dev/null || { echo "no rsync here; sending the whole package"; return 1; }
@@ -51,20 +89,34 @@ delta() {
   tar -xzf "$file" -C "$tree"
   (cd "$tree" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$work/manifest.sha256"
   start=$(date +%s)
+  # Which files differ from the server's copy (size or time; the package's
+  # files all carry its build time, so a file built again is listed).
+  if ! timeout 120 rsync -a --dry-run --out-format='%n' -e ssh "$tree/" "panel:$dest/stage/" > "$work/changed.all"; then
+    echo "::warning::could not list what changed"
+    return 1
+  fi
+  grep -v '/$' "$work/changed.all" > "$work/changed" || true
+  # Each changed file goes over its own share of the connections: one
+  # connection tops out around 1 MB/s and now and then stalls for minutes.
+  if [ -s "$work/changed" ] && ! streams "$work/changed" "$tree"; then
+    echo "::warning::sending the changes did not finish"
+    return 1
+  fi
   for try in $(seq 1 "$delta_tries"); do
-    # --partial keeps what a stalled try already sent; the next try goes on from there.
-    if sent=$(timeout "${UPLOAD_DELTA_TIMEOUT:-180}" rsync -a --delete --partial -z --timeout=60 --stats \
+    # What is left: files removed from the package, times, and anything the
+    # connections above missed. Usually nothing to send.
+    if sent=$(timeout "${UPLOAD_DELTA_TIMEOUT:-120}" rsync -a --delete --partial -z --timeout=60 --stats \
         -e ssh "$tree/" "panel:$dest/stage/" | sed -n 's/^Total bytes sent: //p'); then
       timeout 60 scp -q "$work/manifest.sha256" "panel:$dest/manifest.sha256" || continue
       # shellcheck disable=SC2029
       if ssh panel "cd '$dest/stage' && sha256sum -c --quiet ../manifest.sha256 && [ \"\$(find . -type f | wc -l)\" = \"\$(wc -l < ../manifest.sha256)\" ]"; then
-        summary "Package upload: only what changed, ${sent:-?} bytes sent in $(( $(date +%s) - start ))s ($(( $(stat -c %s "$file") / 1048576 )) MB package)."
+        summary "Package upload: only what changed ($(wc -l < "$work/changed") files over up to $parts connections, then ${sent:-?} bytes to finish) in $(( $(date +%s) - start ))s ($(( $(stat -c %s "$file") / 1048576 )) MB package)."
         answer stage
         return 0
       fi
       echo "::warning::the server's copy does not match the package after try $try"
     else
-      echo "::warning::sending the changes: try $try of $delta_tries did not finish"
+      echo "::warning::finishing the changes: try $try of $delta_tries did not finish"
     fi
   done
   return 1

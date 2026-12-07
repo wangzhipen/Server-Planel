@@ -8,6 +8,8 @@ import { useNativeEvent } from "@/desktop/native";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/drop-terminal";
+import { translate } from "@/i18n";
 
 const TerminalPage = lazy(() => import("@/pages/terminal-page").then((module) => ({ default: module.TerminalPage })));
 
@@ -65,15 +67,15 @@ export function DropTerminal() {
       className={cn("drop-terminal fixed inset-x-0 top-0 z-[60] flex h-[46vh] min-h-64 flex-col border-b bg-background shadow-2xl transition-transform duration-200 ease-out", open ? "translate-y-0" : "pointer-events-none -translate-y-full")}
       aria-hidden={!open}
       role="dialog"
-      aria-label={localize("下拉终端", "Drop-down terminal")}
+      aria-label={translate("dropTerminal.dropDownTerminal")}
     >
       <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3 text-xs">
         <TerminalSquare className="h-4 w-4 text-primary" />
-        <Select aria-label={localize("主机", "Host")} value={chosen} onChange={(event) => pick(event.target.value)} className="w-auto h-7 rounded-md border bg-background px-2">
+        <Select aria-label={translate("dropTerminal.host")} value={chosen} onChange={(event) => pick(event.target.value)} className="w-auto h-7 rounded-md border bg-background px-2">
           {list.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
         </Select>
-        <span className="text-muted-foreground">{localize("F12 收起，会话保持连接", "F12 hides it; sessions stay connected")}</span>
-        <PlainButton type="button" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 hover:bg-muted" onClick={() => setOpen(false)}><ChevronUp className="h-4 w-4" />{localize("收起", "Hide")}</PlainButton>
+        <span className="text-muted-foreground">{translate("dropTerminal.f12HidesItSessions")}</span>
+        <PlainButton type="button" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 hover:bg-muted" onClick={() => setOpen(false)}><ChevronUp className="h-4 w-4" />{translate("dropTerminal.hide")}</PlainButton>
       </div>
       <div className="min-h-0 flex-1 overflow-hidden p-2">
         {chosen ? (
@@ -82,7 +84,7 @@ export function DropTerminal() {
               <TerminalPage key={chosen} hostId={chosen} compact />
             </Suspense>
           </WorkbenchVisibilityProvider>
-        ) : <p className="p-4 text-sm text-muted-foreground">{localize("还没有服务器", "No servers yet")}</p>}
+        ) : <p className="p-4 text-sm text-muted-foreground">{translate("dropTerminal.noServersYet")}</p>}
       </div>
     </div>
   );

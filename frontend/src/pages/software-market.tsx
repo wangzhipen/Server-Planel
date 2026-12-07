@@ -26,6 +26,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Skeleton } from "@/components/ui/skeleton";
+import "@/i18n/pages/software-market";
 
 export { appInitials, appTone } from "@/pages/market-avatar";
 export { groupTaskSteps, MarketTaskView, parseResults, type TaskStep } from "@/pages/market-task-view";
@@ -34,7 +35,7 @@ export type { MarketApp } from "@/pages/market-types";
 const icons: Record<string, LucideIcon> = { docker: Container, stack: Layers, cloud: Cloud, language: Code2, web: Globe, database: Database, cache: Zap, mq: MessageSquare, search: Search, monitoring: Activity, devops: GitBranch, storage: HardDrive, network: Network, security: ShieldCheck, tools: Wrench, site: Globe, db: Database, dev: GitBranch, monitor: Activity, tool: Wrench, ai: Bot, media: FolderOpen };
 
 export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { hostId?: string; ready: boolean; isAdmin: boolean; scope?: MarketScope }) {
-  const { t, tx, language } = useI18n();
+  const { t, language } = useI18n();
   const en = language === "en-US";
   const [tab, setTab] = useRemembered("market.tab", "market");
   const [query, setQuery] = useRemembered("market.query", "");
@@ -107,7 +108,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
     check.reload();
     installed.reload();
   }
-  const searchHint = scope === "docker" ? tx("搜索应用或镜像，如 WordPress、mysql…", "Search apps or images, e.g. WordPress, mysql…") : scope === "stacks" ? tx("搜索 LNMP、Kubernetes…", "Search LNMP, Kubernetes…") : tx("搜索软件、语言、中间件…", "Search apps, languages, middleware…");
+  const searchHint = scope === "docker" ? t("softwareMarket.searchAppsOrImages") : scope === "stacks" ? t("softwareMarket.searchLnmpKubernetes") : t("softwareMarket.searchAppsLanguagesMiddleware");
 
   return (
     <div className="space-y-4">
@@ -115,12 +116,12 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
       <Tabs value={tab} onValueChange={setTab}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList className="no-scrollbar max-w-full overflow-x-auto">
-            <TabsTrigger value="market"><Package className="h-4 w-4" />{scope === "docker" ? tx("应用", "Apps") : scope === "stacks" ? tx("环境", "Stacks") : tx("软件市场", "Market")} <span className="text-xs text-muted-foreground">{apps.length}</span></TabsTrigger>
-            <TabsTrigger value="installed"><CheckCircle2 className="h-4 w-4" />{tx("已安装", "Installed")} <span className="text-xs text-muted-foreground">{installedItems.length + detected.length}</span></TabsTrigger>
-            <TabsTrigger value="tasks"><Terminal className="h-4 w-4" />{tx("安装任务", "Jobs")} <span className="text-xs text-muted-foreground">{marketTasks.length}</span></TabsTrigger>
+            <TabsTrigger value="market"><Package className="h-4 w-4" />{scope === "docker" ? t("softwareMarket.apps") : scope === "stacks" ? t("softwareMarket.stacks") : t("softwareMarket.market")} <span className="text-xs text-muted-foreground">{apps.length}</span></TabsTrigger>
+            <TabsTrigger value="installed"><CheckCircle2 className="h-4 w-4" />{t("softwareMarket.installed")} <span className="text-xs text-muted-foreground">{installedItems.length + detected.length}</span></TabsTrigger>
+            <TabsTrigger value="tasks"><Terminal className="h-4 w-4" />{t("softwareMarket.jobs")} <span className="text-xs text-muted-foreground">{marketTasks.length}</span></TabsTrigger>
           </TabsList>
           <p className="hidden text-xs text-muted-foreground sm:block">
-            {refreshing ? <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />{tx("正在从镜像站获取最新版本…", "Fetching current versions from mirrors…")}</span> : catalog.data?.updatedAt ? tx("版本更新于 {time}", "Versions updated {time}", { time: formatTimestamp(catalog.data.updatedAt) }) : null}
+            {refreshing ? <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />{t("softwareMarket.fetchingCurrentVersionsFrom")}</span> : catalog.data?.updatedAt ? t("softwareMarket.versionsUpdated", { time: formatTimestamp(catalog.data.updatedAt) }) : null}
           </p>
         </div>
 
@@ -128,12 +129,12 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[200px] flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchHint} aria-label={tx("搜索", "Search")} className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchHint} aria-label={t("softwareMarket.search")} className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
             </div>
-            <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm"><Checkbox checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
+            <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm"><Checkbox checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{t("softwareMarket.hideBlocked")}</label>
             {scope !== "docker" && <ManualChapterButton doc="software-compat" label={t("marketNext.matrix")} />}
           </div>
-          {categories.length > 1 && <TabBar aria-label={tx("分类", "Categories")} className="sm:flex-wrap">
+          {categories.length > 1 && <TabBar aria-label={t("softwareMarket.categories")} className="sm:flex-wrap">
             {[{ id: "all", zh: "全部", en: "All" }, ...categories].map((item) => {
               const Icon = icons[item.id] || Package;
               const active = category === item.id;
@@ -146,12 +147,12 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr))]">
             {visible.map((app) => <AppCard key={app.id} app={app} apps={allApps} check={checks.get(app.id)} checking={!checkData && (check.loading || check.refreshing)} onOpen={() => setSelected(app)} />)}
           </div>
-          {!visible.length && !catalog.loading && <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{tx("没有匹配的应用", "No matching apps")}</p>}
+          {!visible.length && !catalog.loading && <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t("softwareMarket.noMatchingApps")}</p>}
         </TabsContent>
 
         <TabsContent value="installed" className="space-y-4">
           {detected.length > 0 && <Card><CardContent className="space-y-2 p-4">
-            <div><p className="text-sm font-medium">{tx("服务器上已有的软件（{n}）", "Already on the server ({n})", { n: detected.length })}</p><p className="text-xs text-muted-foreground">{tx("这些软件不是通过面板安装的，面板只做识别，不会改动它们。", "Installed outside the panel; detected only, never changed.")}</p></div>
+            <div><p className="text-sm font-medium">{t("softwareMarket.alreadyOnTheServer", { n: detected.length })}</p><p className="text-xs text-muted-foreground">{t("softwareMarket.installedOutsideThePanel")}</p></div>
             <div className="flex flex-wrap gap-2">{detected.map((item) => <span key={item.id} className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm"><AppAvatar id={item.id} name={item.app?.name || item.id} small />{item.app?.name || item.id}<span className="font-mono text-xs text-muted-foreground">{item.versions.join(", ")}</span></span>)}</div>
           </CardContent></Card>}
           <InstalledList items={installedItems} apps={allApps} loading={installed.loading} error={installed.error} hostId={hostId} hostAddress={host?.address} isAdmin={isAdmin} onTask={openTask} onReload={installed.reload} />
@@ -166,11 +167,11 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
               return <PlainButton key={id} type="button" onClick={() => setWatchTask(id)} className={cn("flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50", watchTask === id && "bg-muted/60")}>
                 <AppAvatar id={String(item.softwareId).slice(7)} name={app?.name || String(item.softwareId).slice(7)} small />
                 <span className="min-w-0 flex-1"><span className="font-medium">{app?.name || String(item.softwareId).slice(7)} {String(item.version)}</span><span className="block truncate text-xs text-muted-foreground">{String(item.message || item.errorMessage || item.phase || "")}</span></span>
-                <Badge variant={item.status === "success" ? "success" : item.status === "failed" ? "danger" : item.status === "running" ? "default" : "secondary"}>{item.operation === "uninstall" ? tx("卸载", "Uninstall") : tx("安装", "Install")} · {statusLabel(String(item.status), t)}</Badge>
+                <Badge variant={item.status === "success" ? "success" : item.status === "failed" ? "danger" : item.status === "running" ? "default" : "secondary"}>{item.operation === "uninstall" ? t("softwareMarket.uninstall") : t("softwareMarket.install")} · {statusLabel(String(item.status), t)}</Badge>
                 <span className="hidden text-xs text-muted-foreground sm:block">{formatTimestamp(item.createdAt)}</span>
               </PlainButton>;
             })}
-            {!marketTasks.length && <p className="p-6 text-center text-sm text-muted-foreground">{tx("还没有安装任务", "No jobs yet")}</p>}
+            {!marketTasks.length && <p className="p-6 text-center text-sm text-muted-foreground">{t("softwareMarket.noJobsYet")}</p>}
           </CardContent></Card>
         </TabsContent>
       </Tabs>
@@ -194,20 +195,20 @@ function UnreachableSources({ hosts }: { hosts: string[] }) {
 }
 
 function HostFactsCard({ check, loading, error, onRefresh, statusCounts, scope }: { check?: Check; loading: boolean; error?: unknown; onRefresh: () => void; statusCounts: { ok: number; warn: number; deps: number; blocked: number }; scope: MarketScope }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const f = check?.facts;
   const unreachable = Object.entries(f?.network || {}).filter(([, ok]) => !ok).map(([host]) => host);
   const items: Array<[string, string]> = f ? [
-    [tx("系统", "OS"), f.osPretty || f.osId || "—"],
-    [tx("架构 / CPU", "Arch / CPU"), `${f.arch || "?"} · ${f.cpus || "?"} ${tx("核", "cores")}`],
-    [tx("内存", "Memory"), `${f.memAvailMb ?? "?"} / ${f.memTotalMb ?? "?"} MB`],
-    [tx("可用磁盘", "Free disk"), `${f.diskFreeMb ?? "?"} MB`],
-    ...(scope === "docker" || scope === "stacks" || scope === "all" ? [["Docker", f.docker ? `${f.docker}${f.compose ? ` · Compose ${f.compose}` : tx(" · 无 Compose", " · no Compose")}${f.dockerRunning === false ? tx("（未运行）", " (stopped)") : ""}` : tx("未安装", "not installed")] as [string, string]] : []),
-    ...(scope === "stacks" ? [["Kubernetes", f.k3s ? `K3s ${f.k3s}` : tx("未安装", "not installed")] as [string, string]] : []),
+    [t("softwareMarket.os"), f.osPretty || f.osId || "—"],
+    [t("softwareMarket.archCpu"), `${f.arch || "?"} · ${f.cpus || "?"} ${t("softwareMarket.cores")}`],
+    [t("softwareMarket.memory"), `${f.memAvailMb ?? "?"} / ${f.memTotalMb ?? "?"} MB`],
+    [t("softwareMarket.freeDisk"), `${f.diskFreeMb ?? "?"} MB`],
+    ...(scope === "docker" || scope === "stacks" || scope === "all" ? [["Docker", f.docker ? `${f.docker}${f.compose ? ` · Compose ${f.compose}` : t("softwareMarket.noCompose")}${f.dockerRunning === false ? t("softwareMarket.stopped") : ""}` : t("softwareMarket.notInstalled")] as [string, string]] : []),
+    ...(scope === "stacks" ? [["Kubernetes", f.k3s ? `K3s ${f.k3s}` : t("softwareMarket.notInstalled")] as [string, string]] : []),
     ...(scope !== "docker" ? [
-      [tx("内核", "Kernel"), f.kernel || "—"] as [string, string],
+      [t("softwareMarket.kernel"), f.kernel || "—"] as [string, string],
       ["libc", f.libc === "musl" ? "musl" : `glibc ${f.glibc || "?"}`] as [string, string],
-      ["Java", [f.java ? `${tx("系统", "system")} ${f.java}` : "", ...(f.marketJava || []).map((v) => `JDK ${v}`)].filter(Boolean).join(", ") || tx("未安装", "none")] as [string, string],
+      ["Java", [f.java ? `${t("softwareMarket.system")} ${f.java}` : "", ...(f.marketJava || []).map((v) => `JDK ${v}`)].filter(Boolean).join(", ") || t("softwareMarket.none")] as [string, string],
     ] : []),
   ] : [];
   return (
@@ -215,23 +216,23 @@ function HostFactsCard({ check, loading, error, onRefresh, statusCounts, scope }
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-primary" />
-          <p className="text-sm font-semibold">{tx("主机安装条件", "Host readiness")}</p>
-          {check && <Badge variant="secondary">{check.mode === "agent" ? tx("Agent 代理执行", "Agent broker") : f?.root ? "SSH · root" : f?.sudo ? "SSH · sudo" : tx("SSH · 无 root 权限", "SSH · no root")}</Badge>}
-          {check && <span className="text-xs text-muted-foreground">{tx("检测于 {time}", "Checked {time}", { time: formatTimestamp(check.checkedAt) })}</span>}
+          <p className="text-sm font-semibold">{t("softwareMarket.hostReadiness")}</p>
+          {check && <Badge variant="secondary">{check.mode === "agent" ? t("softwareMarket.agentBroker") : f?.root ? "SSH · root" : f?.sudo ? "SSH · sudo" : t("softwareMarket.sshNoRoot")}</Badge>}
+          {check && <span className="text-xs text-muted-foreground">{t("softwareMarket.checked", { time: formatTimestamp(check.checkedAt) })}</span>}
           <span className="ml-auto flex flex-wrap items-center gap-1.5 text-xs">
-            {check && <><Badge variant="success">{tx("可安装 {n}", "Ready {n}", { n: statusCounts.ok + statusCounts.warn })}</Badge>{statusCounts.deps > 0 && <Badge variant="warning">{tx("需装依赖 {n}", "Needs deps {n}", { n: statusCounts.deps })}</Badge>}<Badge variant="danger">{tx("不满足 {n}", "Blocked {n}", { n: statusCounts.blocked })}</Badge></>}
-            <Button size="sm" variant="outline" onClick={onRefresh} loading={loading}><RefreshCw className="h-3.5 w-3.5" />{tx("重新检测", "Re-check")}</Button>
+            {check && <><Badge variant="success">{t("softwareMarket.ready", { n: statusCounts.ok + statusCounts.warn })}</Badge>{statusCounts.deps > 0 && <Badge variant="warning">{t("softwareMarket.needsDeps", { n: statusCounts.deps })}</Badge>}<Badge variant="danger">{t("softwareMarket.blocked", { n: statusCounts.blocked })}</Badge></>}
+            <Button size="sm" variant="outline" onClick={onRefresh} loading={loading}><RefreshCw className="h-3.5 w-3.5" />{t("softwareMarket.reCheck")}</Button>
           </span>
         </div>
         {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error, t)}</p>}
         {/* While the first check runs, hold the space its result takes, so the
             app list below does not jump down when it arrives. */}
         {!check && !error && loading && <div aria-hidden="true" className="grid grid-cols-2 gap-x-6 gap-y-2 lg:grid-cols-4">{Array.from({ length: 6 }, (_, index) => <div key={index} className="space-y-1"><Skeleton className="h-3 w-12" /><Skeleton className="h-4 w-28" /></div>)}</div>}
-        {!check && !error && <p className="text-sm text-muted-foreground">{loading ? tx("正在检测主机的系统、资源、Docker 与网络…", "Checking the host's OS, resources, Docker and network…") : tx("选择主机后自动检测", "Pick a host to check it")}</p>}
+        {!check && !error && <p className="text-sm text-muted-foreground">{loading ? t("softwareMarket.checkingTheHostS") : t("softwareMarket.pickAHostTo")}</p>}
         {f && <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs lg:grid-cols-4">
           {items.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="truncate font-medium" title={value}>{value}</dd></div>)}
         </dl>}
-        {check?.mode === "agent" && f && (f.probe || 0) < 2 && <p className="rounded-md border border-warning/40 bg-warning/5 p-2 text-xs">{tx("这台主机的 Agent 版本较旧，Docker 应用、一键部署环境和 Kubernetes 需要先升级 Agent（主机详情 → Agent → 升级）。", "This host's Agent is old: Docker apps, stacks and Kubernetes need an Agent upgrade first (host → Agent → Upgrade).")}</p>}
+        {check?.mode === "agent" && f && (f.probe || 0) < 2 && <p className="rounded-md border border-warning/40 bg-warning/5 p-2 text-xs">{t("softwareMarket.thisHostSAgent")}</p>}
         {unreachable.length > 0 && <UnreachableSources hosts={unreachable} />}
       </CardContent>
     </Card>
@@ -239,10 +240,10 @@ function HostFactsCard({ check, loading, error, onRefresh, statusCounts, scope }
 }
 
 function AppCard({ app, apps, check, checking, onOpen }: { app: MarketApp; apps: MarketApp[]; check?: AppCheck; checking: boolean; onOpen: () => void }) {
-  const { tx, language } = useI18n();
+  const { t, language } = useI18n();
   const lines = app.lines.filter((line) => line.versions?.length);
   const status = check?.status;
-  const text = status ? statusText(status) : checking ? tx("检测中", "Checking") : "";
+  const text = status ? statusText(status) : checking ? t("softwareMarket.checking") : "";
   const blockedReason = status === "blocked" ? check?.lines.flatMap((line) => line.reasons).find((reason) => reason.level === "block") : undefined;
   return (
     <PlainButton type="button" onClick={onOpen} className="group flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-elev2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -250,9 +251,9 @@ function AppCard({ app, apps, check, checking, onOpen }: { app: MarketApp; apps:
         <AppAvatar id={app.id} name={app.name} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{app.name}</p>
-          <p className="truncate text-micro text-muted-foreground">{kindLabel(app.kind)}{app.kind === "compose" ? ` · ${app.lines[0]?.id}` : app.kind !== "package" && app.kind !== "stack" ? ` · ${tx("{n} 个版本", "{n} versions", { n: lines.length })}` : ""}</p>
+          <p className="truncate text-micro text-muted-foreground">{kindLabel(app.kind)}{app.kind === "compose" ? ` · ${app.lines[0]?.id}` : app.kind !== "package" && app.kind !== "stack" ? ` · ${t("softwareMarket.versions", { n: lines.length })}` : ""}</p>
         </div>
-        {check?.installed?.length ? <Badge variant="success" title={check.installed.join(", ")}><CheckCircle2 className="h-3 w-3" />{tx("已装", "Installed")}</Badge> : null}
+        {check?.installed?.length ? <Badge variant="success" title={check.installed.join(", ")}><CheckCircle2 className="h-3 w-3" />{t("softwareMarket.installed2")}</Badge> : null}
       </div>
       <p className="line-clamp-2 min-h-[2.5rem] text-xs text-muted-foreground">{language === "en-US" ? app.summaryEn : app.summary}</p>
       {app.components?.length ? <div className="flex flex-wrap gap-1">{app.components.map((item) => <span key={item.app} className="rounded-md bg-muted px-1.5 py-0.5 text-micro font-medium">{apps.find((entry) => entry.id === item.app)?.name || item.app} {item.line}</span>)}</div> : null}
@@ -262,7 +263,7 @@ function AppCard({ app, apps, check, checking, onOpen }: { app: MarketApp; apps:
           const lineStatus = check?.lines.find((item) => item.line === line.id)?.status;
           return <span key={line.id} className={cn("rounded-md border px-1.5 py-0.5 text-micro font-medium", lineStatus === "ok" ? "border-success/30 text-success" : lineStatus === "warn" || lineStatus === "deps" ? "border-warning/40 text-warning" : lineStatus === "blocked" ? "border-destructive/30 text-destructive/80 line-through decoration-1" : "text-muted-foreground")}>{line.label && !/[一-鿿]/.test(line.label) ? line.label : line.id}</span>;
         })}
-        {app.kind === "compose" && app.ports?.length ? <span className="rounded-md border px-1.5 py-0.5 text-micro text-muted-foreground">{tx("端口 {p}", "port {p}", { p: app.ports[0] })}</span> : null}
+        {app.kind === "compose" && app.ports?.length ? <span className="rounded-md border px-1.5 py-0.5 text-micro text-muted-foreground">{t("softwareMarket.port", { p: app.ports[0] })}</span> : null}
         {text && <Badge className="ml-auto" variant={statusVariant(status)}>{text}</Badge>}
       </div>
     </PlainButton>
@@ -270,7 +271,7 @@ function AppCard({ app, apps, check, checking, onOpen }: { app: MarketApp; apps:
 }
 
 function InstalledList({ items, apps, loading, error, hostId, hostAddress, isAdmin, onTask, onReload }: { items: Installed[]; apps: MarketApp[]; loading: boolean; error?: unknown; hostId?: string; hostAddress?: string; isAdmin: boolean; onTask: (id: string) => void; onReload: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   async function uninstall(item: Installed, purge = false) {
@@ -278,28 +279,28 @@ function InstalledList({ items, apps, loading, error, hostId, hostAddress, isAdm
     const vars = { name: item.name || item.app, version: item.version, dir: item.dir, packages: item.packages || item.app };
     const ok = await confirm(purge
       ? item.kind === "compose"
-        ? tx("删除 {name} 的容器、镜像，并永久删除它的数据目录（数据库、上传的文件、凭据等），此操作不可恢复。", "Remove {name}'s containers and images and permanently delete its data (databases, uploads, credentials). This cannot be undone.", vars)
-        : tx("卸载 {name} {version} 并永久删除它的数据目录（数据库文件、日志、配置等），此操作不可恢复。", "Uninstall {name} {version} and permanently delete its data directory (database files, logs, config). This cannot be undone.", vars)
+        ? t("softwareMarket.removeSContainersAnd", vars)
+        : t("softwareMarket.uninstallAndPermanentlyDelete", vars)
       : item.kind === "package"
-        ? tx("卸载 {name}：通过系统包管理器移除软件包 {packages}。", "Uninstall {name}: remove the package {packages} with the system package manager.", vars)
+        ? t("softwareMarket.uninstallRemoveThePackage", vars)
         : item.kind === "compose"
-          ? tx("停止并删除 {name} 的容器。数据目录会保留，重新安装时自动沿用（包括密码）。", "Stop and remove {name}'s containers. Data is kept and reused (with its passwords) if you reinstall.", vars)
+          ? t("softwareMarket.stopAndRemoveS", vars)
           : item.kind === "stack"
-            ? tx("移除 {name} 的站点配置和示例服务。其中的组件（Nginx、数据库等）会保留，可分别卸载。", "Remove {name}'s site and sample service. Its components (Nginx, database…) stay and can be uninstalled separately.", vars)
-            : tx("卸载 {name} {version}：停止并移除服务、删除安装目录 {dir}。数据目录会保留。", "Uninstall {name} {version}: stop and remove its services and delete {dir}. Data is kept.", vars), { title: purge ? tx("确认卸载并删除数据", "Confirm uninstall and delete data") : tx("确认卸载", "Confirm uninstall"), confirmLabel: purge ? tx("卸载并删除数据", "Uninstall and delete data") : tx("卸载", "Uninstall"), destructive: true });
+            ? t("softwareMarket.removeSSiteAnd", vars)
+            : t("softwareMarket.uninstallStopAndRemove", vars), { title: purge ? t("softwareMarket.confirmUninstallAndDelete") : t("softwareMarket.confirmUninstall"), confirmLabel: purge ? t("softwareMarket.uninstallAndDeleteData") : t("softwareMarket.uninstall"), destructive: true });
     if (!ok) return;
     try {
       const response = await v8Api.uninstallMarketApp(hostId, { appId: item.app, version: item.version, confirm: true, purge });
       const task = response.task as TaskRow | undefined;
       if (!task?.id) throw new Error(String(response.message || ""));
-      toast(tx("已开始卸载", "Uninstall started"), `${item.name || item.app} ${item.version}`);
+      toast(t("softwareMarket.uninstallStarted"), `${item.name || item.app} ${item.version}`);
       onTask(String(task.id));
-    } catch (failure) { toast(tx("卸载失败", "Uninstall failed"), errorMessage(failure, t)); }
+    } catch (failure) { toast(t("softwareMarket.uninstallFailed"), errorMessage(failure, t)); }
     onReload();
   }
   if (error) return <p role="alert" className="text-sm text-destructive">{errorMessage(error, t)}</p>;
-  if (loading && !items.length) return <p className="text-sm text-muted-foreground">{tx("正在读取…", "Loading…")}</p>;
-  if (!items.length) return <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{tx("还没有通过面板安装的应用", "Nothing installed through the panel yet")}</p>;
+  if (loading && !items.length) return <p className="text-sm text-muted-foreground">{t("softwareMarket.loading")}</p>;
+  if (!items.length) return <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t("softwareMarket.nothingInstalledThroughThe")}</p>;
   return (
     <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]">
       {confirmDialog}
@@ -312,21 +313,21 @@ function InstalledList({ items, apps, loading, error, hostId, hostAddress, isAdm
         return <Card key={`${item.app}@${item.version}`}><CardContent className="space-y-2 p-4">
           <div className="flex items-center gap-3">
             <AppAvatar id={item.app} name={item.name || item.app} small />
-            <div className="min-w-0 flex-1"><p className="truncate font-medium">{item.name || item.app} <span className="font-mono text-xs text-muted-foreground">{item.version}</span></p><p className="truncate text-xs text-muted-foreground" title={item.reported}>{item.kind === "compose" ? tx("Docker 容器", "Docker containers") : item.reported}</p></div>
-            {states.length > 0 && <Badge variant={running ? "success" : "warning"}>{running ? tx("运行中", "Running") : tx("未运行", "Stopped")}</Badge>}
+            <div className="min-w-0 flex-1"><p className="truncate font-medium">{item.name || item.app} <span className="font-mono text-xs text-muted-foreground">{item.version}</span></p><p className="truncate text-xs text-muted-foreground" title={item.reported}>{item.kind === "compose" ? t("softwareMarket.dockerContainers") : item.reported}</p></div>
+            {states.length > 0 && <Badge variant={running ? "success" : "warning"}>{running ? t("softwareMarket.running") : t("softwareMarket.stopped2")}</Badge>}
           </div>
           <dl className="space-y-1 text-xs">
-            <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{item.kind === "stack" ? tx("站点", "Site") : tx("目录", "Path")}</dt><dd className="break-all font-mono">{item.kind === "package" ? item.packages : item.dir}</dd></div>
-            {item.kind === "stack" && item.reported && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{tx("组件", "Parts")}</dt><dd className="break-all">{item.reported}</dd></div>}
-            {states.map(([unit, state]) => <div key={unit} className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{item.kind === "compose" ? tx("容器", "Container") : tx("服务", "Service")}</dt><dd className="truncate font-mono">{unit} · {state}</dd></div>)}
-            {item.port && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{tx("端口", "Port")}</dt><dd className="font-mono">{item.port}</dd></div>}
-            {item.installedAt && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{tx("安装于", "Installed")}</dt><dd>{formatTimestamp(item.installedAt)}</dd></div>}
+            <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{item.kind === "stack" ? t("softwareMarket.site") : t("softwareMarket.path")}</dt><dd className="break-all font-mono">{item.kind === "package" ? item.packages : item.dir}</dd></div>
+            {item.kind === "stack" && item.reported && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{t("softwareMarket.parts")}</dt><dd className="break-all">{item.reported}</dd></div>}
+            {states.map(([unit, state]) => <div key={unit} className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{item.kind === "compose" ? t("softwareMarket.container") : t("softwareMarket.service")}</dt><dd className="truncate font-mono">{unit} · {state}</dd></div>)}
+            {item.port && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{t("softwareMarket.port2")}</dt><dd className="font-mono">{item.port}</dd></div>}
+            {item.installedAt && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{t("softwareMarket.installed3")}</dt><dd>{formatTimestamp(item.installedAt)}</dd></div>}
           </dl>
           <div className="flex flex-wrap justify-end gap-2 pt-1">
-            {url && <a href={url} target="_blank" rel="noreferrer" className="mr-auto inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{tx("打开", "Open")}</a>}
-            {dataDir && hostId && <a href={`/app/hosts/${encodeURIComponent(hostId)}/files?path=${encodeURIComponent(dataDir)}`} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs hover:bg-muted", !url && "mr-auto")}><FolderOpen className="h-3.5 w-3.5" />{item.kind === "compose" ? tx("数据与凭据", "Data & credentials") : tx("网站目录", "Site files")}</a>}
-            {item.kind !== "package" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void uninstall(item, true)} disabled={!isAdmin} disabledReason={!isAdmin ? tx("仅管理员可以卸载", "Only admins can uninstall") : undefined}>{tx("卸载并删除数据", "Uninstall + delete data")}</Button>}
-            <Button size="sm" variant="outline" onClick={() => void uninstall(item)} disabled={!isAdmin} disabledReason={!isAdmin ? tx("仅管理员可以卸载", "Only admins can uninstall") : undefined}><Trash2 className="h-3.5 w-3.5" />{tx("卸载", "Uninstall")}</Button>
+            {url && <a href={url} target="_blank" rel="noreferrer" className="mr-auto inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{t("softwareMarket.open")}</a>}
+            {dataDir && hostId && <a href={`/app/hosts/${encodeURIComponent(hostId)}/files?path=${encodeURIComponent(dataDir)}`} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs hover:bg-muted", !url && "mr-auto")}><FolderOpen className="h-3.5 w-3.5" />{item.kind === "compose" ? t("softwareMarket.dataCredentials") : t("softwareMarket.siteFiles")}</a>}
+            {item.kind !== "package" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void uninstall(item, true)} disabled={!isAdmin} disabledReason={!isAdmin ? t("softwareMarket.onlyAdminsCanUninstall") : undefined}>{t("softwareMarket.uninstallDeleteData")}</Button>}
+            <Button size="sm" variant="outline" onClick={() => void uninstall(item)} disabled={!isAdmin} disabledReason={!isAdmin ? t("softwareMarket.onlyAdminsCanUninstall") : undefined}><Trash2 className="h-3.5 w-3.5" />{t("softwareMarket.uninstall")}</Button>
           </div>
         </CardContent></Card>;
       })}

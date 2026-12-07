@@ -23,6 +23,7 @@ import { auditActionName, outcomeLabel } from "@/pages/audit-describe";
 import { EmailCard } from "@/pages/account-email-card";
 import { RecoveryCodesSection, RecoveryCodesShow } from "@/pages/recovery-codes";
 import { PasskeysCard } from "@/pages/passkeys";
+import "@/i18n/pages/account-settings";
 
 const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -45,7 +46,7 @@ export function useAccountProfile() {
 }
 
 export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: PasswordRules; forced?: boolean; onChanged?: () => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -54,14 +55,14 @@ export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: Pas
   const rules = policy || { passwordMinLength: 8, passwordRequireMixed: false, passwordExpiryDays: 0, requireMfaForAdmins: false };
   const problem = next ? passwordProblem(next, rules) : null;
   const problemText = problem?.startsWith("min:")
-    ? tx("至少 {n} 个字符", "At least {n} characters", { n: problem.slice(4) })
+    ? t("accountSettings.atLeastCharacters", { n: problem.slice(4) })
     : problem === "mixed"
-      ? tx("需同时包含字母和数字", "Must contain letters and digits")
+      ? t("accountSettings.mustContainLettersAnd")
       : "";
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (next !== confirm) {
-      setMessage({ ok: false, text: tx("两次输入的新密码不一致", "The new passwords do not match") });
+      setMessage({ ok: false, text: t("accountSettings.theNewPasswordsDo") });
       return;
     }
     if (problem) {
@@ -75,7 +76,7 @@ export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: Pas
       setCurrent("");
       setNext("");
       setConfirm("");
-      setMessage({ ok: true, text: tx("密码已修改，其他设备上的登录已退出。", "Password changed. Other sessions were signed out.") });
+      setMessage({ ok: true, text: t("accountSettings.passwordChangedOtherSessions") });
       onChanged?.();
     } catch (error) {
       setMessage({ ok: false, text: errorText(error) });
@@ -86,24 +87,24 @@ export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: Pas
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("修改密码", "Change password")}</CardTitle>
+        <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{t("accountSettings.changePassword")}</CardTitle>
         <CardDescription>
           {forced
-            ? tx("管理员要求你设置新密码，或密码已超过有效期。完成后才能继续使用面板。", "An administrator requires a new password, or yours has expired. Set one to continue.")
-            : tx("修改后会退出你在其他设备上的登录。", "Changing it signs you out everywhere else.")}
+            ? t("accountSettings.anAdministratorRequiresA")
+            : t("accountSettings.changingItSignsYou")}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form className="grid gap-3 md:max-w-md" onSubmit={submit}>
-          <Input className={`w-auto ${input}`} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} placeholder={tx("当前密码", "Current password")} aria-label={tx("当前密码", "Current password")} />
-          <Input className={`w-auto ${input}`} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} aria-invalid={Boolean(problem)} />
-          <Input className={`w-auto ${input}`} type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={tx("再次输入新密码", "Repeat new password")} aria-label={tx("再次输入新密码", "Repeat new password")} />
+          <Input className={`w-auto ${input}`} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} placeholder={t("accountSettings.currentPassword")} aria-label={t("accountSettings.currentPassword")} />
+          <Input className={`w-auto ${input}`} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} placeholder={t("accountSettings.newPassword")} aria-label={t("accountSettings.newPassword")} aria-invalid={Boolean(problem)} />
+          <Input className={`w-auto ${input}`} type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={t("accountSettings.repeatNewPassword")} aria-label={t("accountSettings.repeatNewPassword")} />
           <p className="text-xs text-muted-foreground">
-            {tx("要求：至少 {n} 位", "Rules: at least {n} characters", { n: Math.max(8, rules.passwordMinLength) })}
-            {rules.passwordRequireMixed ? tx("，包含字母和数字", ", letters and digits") : ""}
+            {t("accountSettings.rulesAtLeastCharacters", { n: Math.max(8, rules.passwordMinLength) })}
+            {rules.passwordRequireMixed ? t("accountSettings.lettersAndDigits") : ""}
             {problemText && <span className="ml-2 text-destructive">{problemText}</span>}
           </p>
-          <div><Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存新密码", "Save new password")}</Button></div>
+          <div><Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("accountSettings.saveNewPassword")}</Button></div>
           {message && <p role="status" className={`text-sm ${message.ok ? "text-emerald-600" : "text-destructive"}`}>{message.text}</p>}
         </form>
       </CardContent>
@@ -146,7 +147,7 @@ export function QrImage({ text }: { text: string }) {
 }
 
 export function MFACard({ profile, policy, onChanged, forced }: { profile: AccountProfile; policy?: PasswordRules; onChanged: () => void; forced?: boolean }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [setup, setSetup] = useState<{ secret: string; url: string } | null>(null);
@@ -159,7 +160,7 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
   // A single sign-on account has no panel password: the session's recent
   // sign-in (or an identity check) stands in for it.
   const sso = profile.authSource === "oidc";
-  const passwordLabel = profile.authSource === "ldap" ? t("ssoSettings.directoryPassword") : tx("当前密码", "Current password");
+  const passwordLabel = profile.authSource === "ldap" ? t("ssoSettings.directoryPassword") : t("accountSettings.currentPassword");
   async function run(action: () => Promise<unknown>, ok: string) {
     setBusy(true);
     setMessage(null);
@@ -180,13 +181,13 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {profile.mfaEnabled ? <ShieldCheck className="h-4 w-4 text-emerald-600" /> : <ShieldOff className="h-4 w-4" />}
-          {tx("两步验证", "Two-factor authentication")}
-          <Badge variant={profile.mfaEnabled ? "success" : "secondary"}>{profile.mfaEnabled ? tx("已开启", "On") : tx("未开启", "Off")}</Badge>
+          {t("accountSettings.twoFactorAuthentication")}
+          <Badge variant={profile.mfaEnabled ? "success" : "secondary"}>{profile.mfaEnabled ? t("accountSettings.on") : t("accountSettings.off")}</Badge>
         </CardTitle>
         <CardDescription>
           {forced
-            ? tx("安全策略要求管理员开启两步验证，完成后才能继续使用面板。", "The security policy requires administrators to enable two-factor authentication before continuing.")
-            : tx("登录时除密码外还需输入身份验证器（如 Google Authenticator、Microsoft Authenticator、1Password）中的 6 位数字。", "Sign-in also asks for a 6-digit code from an authenticator app.")}
+            ? t("accountSettings.theSecurityPolicyRequires")
+            : t("accountSettings.signInAlsoAsks")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -206,15 +207,15 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
               setBusy(false);
             }
           }}>
-            {!sso && <Input type="password" autoComplete="current-password" aria-label={passwordLabel} placeholder={profile.authSource === "ldap" ? t("ssoSettings.directoryPasswordFirst") : tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />}
-            <Button type="submit" disabled={busy || (!password && !sso)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始设置", "Set up")}</Button>
+            {!sso && <Input type="password" autoComplete="current-password" aria-label={passwordLabel} placeholder={profile.authSource === "ldap" ? t("ssoSettings.directoryPasswordFirst") : t("accountSettings.enterYourCurrentPassword")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />}
+            <Button type="submit" disabled={busy || (!password && !sso)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("accountSettings.setUp")}</Button>
           </form>
         )}
         {!profile.mfaEnabled && setup && (
           <div className="grid gap-4 md:grid-cols-[auto_1fr] md:items-start">
             <QrImage text={setup.url} />
             <div className="space-y-3 text-sm">
-              <p>{tx("1. 用身份验证器扫描二维码，或手动输入密钥：", "1. Scan the QR code, or enter this key manually:")}</p>
+              <p>{t("accountSettings.n1ScanTheQr")}</p>
               <div className="flex flex-wrap items-center gap-2">
                 <code className="block break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
                 <Button type="button" size="sm" variant="outline" onClick={() => void copyText(setup.secret).then(() => toast(t("usersExtra.mfaKeyCopied")))}>
@@ -222,20 +223,20 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
                   {t("usersExtra.mfaCopyKey")}
                 </Button>
               </div>
-              <p>{tx("2. 输入应用中显示的 6 位数字完成绑定：", "2. Enter the 6-digit code shown in the app:")}</p>
+              <p>{t("accountSettings.n2EnterThe6")}</p>
               <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
                 event.preventDefault();
                 if (busy || code.replace(/\s/g, "").length !== 6) return;
                 let codes: string[] = [];
-                if (await run(async () => { codes = (await accountApi.mfaEnable(code)).recoveryCodes || []; }, tx("两步验证已开启，下次登录生效。", "Two-factor authentication is on from the next sign-in."))) {
+                if (await run(async () => { codes = (await accountApi.mfaEnable(code)).recoveryCodes || []; }, t("accountSettings.twoFactorAuthenticationIs"))) {
                   setSetup(null);
                   setCode("");
                   if (codes.length) setNewCodes(codes);
                   else onChanged();
                 }
               }}>
-                <Input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={tx("验证码", "Code")} />
-                <Button type="submit" disabled={busy || code.replace(/\s/g, "").length !== 6}>{tx("确认开启", "Enable")}</Button>
+                <Input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={t("accountSettings.code")} />
+                <Button type="submit" disabled={busy || code.replace(/\s/g, "").length !== 6}>{t("accountSettings.enable")}</Button>
                 <Button type="button" variant="ghost" disabled={busy} onClick={() => { setSetup(null); setCode(""); setMessage(null); }}>{t("usersExtra.mfaCancel")}</Button>
               </form>
             </div>
@@ -250,13 +251,13 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
               event.preventDefault();
               if ((!password && !sso) || busy) return;
               if (!(await confirm(t("usersExtra.mfaDisableConfirm"), { destructive: true }))) return;
-              if (await run(() => accountApi.mfaDisable(password), tx("两步验证已关闭。", "Two-factor authentication is off."))) {
+              if (await run(() => accountApi.mfaDisable(password), t("accountSettings.twoFactorAuthenticationIs2"))) {
                 setPassword("");
                 onChanged();
               }
             }}>
-              {!sso && <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={passwordLabel} />}
-              <Button type="submit" variant="outline" disabled={busy || (!password && !sso)}>{tx("关闭两步验证", "Turn off")}</Button>
+              {!sso && <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t("accountSettings.passwordToTurnOff")} aria-label={passwordLabel} />}
+              <Button type="submit" variant="outline" disabled={busy || (!password && !sso)}>{t("accountSettings.turnOff")}</Button>
             </form>
           )
         )}
@@ -268,28 +269,28 @@ export function MFACard({ profile, policy, onChanged, forced }: { profile: Accou
 }
 
 export function SessionsTable({ sessions, onRevoke, busy }: { sessions: SessionInfo[]; onRevoke: (session: SessionInfo) => void; busy?: boolean }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   return (
     <DataTable
       id="account-sessions"
       rows={sessions}
       rowKey={(session) => session.id}
       searchable={sessions.length > 8}
-      emptyTitle={tx("没有有效的登录会话。", "No active sessions.")}
+      emptyTitle={t("accountSettings.noActiveSessions")}
       columns={[
-        { key: "device", header: tx("设备", "Device"), required: true, width: 220, value: (session) => describeAgent(session.userAgent), cell: (session) => <span title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{tx("当前", "This device")}</Badge>}</span> },
-        { key: "address", header: tx("地址", "Address"), width: 130, value: (session) => session.clientIp || "", cell: (session) => <span className="font-mono text-xs">{session.clientIp || "—"}</span> },
-        { key: "createdAt", header: tx("登录时间", "Signed in"), width: 200, value: (session) => session.createdAt, cell: (session) => formatDateTime(session.createdAt) },
-        { key: "lastSeenAt", header: tx("最近活动", "Last active"), width: 200, value: (session) => session.lastSeenAt || "", cell: (session) => session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—" },
-        { key: "expiresAt", header: tx("到期", "Expires"), width: 200, value: (session) => session.expiresAt, cell: (session) => formatDateTime(session.expiresAt) },
-        { key: "actions", header: "", required: true, align: "right", width: 110, cell: (session) => !session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{tx("退出", "Sign out")}</Button> },
+        { key: "device", header: t("accountSettings.device"), required: true, width: 220, value: (session) => describeAgent(session.userAgent), cell: (session) => <span title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{t("accountSettings.thisDevice")}</Badge>}</span> },
+        { key: "address", header: t("accountSettings.address"), width: 130, value: (session) => session.clientIp || "", cell: (session) => <span className="font-mono text-xs">{session.clientIp || "—"}</span> },
+        { key: "createdAt", header: t("accountSettings.signedIn"), width: 200, value: (session) => session.createdAt, cell: (session) => formatDateTime(session.createdAt) },
+        { key: "lastSeenAt", header: t("accountSettings.lastActive"), width: 200, value: (session) => session.lastSeenAt || "", cell: (session) => session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—" },
+        { key: "expiresAt", header: t("accountSettings.expires"), width: 200, value: (session) => session.expiresAt, cell: (session) => formatDateTime(session.expiresAt) },
+        { key: "actions", header: "", required: true, align: "right", width: 110, cell: (session) => !session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{t("accountSettings.signOut")}</Button> },
       ]}
     />
   );
 }
 
 function OwnSessionsCard() {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
@@ -321,8 +322,8 @@ function OwnSessionsCard() {
     <Card>
       {confirmDialog}
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><MonitorSmartphone className="h-4 w-4" />{tx("登录设备", "Signed-in devices")}</CardTitle>
-        <CardDescription>{tx("发现不认识的设备时，立即将其退出并修改密码。", "If you see a device you don't recognize, sign it out and change your password.")}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><MonitorSmartphone className="h-4 w-4" />{t("accountSettings.signedInDevices")}</CardTitle>
+        <CardDescription>{t("accountSettings.ifYouSeeA")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {loading ? <LoadingState className="py-4" /> : <SessionsTable sessions={sessions} busy={busy} onRevoke={(s) => void act(() => accountApi.revokeSession(s.id))} />}
@@ -330,7 +331,7 @@ function OwnSessionsCard() {
           <Button variant="outline" disabled={busy} onClick={async () => {
             if (!(await confirm(t("usersExtra.signOutOthersConfirm"), { destructive: true }))) return;
             await act(() => accountApi.revokeOtherSessions(), t("usersExtra.signOutOthersDone"));
-          }}>{tx("退出其他所有设备", "Sign out all other devices")}</Button>
+          }}>{t("accountSettings.signOutAllOther")}</Button>
         )}
         {message && <p className="text-sm text-destructive">{message}</p>}
       </CardContent>
@@ -386,7 +387,7 @@ const TOKEN_MODULES = ["docker", "files", "database", "websites", "services", "c
 // APITokensCard: personal tokens for scripts ("Authorization: Bearer spk_…"),
 // acting as this account, optionally read-only. Admins can also audit all users' tokens.
 function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [tokens, setTokens] = useState<APIToken[]>([]);
@@ -433,7 +434,7 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
     } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
   }
   async function revoke(token: APIToken) {
-    if (!(await confirm(tx("使用令牌「{name}」的脚本会立即失效，吊销后不能恢复。", "Scripts using the token \"{name}\" stop working at once; a revoked token cannot be restored.", { name: token.name }), { title: tx("吊销令牌？", "Revoke the token?"), confirmLabel: tx("吊销", "Revoke"), destructive: true }))) return;
+    if (!(await confirm(t("accountSettings.scriptsUsingTheToken", { name: token.name }), { title: t("accountSettings.revokeTheToken"), confirmLabel: t("accountSettings.revoke"), destructive: true }))) return;
     setBusy(true);
     setMessage("");
     try {
@@ -447,30 +448,30 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
       {confirmDialog}
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("API 令牌", "API tokens")}</CardTitle>
+          <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{t("accountSettings.apiTokens")}</CardTitle>
           {isAdmin && (
             <Button type="button" size="sm" variant="outline" onClick={() => setShowAll((v) => !v)}>
               {showAll ? t("usersExtra.myTokensToggle") : t("usersExtra.allTokensToggle")}
             </Button>
           )}
         </div>
-        <CardDescription>{tx("给脚本或第三方工具调用面板 API 用：请求头带 Authorization: Bearer <令牌>，以你的账号身份执行。只读令牌只能读取。令牌只在创建时显示一次，面板只保存其摘要。", "For scripts and tools calling the panel API: send Authorization: Bearer <token> and it acts as your account. Read-only tokens can only read. A token is shown once, when created; the panel keeps only its digest.")}</CardDescription>
+        <CardDescription>{t("accountSettings.forScriptsAndTools")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {secret && (
           <div className="space-y-1.5 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
-            <p className="font-medium">{tx("新令牌（只显示这一次，请立即保存）", "New token (shown only now; save it)")}</p>
-            <div className="flex items-center gap-2"><code className="min-w-0 flex-1 break-all rounded bg-background p-2 text-xs">{secret}</code><Button size="sm" variant="outline" onClick={() => void copyText(secret).then(() => toast(t("usersExtra.tokenCopied")))}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>
-            <Button size="sm" variant="ghost" onClick={() => setSecret("")}>{tx("我已保存", "I saved it")}</Button>
+            <p className="font-medium">{t("accountSettings.newTokenShownOnly")}</p>
+            <div className="flex items-center gap-2"><code className="min-w-0 flex-1 break-all rounded bg-background p-2 text-xs">{secret}</code><Button size="sm" variant="outline" onClick={() => void copyText(secret).then(() => toast(t("usersExtra.tokenCopied")))}><Copy className="h-3.5 w-3.5" />{t("accountSettings.copy")}</Button></div>
+            <Button size="sm" variant="ghost" onClick={() => setSecret("")}>{t("accountSettings.iSavedIt")}</Button>
           </div>
         )}
         <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => void create(event)}>
-          <Input className={`${input} min-w-0 flex-1 basis-48`} value={name} maxLength={64} placeholder={tx("用途，例如：备份脚本", "Purpose, e.g. backup script")} onChange={(event) => setName(event.target.value)} />
-          <Select className="w-auto h-10 rounded-md border bg-background px-2 text-sm" value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label={tx("有效期", "Expires")}>
-            <option value={30}>{tx("30 天", "30 days")}</option><option value={90}>{tx("90 天", "90 days")}</option><option value={365}>{tx("1 年", "1 year")}</option><option value={0}>{tx("永不过期", "Never")}</option>
+          <Input className={`${input} min-w-0 flex-1 basis-48`} value={name} maxLength={64} placeholder={t("accountSettings.purposeEGBackup")} onChange={(event) => setName(event.target.value)} />
+          <Select className="w-auto h-10 rounded-md border bg-background px-2 text-sm" value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label={t("accountSettings.expires2")}>
+            <option value={30}>{t("accountSettings.n30Days")}</option><option value={90}>{t("accountSettings.n90Days")}</option><option value={365}>{t("accountSettings.n1Year")}</option><option value={0}>{t("accountSettings.never")}</option>
           </Select>
-          <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />{tx("只读", "Read-only")}</label>
-          <Button type="submit" disabled={busy || !name.trim()}>{tx("创建令牌", "Create token")}</Button>
+          <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />{t("accountSettings.readOnly")}</label>
+          <Button type="submit" disabled={busy || !name.trim()}>{t("accountSettings.createToken")}</Button>
           <details className="basis-full rounded-md border px-3 py-2 text-sm" onToggle={(event) => { if ((event.target as HTMLDetailsElement).open) loadHostChoices(); }}>
             <summary className="cursor-pointer select-none">{t("usersExtra.tokenScope")}{scopeHosts.length + scopeModules.length > 0 ? ` · ${scopeHosts.length + scopeModules.length}` : ""}</summary>
             <p className="mt-1 text-xs text-muted-foreground">{t("usersExtra.tokenScopeHint")}</p>
@@ -505,12 +506,12 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
                   <span className="font-medium">{token.name}</span>
                   {showAll && token.username && <Badge variant="outline">{token.username}</Badge>}
                   <code className="text-xs text-muted-foreground">{token.hint}…</code>
-                  {token.readOnly ? <Badge variant="secondary">{tx("只读", "Read-only")}</Badge> : <Badge variant="warning">{tx("读写", "Read-write")}</Badge>}
+                  {token.readOnly ? <Badge variant="secondary">{t("accountSettings.readOnly")}</Badge> : <Badge variant="warning">{t("accountSettings.readWrite")}</Badge>}
                   {(token.hosts?.length ?? 0) > 0 && <Badge variant="outline" title={t("usersExtra.tokenScopeTitle", { hosts: (token.hosts ?? []).map(hostName).join(", ") })}>{t("usersExtra.tokenScopeHostsBadge", { n: token.hosts?.length ?? 0 })}</Badge>}
                   {(token.modules?.length ?? 0) > 0 && <Badge variant="outline">{t("usersExtra.tokenScopeModulesBadge", { list: (token.modules ?? []).join(", ") })}</Badge>}
                   {expired && <Badge variant="danger">{t("usersExtra.tokenExpired")}</Badge>}
-                  <span className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("创建于", "created")} {formatDateTime(token.createdAt)}{token.expiresAt ? ` · ${tx("到期", "expires")} ${formatDateTime(token.expiresAt)}` : ""}{token.lastUsedAt ? ` · ${tx("最近使用", "last used")} ${formatDateTime(token.lastUsedAt)}` : ` · ${tx("未使用", "never used")}`}</span>
-                  <Button size="sm" variant="ghost" disabled={busy} aria-label={tx("吊销", "Revoke")} onClick={() => void revoke(token)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("accountSettings.created")} {formatDateTime(token.createdAt)}{token.expiresAt ? ` · ${t("accountSettings.expires3")} ${formatDateTime(token.expiresAt)}` : ""}{token.lastUsedAt ? ` · ${t("accountSettings.lastUsed")} ${formatDateTime(token.lastUsedAt)}` : ` · ${t("accountSettings.neverUsed")}`}</span>
+                  <Button size="sm" variant="ghost" disabled={busy} aria-label={t("accountSettings.revoke")} onClick={() => void revoke(token)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </li>
               );
             })}
@@ -523,17 +524,17 @@ function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
 }
 
 function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [displayName, setDisplayName] = useState(profile.displayName);
   useEffect(() => setDisplayName(profile.displayName), [profile.displayName]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读用户", "Read-only") : profile.role === "auditor" ? t("userInvites.roleAuditor") : profile.role === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator");
+  const roleLabel = profile.role === "admin" ? t("accountSettings.administrator") : profile.role === "readonly" ? t("accountSettings.readOnly2") : profile.role === "auditor" ? t("userInvites.roleAuditor") : profile.role === "user" ? t("accountSettings.user") : t("accountSettings.operator");
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><UserRound className="h-4 w-4" />{tx("个人资料", "Profile")}</CardTitle>
-        <CardDescription>{profile.username} · {roleLabel}{profile.lastLoginAt ? ` · ${tx("上次登录", "Last sign-in")} ${formatDateTime(profile.lastLoginAt)}` : ""}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><UserRound className="h-4 w-4" />{t("accountSettings.profile")}</CardTitle>
+        <CardDescription>{profile.username} · {roleLabel}{profile.lastLoginAt ? ` · ${t("accountSettings.lastSignIn")} ${formatDateTime(profile.lastLoginAt)}` : ""}</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="grid gap-3 md:max-w-xl md:grid-cols-2" onSubmit={async (event) => {
@@ -542,7 +543,7 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
           setMessage(null);
           try {
             await accountApi.updateProfile({ displayName });
-            setMessage({ ok: true, text: tx("已保存", "Saved") });
+            setMessage({ ok: true, text: t("accountSettings.saved") });
             onSaved();
           } catch (error) {
             setMessage({ ok: false, text: errorText(error) });
@@ -550,10 +551,10 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
             setBusy(false);
           }
         }}>
-          <Field label={tx("显示名称", "Display name")}><Input className={`${input}`} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
+          <Field label={t("accountSettings.displayName")}><Input className={`${input}`} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
           <div className="flex items-center gap-3 md:col-span-2">
-            <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
-            {profile.passwordExpiresAt && <span className="text-xs text-muted-foreground">{tx("密码到期：", "Password expires: ")}{formatDateTime(profile.passwordExpiresAt)}</span>}
+            <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("accountSettings.save")}</Button>
+            {profile.passwordExpiresAt && <span className="text-xs text-muted-foreground">{t("accountSettings.passwordExpires")}{formatDateTime(profile.passwordExpiresAt)}</span>}
             {message && <span role="status" className={`text-sm ${message.ok ? "text-emerald-600" : "text-destructive"}`}>{message.text}</span>}
           </div>
         </form>
@@ -564,10 +565,10 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
 
 /** Settings → My account. */
 export function AccountSection() {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const account = useAccountProfile();
   if (account.loading && !account.profile) return <LoadingState />;
-  if (!account.profile) return <p className="text-sm text-destructive">{account.error || tx("无法读取账号信息", "Could not load the account")}</p>;
+  if (!account.profile) return <p className="text-sm text-destructive">{account.error || t("accountSettings.couldNotLoadThe")}</p>;
   return (
     <div className="space-y-6">
       <ProfileCard profile={account.profile} onSaved={account.reload} />

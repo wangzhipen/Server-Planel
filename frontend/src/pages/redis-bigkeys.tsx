@@ -6,6 +6,7 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatBytes } from "@/lib/formatters";
 import { Input } from "@/components/ui/input";
+import "@/i18n/pages/redis-bigkeys";
 
 export type BigKey = { name: string; type: string; length: number; bytes: number };
 type TypeTotal = { keys: number; bytes: number };
@@ -24,7 +25,7 @@ export function mergeBigKeys(current: BigKey[], next: BigKey[], keep = KEEP): Bi
 
 /** Walks the whole keyspace a step at a time and keeps the biggest keys. */
 export function RedisBigKeys({ call, scopeKey, onOpen }: { call: <T>(action: string, extra?: Record<string, unknown>) => Promise<T>; scopeKey: string; onOpen: (name: string) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [pattern, setPattern] = useState("*");
   const [keys, setKeys] = useState<BigKey[]>([]);
   const [types, setTypes] = useState<Record<string, TypeTotal>>({});
@@ -78,24 +79,24 @@ export function RedisBigKeys({ call, scopeKey, onOpen }: { call: <T>(action: str
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Input value={pattern} onChange={(event) => setPattern(event.target.value)} disabled={running} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-xs" aria-label={tx("键名匹配", "Key pattern")} placeholder="user:*" />
+        <Input value={pattern} onChange={(event) => setPattern(event.target.value)} disabled={running} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-xs" aria-label={t("redisBigkeys.keyPattern")} placeholder="user:*" />
         {running
-          ? <Button size="sm" variant="outline" onClick={() => { run.current++; setRunning(false); }}><Square className="h-4 w-4" />{tx("停止", "Stop")}</Button>
-          : <Button size="sm" onClick={() => void start(true)}><Play className="h-4 w-4" />{tx("开始扫描", "Scan")}</Button>}
-        {paused && <Button size="sm" variant="outline" onClick={() => void start(false)}>{tx("继续扫描", "Continue")}</Button>}
+          ? <Button size="sm" variant="outline" onClick={() => { run.current++; setRunning(false); }}><Square className="h-4 w-4" />{t("redisBigkeys.stop")}</Button>
+          : <Button size="sm" onClick={() => void start(true)}><Play className="h-4 w-4" />{t("redisBigkeys.scan")}</Button>}
+        {paused && <Button size="sm" variant="outline" onClick={() => void start(false)}>{t("redisBigkeys.continue")}</Button>}
         <span className="text-xs text-muted-foreground">
           {running && <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" />}
-          {tx("已扫描 {n} 个键", "{n} keys scanned", { n: scanned.toLocaleString() })}{done ? tx("，已完成", ", done") : ""}
+          {t("redisBigkeys.keysScanned", { n: scanned.toLocaleString() })}{done ? t("redisBigkeys.done") : ""}
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">{tx("每次取 500 个键，用 MEMORY USAGE 估算占用（Redis 4 以上），对线上影响很小；键很多时可以随时停止。", "500 keys a step, sized with MEMORY USAGE (Redis 4+); light on a live server, and you can stop at any time.")}</p>
+      <p className="text-xs text-muted-foreground">{t("redisBigkeys.n500KeysAStep")}</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {typeRows.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {typeRows.map(([type, total]) => (
             <div key={type} className="rounded-lg border px-3 py-2 text-xs">
               <div className="font-medium">{type}</div>
-              <div className="text-muted-foreground">{tx("{n} 个", "{n} keys", { n: total.keys.toLocaleString() })} · {formatBytes(total.bytes)}{totalBytes ? ` · ${Math.round((total.bytes / totalBytes) * 100)}%` : ""}</div>
+              <div className="text-muted-foreground">{t("redisBigkeys.keys", { n: total.keys.toLocaleString() })} · {formatBytes(total.bytes)}{totalBytes ? ` · ${Math.round((total.bytes / totalBytes) * 100)}%` : ""}</div>
             </div>
           ))}
         </div>
@@ -108,14 +109,14 @@ export function RedisBigKeys({ call, scopeKey, onOpen }: { call: <T>(action: str
           onRowClick={(key) => onOpen(key.name)}
           exportName="redis-keys"
           columns={[
-            { key: "name", header: tx("键", "Key"), required: true, width: 360, value: (key) => key.name, cell: (key) => <span className="block truncate font-mono" title={key.name}>{key.name}</span> },
-            { key: "type", header: tx("类型", "Type"), width: 100, value: (key) => key.type, cell: (key) => key.type },
-            { key: "length", header: tx("长度 / 成员", "Length / members"), width: 130, align: "right", value: (key) => key.length, cell: (key) => <span className="font-mono">{key.length.toLocaleString()}</span> },
-            { key: "bytes", header: tx("占用", "Memory"), width: 110, align: "right", value: (key) => key.bytes, cell: (key) => <span className="font-mono">{key.bytes ? formatBytes(key.bytes) : "—"}</span> },
+            { key: "name", header: t("redisBigkeys.key"), required: true, width: 360, value: (key) => key.name, cell: (key) => <span className="block truncate font-mono" title={key.name}>{key.name}</span> },
+            { key: "type", header: t("redisBigkeys.type"), width: 100, value: (key) => key.type, cell: (key) => key.type },
+            { key: "length", header: t("redisBigkeys.lengthMembers"), width: 130, align: "right", value: (key) => key.length, cell: (key) => <span className="font-mono">{key.length.toLocaleString()}</span> },
+            { key: "bytes", header: t("redisBigkeys.memory"), width: 110, align: "right", value: (key) => key.bytes, cell: (key) => <span className="font-mono">{key.bytes ? formatBytes(key.bytes) : "—"}</span> },
           ]}
         />
       )}
-      {!running && scanned > 0 && keys.length === 0 && <p className="text-sm text-muted-foreground">{tx("没有匹配的键", "No matching keys")}</p>}
+      {!running && scanned > 0 && keys.length === 0 && <p className="text-sm text-muted-foreground">{t("redisBigkeys.noMatchingKeys")}</p>}
     </div>
   );
 }

@@ -61,7 +61,7 @@ func Spawn(cols, rows int) (*os.File, *exec.Cmd, error) {
 	// login prompt ([root@host ~]#) and profile.
 	script := `cd "$HOME" 2>/dev/null || cd /; exec "$SHELL" -l`
 	command, args := "/bin/sh", []string{"-c", script}
-	if nsenter := findExecutable("/usr/bin/nsenter", "/bin/nsenter", "/usr/sbin/nsenter"); nsenter != "" && os.Getpid() != 1 {
+	if nsenter := findExecutable("/usr/bin/nsenter", "/bin/nsenter", "/usr/sbin/nsenter"); nsenter != "" && os.Getpid() != 1 && otherMountNamespace() {
 		command, args = nsenter, []string{"--target", "1", "--mount", "--", "/bin/sh", "-c", script}
 	}
 	cmd := exec.Command(command, args...)
@@ -120,6 +120,26 @@ func rootShell() string {
 		return shell
 	}
 	return "/bin/sh"
+}
+
+// otherMountNamespace is true when PID 1's mount namespace differs from ours
+// and can be entered. Where it cannot be opened (a container without the
+// right to, a locked down /proc) nsenter would fail and the shell with it, so
+// the shell starts where the broker is instead.
+func otherMountNamespace() bool {
+	theirs, err := os.Readlink("/proc/1/ns/mnt")
+	if err != nil {
+		return false
+	}
+	if ours, err := os.Readlink("/proc/self/ns/mnt"); err == nil && ours == theirs {
+		return false
+	}
+	file, err := os.Open("/proc/1/ns/mnt")
+	if err != nil {
+		return false
+	}
+	_ = file.Close()
+	return true
 }
 
 func findExecutable(paths ...string) string {

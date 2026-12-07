@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { NodePicker, PANEL_ONLY, ONE_OFF, SpecFields, fmtMs, kindLabel, type ProbeNode, type ProbeResult, type ProbeSpec } from "./probe-parts";
 import { PlainButton } from "@/components/ui/plain-button";
 import { GLOBE_TONE, NODE_COLOR, ProbeGlobe, type GlobeLink, type GlobeNode, type GlobeTarget, type Tone } from "./probe-globe";
+import "@/i18n/pages/probe-map";
 
 type GeoPoint = { lat: number; lon: number; place?: string; ip?: string; source: string };
 type MapNode = ProbeNode & { address?: string; geo?: GeoPoint };
@@ -64,7 +65,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
   const [testing, setTesting] = useState(false);
   const [adhoc, setAdhoc] = useState<Target | null>(null);
   const [adhocResults, setAdhocResults] = useState<ProbeResult[]>([]);
-  useEffect(() => { if (!world) void loadWorld().then(setWorld).catch(() => setError(tx("世界地图数据加载失败", "Could not load the world map"))); }, [world, tx]);
+  useEffect(() => { if (!world) void loadWorld().then(setWorld).catch(() => setError(t("probeMap.couldNotLoadThe"))); }, [world, tx]);
 
   const load = async (locate = "") => {
     setLoading(true);
@@ -95,20 +96,20 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
     const nodeId = placing;
     setPlacing("");
     try {
-      await v8Api.call("PUT", `/api/v8/probe/map/locations/${encodeURIComponent(nodeId)}`, { lat, lon, place: tx("手动标注", "Pinned") });
-      toast(tx("已标注节点位置", "Node placed"));
+      await v8Api.call("PUT", `/api/v8/probe/map/locations/${encodeURIComponent(nodeId)}`, { lat, lon, place: t("probeMap.pinned") });
+      toast(t("probeMap.nodePlaced"));
       await load(adhoc?.target || "");
     } catch (err) {
-      toast(tx("标注失败", "Could not place the node"), errorMessage(err, t));
+      toast(t("probeMap.couldNotPlaceThe"), errorMessage(err, t));
     }
   };
   const clearPin = async (nodeId: string) => {
     try {
       await v8Api.call("PUT", `/api/v8/probe/map/locations/${encodeURIComponent(nodeId)}`, { clear: true });
-      toast(tx("已改回自动定位", "Back to automatic location"));
+      toast(t("probeMap.backToAutomaticLocation"));
       await load(adhoc?.target || "");
     } catch (err) {
-      toast(tx("操作失败", "Action failed"), errorMessage(err, t));
+      toast(t("probeMap.actionFailed"), errorMessage(err, t));
     }
   };
 
@@ -123,10 +124,10 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
       setAdhocResults(results);
       const map = await load(spec.target.trim());
       const links = results.map((result) => ({ node: result.node, ok: result.ok, skipped: result.skipped, latencyMs: result.latencyMs, error: result.error, at: result.at }));
-      setAdhoc({ id: "adhoc", name: tx("本次检测", "This test"), kind: spec.kind, target: spec.target.trim(), geo: map?.located, links, state: "", adhoc: true });
+      setAdhoc({ id: "adhoc", name: t("probeMap.thisTest"), kind: spec.kind, target: spec.target.trim(), geo: map?.located, links, state: "", adhoc: true });
       setSelected({ type: "target", id: "adhoc" });
     } catch (err) {
-      toast(tx("检测失败", "Probe failed"), errorMessage(err, t));
+      toast(t("probeMap.probeFailed"), errorMessage(err, t));
     } finally {
       setTesting(false);
     }
@@ -153,7 +154,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
     const node = nodeById[link.node];
     if (!node?.geo) return [];
     const active = !selected || (selected.type === "target" ? selected.id === target.id : selected.id === link.node);
-    return [{ id: `${target.id}-${link.node}`, from: node.geo, to: target.geo!, tone: linkTone(link), active, title: `${node.name} → ${target.name}: ${link.skipped ? tx("无法执行", "could not run") : link.ok ? `${tx("成功", "OK")} ${fmtMs(link.latencyMs)}` : `${tx("失败", "failed")} ${link.error || ""}`}` }];
+    return [{ id: `${target.id}-${link.node}`, from: node.geo, to: target.geo!, tone: linkTone(link), active, title: `${node.name} → ${target.name}: ${link.skipped ? t("probeMap.couldNotRun") : link.ok ? `${t("probeMap.ok")} ${fmtMs(link.latencyMs)}` : `${t("probeMap.failed")} ${link.error || ""}`}` }];
   }) : []);
 
   return (
@@ -161,15 +162,15 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
       <Card className="min-w-0">
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle className="mr-auto flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" />{tx("全局拨测地图", "Global probe map")}</CardTitle>
+            <CardTitle className="mr-auto flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" />{t("probeMap.globalProbeMap")}</CardTitle>
             <Button variant="outline" size="sm" onClick={() => { void load(adhoc?.target || ""); onRefresh(); }}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />{t("common.refresh")}</Button>
           </div>
-          <CardDescription>{tx("方块是拨测节点，圆点是拨测目标；连线表示该节点对该目标最近一次的结果：绿色成功、红色虚线失败、灰色无法执行。拖动转动地球，Ctrl / ⌘ + 滚轮或双指缩放，点击标记飞到那里。", "Squares are probe nodes, dots are targets; each arc is a node's latest result for a target: green succeeded, dashed red failed, grey could not run. Drag to turn the globe, Ctrl / Cmd + scroll or pinch to zoom, click a marker to fly there.")}</CardDescription>
+          <CardDescription>{t("probeMap.squaresAreProbeNodes")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">{tx("按节点查看：", "Nodes:")}</span>
-            <PlainButton type="button" onClick={() => setFocusNode("")} className={cn("rounded-full border px-2.5 py-0.5", !focusNode ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:text-foreground")}>{tx("全部", "All")}</PlainButton>
+            <span className="text-muted-foreground">{t("probeMap.nodes")}</span>
+            <PlainButton type="button" onClick={() => setFocusNode("")} className={cn("rounded-full border px-2.5 py-0.5", !focusNode ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:text-foreground")}>{t("probeMap.all")}</PlainButton>
             {nodes.filter((node) => node.kind !== "public").map((node) => {
               const health = nodeHealth(node.id);
               return (
@@ -184,19 +185,19 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
             onSelect={(type, id) => setSelected({ type, id })} onPlace={(lon, lat) => void placeNode(lon, lat)}
             overlay={<>
               {error && <p className="absolute left-3 top-12 z-10 rounded bg-card px-2 py-1 text-xs text-destructive shadow">{error}</p>}
-              {placing && <p className="absolute left-1/2 top-12 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow">{tx("在地球上点击 {name} 所在的位置", "Click where {name} is on the globe", { name: nodeById[placing]?.name || placing })} · <PlainButton type="button" className="underline" onClick={() => setPlacing("")}>{tx("取消", "Cancel")}</PlainButton></p>}
+              {placing && <p className="absolute left-1/2 top-12 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow">{t("probeMap.clickWhereIsOn", { name: nodeById[placing]?.name || placing })} · <PlainButton type="button" className="underline" onClick={() => setPlacing("")}>{t("probeMap.cancel")}</PlainButton></p>}
               <div className="absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-3 rounded-lg bg-black/45 px-3 py-1.5 text-micro text-white/80 backdrop-blur">
-                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border-2" style={{ borderColor: NODE_COLOR }} />{tx("节点", "Node")}</span>
-                <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3" style={{ color: GLOBE_TONE.ok }} />{tx("成功 {n}", "OK {n}", { n: totals.ok || 0 })}</span>
-                <span className="inline-flex items-center gap-1"><XCircle className="h-3 w-3" style={{ color: GLOBE_TONE.fail }} />{tx("失败 {n}", "Failed {n}", { n: totals.fail || 0 })}</span>
-                {Boolean(totals.skip) && <span>{tx("无法执行 {n}", "Could not run {n}", { n: totals.skip })}</span>}
+                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border-2" style={{ borderColor: NODE_COLOR }} />{t("probeMap.node")}</span>
+                <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3" style={{ color: GLOBE_TONE.ok }} />{t("probeMap.ok2", { n: totals.ok || 0 })}</span>
+                <span className="inline-flex items-center gap-1"><XCircle className="h-3 w-3" style={{ color: GLOBE_TONE.fail }} />{t("probeMap.failed2", { n: totals.fail || 0 })}</span>
+                {Boolean(totals.skip) && <span>{t("probeMap.couldNotRun2", { n: totals.skip })}</span>}
               </div>
             </>}
           />
           {(unplaced.length > 0 || unplacedTargets.length > 0) && (
             <div className="space-y-1 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-              {unplaced.length > 0 && <p className="flex flex-wrap items-center gap-1.5">{tx("未能自动定位的节点（内网或无公网地址）：", "Nodes without a known place (private network):")}{unplaced.map((node) => <Button key={node.id} variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={() => setPlacing(node.id)}><Crosshair className="h-3 w-3" />{node.name}</Button>)}</p>}
-              {unplacedTargets.length > 0 && <p>{tx("未能定位的目标（内网地址或无法解析）：", "Targets without a place (private or unresolved):")}{unplacedTargets.map((target) => target.name).join(listSep())}</p>}
+              {unplaced.length > 0 && <p className="flex flex-wrap items-center gap-1.5">{t("probeMap.nodesWithoutAKnown")}{unplaced.map((node) => <Button key={node.id} variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={() => setPlacing(node.id)}><Crosshair className="h-3 w-3" />{node.name}</Button>)}</p>}
+              {unplacedTargets.length > 0 && <p>{t("probeMap.targetsWithoutAPlace")}{unplacedTargets.map((target) => target.name).join(listSep())}</p>}
             </div>
           )}
         </CardContent>
@@ -205,14 +206,14 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
       <div className="space-y-4">
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base"><Radar className="h-4 w-4 text-primary" />{tx("选择节点发起拨测", "Probe from chosen nodes")}</CardTitle>
-            <CardDescription>{tx("选中不同主机，各自向目标发起同一项检测，结果直接画在地图上。", "Each chosen host probes the target; the results are drawn on the map.")}</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-base"><Radar className="h-4 w-4 text-primary" />{t("probeMap.probeFromChosenNodes")}</CardTitle>
+            <CardDescription>{t("probeMap.eachChosenHostProbes")}</CardDescription>
           </CardHeader>
           <CardContent>
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void runTest(); }}>
               <SpecFields spec={spec} setSpec={setSpec} />
               <NodePicker nodes={pickerNodes} value={sources} onChange={setSources} kind={spec.kind} />
-              <Button type="submit" className="w-full" disabled={testing || !spec.target.trim() || !sources.length || ONE_OFF.includes(spec.kind) && spec.kind !== "trace"}>{testing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}{testing ? tx("检测中…", "Probing…") : tx("从选中节点检测", "Probe")}</Button>
+              <Button type="submit" className="w-full" disabled={testing || !spec.target.trim() || !sources.length || ONE_OFF.includes(spec.kind) && spec.kind !== "trace"}>{testing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}{testing ? t("probeMap.probing") : t("probeMap.probe")}</Button>
             </form>
             {adhocResults.length > 0 && (
               <ul className="mt-3 space-y-1 text-xs">
@@ -220,7 +221,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
                   <li key={result.node} className="flex items-center gap-2">
                     {result.skipped ? <span className="h-3.5 w-3.5 rounded-full bg-muted-foreground/40" /> : result.ok ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <XCircle className="h-3.5 w-3.5 text-destructive" />}
                     <span className="min-w-0 flex-1 truncate">{result.nodeName || nodeById[result.node]?.name || result.node}</span>
-                    <span className={cn("shrink-0 tabular-nums", !result.ok && !result.skipped && "text-destructive")}>{result.skipped ? tx("无法执行", "n/a") : result.ok ? fmtMs(result.latencyMs) : tx("失败", "failed")}</span>
+                    <span className={cn("shrink-0 tabular-nums", !result.ok && !result.skipped && "text-destructive")}>{result.skipped ? t("probeMap.nA") : result.ok ? fmtMs(result.latencyMs) : t("probeMap.failed")}</span>
                   </li>
                 ))}
               </ul>
@@ -232,18 +233,18 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
           <Card>
             <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-base"><Server className="h-4 w-4" />{selectedNode.name}</CardTitle></CardHeader>
             <CardContent className="space-y-2 text-xs">
-              <p className="text-muted-foreground">{selectedNode.geo ? `${selectedNode.geo.place || ""}${selectedNode.address ? ` · ${selectedNode.address}` : ""}` : tx("位置未知", "Place unknown")}{selectedNode.geo?.source === "manual" && <Badge variant="secondary" className="ml-1">{tx("手动标注", "Pinned")}</Badge>}</p>
+              <p className="text-muted-foreground">{selectedNode.geo ? `${selectedNode.geo.place || ""}${selectedNode.address ? ` · ${selectedNode.address}` : ""}` : t("probeMap.placeUnknown")}{selectedNode.geo?.source === "manual" && <Badge variant="secondary" className="ml-1">{t("probeMap.pinned")}</Badge>}</p>
               <div className="flex flex-wrap gap-1.5">
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setPlacing(selectedNode.id)}><Crosshair className="h-3 w-3" />{tx("在地图上标注位置", "Place on the map")}</Button>
-                {selectedNode.geo?.source === "manual" && <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void clearPin(selectedNode.id)}>{tx("改回自动定位", "Use automatic place")}</Button>}
-                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSources([selectedNode.id])}>{tx("用它发起拨测", "Probe from it")}</Button>
+                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setPlacing(selectedNode.id)}><Crosshair className="h-3 w-3" />{t("probeMap.placeOnTheMap")}</Button>
+                {selectedNode.geo?.source === "manual" && <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void clearPin(selectedNode.id)}>{t("probeMap.useAutomaticPlace")}</Button>}
+                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSources([selectedNode.id])}>{t("probeMap.probeFromIt")}</Button>
               </div>
               <ul className="space-y-1">
                 {[...(data?.checks || []), ...(adhoc ? [adhoc] : [])].flatMap((target) => target.links.filter((link) => link.node === selectedNode.id).map((link) => (
                   <li key={target.id} className="flex items-center gap-2">
                     {link.skipped ? <span className="h-3.5 w-3.5 rounded-full bg-muted-foreground/40" /> : link.ok ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <XCircle className="h-3.5 w-3.5 text-destructive" />}
                     <span className="min-w-0 flex-1 truncate">{target.name}</span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">{link.skipped ? "—" : link.ok ? fmtMs(link.latencyMs) : tx("失败", "failed")}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{link.skipped ? "—" : link.ok ? fmtMs(link.latencyMs) : t("probeMap.failed")}</span>
                   </li>
                 )))}
               </ul>
@@ -263,10 +264,10 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
                   <li key={link.node} className="flex items-start gap-2">
                     {link.skipped ? <span className="mt-0.5 h-3.5 w-3.5 rounded-full bg-muted-foreground/40" /> : link.ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-success" /> : <XCircle className="mt-0.5 h-3.5 w-3.5 text-destructive" />}
                     <span className="min-w-0 flex-1"><span className="block truncate">{nodeById[link.node]?.name || link.node}</span>{!link.ok && link.error && <span className="block break-all text-muted-foreground">{link.error}</span>}</span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">{link.skipped ? "—" : link.ok ? fmtMs(link.latencyMs) : tx("失败", "failed")}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{link.skipped ? "—" : link.ok ? fmtMs(link.latencyMs) : t("probeMap.failed")}</span>
                   </li>
                 ))}
-                {!selectedTarget.links.length && <li className="text-muted-foreground">{tx("还没有结果", "No results yet")}</li>}
+                {!selectedTarget.links.length && <li className="text-muted-foreground">{t("probeMap.noResultsYet")}</li>}
               </ul>
             </CardContent>
           </Card>

@@ -14,13 +14,14 @@ import { PanelMark } from "@/desktop/panel-identity";
 import { WindowControls } from "@/desktop/window-controls";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/shell-extras";
 
 // What the client adds around the workbench: the lock screen, every panel at a
 // glance, files dropped anywhere on a host's page, and local editing.
 
 /** Covers the window while the client is locked; Windows Hello lets the person back. */
 function LockScreen() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { locked } = useNativeState();
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState("");
@@ -38,18 +39,18 @@ function LockScreen() {
   }, [locked]);
   if (!locked) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[300] flex flex-col items-center justify-center gap-4 bg-background/95 backdrop-blur-md" role="dialog" aria-modal="true" aria-label={tx("客户端已锁定", "The client is locked")}>
+    <div className="fixed inset-0 z-[300] flex flex-col items-center justify-center gap-4 bg-background/95 backdrop-blur-md" role="dialog" aria-modal="true" aria-label={t("shellExtras.theClientIsLocked")}>
       <div className="absolute inset-x-0 top-0 flex h-10 justify-end" onMouseDown={(event) => { if (event.button === 0 && event.target === event.currentTarget) desktopPost({ t: "drag" }); }}><WindowControls /></div>
       <Lock className="h-10 w-10 text-muted-foreground" />
       <div className="text-center">
-        <p className="text-lg font-semibold">{tx("Server Panel 已锁定", "Server Panel is locked")}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{tx("用 Windows Hello 确认身份后继续。", "Confirm it's you with Windows Hello to carry on.")}</p>
+        <p className="text-lg font-semibold">{t("shellExtras.serverPanelIsLocked")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("shellExtras.confirmItSYou")}</p>
       </div>
-      <Button autoFocus disabled={asking} onClick={() => { setAsking(true); setProblem(""); desktopPost({ t: "unlock" }); }}><Fingerprint className="h-4 w-4" />{asking ? tx("请在弹出的窗口中确认…", "Confirm in the window that opened…") : tx("解锁", "Unlock")}</Button>
+      <Button autoFocus disabled={asking} onClick={() => { setAsking(true); setProblem(""); desktopPost({ t: "unlock" }); }}><Fingerprint className="h-4 w-4" />{asking ? t("shellExtras.confirmInTheWindow") : t("shellExtras.unlock")}</Button>
       {problem && <p role="alert" className="max-w-sm text-center text-sm text-destructive">{problem}</p>}
       {signingOut
-        ? <div className="flex items-center gap-2 text-sm"><span>{tx("退出所有面板的登录并解锁？", "Sign out of every panel and unlock?")}</span><Button size="sm" variant="destructive" onClick={() => desktopPost({ t: "lockSignOut" })}>{tx("退出登录", "Sign out")}</Button><Button size="sm" variant="outline" onClick={() => setSigningOut(false)}>{tx("取消", "Cancel")}</Button></div>
-        : <PlainButton type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setSigningOut(true)}>{tx("无法使用 Windows Hello？退出登录后重新登录", "Can't use Windows Hello? Sign out and sign in again")}</PlainButton>}
+        ? <div className="flex items-center gap-2 text-sm"><span>{t("shellExtras.signOutOfEvery")}</span><Button size="sm" variant="destructive" onClick={() => desktopPost({ t: "lockSignOut" })}>{t("shellExtras.signOut")}</Button><Button size="sm" variant="outline" onClick={() => setSigningOut(false)}>{t("shellExtras.cancel")}</Button></div>
+        : <PlainButton type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setSigningOut(true)}>{t("shellExtras.canTUseWindows")}</PlainButton>}
     </div>,
     document.body,
   );
@@ -59,7 +60,7 @@ type PanelSummary = { id: string; name: string; url: string; icon?: string; stat
 
 /** Every panel this client knows, how its hosts are and what is firing. */
 function Overview() {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [panels, setPanels] = useState<PanelSummary[] | null>(null);
   const ask = () => { setPanels(null); desktopPost({ t: "overview" }); };
@@ -74,27 +75,27 @@ function Overview() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{tx("所有面板", "All panels")}</DialogTitle>
-          <DialogDescription>{tx("每个面板的主机在线情况和正在触发的告警。", "Each panel's hosts online and alerts firing.")}</DialogDescription>
+          <DialogTitle>{t("shellExtras.allPanels")}</DialogTitle>
+          <DialogDescription>{t("shellExtras.eachPanelSHosts")}</DialogDescription>
         </DialogHeader>
         <ul className="mt-2 divide-y rounded-md border">
-          {!panels && <li className="p-3 text-sm text-muted-foreground">{tx("正在询问各个面板…", "Asking each panel…")}</li>}
+          {!panels && <li className="p-3 text-sm text-muted-foreground">{t("shellExtras.askingEachPanel")}</li>}
           {panels?.map((panel) => (
             <li key={panel.id} className="flex items-center gap-3 p-3">
               <PanelMark icon={panel.icon} size={20} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-body-sm font-medium">{panel.name}{panel.current && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{tx("（当前）", "(this one)")}</span>}</p>
+                <p className="truncate text-body-sm font-medium">{panel.name}{panel.current && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{t("shellExtras.thisOne")}</span>}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {panel.status === "ok" ? tx("主机 {online}/{total} 在线", "{online}/{total} hosts online", { online: panel.online, total: panel.hosts })
-                    : panel.status === "signedOut" ? tx("未登录", "Not signed in") : tx("连不上", "Can't be reached")}
+                  {panel.status === "ok" ? t("shellExtras.hostsOnline", { online: panel.online, total: panel.hosts })
+                    : panel.status === "signedOut" ? t("shellExtras.notSignedIn") : t("shellExtras.canTBeReached")}
                 </p>
               </div>
-              {panel.status === "ok" && <span className={panel.alerts ? "rounded bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive" : "text-xs text-muted-foreground"}>{panel.alerts ? tx("{n} 条告警", "{n} alerts", { n: panel.alerts }) : tx("无告警", "No alerts")}</span>}
-              {!panel.current && <Button size="sm" variant="outline" onClick={() => { setOpen(false); desktopPost({ t: "openPanel", id: panel.id }); }}>{tx("打开", "Open")}</Button>}
+              {panel.status === "ok" && <span className={panel.alerts ? "rounded bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive" : "text-xs text-muted-foreground"}>{panel.alerts ? t("shellExtras.alerts", { n: panel.alerts }) : t("shellExtras.noAlerts")}</span>}
+              {!panel.current && <Button size="sm" variant="outline" onClick={() => { setOpen(false); desktopPost({ t: "openPanel", id: panel.id }); }}>{t("shellExtras.open")}</Button>}
             </li>
           ))}
         </ul>
-        <div className="mt-3 flex justify-end"><Button size="sm" variant="ghost" onClick={ask}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button></div>
+        <div className="mt-3 flex justify-end"><Button size="sm" variant="ghost" onClick={ask}><RefreshCw className="h-3.5 w-3.5" />{t("shellExtras.refresh")}</Button></div>
       </DialogContent>
     </Dialog>
   );
@@ -116,7 +117,7 @@ function rememberFolder(hostId: string, folder: string) {
 
 /** Files dropped on any page of a host go to a folder on that host. */
 function DropUpload({ hostId, hostName }: { hostId?: string; hostName?: string }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [files, setFiles] = useState<File[] | null>(null);
   const [folder, setFolder] = useState("");
@@ -181,7 +182,7 @@ function DropUpload({ hostId, hostName }: { hostId?: string; hostName?: string }
         done += file.size;
       }
       rememberFolder(target.current.hostId, where);
-      toast(tx("已上传 {n} 个文件", "{n} files uploaded", { n: files.length }), tx("到 {host} 的 {folder}", "to {folder} on {host}", { host: target.current.hostName, folder: where }));
+      toast(t("shellExtras.filesUploaded", { n: files.length }), t("shellExtras.toOn", { host: target.current.hostName, folder: where }));
       setFiles(null);
     } catch (value) {
       setProblem(value instanceof Error ? value.message : String(value));
@@ -194,25 +195,25 @@ function DropUpload({ hostId, hostName }: { hostId?: string; hostName?: string }
   return (
     <>
       {hovering && hostId && createPortal(
-        <div className="pointer-events-none fixed inset-x-0 bottom-10 z-[90] flex justify-center"><div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg"><Upload className="h-4 w-4" />{tx("松开即可上传到 {host}", "Drop to upload to {host}", { host: hostName || hostId })}</div></div>,
+        <div className="pointer-events-none fixed inset-x-0 bottom-10 z-[90] flex justify-center"><div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg"><Upload className="h-4 w-4" />{t("shellExtras.dropToUploadTo", { host: hostName || hostId })}</div></div>,
         document.body,
       )}
       <Dialog open={Boolean(files)} onOpenChange={(open) => { if (!open) { cancelled.current = true; setFiles(null); } }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>{tx("上传到 {host}", "Upload to {host}", { host: target.current?.hostName || "" })}</DialogTitle>
-            <DialogDescription>{files?.length === 1 ? files[0].name : tx("{n} 个文件", "{n} files", { n: files?.length || 0 })} · {tx("同名文件会被覆盖", "Files with the same name are replaced")}</DialogDescription>
+            <DialogTitle>{t("shellExtras.uploadTo", { host: target.current?.hostName || "" })}</DialogTitle>
+            <DialogDescription>{files?.length === 1 ? files[0].name : t("shellExtras.files", { n: files?.length || 0 })} · {t("shellExtras.filesWithTheSame")}</DialogDescription>
           </DialogHeader>
           <form className="mt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <label className="block text-body-sm">
-              <span className="text-muted-foreground">{tx("目标文件夹", "Folder")}</span>
+              <span className="text-muted-foreground">{t("shellExtras.folder")}</span>
               <Input autoFocus value={folder} spellCheck={false} disabled={progress !== null} className="mt-1 h-9 w-full rounded-md border bg-background px-2 font-mono text-body-sm" onChange={(event) => setFolder(event.target.value)} />
             </label>
             {progress !== null && <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
             {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => { cancelled.current = true; if (progress === null) setFiles(null); }}>{tx("取消", "Cancel")}</Button>
-              <Button type="submit" disabled={!folder.trim() || progress !== null}>{progress !== null ? `${Math.round(progress * 100)}%` : tx("上传", "Upload")}</Button>
+              <Button type="button" variant="outline" onClick={() => { cancelled.current = true; if (progress === null) setFiles(null); }}>{t("shellExtras.cancel")}</Button>
+              <Button type="submit" disabled={!folder.trim() || progress !== null}>{progress !== null ? `${Math.round(progress * 100)}%` : t("shellExtras.upload")}</Button>
             </div>
           </form>
         </DialogContent>

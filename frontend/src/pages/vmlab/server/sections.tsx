@@ -16,9 +16,10 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
 import { requireSuccess } from "@/pages/vmlab/server/shared";
+import "@/i18n/pages/sections";
 
 export function LabelForm({ item, onSaved }: { item: V8VMLabInstance; onSaved: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [group, setGroup] = useState(item.group || "");
   const [note, setNote] = useState(item.note || "");
@@ -29,10 +30,10 @@ export function LabelForm({ item, onSaved }: { item: V8VMLabInstance; onSaved: (
     setWorking(true);
     try {
       requireSuccess(await v8Api.setVMLabLabel(item.id, { group: group.trim(), note: note.trim() }), t("vmlab.operationFailed"));
-      toast(tx("已保存", "Saved"), "");
+      toast(t("sections.saved"), "");
       onSaved();
     } catch (failure) {
-      toast(tx("没有保存", "Not saved"), errorMessage(failure, t));
+      toast(t("sections.notSaved"), errorMessage(failure, t));
     } finally {
       setWorking(false);
     }
@@ -40,21 +41,21 @@ export function LabelForm({ item, onSaved }: { item: V8VMLabInstance; onSaved: (
   const field = "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm";
   return (
     <form onSubmit={(event) => void save(event)}>
-      <Section title={tx("分组与备注", "Group and note")}>
+      <Section title={t("sections.groupAndNote")}>
         <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组", "Group")}</span>
-            <Input className={`w-auto ${field}`} maxLength={40} value={group} onChange={(event) => setGroup(event.target.value)} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("备注（用途、账号提示等）", "Note (what it is for, hints)")}</span>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("sections.group")}</span>
+            <Input className={`w-auto ${field}`} maxLength={40} value={group} onChange={(event) => setGroup(event.target.value)} placeholder={t("sections.eGK8sWeb")} /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("sections.noteWhatItIs")}</span>
             <Textarea className="min-h-[4.5rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label>
         </div>
-        <div className="mt-3 flex justify-end"><Button type="submit" disabled={!dirty || working}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button></div>
+        <div className="mt-3 flex justify-end"><Button type="submit" disabled={!dirty || working}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{t("sections.save")}</Button></div>
       </Section>
     </form>
   );
 }
 
 export function GroupDialog({ items, groups, onClose, onChanged }: { items: V8VMLabInstance[]; groups: string[]; onClose: () => void; onChanged: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const shared = items.every((item) => (item.group || "") === (items[0]?.group || "")) ? items[0]?.group || "" : "";
   const [group, setGroup] = useState(shared);
   const [working, setWorking] = useState(false);
@@ -78,16 +79,16 @@ export function GroupDialog({ items, groups, onClose, onChanged }: { items: V8VM
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{tx("设置分组", "Set group")}</DialogTitle>
+          <DialogTitle>{t("sections.setGroup")}</DialogTitle>
           <DialogDescription>{items.map((item) => item.name).join(listSep())}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void save(event)}>
-          <Input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={tx("分组名称；留空表示不分组", "Group name; empty for none")} />
+          <Input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={t("sections.groupNameEmptyFor")} />
           {groups.length > 0 && <div className="flex flex-wrap gap-1.5">{groups.map((item) => <PlainButton key={item} type="button" className={cn("rounded-full border px-2 py-0.5 text-xs", item === group ? "border-primary bg-primary/10" : "hover:bg-muted")} onClick={() => setGroup(item)}>{item}</PlainButton>)}</div>}
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
-            <Button type="submit" disabled={working}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+            <Button type="button" variant="outline" onClick={onClose}>{t("sections.cancel")}</Button>
+            <Button type="submit" disabled={working}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{t("sections.save")}</Button>
           </div>
         </form>
       </DialogContent>
@@ -96,7 +97,7 @@ export function GroupDialog({ items, groups, onClose, onChanged }: { items: V8VM
 }
 
 export function NetworksSection({ networks, isAdmin, onChanged }: { networks: V8VMLabNetwork[]; isAdmin: boolean; onChanged: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [form, setForm] = useState({ id: "lab-private", cidr: "10.254.0.0/24", gateway: "10.254.0.1", poolStart: "10.254.0.100", poolEnd: "10.254.0.220" });
   const [working, setWorking] = useState(false);
@@ -108,21 +109,21 @@ export function NetworksSection({ networks, isAdmin, onChanged }: { networks: V8
       toast(t("vmlab.networkCreated"), response.network?.cidr || "");
       onChanged();
     } catch (failure) {
-      toast(tx("没有创建", "Not created"), errorMessage(failure, t));
+      toast(t("sections.notCreated"), errorMessage(failure, t));
     } finally {
       setWorking(false);
     }
   };
   return (
-    <Section title={<span className="flex items-center gap-2"><Network className="h-4 w-4" />{tx("网络", "Networks")}</span>}>
-      {networks.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有网络。", "No networks yet.")}</p> : (
+    <Section title={<span className="flex items-center gap-2"><Network className="h-4 w-4" />{t("sections.networks")}</span>}>
+      {networks.length === 0 ? <p className="text-sm text-muted-foreground">{t("sections.noNetworksYet")}</p> : (
         <ul className="space-y-2 text-sm">{networks.map((network) => (
           <li key={network.id} className="rounded-lg border bg-muted/20 px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{network.id}</span>
               <span className="num text-muted-foreground">{network.cidr}</span>
-              {network.gateway && <span className="num text-xs text-muted-foreground">{tx("网关", "GW")} {network.gateway}</span>}
-              {network.poolStart && network.poolEnd && <span className="num text-xs text-muted-foreground">{tx("地址池", "Pool")} {network.poolStart}–{network.poolEnd}</span>}
+              {network.gateway && <span className="num text-xs text-muted-foreground">{t("sections.gw")} {network.gateway}</span>}
+              {network.poolStart && network.poolEnd && <span className="num text-xs text-muted-foreground">{t("sections.pool")} {network.poolStart}–{network.poolEnd}</span>}
               <Badge variant={network.state === "disabled" ? "secondary" : "success"}>{statusText(network.state, t)}</Badge>
             </div>
             {network.checkReason && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{network.checkReason}</p>}
@@ -141,7 +142,7 @@ export function NetworksSection({ networks, isAdmin, onChanged }: { networks: V8
 }
 
 export function CredentialSection({ credentials, canCreate, onChanged }: { credentials: V8CredentialPublic[]; canCreate: boolean; onChanged: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [form, setForm] = useState({ username: "ubuntu", privateKey: "" });
   const [working, setWorking] = useState(false);
@@ -156,13 +157,13 @@ export function CredentialSection({ credentials, canCreate, onChanged }: { crede
       toast(t("vmlab.credentialSaved"), result.credential.displayName);
       onChanged();
     } catch (failure) {
-      toast(tx("没有保存", "Not saved"), errorMessage(failure, t));
+      toast(t("sections.notSaved"), errorMessage(failure, t));
     } finally {
       setWorking(false);
     }
   };
   return (
-    <Section title={<span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("SSH 密钥", "SSH keys")}</span>}>
+    <Section title={<span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{t("sections.sshKeys")}</span>}>
       {usable.length === 0 ? <p className="text-sm text-muted-foreground">{t("vmlab.sshKeyRequired")}</p> : <ul className="space-y-1 text-sm">{usable.map((credential) => <li key={credential.id}>{credential.displayName}</li>)}</ul>}
       {canCreate && (
         <form onSubmit={(event) => void submit(event)} className="mt-3 grid gap-2 border-t pt-3">

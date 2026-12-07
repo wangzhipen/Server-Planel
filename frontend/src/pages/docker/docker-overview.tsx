@@ -10,6 +10,8 @@ import { Summary } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
 import { Select } from "@/components/ui/select";
 import { DockerStoppedCard } from "@/pages/docker/start-docker";
+import "@/i18n/pages/docker-overview";
+import { translate } from "@/i18n";
 
 export function DockerOverview({ fm }: { fm: DockerController }) {
   const { activeHostId, availabilityState, confirmDialog, dockerTools, effectiveHostReady, effectiveHostReadyMessage, host, hosts, locked, selectedHost, setCleanupOpen, setSelectedHostId, snapshot, t } = fm;
@@ -44,7 +46,7 @@ export function DockerOverview({ fm }: { fm: DockerController }) {
               ))}
             </Select>
           )}
-          {dockerTools && <Button variant="outline" onClick={() => setCleanupOpen(true)} disabled={!effectiveHostReady || !host?.running}><DockerCleanupIcon className="h-4 w-4" />{localize("清理", "Clean up")}</Button>}
+          {dockerTools && <Button variant="outline" onClick={() => setCleanupOpen(true)} disabled={!effectiveHostReady || !host?.running}><DockerCleanupIcon className="h-4 w-4" />{translate("dockerOverview.cleanUp")}</Button>}
           <Button
             variant="outline"
             onClick={snapshot.reload}

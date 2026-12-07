@@ -27,7 +27,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = join(root, "src");
 const baselinePath = join(root, "scripts", "ui-lint-baseline.json");
 
-const hexFiles = new Set(["lib/preferences.ts", "lib/terminal-prefs.ts", "lib/os-brands.ts", "lib/color-values.ts"]);
+const hexFiles = new Set(["lib/preferences.ts", "lib/preferences-catalog.ts", "lib/terminal-prefs.ts", "lib/os-brands.ts", "lib/color-values.ts"]);
 
 const rules = {
   "native-control": { test: (file) => !file.startsWith("components/ui/"), pattern: /<(select|input|button)[\s>/]/g },
