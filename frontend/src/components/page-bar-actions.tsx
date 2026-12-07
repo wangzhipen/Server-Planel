@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { Children, createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -12,6 +12,9 @@ export const PageBarSlotContext = createContext<HTMLElement | null | undefined>(
 
 export function PageBarActions({ children, className = "flex flex-wrap gap-2" }: { children: ReactNode; className?: string }) {
   const slot = useContext(PageBarSlotContext);
+  // Nothing to show: render nothing, so an empty row doesn't keep the
+  // (phone-hidden) title row open and push the page down.
+  if (Children.toArray(children).length === 0) return null;
   if (slot === undefined) return <div className={className}>{children}</div>;
   if (!slot) return null;
   return createPortal(<div className="page-bar-actions">{children}</div>, slot);
