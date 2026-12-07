@@ -1,5 +1,13 @@
 [
   {
+    "release": 522,
+    "date": "2026-12-07",
+    "items": [
+      {"area": "panel", "zh": "root 终端在进不了主机挂载命名空间的机器上（例如容器里）不再一打开就退出，改为在面板所在的环境里启动", "en": "The root terminal no longer exits as soon as it opens on a machine where the host's mount namespace cannot be entered (for example in a container); it starts where the panel runs instead"},
+      {"area": "panel", "zh": "部署更新时只把变化的文件分几路同时传到服务器，最后再核对一遍，大版本也传得更快", "en": "Deploying an update sends only the changed files to the server over several connections at once, then checks the copy, so larger releases upload faster"}
+    ]
+  },
+  {
     "release": 521,
     "date": "2026-12-07",
     "items": [
