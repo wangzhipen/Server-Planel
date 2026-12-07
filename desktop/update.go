@@ -148,6 +148,11 @@ func (u *Updater) set(state, target string) {
 		u.target = target
 	}
 	u.mu.Unlock()
+	u.broadcast()
+}
+
+// broadcast tells the open windows the update state.
+func (u *Updater) broadcast() {
 	ui(func() {
 		if app != nil {
 			app.broadcastState()
@@ -264,14 +269,26 @@ func (u *Updater) check() {
 		logf("update notes: %v", err)
 	}
 	u.mu.Lock()
+	// A download started while this check ran (the user's, or the one an
+	// earlier check took): leave it be rather than offer the version again.
+	if u.state == "downloading" || u.state == "ready" {
+		u.mu.Unlock()
+		return
+	}
 	u.info, u.notes, u.notesFailed, u.failedDownload = info, notes, err != nil, false
+	u.state, u.target = "available", info.Version
 	u.mu.Unlock()
-	u.set("available", info.Version)
-	if required {
+	u.broadcast()
+	if required && info.Version != skip {
 		// The panel no longer works with this client: take the update now.
 		logf("update %s required: this client %s is older than the panel's minimum %s", info.Version, Version, compat.MinClient)
 		go u.download()
 		return
+	}
+	if required {
+		// It was taken and could not start here: taking it again by itself
+		// would restart the client every few minutes. It stays on offer.
+		logf("update %s required but it did not start here before; waiting for the user", info.Version)
 	}
 	if u.shouldAnnounce(info.Version) {
 		ui(func() {
@@ -286,6 +303,19 @@ func (u *Updater) check() {
 // download fetches the version on offer and, once it verifies, switches to
 // it. The user asked for it, so nothing else needs confirming.
 func (u *Updater) download() {
+	// Claim the download before anything else: a check that ends while this
+	// one starts must not start a second download of the same file (two of
+	// them fought over the file and both failed).
+	u.mu.Lock()
+	info := u.info
+	ok := info != nil && (u.state == "available" || u.state == "failed")
+	if ok {
+		u.state = "downloading"
+	}
+	u.mu.Unlock()
+	if !ok {
+		return
+	}
 	origin, pin := "", ""
 	done := make(chan struct{})
 	ui(func() {
@@ -297,16 +327,7 @@ func (u *Updater) download() {
 	})
 	<-done
 	if origin == "" {
-		return
-	}
-	u.mu.Lock()
-	info := u.info
-	ok := info != nil && (u.state == "available" || u.state == "failed")
-	if ok {
-		u.state = "downloading"
-	}
-	u.mu.Unlock()
-	if !ok {
+		u.set("available", "")
 		return
 	}
 	u.set("downloading", info.Version)
@@ -561,7 +582,10 @@ func (u *Updater) apply() {
 		return
 	}
 	digest, err := fileDigest(staged)
-	if err != nil || verifyUpdate(info, digest) != nil {
+	if err == nil {
+		err = verifyUpdate(info, digest)
+	}
+	if err != nil {
 		logf("update verify staged failed: %v", err)
 		_ = os.Remove(staged)
 		u.set("failed", "")

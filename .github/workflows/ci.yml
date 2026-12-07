@@ -85,6 +85,14 @@ jobs:
         run: |
           (cd frontend && npm ci --no-audit --no-fund)
           cd desktop && bash build.sh && node tools/smoke/smoke.mjs ../build/desktop/ServerPanel.exe --report ../build/smoke-report.json
+      # What a user's machine does when a new client is released: find it,
+      # download it (cut halfway and resumed), verify the signature, swap it in,
+      # restart into it and keep the previous version; then a required release
+      # that cannot start is taken back by itself and not taken again. Uses a
+      # throwaway update key, see tools/smoke/update-e2e.mjs.
+      - name: Automatic update end to end (download, resume, swap, restart, take back)
+        shell: bash
+        run: cd desktop && node tools/smoke/update-e2e.mjs --report ../build/update-e2e-report.json
       # What a support script or a company's software deployment runs: a
       # silent install, the startup self-check and a silent uninstall, each
       # judged by its exit code and what it leaves on disk and in the registry.
@@ -123,7 +131,9 @@ jobs:
         if: always()
         with:
           name: desktop-smoke-report
-          path: build/smoke-report.json
+          path: |
+            build/smoke-report.json
+            build/update-e2e-report.json
           if-no-files-found: ignore
 
   frontend:
