@@ -17,6 +17,8 @@ import { guessHost } from "./k8s-upgrade";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Radio } from "@/components/ui/radio-group";
+import "@/i18n/pages/k8s-ha";
+import { translate } from "@/i18n";
 
 const input = "h-8 w-full rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
 
@@ -43,7 +45,7 @@ function useTaskStarter(cluster: K8sCluster) {
       toast(done);
       return true;
     } catch (reason) {
-      toast(localize("操作失败", "Failed"), errorMessage(reason, t));
+      toast(translate("k8sHa.failed"), errorMessage(reason, t));
       return false;
     } finally {
       setBusy(false);
@@ -93,35 +95,35 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
 
   const enable = async () => {
     const ok = await confirm(
-      localize("集群服务器会改用内置 etcd（数据自动迁移）并重启 K3s，接口中断一两分钟，运行中的容器不受影响；随后在控制节点上运行 kube-vip 提供虚拟 IP {vip}。", "The server switches to embedded etcd (the data moves over by itself) and K3s restarts; the API is away for a minute or two while running containers keep running. kube-vip then serves the virtual IP {vip} on the servers.", { vip: vip.trim() })
-        + (extra.length ? localize("然后经虚拟 IP 加入 {n} 台控制节点", " Then {n} more servers join through the virtual IP", { n: extra.length }) : "")
-        + (workers.filter(Boolean).length ? localize("和 {n} 个工作节点", " and {n} workers", { n: workers.filter(Boolean).length }) : "")
-        + localize("。这一步不能撤销。", ". This cannot be undone."),
-      { title: localize("启用高可用？", "Enable high availability?"), confirmLabel: localize("启用", "Enable"), destructive: true, requireText: cluster.name },
+      translate("k8sHa.theServerSwitchesTo", { vip: vip.trim() })
+        + (extra.length ? translate("k8sHa.thenMoreServersJoin", { n: extra.length }) : "")
+        + (workers.filter(Boolean).length ? translate("k8sHa.andWorkers", { n: workers.filter(Boolean).length }) : "")
+        + translate("k8sHa.thisCannotBeUndone"),
+      { title: translate("k8sHa.enableHighAvailability"), confirmLabel: translate("k8sHa.enable"), destructive: true, requireText: cluster.name },
     );
     if (!ok) return;
-    if (await start("ha", { vip: vip.trim(), interface: iface.trim(), servers: extra, workers: workers.filter(Boolean) }, localize("已开始启用高可用", "Enabling started"))) info.reload();
+    if (await start("ha", { vip: vip.trim(), interface: iface.trim(), servers: extra, workers: workers.filter(Boolean) }, translate("k8sHa.enablingStarted"))) info.reload();
   };
   const repair = async (server: HAServer) => {
     const name = server.node || hostName(server.hostId);
     const ok = await confirm(
-      localize("用于 {name} 的 K3s 一直起不来（例如断电后 etcd 数据损坏）的情况：从集群里移除它的旧记录，清空它本机的 etcd 数据，再经由一台正常的服务器重新加入。集群数据在其他服务器上，不会丢失。", "For when K3s on {name} keeps failing to start (say its etcd data was damaged by a power cut): its old record is removed from the cluster, its local etcd data is dropped, and it joins again through a healthy server. The cluster's data lives on the other servers and is kept.", { name }),
-      { title: localize("修复控制节点？", "Repair the server?"), confirmLabel: localize("修复", "Repair") },
+      translate("k8sHa.forWhenK3sOn", { name }),
+      { title: translate("k8sHa.repairTheServer"), confirmLabel: translate("k8sHa.repair") },
     );
-    if (ok && await start("ha/repair", { host: server.hostId }, localize("已开始修复", "Repair started"))) info.reload();
+    if (ok && await start("ha/repair", { host: server.hostId }, translate("k8sHa.repairStarted"))) info.reload();
   };
   const restore = async (snapshot: Snapshot) => {
     const ok = await confirm(
-      localize("所有服务器上的 K3s 会停止，集群回到快照 {name} 时的状态（之后创建和修改的对象都会丢失），其他服务器清空 etcd 数据后重新加入。期间集群不可用，运行中的容器一般不受影响。", "K3s stops on every server, the cluster goes back to snapshot {name} (objects created or changed since are lost), and the other servers drop their etcd data and join again. The cluster is unavailable meanwhile; running containers usually keep running.", { name: snapshot.name }),
-      { title: localize("从快照恢复？", "Restore from the snapshot?"), confirmLabel: localize("恢复", "Restore"), destructive: true, requireText: cluster.name },
+      translate("k8sHa.k3sStopsOnEvery", { name: snapshot.name }),
+      { title: translate("k8sHa.restoreFromTheSnapshot"), confirmLabel: translate("k8sHa.restore"), destructive: true, requireText: cluster.name },
     );
-    if (ok) await start("ha/restore", { snapshot: snapshot.name }, localize("已开始恢复", "Restore started"));
+    if (ok) await start("ha/restore", { snapshot: snapshot.name }, translate("k8sHa.restoreStarted"));
   };
   const schedule = async () => {
     const value = cron.trim() || data?.cron || "0 */6 * * *";
     const keep = Number(retention || data?.retention || 12);
-    const ok = await confirm(localize("在每台服务器上写入快照计划「{cron}」、保留 {keep} 份，并逐台重启 K3s（虚拟 IP 保证接口不中断）。", "Writes the schedule “{cron}”, keeping {keep}, on every server and restarts K3s on one server at a time (the virtual IP keeps the API up).", { cron: value, keep }), { title: localize("修改快照计划？", "Change the snapshot schedule?"), confirmLabel: localize("修改", "Change") });
-    if (ok) await start("ha/schedule", { cron: value, retention: keep }, localize("已开始修改快照计划", "Schedule change started"));
+    const ok = await confirm(translate("k8sHa.writesTheScheduleKeeping", { cron: value, keep }), { title: translate("k8sHa.changeTheSnapshotSchedule"), confirmLabel: translate("k8sHa.change") });
+    if (ok) await start("ha/schedule", { cron: value, retention: keep }, translate("k8sHa.scheduleChangeStarted"));
   };
 
   const hostName = (id: string) => hostDisplayName(id, hosts.length ? hosts : undefined, t);
@@ -134,49 +136,49 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
 
   return (
     <section className="space-y-3">
-      <p className="font-medium">{localize("高可用", "High availability")}</p>
+      <p className="font-medium">{translate("k8sHa.highAvailability")}</p>
       {!open ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">{localize("多台控制节点 + 虚拟 IP：关掉任意一台，集群照常工作。", "Several servers behind a virtual IP: the cluster keeps working with any one of them off.")}</span>
-          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{localize("查看", "Show")}</Button>
+          <span className="text-xs text-muted-foreground">{translate("k8sHa.severalServersBehindA")}</span>
+          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{translate("k8sHa.show")}</Button>
         </div>
       ) : info.error ? (
         <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
-        <p className="text-xs text-muted-foreground">{localize("正在读取每台服务器的状态…", "Reading each server's state…")}</p>
+        <p className="text-xs text-muted-foreground">{translate("k8sHa.readingEachServerS")}</p>
       ) : !data.ha ? (
         <div className="space-y-2 rounded-md bg-muted/40 p-3 text-xs">
-          <p>{localize("当前是单台服务器（数据存储：{store}）。启用后改用内置 etcd，至少再加入 2 台控制节点（共 3 台）才能在关掉一台时不中断。", "One server now (datastore: {store}). Enabling moves it to embedded etcd; add at least 2 more servers (3 in all) to survive one being off.", { store: data.datastore || "?" })}</p>
+          <p>{translate("k8sHa.oneServerNowDatastore", { store: data.datastore || "?" })}</p>
           <label className="block space-y-1">
-            <span>{localize("虚拟 IP（与节点同网段、没有被使用的地址）", "Virtual IP (an unused address on the nodes' network)")}</span>
+            <span>{translate("k8sHa.virtualIpAnUnused")}</span>
             <Input className={`w-auto ${cn(input, "font-mono")}`} value={vip} onChange={(event) => setVip(event.target.value)} placeholder="10.88.0.100" />
           </label>
           <label className="block space-y-1">
-            <span>{localize("网卡（留空则按虚拟 IP 的路由自动选择）", "Interface (empty: chosen by the route to the virtual IP)")}</span>
+            <span>{translate("k8sHa.interfaceEmptyChosenBy")}</span>
             <Input className={`w-auto ${cn(input, "font-mono")}`} value={iface} onChange={(event) => setIface(event.target.value)} placeholder="eth1" />
           </label>
-          <p className="font-medium">{localize("再加入的控制节点（2 台，可稍后在「节点」里加）", "More servers (2; can also be added later under Nodes)")}</p>
-          {servers.map((value, index) => <div key={`s${index}`}>{select(value, (next) => setServers((current) => current.map((item, at) => (at === index ? next : item))), localize("第 {n} 台控制节点", "Server {n}", { n: index + 2 }))}</div>)}
-          <p className="font-medium">{localize("工作节点（可选）", "Workers (optional)")}</p>
+          <p className="font-medium">{translate("k8sHa.moreServers2Can")}</p>
+          {servers.map((value, index) => <div key={`s${index}`}>{select(value, (next) => setServers((current) => current.map((item, at) => (at === index ? next : item))), translate("k8sHa.server", { n: index + 2 }))}</div>)}
+          <p className="font-medium">{translate("k8sHa.workersOptional")}</p>
           {workers.map((value, index) => (
             <div key={`w${index}`} className="flex gap-1">
-              {select(value, (next) => setWorkers((current) => current.map((item, at) => (at === index ? next : item))), localize("选择主机", "Choose a host"))}
-              <Button size="sm" variant="ghost" className="h-8" onClick={() => setWorkers((current) => current.filter((_, at) => at !== index))}>{localize("去掉", "Drop")}</Button>
+              {select(value, (next) => setWorkers((current) => current.map((item, at) => (at === index ? next : item))), translate("k8sHa.chooseAHost"))}
+              <Button size="sm" variant="ghost" className="h-8" onClick={() => setWorkers((current) => current.filter((_, at) => at !== index))}>{translate("k8sHa.drop")}</Button>
             </div>
           ))}
-          <Button size="sm" variant="ghost" onClick={() => setWorkers((current) => [...current, ""])}>{localize("添加工作节点", "Add a worker")}</Button>
-          {duplicate && <p className="text-destructive">{localize("同一台主机只能选一次", "Choose each host once")}</p>}
-          {extra.length === 1 && <p className="text-amber-600">{localize("2 台控制节点时坏一台 etcd 就失去多数，请选 2 台或都不选", "With 2 servers, etcd loses its majority when one is off: choose both or none")}</p>}
-          <p className="text-muted-foreground">{localize("节点之间要放行 6443、2379–2380、10250/tcp 和 8472/udp。实验室虚拟机请勾选「实验室内网」，虚拟 IP 用 10.88.0.x 里没分配的地址（如 10.88.0.100）。", "Allow 6443, 2379–2380, 10250/tcp and 8472/udp between nodes. For lab machines use the lab network and an unassigned 10.88.0.x address (such as 10.88.0.100).")}</p>
-          <Button size="sm" disabled={busy || Boolean(taskId) || !validVip || duplicate || extra.length === 1} onClick={() => void enable()}>{busy ? localize("正在提交…", "Submitting…") : localize("启用高可用", "Enable high availability")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setWorkers((current) => [...current, ""])}>{translate("k8sHa.addAWorker")}</Button>
+          {duplicate && <p className="text-destructive">{translate("k8sHa.chooseEachHostOnce")}</p>}
+          {extra.length === 1 && <p className="text-amber-600">{translate("k8sHa.with2ServersEtcd")}</p>}
+          <p className="text-muted-foreground">{translate("k8sHa.allow644323792380")}</p>
+          <Button size="sm" disabled={busy || Boolean(taskId) || !validVip || duplicate || extra.length === 1} onClick={() => void enable()}>{busy ? translate("k8sHa.submitting") : translate("k8sHa.enableHighAvailability2")}</Button>
         </div>
       ) : (
         <div className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={data.vipUp ? "success" : "danger"}>{data.vipUp ? localize("虚拟 IP 可用", "Virtual IP up") : localize("虚拟 IP 无应答", "Virtual IP down")}</Badge>
+            <Badge variant={data.vipUp ? "success" : "danger"}>{data.vipUp ? translate("k8sHa.virtualIpUp") : translate("k8sHa.virtualIpDown")}</Badge>
             <span className="font-mono">{data.vip}:6443</span>
-            <span className="text-muted-foreground">{localize("数据存储 {store}", "Datastore {store}", { store: data.datastore || "?" })}</span>
-            <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={info.reload}>{localize("刷新", "Refresh")}</Button>
+            <span className="text-muted-foreground">{translate("k8sHa.datastore", { store: data.datastore || "?" })}</span>
+            <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={info.reload}>{translate("k8sHa.refresh")}</Button>
           </div>
           <ul className="space-y-1">
             {data.servers.map((server) => (
@@ -184,34 +186,34 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
                 <span className="status-dot" data-status={server.online && server.k3s === "active" ? "online" : "offline"} />
                 <span className="font-medium">{server.node || hostName(server.hostId)}</span>
                 <span className="text-muted-foreground">{hostName(server.hostId)}</span>
-                {server.leader && <Badge variant="outline">{localize("etcd 主", "etcd leader")}</Badge>}
-                <span className="ml-auto text-muted-foreground">{server.online ? `K3s ${server.k3s || "?"}` : localize("Agent 离线", "Agent offline")}</span>
-                {server.online && server.k3s !== "active" && data.servers.length > 1 && <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void repair(server)}>{localize("修复", "Repair")}</Button>}
+                {server.leader && <Badge variant="outline">{translate("k8sHa.etcdLeader")}</Badge>}
+                <span className="ml-auto text-muted-foreground">{server.online ? `K3s ${server.k3s || "?"}` : translate("k8sHa.agentOffline")}</span>
+                {server.online && server.k3s !== "active" && data.servers.length > 1 && <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void repair(server)}>{translate("k8sHa.repair")}</Button>}
               </li>
             ))}
           </ul>
-          {data.servers.length < 3 && <p className="text-amber-600">{localize("只有 {n} 台控制节点：在「节点」里以控制节点身份再加入，共 3 台才能容忍一台故障。", "Only {n} servers: add more as servers under Nodes; 3 in all survive one failure.", { n: data.servers.length })}</p>}
+          {data.servers.length < 3 && <p className="text-amber-600">{translate("k8sHa.onlyServersAddMore", { n: data.servers.length })}</p>}
           <div className="space-y-1.5 rounded-md bg-muted/40 p-3">
             <div className="flex items-center gap-2">
-              <p className="font-medium">{localize("etcd 快照", "etcd snapshots")}</p>
-              <span className="text-muted-foreground">{localize("计划 {cron}，保留 {n} 份", "Schedule {cron}, keeping {n}", { cron: data.cron || "0 */12 * * *", n: data.retention || 5 })}</span>
-              <Button size="sm" variant="outline" className="ml-auto h-7" disabled={busy} onClick={() => void start("ha/snapshots", undefined, localize("已开始快照", "Snapshot started"))}>{localize("立即快照", "Snapshot now")}</Button>
+              <p className="font-medium">{translate("k8sHa.etcdSnapshots")}</p>
+              <span className="text-muted-foreground">{translate("k8sHa.scheduleKeeping", { cron: data.cron || "0 */12 * * *", n: data.retention || 5 })}</span>
+              <Button size="sm" variant="outline" className="ml-auto h-7" disabled={busy} onClick={() => void start("ha/snapshots", undefined, translate("k8sHa.snapshotStarted"))}>{translate("k8sHa.snapshotNow")}</Button>
             </div>
-            {data.snapshots.length === 0 ? <p className="text-muted-foreground">{localize("还没有快照", "No snapshots yet")}</p> : (
+            {data.snapshots.length === 0 ? <p className="text-muted-foreground">{translate("k8sHa.noSnapshotsYet")}</p> : (
               <ul className="max-h-48 space-y-1 overflow-auto">
                 {data.snapshots.slice().sort((a, b) => b.created.localeCompare(a.created)).map((snapshot) => (
                   <li key={snapshot.name} className="flex items-center gap-2">
                     <span className="min-w-0 truncate font-mono">{snapshot.name}</span>
                     <span className="shrink-0 text-muted-foreground">{(snapshot.size / 1048576).toFixed(1)} MB · {new Date(snapshot.created).toLocaleString()}</span>
-                    <Button size="sm" variant="ghost" className="ml-auto h-6 text-destructive" disabled={busy || !snapshot.location.startsWith("file://")} onClick={() => void restore(snapshot)}>{localize("恢复", "Restore")}</Button>
+                    <Button size="sm" variant="ghost" className="ml-auto h-6 text-destructive" disabled={busy || !snapshot.location.startsWith("file://")} onClick={() => void restore(snapshot)}>{translate("k8sHa.restore")}</Button>
                   </li>
                 ))}
               </ul>
             )}
             <div className="grid grid-cols-[1fr_5rem_auto] items-center gap-2 pt-1">
-              <Input className={`w-auto ${cn(input, "font-mono")}`} value={cron} onChange={(event) => setCron(event.target.value)} placeholder={data.cron || "0 */6 * * *"} aria-label={localize("快照计划（cron）", "Schedule (cron)")} />
-              <Input className={`w-auto ${input}`} type="number" min={1} max={100} value={retention} onChange={(event) => setRetention(event.target.value)} placeholder={String(data.retention || 12)} aria-label={localize("保留份数", "Keep")} />
-              <Button size="sm" variant="outline" className="h-8" disabled={busy || (!cron.trim() && !retention)} onClick={() => void schedule()}>{localize("修改计划", "Change")}</Button>
+              <Input className={`w-auto ${cn(input, "font-mono")}`} value={cron} onChange={(event) => setCron(event.target.value)} placeholder={data.cron || "0 */6 * * *"} aria-label={translate("k8sHa.scheduleCron")} />
+              <Input className={`w-auto ${input}`} type="number" min={1} max={100} value={retention} onChange={(event) => setRetention(event.target.value)} placeholder={String(data.retention || 12)} aria-label={translate("k8sHa.keep")} />
+              <Button size="sm" variant="outline" className="h-8" disabled={busy || (!cron.trim() && !retention)} onClick={() => void schedule()}>{translate("k8sHa.change2")}</Button>
             </div>
           </div>
         </div>
@@ -241,26 +243,26 @@ export function ClusterTuning({ cluster }: { cluster: K8sCluster }) {
   const targets = (data?.nodes || []).map((node) => ({ node: node.name, hostId: hostFor(node) })).filter((item) => item.hostId);
   const apply = async () => {
     const ok = await confirm(
-      localize("按「{profile}」逐台调优 {n} 个节点：有其他节点时先把 Pod 迁走，写入配置后重启该节点的 K3s，就绪后恢复调度；某台没能就绪会自动去掉配置。", "Tunes {n} nodes as “{profile}”, one at a time: pods move to other nodes first when there are any, the settings are written and K3s restarts there, and the node is opened again when ready; a node that does not come back gets its settings taken out.", { profile: words(profileText[profile]?.title, profile), n: targets.length }),
-      { title: localize("调优节点？", "Tune the nodes?"), confirmLabel: localize("开始", "Start") },
+      translate("k8sHa.tunesNodesAsOne", { profile: words(profileText[profile]?.title, profile), n: targets.length }),
+      { title: translate("k8sHa.tuneTheNodes"), confirmLabel: translate("k8sHa.start") },
     );
-    if (ok) await start("tuning", { profile, targets }, localize("已开始调优", "Tuning started"));
+    if (ok) await start("tuning", { profile, targets }, translate("k8sHa.tuningStarted"));
   };
   return (
     <section className="space-y-3">
-      <p className="font-medium">{localize("节点调优", "Node tuning")}</p>
+      <p className="font-medium">{translate("k8sHa.nodeTuning")}</p>
       {!open ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">{localize("每节点 Pod 数、系统预留、驱逐阈值、镜像清理和内核参数。", "Pods per node, resources kept back, eviction, image cleanup and kernel settings.")}</span>
-          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{localize("设置", "Set up")}</Button>
+          <span className="text-xs text-muted-foreground">{translate("k8sHa.podsPerNodeResources")}</span>
+          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{translate("k8sHa.setUp")}</Button>
         </div>
       ) : info.error ? (
         <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
-        <p className="text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</p>
+        <p className="text-xs text-muted-foreground">{translate("k8sHa.loading")}</p>
       ) : (
         <div className="space-y-2 text-xs">
-          <div className="space-y-1.5" role="radiogroup" aria-label={localize("调优方案", "Profile")}>
+          <div className="space-y-1.5" role="radiogroup" aria-label={translate("k8sHa.profile")}>
             {data.profiles.map((item) => (
               <label key={item.name} className={cn("flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2", profile === item.name && "border-primary bg-primary/5")}>
                 <Radio name="k8s-tuning" className="mt-0.5" checked={profile === item.name} onChange={() => setProfile(item.name)} />
@@ -269,18 +271,18 @@ export function ClusterTuning({ cluster }: { cluster: K8sCluster }) {
             ))}
           </div>
           <div className="space-y-1.5 rounded-md bg-muted/40 p-3">
-            <p className="font-medium">{localize("节点对应的面板主机（当前每节点 Pod 上限）", "Panel host of each node (current pod limit)")}</p>
+            <p className="font-medium">{translate("k8sHa.panelHostOfEach")}</p>
             {data.nodes.map((node) => (
               <div key={node.name} className="grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-2">
                 <span className="truncate">{node.name} <span className="text-muted-foreground">· {node.maxPods || "?"}</span></span>
                 <Select className={`w-auto ${input}`} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
-                  <option value="">{localize("不调整这个节点", "Leave it as is")}</option>
+                  <option value="">{translate("k8sHa.leaveItAsIs")}</option>
                   {hosts.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
                 </Select>
               </div>
             ))}
           </div>
-          <Button size="sm" disabled={busy || Boolean(taskId) || targets.length === 0} onClick={() => void apply()}>{localize("调优 {n} 个节点", "Tune {n} nodes", { n: targets.length })}</Button>
+          <Button size="sm" disabled={busy || Boolean(taskId) || targets.length === 0} onClick={() => void apply()}>{translate("k8sHa.tuneNodes", { n: targets.length })}</Button>
         </div>
       )}
       {taskId && <div className="rounded-md border p-3 text-sm"><TaskView cluster={cluster} taskId={taskId} /></div>}
@@ -310,34 +312,34 @@ export function ClusterTeardown({ cluster }: { cluster: K8sCluster }) {
   const agents = workers.map((node) => ({ node: node.name, hostId: hostFor(node) })).filter((item) => item.hostId);
   const teardown = async () => {
     const ok = await confirm(
-      localize("会在 {n} 台主机上卸载 K3s（工作节点先、第一台服务器最后），集群里的所有工作负载、数据卷和 etcd 数据都会被删除，然后从面板移除这个集群。此操作不可撤销。", "K3s is uninstalled from {n} hosts (workers first, the first server last); every workload, volume and the etcd data in the cluster are deleted, then the panel forgets the cluster. This cannot be undone.", { n: agents.length + servers.size }),
-      { title: localize("拆除集群 {name}？", "Tear down cluster {name}?", { name: cluster.name }), confirmLabel: localize("拆除", "Tear down"), destructive: true, requireText: cluster.name },
+      translate("k8sHa.k3sIsUninstalledFrom", { n: agents.length + servers.size }),
+      { title: translate("k8sHa.tearDownCluster", { name: cluster.name }), confirmLabel: translate("k8sHa.tearDown"), destructive: true, requireText: cluster.name },
     );
-    if (ok) await start("teardown", { confirm: cluster.name, agents }, localize("已开始拆除", "Teardown started"));
+    if (ok) await start("teardown", { confirm: cluster.name, agents }, translate("k8sHa.teardownStarted"));
   };
   return (
     <section className="space-y-2 rounded-md border border-destructive/30 p-3">
-      <p className="font-medium text-destructive">{localize("拆除集群", "Tear down the cluster")}</p>
-      <p className="text-xs text-muted-foreground">{localize("在所有节点上卸载 K3s 并删除集群数据，主机本身保留。", "Uninstalls K3s from every node and deletes the cluster's data; the hosts stay.")}</p>
+      <p className="font-medium text-destructive">{translate("k8sHa.tearDownTheCluster")}</p>
+      <p className="text-xs text-muted-foreground">{translate("k8sHa.uninstallsK3sFromEvery")}</p>
       {!open ? (
-        <Button size="sm" variant="outline" className="border-destructive/40 text-destructive" onClick={() => setOpen(true)}>{localize("准备拆除", "Prepare")}</Button>
+        <Button size="sm" variant="outline" className="border-destructive/40 text-destructive" onClick={() => setOpen(true)}>{translate("k8sHa.prepare")}</Button>
       ) : info.error ? (
         <ErrorNotice error={info.error} onRetry={info.reload} compact />
       ) : !data ? (
-        <p className="text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</p>
+        <p className="text-xs text-muted-foreground">{translate("k8sHa.loading")}</p>
       ) : (
         <div className="space-y-2 text-xs">
-          <p>{localize("控制节点：{n} 台", "Servers: {n}", { n: servers.size })}</p>
+          <p>{translate("k8sHa.servers", { n: servers.size })}</p>
           {workers.map((node) => (
             <div key={node.name} className="grid grid-cols-[minmax(0,8rem)_1fr] items-center gap-2">
               <span className="truncate">{node.name}</span>
               <Select className={`w-auto ${input}`} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
-                <option value="">{localize("不卸载（自行处理）", "Leave it (handle it yourself)")}</option>
+                <option value="">{translate("k8sHa.leaveItHandleIt")}</option>
                 {candidates.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
               </Select>
             </div>
           ))}
-          <Button size="sm" variant="outline" className="border-destructive/40 text-destructive" disabled={busy || Boolean(taskId)} onClick={() => void teardown()}>{localize("拆除集群", "Tear down")}</Button>
+          <Button size="sm" variant="outline" className="border-destructive/40 text-destructive" disabled={busy || Boolean(taskId)} onClick={() => void teardown()}>{translate("k8sHa.tearDown2")}</Button>
         </div>
       )}
       {taskId && <div className="rounded-md border p-3 text-sm"><TaskView cluster={cluster} taskId={taskId} /></div>}

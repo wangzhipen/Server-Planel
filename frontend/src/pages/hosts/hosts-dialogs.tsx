@@ -11,6 +11,8 @@ import { appPath } from "@/app/routes";
 import { LinuxInstallCommand } from "@/pages/hosts/shared";
 import type { HostsController } from "@/pages/hosts-page";
 import { Input } from "@/components/ui/input";
+import "@/i18n/pages/hosts-dialogs";
+import { translate } from "@/i18n";
 
 export function HostsDialogs({ fm }: { fm: HostsController }) {
   const { hostKeyHostId, setHostKeyHostId, testHost, agentEnrollment, agentEnrollmentError, changeManagementState, copyAgentEnrollmentToken, deleteHost, hostActionBusy, hosts, importOpen, isAdmin, issueAgentEnrollmentToken, pendingAgentEnrollmentHostId, pendingDelete, pendingState, refreshHosts, setAgentEnrollment, setAgentEnrollmentError, setImportOpen, setPendingAgentEnrollmentHostId, setPendingDelete, setPendingState, setShowAgentEnrollmentToken, showAgentEnrollmentToken, stateError, t } = fm;
@@ -76,8 +78,8 @@ export function HostsDialogs({ fm }: { fm: HostsController }) {
               {agentEnrollment.linuxInstallCommand ? <LinuxInstallCommand command={agentEnrollment.linuxInstallCommand} token={agentEnrollment.registrationToken} reveal={showAgentEnrollmentToken} /> : null}
               {agentEnrollment.installCommand ? <LinuxInstallCommand windows command={agentEnrollment.installCommand} token={agentEnrollment.registrationToken} reveal={showAgentEnrollmentToken} /> : null}
               <p className="text-xs text-muted-foreground">
-                {localize("不知道怎么操作或安装失败？", "Not sure what to do, or the install failed?")}{" "}
-                <a href={appPath("/agent-guide")} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{localize("在新标签页打开 Agent 接入指南", "Open the Agent setup guide in a new tab")}</a>
+                {translate("hostsDialogs.notSureWhatTo")}{" "}
+                <a href={appPath("/agent-guide")} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{translate("hostsDialogs.openTheAgentSetup")}</a>
               </p>
               <div className="grid gap-2 rounded-md border bg-muted/20 p-3 text-xs sm:grid-cols-2">
                 <p><span className="text-muted-foreground">{t("hosts.agentId")}: </span><span className="font-mono break-all">{agentEnrollment.agentId}</span></p>
@@ -113,7 +115,7 @@ export function HostsDialogs({ fm }: { fm: HostsController }) {
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={Boolean(pendingState)} onOpenChange={(open) => { if (!open && !hostActionBusy) setPendingState(null); }}><DialogContent><DialogHeader><DialogTitle>{pendingState?.enabled ? localize("重新启用主机", "Re-enable host") : localize("停用主机", "Disable host")}</DialogTitle><DialogDescription>{localize("只改变面板管理与访问。停用拒绝新连接，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent。启用不会证明在线。未保存文件请先保存。", "Only panel management and access change. Disabling refuses new connections, re-checks every 5 seconds and closes revoked sessions, and re-validates before new input; it does not shut down the server or stop the Agent. Enabling does not prove the host is online. Save unsaved files first.")}</DialogDescription></DialogHeader>{stateError && <p role="alert" className="text-sm text-destructive">{stateError}{localize("，请核对当前状态后重试。", "; check the current state and retry.")}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={hostActionBusy !== null} onClick={() => setPendingState(null)}>{localize("取消", "Cancel")}</Button><Button disabled={hostActionBusy !== null} onClick={() => void changeManagementState()}>{hostActionBusy === "state" ? localize("正在保存…", "Saving…") : stateError ? localize("重试", "Retry") : localize("确认", "Confirm")}</Button></div></DialogContent></Dialog>
+      <Dialog open={Boolean(pendingState)} onOpenChange={(open) => { if (!open && !hostActionBusy) setPendingState(null); }}><DialogContent><DialogHeader><DialogTitle>{pendingState?.enabled ? translate("hostsDialogs.reEnableHost") : translate("hostsDialogs.disableHost")}</DialogTitle><DialogDescription>{translate("hostsDialogs.onlyPanelManagementAnd")}</DialogDescription></DialogHeader>{stateError && <p role="alert" className="text-sm text-destructive">{stateError}{translate("hostsDialogs.checkTheCurrentState")}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={hostActionBusy !== null} onClick={() => setPendingState(null)}>{translate("hostsDialogs.cancel")}</Button><Button disabled={hostActionBusy !== null} onClick={() => void changeManagementState()}>{hostActionBusy === "state" ? translate("hostsDialogs.saving") : stateError ? translate("hostsDialogs.retry") : translate("hostsDialogs.confirm")}</Button></div></DialogContent></Dialog>
     </>
   );
 }

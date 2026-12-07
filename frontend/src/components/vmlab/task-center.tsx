@@ -8,6 +8,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/task-center";
 
 // Every background job of the VM lab (downloads, creating, cloning, exports,
 // imports) in one drawer: running ones with progress, then the history with
@@ -90,7 +91,7 @@ function TaskRow({ task }: { task: LabTask }) {
  * opened.
  */
 export function TaskCenter({ tasks, scope, footer }: { tasks: LabTask[]; scope: string; footer?: ReactNode }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(() => readSeen(scope));
   const running = tasks.filter((task) => task.state === "running");
@@ -106,26 +107,26 @@ export function TaskCenter({ tasks, scope, footer }: { tasks: LabTask[]; scope: 
   }, [open, tasks, scope, seen]);
   return (
     <Drawer open={open} onOpenChange={setOpen}>
-      <Button variant={unseenFailures ? "destructive" : "outline"} size="sm" onClick={() => setOpen(true)} aria-label={tx("任务中心", "Tasks")}>
+      <Button variant={unseenFailures ? "destructive" : "outline"} size="sm" onClick={() => setOpen(true)} aria-label={t("taskCenter.tasks")}>
         {running.length ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListChecks className="h-4 w-4" />}
-        {tx("任务", "Tasks")}
+        {t("taskCenter.tasks2")}
         {running.length > 0 && <span className="num rounded-full bg-primary/15 px-1.5 text-micro">{running.length}</span>}
-        {unseenFailures > 0 && <span className="num rounded-full bg-background/30 px-1.5 text-micro">{tx("{n} 失败", "{n} failed", { n: unseenFailures })}</span>}
+        {unseenFailures > 0 && <span className="num rounded-full bg-background/30 px-1.5 text-micro">{t("taskCenter.failed", { n: unseenFailures })}</span>}
       </Button>
       <DrawerContent aria-describedby={undefined} className="space-y-4">
         <div className="flex items-center gap-2">
-          <DialogPrimitive.Title className="text-base font-semibold">{tx("任务中心", "Tasks")}</DialogPrimitive.Title>
-          <DrawerClose asChild><Button variant="ghost" size="icon" className="ml-auto h-8 w-8" aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button></DrawerClose>
+          <DialogPrimitive.Title className="text-base font-semibold">{t("taskCenter.tasks")}</DialogPrimitive.Title>
+          <DrawerClose asChild><Button variant="ghost" size="icon" className="ml-auto h-8 w-8" aria-label={t("taskCenter.close")}><X className="h-4 w-4" /></Button></DrawerClose>
         </div>
         <div>
-          <h3 className="mb-2 text-xs font-medium text-muted-foreground">{tx("进行中", "Running")} · {running.length}</h3>
+          <h3 className="mb-2 text-xs font-medium text-muted-foreground">{t("taskCenter.running")} · {running.length}</h3>
           {running.length ? <ul className="space-y-2">{running.map((task) => <TaskRow key={task.id} task={task} />)}</ul>
-            : <p className="text-xs text-muted-foreground">{tx("没有进行中的任务。", "Nothing running.")}</p>}
+            : <p className="text-xs text-muted-foreground">{t("taskCenter.nothingRunning")}</p>}
         </div>
         <div>
-          <h3 className="mb-2 text-xs font-medium text-muted-foreground">{tx("最近", "Recent")} · {history.length}</h3>
+          <h3 className="mb-2 text-xs font-medium text-muted-foreground">{t("taskCenter.recent")} · {history.length}</h3>
           {history.length ? <ul className="space-y-2">{history.map((task) => <TaskRow key={task.id} task={task} />)}</ul>
-            : <p className="text-xs text-muted-foreground">{tx("还没有任务记录。", "No tasks yet.")}</p>}
+            : <p className="text-xs text-muted-foreground">{t("taskCenter.noTasksYet")}</p>}
         </div>
         {footer}
       </DrawerContent>

@@ -4,10 +4,11 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { SLOW_AFTER_MS, clearUnsent, describeUnsent, gatewayUnreachable, isRead, pendingRequests, subscribePending, subscribeUnsent, unsentRequests } from "@/lib/slow-requests";
+import "@/i18n/pages/slow-request-indicator";
 
 /** A small notice once a panel request has waited more than two seconds. */
 export function SlowRequestIndicator() {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const requests = useSyncExternalStore(subscribePending, pendingRequests);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -26,14 +27,14 @@ export function SlowRequestIndicator() {
       <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
       <span className="truncate">
         {viaHost
-          ? tx("正在经由主机执行，已等待 {seconds} 秒", "Running on the host, {seconds}s so far", { seconds })
-          : tx("请求较慢，已等待 {seconds} 秒", "Still waiting, {seconds}s so far", { seconds })}
-        {reads.length < slow.length ? tx("（已提交的操作会在主机上继续）", " (changes already sent keep running)") : ""}
+          ? t("slowRequestIndicator.runningOnTheHost", { seconds })
+          : t("slowRequestIndicator.stillWaitingSSo", { seconds })}
+        {reads.length < slow.length ? t("slowRequestIndicator.changesAlreadySentKeep") : ""}
       </span>
       {reads.length > 0 && (
         <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => reads.forEach((request) => request.cancel())}>
           <X className="mr-1 h-3 w-3" />
-          {tx("取消", "Cancel")}
+          {t("slowRequestIndicator.cancel")}
         </Button>
       )}
     </div>
@@ -46,7 +47,7 @@ export function SlowRequestIndicator() {
  * dropped): once it answers again the notice says so, to check and redo.
  */
 export function UnsentNotice() {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const requests = useSyncExternalStore(subscribeUnsent, unsentRequests);
   const [back, setBack] = useState(false);
   const count = requests.length;
@@ -80,18 +81,18 @@ export function UnsentNotice() {
         <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-medium">
-            {back ? tx("面板已恢复连接", "The panel is back") : tx("面板连不上，{n} 个操作没有收到回应", "The panel cannot be reached: {n} change(s) got no answer", { n: count })}
+            {back ? t("slowRequestIndicator.thePanelIsBack") : t("slowRequestIndicator.thePanelCannotBe", { n: count })}
           </p>
           <p className="text-muted-foreground">
             {back
-              ? tx("下面的操作没有收到面板的回应，可能没有执行，也可能已经执行。请到对应页面确认后再决定是否重做，面板不会自动重发。", "These changes got no answer: they may or may not have run. Check on their pages before redoing them; nothing is resent on its own.")
-              : tx("这些操作没有排队，面板恢复后不会自动重发，以免重复执行。恢复后这里会提示。", "They are not queued or resent on their own, so nothing runs twice. This notice says when the panel is back.")}
+              ? t("slowRequestIndicator.theseChangesGotNo")
+              : t("slowRequestIndicator.theyAreNotQueued")}
           </p>
           <ul className="max-h-32 space-y-0.5 overflow-y-auto font-mono text-micro">
             {requests.map((request) => <li key={request.id} className="truncate" title={request.method + " " + request.path}>{formatTimestamp(new Date(request.at).toISOString())} · {describeUnsent(request)}</li>)}
           </ul>
         </div>
-        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={clearUnsent} aria-label={tx("知道了", "Dismiss")}><X className="h-3 w-3" /></Button>
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={clearUnsent} aria-label={t("slowRequestIndicator.dismiss")}><X className="h-3 w-3" /></Button>
       </div>
     </div>
   );

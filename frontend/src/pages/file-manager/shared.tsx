@@ -11,6 +11,7 @@ import { errorMessage } from "@/errors";
 import { hostAvailabilityMessage, resolveHostAvailability, readHostStatus } from "@/lib/host-availability";
 import { useDefaultHost } from "@/lib/use-default-host";
 import { v8WebSocketURL } from "@/lib/network";
+import "@/i18n/pages/file-manager-shared";
 
 export type Entry = {
   name?: string;
@@ -218,12 +219,12 @@ export function fileFrameError(message: string): string {
   const agentErrors: Record<string, string> = { "upload size is invalid": "errUploadSize", "upload chunk exceeds protocol limit": "errChunk", "download exceeds maximum size": "errDownloadSize", "upload cannot keep the file's owner": "errOwner", "upload replace failed": "errReplace" };
   const known = Object.keys(agentErrors).find((key) => message === key || message.startsWith(key + ":"));
   if (known) return translate(`inspectionFixes.${agentErrors[known]}`);
-  if (message === "this is a system directory and cannot be deleted or moved here") return localize("这是系统目录，不能在这里删除或移动", "This is a system directory and cannot be deleted or moved here");
-  if (message === "file path is denied") return localize("该路径不在主机允许访问的范围内", "This path is outside the host's allowed roots");
-  if (message.endsWith("target already exists")) return localize("目标已存在，未做任何更改", "The target already exists; nothing was changed");
-  if (message.endsWith("the directory does not exist")) return localize("目录不存在", "The directory does not exist");
-  if (message === "directory removal failed") return localize("目录不为空或无法删除", "The directory is not empty or cannot be removed");
-  if (message.startsWith("FILE_CONFLICT")) return localize("文件已被其他人修改，请重新读取后再保存", "The file changed on the host; reload before saving");
+  if (message === "this is a system directory and cannot be deleted or moved here") return translate("fileManagerShared.thisIsASystem");
+  if (message === "file path is denied") return translate("fileManagerShared.thisPathIsOutside");
+  if (message.endsWith("target already exists")) return translate("fileManagerShared.theTargetAlreadyExists");
+  if (message.endsWith("the directory does not exist")) return translate("fileManagerShared.theDirectoryDoesNot");
+  if (message === "directory removal failed") return translate("fileManagerShared.theDirectoryIsNot");
+  if (message.startsWith("FILE_CONFLICT")) return translate("fileManagerShared.theFileChangedOn");
   // "file read failed: not found" and the like, the reason added in F-02.
   const failed = /^file (read|write) failed(?:: (.+))?$/.exec(message);
   if (failed) {
@@ -237,11 +238,11 @@ export function fileFrameError(message: string): string {
 
 export function archiveErrorText(message: string) {
   const value = message.toLowerCase();
-  if (value.includes("unsafe path")) return localize("压缩包里有指向目录外的路径（如 ../ 或绝对路径），已拒绝解压。", "The archive has paths that leave the folder (../ or absolute); nothing was extracted.");
-  if (value.includes("limit")) return localize("超过单次上限（4 GiB 或 5 万个文件），请分批处理。", "Over the limit (4 GiB or 50,000 files); split the work.");
-  if (value.includes("already exists")) return localize("目标已存在，未覆盖。", "The target exists; nothing was overwritten.");
-  if (value.includes("unsupported archive format")) return localize("只支持 .zip、.tar.gz、.tgz 和 .tar。", "Only .zip, .tar.gz, .tgz and .tar are supported.");
-  if (value.includes("not a valid")) return localize("文件不是有效的压缩包或已损坏。", "The file is not a valid archive or is damaged.");
+  if (value.includes("unsafe path")) return translate("fileManagerShared.theArchiveHasPaths");
+  if (value.includes("limit")) return translate("fileManagerShared.overTheLimit4");
+  if (value.includes("already exists")) return translate("fileManagerShared.theTargetExistsNothing");
+  if (value.includes("unsupported archive format")) return translate("fileManagerShared.onlyZipTarGz");
+  if (value.includes("not a valid")) return translate("fileManagerShared.theFileIsNot");
   return message;
 }
 

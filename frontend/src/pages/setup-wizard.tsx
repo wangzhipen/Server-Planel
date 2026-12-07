@@ -14,6 +14,7 @@ import { onboardingApi } from "./setup-reminder";
 import { MFACard, PasswordChangeCard } from "./account-settings";
 import type { Protection } from "./backup-protection";
 import { ChannelsSection, PanelBackupCard, PanelHTTPSCard, channelApi, httpsApi, panelBackupApi, type Channel, type PanelBackupState, type PanelHTTPS } from "./system-settings";
+import "@/i18n/pages/setup-wizard";
 
 /** The first-run wizard (delivery plan 2.1): password and two-factor sign-in,
  * the panel address and certificate, the first host, a notification channel
@@ -132,7 +133,7 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
   ] : [];
   const steps: { title: string; icon: ReactNode; body: () => ReactNode }[] = [
     {
-      title: tx("账号安全", "Account security"),
+      title: t("setupWizard.accountSecurity"),
       icon: <KeyRound className="h-4 w-4" />,
       body: () => facts?.profile.value ? (
         <div className="space-y-4">
@@ -142,54 +143,54 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
       ) : null,
     },
     {
-      title: tx("面板地址与证书", "Panel address and certificate"),
+      title: t("setupWizard.panelAddressAndCertificate"),
       icon: <LockKeyhole className="h-4 w-4" />,
       body: () => (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">{tx("面板自带 HTTPS。使用自签名证书时，浏览器第一次打开会提示“不安全”：核对下方指纹与地址栏证书一致后继续即可。勾选「浏览器跳转到 HTTPS」后，以 HTTP 打开的页面会自动转到 HTTPS；Agent 不受影响。", "The panel serves HTTPS itself. With a self-signed certificate the browser warns the first time: continue after checking the fingerprint below matches the one in the address bar. With the redirect on, pages opened over HTTP move to HTTPS; Agents are not affected.")}</p>
+          <p className="text-sm text-muted-foreground">{t("setupWizard.thePanelServesHttps")}</p>
           <PanelHTTPSCard />
         </div>
       ),
     },
     {
-      title: tx("接入第一台主机", "Connect the first host"),
+      title: t("setupWizard.connectTheFirstHost"),
       icon: <Server className="h-4 w-4" />,
       body: () => (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2"><PlugZap className="h-4 w-4" />{tx("用 Agent 接入服务器", "Connect a server with the Agent")}</CardTitle>
-            <CardDescription>{tx("添加主机后，面板会给出一条安装命令，在服务器上以 root 执行即可。服务器只需要能访问面板地址，不用开放入站端口。装好后回到这里点「刷新状态」。", "After you add a host the panel gives you one install command to run as root on the server. The server only needs to reach the panel; no inbound ports. Come back and use Refresh when it is done.")}</CardDescription>
+            <CardTitle className="flex items-center gap-2"><PlugZap className="h-4 w-4" />{t("setupWizard.connectAServerWith")}</CardTitle>
+            <CardDescription>{t("setupWizard.afterYouAddA")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
-            <Button onClick={() => onNavigate("/hosts?add=agent")}><PlugZap className="h-4 w-4" />{tx("添加 Agent 主机", "Add an Agent host")}</Button>
-            <Button variant="outline" onClick={() => onNavigate("/agent-guide")}>{tx("Agent 接入指南", "Agent setup guide")}</Button>
+            <Button onClick={() => onNavigate("/hosts?add=agent")}><PlugZap className="h-4 w-4" />{t("setupWizard.addAnAgentHost")}</Button>
+            <Button variant="outline" onClick={() => onNavigate("/agent-guide")}>{t("setupWizard.agentSetupGuide")}</Button>
           </CardContent>
         </Card>
       ),
     },
     {
-      title: tx("通知渠道", "Notification channel"),
+      title: t("setupWizard.notificationChannel"),
       icon: <Bell className="h-4 w-4" />,
       body: () => (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">{tx("告警、任务失败和安全事件会推送到这里。添加渠道并保存后，务必点「测试」：收到测试消息才算配置成功，否则下面会显示失败原因。", "Alerts, failed tasks and security events are pushed here. After adding and saving a channel, always use Test: it only counts once the test message arrives; otherwise the reason is shown below.")}</p>
+          <p className="text-sm text-muted-foreground">{t("setupWizard.alertsFailedTasksAnd")}</p>
           <ChannelsSection />
         </div>
       ),
     },
     {
-      title: tx("面板自身备份", "Panel backup"),
+      title: t("setupWizard.panelBackup"),
       icon: <ArchiveRestore className="h-4 w-4" />,
       body: () => (
         <div className="space-y-4">
           <PanelBackupCard />
           <Card>
             <CardHeader>
-              <CardTitle>{tx("异地备份", "Off-site copy")}</CardTitle>
-              <CardDescription>{tx("本机备份防不了整台服务器损坏。把面板数据再保存一份到另一台服务器（SFTP）或对象存储（S3），换新服务器时用它恢复。", "Local backups do not survive losing the server. Keep another copy of the panel data on another server (SFTP) or object storage (S3) to rebuild on a new machine.")}</CardDescription>
+              <CardTitle>{t("setupWizard.offSiteCopy")}</CardTitle>
+              <CardDescription>{t("setupWizard.localBackupsDoNot")}</CardDescription>
             </CardHeader>
             <CardContent>
-              <Button variant="outline" onClick={() => onNavigate("/backups?source=panel")}>{tx("配置面板数据的异地备份", "Set up an off-site panel backup")}</Button>
+              <Button variant="outline" onClick={() => onNavigate("/backups?source=panel")}>{t("setupWizard.setUpAnOff")}</Button>
             </CardContent>
           </Card>
         </div>
@@ -205,7 +206,7 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
       await onboardingApi.set(state);
       onNavigate("/");
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("setupWizard.saveFailed"), errorMessage(error, t));
     } finally {
       setLeaving("");
     }
@@ -215,18 +216,18 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold">{tx("首次设置", "First-time setup")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{tx("五步完成面板的基本设置。每一步都可以跳过，之后可以在「设置 › 系统」里重新打开这个向导。", "Five steps to set up the panel. Any step can be skipped; reopen this wizard later from Settings › System.")}</p>
+          <h1 className="text-xl font-semibold">{t("setupWizard.firstTimeSetup")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("setupWizard.fiveStepsToSet")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {facts && <Badge variant={doneCount === steps.length ? "success" : "secondary"}>{tx("已完成 {done}/{total}", "{done} of {total} done", { done: doneCount, total: steps.length })}</Badge>}
-          <Button variant="outline" size="sm" disabled={loading} onClick={reload}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("刷新状态", "Refresh")}</Button>
-          <Button variant="ghost" size="sm" disabled={leaving !== ""} onClick={() => void leave("skipped")}>{leaving === "skipped" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("稍后再说", "Later")}</Button>
+          {facts && <Badge variant={doneCount === steps.length ? "success" : "secondary"}>{t("setupWizard.ofDone", { done: doneCount, total: steps.length })}</Badge>}
+          <Button variant="outline" size="sm" disabled={loading} onClick={reload}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{t("setupWizard.refresh")}</Button>
+          <Button variant="ghost" size="sm" disabled={leaving !== ""} onClick={() => void leave("skipped")}>{leaving === "skipped" && <Loader2 className="h-4 w-4 animate-spin" />}{t("setupWizard.later")}</Button>
         </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)]">
-        <nav aria-label={tx("设置步骤", "Setup steps")}>
+        <nav aria-label={t("setupWizard.setupSteps")}>
           <ol className="space-y-1">
             {steps.map((item, index) => {
               const status = statuses[index];
@@ -238,7 +239,7 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
                     aria-current={index === step ? "step" : undefined}
                     onClick={() => setStep(index)}
                   >
-                    {status?.done ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-label={tx("已完成", "Done")} /> : <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-label={tx("未完成", "Not done")} />}
+                    {status?.done ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-label={t("setupWizard.done")} /> : <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-label={t("setupWizard.notDone")} />}
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">{index + 1}. {item.title}</span>
                     </span>
@@ -261,10 +262,10 @@ export function SetupWizardPage({ onNavigate }: { onNavigate: (path: string) => 
           )}
           {facts && steps[step].body()}
           <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-            <Button variant="outline" disabled={step === 0} onClick={() => { setStep(step - 1); reload(); }}><ArrowLeft className="h-4 w-4" />{tx("上一步", "Back")}</Button>
+            <Button variant="outline" disabled={step === 0} onClick={() => { setStep(step - 1); reload(); }}><ArrowLeft className="h-4 w-4" />{t("setupWizard.back")}</Button>
             <span className="flex-1" />
-            {!last && <Button variant={statuses[step]?.done ? "default" : "outline"} onClick={() => { setStep(step + 1); reload(); }}>{statuses[step]?.done ? tx("下一步", "Next") : tx("跳过此步", "Skip this step")}<ArrowRight className="h-4 w-4" /></Button>}
-            {last && <Button disabled={leaving !== ""} onClick={() => void leave("done")}>{leaving === "done" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("完成设置", "Finish")}</Button>}
+            {!last && <Button variant={statuses[step]?.done ? "default" : "outline"} onClick={() => { setStep(step + 1); reload(); }}>{statuses[step]?.done ? t("setupWizard.next") : t("setupWizard.skipThisStep")}<ArrowRight className="h-4 w-4" /></Button>}
+            {last && <Button disabled={leaving !== ""} onClick={() => void leave("done")}>{leaving === "done" && <Loader2 className="h-4 w-4 animate-spin" />}{t("setupWizard.finish")}</Button>}
           </div>
         </section>
       </div>

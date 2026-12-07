@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/ai-model-config";
 
 interface Draft {
   name: string;
@@ -54,7 +55,7 @@ type TestState = { kind: "idle" } | { kind: "running" } | { kind: "ok"; ms: numb
  * the global default for everyone (Settings → AI used to hold this). */
 /** The backup model answers when the main one fails before saying anything. */
 function FallbackSection({ providers }: { providers: V8AIProviderRecord[] }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [value, setValue] = useState<{ providerId: string; model: string } | null>(null);
   const [saved, setSaved] = useState({ providerId: "", model: "" });
@@ -78,9 +79,9 @@ function FallbackSection({ providers }: { providers: V8AIProviderRecord[] }) {
       const next = { providerId: response.fallback?.providerId || "", model: response.fallback?.model || "" };
       setValue(next);
       setSaved(next);
-      toast(tx("备用模型已保存", "Backup model saved"));
+      toast(t("aiModelConfig.backupModelSaved"));
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("aiModelConfig.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
@@ -89,19 +90,19 @@ function FallbackSection({ providers }: { providers: V8AIProviderRecord[] }) {
   return (
     <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3">
       <div>
-        <p className="text-sm font-medium">{tx("备用模型", "Backup model")}</p>
-        <p className="text-xs text-muted-foreground">{tx("主模型连不上、超时或额度用完且还没开始回答时，自动改用备用模型回答。已经开始输出的回答不会重来，不会重复执行操作。", "When the main model is unreachable, times out or runs out of quota before answering, the backup answers instead. An answer that already started is never repeated, so no action runs twice.")}</p>
+        <p className="text-sm font-medium">{t("aiModelConfig.backupModel")}</p>
+        <p className="text-xs text-muted-foreground">{t("aiModelConfig.whenTheMainModel")}</p>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <PlainButton type="button" className={chip(!value.providerId)} onClick={() => setValue({ providerId: "", model: "" })}>{tx("不使用", "None")}</PlainButton>
+        <PlainButton type="button" className={chip(!value.providerId)} onClick={() => setValue({ providerId: "", model: "" })}>{t("aiModelConfig.none")}</PlainButton>
         {providers.map((item) => {
           const id = providerID(item);
           return <PlainButton key={id} type="button" className={chip(value.providerId === id)} onClick={() => setValue({ providerId: id, model: value.providerId === id ? value.model : "" })}>{String(item.name || id)}</PlainButton>;
         })}
       </div>
       <div className="flex gap-2">
-        {value.providerId && <Input value={value.model} onChange={(event) => setValue({ ...value, model: event.target.value })} placeholder={tx("模型名称，留空用该接入的默认模型", "Model; empty uses the provider's default")} className="h-8 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs" />}
-        <Button size="sm" variant="outline" className="ml-auto h-8" disabled={busy || !dirty} onClick={() => void save()}>{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("保存备用模型", "Save backup")}</Button>
+        {value.providerId && <Input value={value.model} onChange={(event) => setValue({ ...value, model: event.target.value })} placeholder={t("aiModelConfig.modelEmptyUsesThe")} className="h-8 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs" />}
+        <Button size="sm" variant="outline" className="ml-auto h-8" disabled={busy || !dirty} onClick={() => void save()}>{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{t("aiModelConfig.saveBackup")}</Button>
       </div>
     </div>
   );
@@ -112,7 +113,7 @@ export type RosterModel = { providerId: string; model: string; label?: string; e
 /** The models of one provider that chats can pick: add several (a gateway
  * serves many with one key), test each, and tick the ones to offer. */
 function ModelRosterSection({ providerId, providerName, onChanged }: { providerId: string; providerName: string; onChanged: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [roster, setRoster] = useState<RosterModel[] | null>(null);
   const [available, setAvailable] = useState<string[]>([]);
@@ -135,7 +136,7 @@ function ModelRosterSection({ providerId, providerName, onChanged }: { providerI
       onChanged();
       return response.models || next;
     } catch (error) {
-      toast(tx("模型列表未保存", "Model list not saved"), errorMessage(error, t));
+      toast(t("aiModelConfig.modelListNotSaved"), errorMessage(error, t));
       return null;
     }
   }
@@ -157,7 +158,7 @@ function ModelRosterSection({ providerId, providerName, onChanged }: { providerI
     try {
       const response = await v8Api.testAIProvider(providerId, { model });
       ok = response.success === true;
-      if (!ok) message = tx("连接失败", "Connection failed");
+      if (!ok) message = t("aiModelConfig.connectionFailed");
     } catch (error) {
       message = errorMessage(error, t);
     }
@@ -185,37 +186,37 @@ function ModelRosterSection({ providerId, providerName, onChanged }: { providerI
     <div className="space-y-2 rounded-xl border border-border/70 p-3">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{tx("{name} 的模型列表", "Models of {name}", { name: providerName })}</p>
-          <p className="text-xs text-muted-foreground">{tx("同一个接入可以添加多个模型（例如 5～10 个），逐个测试；勾选的模型会出现在对话框的模型选择里，对话中可随时切换。", "Add several models to one provider (say 5 to 10) and test each; ticked models appear in the chat's model picker and can be switched mid-chat.")}</p>
+          <p className="text-sm font-medium">{t("aiModelConfig.modelsOf", { name: providerName })}</p>
+          <p className="text-xs text-muted-foreground">{t("aiModelConfig.addSeveralModelsTo")}</p>
         </div>
-        {mine.length > 1 && <Button size="sm" variant="outline" className="h-7 shrink-0 text-xs" disabled={Object.values(testing).some(Boolean)} onClick={() => void testAll()}><Plug className="h-3.5 w-3.5" />{tx("全部测试", "Test all")}</Button>}
+        {mine.length > 1 && <Button size="sm" variant="outline" className="h-7 shrink-0 text-xs" disabled={Object.values(testing).some(Boolean)} onClick={() => void testAll()}><Plug className="h-3.5 w-3.5" />{t("aiModelConfig.testAll")}</Button>}
       </div>
       {mine.length > 0 && (
         <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
           {mine.map((item) => (
             <li key={item.model} className="flex items-center gap-2 px-2.5 py-1.5 text-xs">
-              <Checkbox checked={item.enabled} onChange={() => toggle(item.model)} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" title={tx("在对话中可选", "Offer in chats")} aria-label={tx("在对话中可选", "Offer in chats")} />
+              <Checkbox checked={item.enabled} onChange={() => toggle(item.model)} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" title={t("aiModelConfig.offerInChats")} aria-label={t("aiModelConfig.offerInChats")} />
               <span className="min-w-0 flex-1 truncate font-mono">{item.model}</span>
               <Input key={`${item.model}-${item.contextWindow || 0}`} type="number" min={2} max={10000} defaultValue={item.contextWindow ? String(item.contextWindow / 1000) : ""} placeholder={t("aiContext.windowAuto")} title={t("aiContext.windowTitle")} aria-label={t("aiContext.windowLabel")} onBlur={(event) => setWindow(item.model, event.target.value)} className="h-6 w-16 shrink-0 rounded border border-border/70 bg-background px-1.5 text-right font-mono text-micro tabular-nums" />
               {testing[item.model] ? (
-                <span className="flex items-center gap-1 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{tx("测试中", "Testing")}</span>
+                <span className="flex items-center gap-1 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{t("aiModelConfig.testing")}</span>
               ) : item.testedAt ? (
-                item.testOk ? <span className="flex items-center gap-1 text-success" title={item.testedAt}><CheckCircle2 className="h-3 w-3" />{item.latencyMs ? `${(item.latencyMs / 1000).toFixed(1)}s` : tx("可用", "OK")}</span> : <span className="flex max-w-[12rem] items-center gap-1 truncate text-destructive" title={item.testMessage}><XCircle className="h-3 w-3 shrink-0" />{item.testMessage || tx("不可用", "Failed")}</span>
-              ) : <span className="text-muted-foreground">{tx("未测试", "Untested")}</span>}
-              <PlainButton type="button" className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50" disabled={testing[item.model]} onClick={() => void test(item.model)}>{tx("测试", "Test")}</PlainButton>
-              <PlainButton type="button" className="rounded p-1 text-destructive/70 hover:bg-destructive/10 hover:text-destructive" onClick={() => remove(item.model)} aria-label={tx("移除", "Remove")}><Trash2 className="h-3 w-3" /></PlainButton>
+                item.testOk ? <span className="flex items-center gap-1 text-success" title={item.testedAt}><CheckCircle2 className="h-3 w-3" />{item.latencyMs ? `${(item.latencyMs / 1000).toFixed(1)}s` : t("aiModelConfig.ok")}</span> : <span className="flex max-w-[12rem] items-center gap-1 truncate text-destructive" title={item.testMessage}><XCircle className="h-3 w-3 shrink-0" />{item.testMessage || t("aiModelConfig.failed")}</span>
+              ) : <span className="text-muted-foreground">{t("aiModelConfig.untested")}</span>}
+              <PlainButton type="button" className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50" disabled={testing[item.model]} onClick={() => void test(item.model)}>{t("aiModelConfig.test")}</PlainButton>
+              <PlainButton type="button" className="rounded p-1 text-destructive/70 hover:bg-destructive/10 hover:text-destructive" onClick={() => remove(item.model)} aria-label={t("aiModelConfig.remove")}><Trash2 className="h-3 w-3" /></PlainButton>
             </li>
           ))}
         </ul>
       )}
       <div className="flex gap-2">
-        <Input list={`roster-models-${providerId}`} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void add(); } }} placeholder={tx("模型名称，多个用空格或逗号分隔", "Model names, separated by spaces or commas")} className="h-8 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs" />
+        <Input list={`roster-models-${providerId}`} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void add(); } }} placeholder={t("aiModelConfig.modelNamesSeparatedBy")} className="h-8 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs" />
         <datalist id={`roster-models-${providerId}`}>{suggestions.slice(0, 200).map((name) => <option key={name} value={name} />)}</datalist>
-        <Button size="sm" className="h-8" disabled={!input.trim()} onClick={() => void add()}><Plus className="h-3.5 w-3.5" />{tx("添加并测试", "Add and test")}</Button>
+        <Button size="sm" className="h-8" disabled={!input.trim()} onClick={() => void add()}><Plus className="h-3.5 w-3.5" />{t("aiModelConfig.addAndTest")}</Button>
       </div>
       {suggestions.length > 0 && !mine.length && (
         <div className="flex flex-wrap gap-1">
-          <span className="text-micro text-muted-foreground">{tx("该接入提供：", "Offered here:")}</span>
+          <span className="text-micro text-muted-foreground">{t("aiModelConfig.offeredHere")}</span>
           {suggestions.slice(0, 12).map((name) => <PlainButton key={name} type="button" onClick={() => setInput((value) => (value ? `${value} ${name}` : name))} className="rounded-full bg-muted px-2 py-0.5 font-mono text-micro text-muted-foreground hover:bg-primary/10 hover:text-foreground">{name}</PlainButton>)}
         </div>
       )}
@@ -274,16 +275,16 @@ export function AIModelConfigDialog({
   }
 
   const problem = useMemo(() => {
-    if (!/^https?:\/\/[^\s/]+/i.test(draft.baseUrl.trim())) return tx("请填写以 http:// 或 https:// 开头的接入地址", "Enter an address starting with http:// or https://");
-    if (!selected && !draft.apiKey.trim()) return tx("请填写 API Key", "Enter the API key");
-    if (!draft.model.trim()) return tx("请填写模型名称", "Enter the model name");
+    if (!/^https?:\/\/[^\s/]+/i.test(draft.baseUrl.trim())) return t("aiModelConfig.enterAnAddressStarting");
+    if (!selected && !draft.apiKey.trim()) return t("aiModelConfig.enterTheApiKey");
+    if (!draft.model.trim()) return t("aiModelConfig.enterTheModelName");
     return "";
   }, [draft, selected, tx]);
 
   /** Creates or updates the provider and returns its id. */
   async function persist(): Promise<string> {
     const payload: V8AIProviderInput = {
-      name: draft.name.trim() || hostLabel(draft.baseUrl.trim()) || tx("AI 接入", "AI provider"),
+      name: draft.name.trim() || hostLabel(draft.baseUrl.trim()) || t("aiModelConfig.aiProvider"),
       // Anthropic addresses use the native Messages API adapter.
       kind: /anthropic\.com|\/messages\/?$/i.test(draft.baseUrl.trim()) ? "anthropic" : String(current?.kind || current?.Kind || "openai") === "anthropic" ? "openai" : String(current?.kind || current?.Kind || "openai"),
       baseUrl: draft.baseUrl.trim(),
@@ -293,9 +294,9 @@ export function AIModelConfigDialog({
       enabled: current ? providerIsEnabled(current) : true,
     };
     const response = selected ? await v8Api.updateAIProvider(selected, payload) : await v8Api.createAIProvider(payload);
-    if (response.success !== true) throw new Error(tx("保存失败", "Save failed"));
+    if (response.success !== true) throw new Error(t("aiModelConfig.saveFailed"));
     const id = providerID(response.provider) || selected;
-    if (!id) throw new Error(tx("保存失败", "Save failed"));
+    if (!id) throw new Error(t("aiModelConfig.saveFailed"));
     // From now on further saves update this provider instead of adding another.
     setSelected(id);
     setDraft((value) => ({ ...value, apiKey: "" }));
@@ -311,7 +312,7 @@ export function AIModelConfigDialog({
       // Testing checks what will be used, so the form is saved first.
       const id = editable ? await persist() : selected;
       const response = await v8Api.testAIProvider(id, { model: draft.model.trim() || providerModel(current) });
-      if (response.success !== true) throw new Error(tx("连接失败", "Connection failed"));
+      if (response.success !== true) throw new Error(t("aiModelConfig.connectionFailed"));
       setTest({ kind: "ok", ms: performance.now() - started });
       onSaved(id, draft.model.trim());
     } catch (error) {
@@ -332,10 +333,10 @@ export function AIModelConfigDialog({
         await v8Api.call("PUT", "/api/v8/settings/ai", { ai: { ...(existing.ai || {}), defaultProviderId: id, defaultModel: draft.model.trim() } });
       }
       onSaved(id, draft.model.trim());
-      toast(tx("模型配置已保存", "Model settings saved"), makeDefault ? tx("已设为全局默认，AI 助手和悬浮窗都会使用它", "Now the global default for the assistant and its floating window") : undefined);
+      toast(t("aiModelConfig.modelSettingsSaved"), makeDefault ? t("aiModelConfig.nowTheGlobalDefault") : undefined);
       onOpenChange(false);
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("aiModelConfig.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -343,16 +344,16 @@ export function AIModelConfigDialog({
 
   async function remove() {
     if (!selected || !editable) return;
-    if (!(await confirm(tx("删除这个模型接入？使用它的对话将无法继续。", "Delete this provider? Chats using it can no longer continue."), { title: tx("删除接入", "Delete provider"), confirmLabel: tx("删除", "Delete"), destructive: true }))) return;
+    if (!(await confirm(t("aiModelConfig.deleteThisProviderChats"), { title: t("aiModelConfig.deleteProvider"), confirmLabel: t("aiModelConfig.delete"), destructive: true }))) return;
     setBusy("delete");
     try {
       await v8Api.deleteAIProvider(selected);
       const next = providers.find((item) => providerID(item) !== selected);
       onSaved(next ? providerID(next) : "", next ? providerModel(next) : "");
-      toast(tx("已删除", "Deleted"));
+      toast(t("aiModelConfig.deleted"));
       pick("");
     } catch (error) {
-      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+      toast(t("aiModelConfig.deleteFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -364,8 +365,8 @@ export function AIModelConfigDialog({
       <DialogContent className="max-w-xl overflow-y-auto">
         {confirmDialog}
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Plug className="h-4 w-4 text-primary" />{tx("模型配置", "Model settings")}</DialogTitle>
-          <DialogDescription>{tx("支持任何兼容 OpenAI 接口的模型服务。保存后对所有用户生效，AI 助手页面和悬浮窗同步使用。", "Any OpenAI-compatible service. Saved settings apply to every user, in the assistant page and its floating window.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><Plug className="h-4 w-4 text-primary" />{t("aiModelConfig.modelSettings")}</DialogTitle>
+          <DialogDescription>{t("aiModelConfig.anyOpenaiCompatibleService")}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap gap-1.5">
@@ -379,11 +380,11 @@ export function AIModelConfigDialog({
             );
           })}
           <PlainButton type="button" onClick={() => pick("")} disabled={Boolean(busy)} className={cn("inline-flex h-8 items-center gap-1 rounded-lg border border-dashed px-2.5 text-xs transition-colors", !selected ? "border-primary/50 bg-primary/5 text-foreground" : "border-border text-muted-foreground hover:text-foreground")}>
-            <Plus className="h-3.5 w-3.5" />{tx("新增接入", "Add provider")}
+            <Plus className="h-3.5 w-3.5" />{t("aiModelConfig.addProvider")}
           </PlainButton>
         </div>
 
-        {!editable && <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">{tx("这个接入由服务器环境变量提供，只能在服务器上修改；可以在这里测试连通性。", "This provider comes from the server environment and can only be changed there; you can still test it here.")}</p>}
+        {!editable && <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">{t("aiModelConfig.thisProviderComesFrom")}</p>}
 
         {!selected && (
           <div className="flex flex-wrap gap-1.5">
@@ -397,24 +398,24 @@ export function AIModelConfigDialog({
 
         <div className="grid gap-3">
           <label className="grid gap-1.5 text-sm">
-            <span className="text-muted-foreground">{tx("接入地址", "Base URL")}</span>
+            <span className="text-muted-foreground">{t("aiModelConfig.baseUrl")}</span>
             <Input value={draft.baseUrl} disabled={!editable} onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })} placeholder="https://api.openai.com/v1" className={`w-auto ${cn(field, "font-mono")}`} />
           </label>
           <label className="grid gap-1.5 text-sm">
             <span className="text-muted-foreground">API Key</span>
             <span className="relative">
-              <Input type={showKey ? "text" : "password"} autoComplete="off" value={draft.apiKey} disabled={!editable} onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })} placeholder={selected ? tx("已保存，留空表示不修改", "Saved; leave empty to keep it") : "sk-…"} className={`w-auto ${cn(field, "pr-10 font-mono")}`} />
-              <PlainButton type="button" onClick={() => setShowKey((value) => !value)} aria-label={showKey ? tx("隐藏", "Hide") : tx("显示", "Show")} className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">{showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</PlainButton>
+              <Input type={showKey ? "text" : "password"} autoComplete="off" value={draft.apiKey} disabled={!editable} onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })} placeholder={selected ? t("aiModelConfig.savedLeaveEmptyTo") : "sk-…"} className={`w-auto ${cn(field, "pr-10 font-mono")}`} />
+              <PlainButton type="button" onClick={() => setShowKey((value) => !value)} aria-label={showKey ? t("aiModelConfig.hide") : t("aiModelConfig.show")} className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">{showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</PlainButton>
             </span>
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm">
-              <span className="text-muted-foreground">{tx("模型名称", "Model")}</span>
+              <span className="text-muted-foreground">{t("aiModelConfig.model")}</span>
               <Input value={draft.model} disabled={!editable} onChange={(event) => setDraft({ ...draft, model: event.target.value })} placeholder="gpt-4o-mini" className={`w-auto ${cn(field, "font-mono")}`} />
             </label>
             <label className="grid gap-1.5 text-sm">
-              <span className="text-muted-foreground">{tx("显示名称（可选）", "Display name (optional)")}</span>
-              <Input value={draft.name} disabled={!editable} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={hostLabel(draft.baseUrl) || tx("例如：DeepSeek", "e.g. DeepSeek")} className={`w-auto ${field}`} />
+              <span className="text-muted-foreground">{t("aiModelConfig.displayNameOptional")}</span>
+              <Input value={draft.name} disabled={!editable} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={hostLabel(draft.baseUrl) || t("aiModelConfig.eGDeepseek")} className={`w-auto ${field}`} />
             </label>
           </div>
         </div>
@@ -423,14 +424,14 @@ export function AIModelConfigDialog({
           <div role="status" className={cn("flex items-start gap-2 rounded-lg px-3 py-2 text-sm", test.kind === "ok" ? "bg-success/10 text-success" : test.kind === "failed" ? "bg-destructive/10 text-destructive" : "bg-muted/60 text-muted-foreground")}>
             {test.kind === "running" ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" /> : test.kind === "ok" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
             <span className="min-w-0 break-words">
-              {test.kind === "running" ? tx("正在连接模型…", "Contacting the model…") : test.kind === "ok" ? tx("连接成功，耗时 {time} 秒", "Connected in {time}s", { time: (test.ms / 1000).toFixed(1) }) : tx("连接失败：{message}", "Connection failed: {message}", { message: test.message })}
+              {test.kind === "running" ? t("aiModelConfig.contactingTheModel") : test.kind === "ok" ? t("aiModelConfig.connectedInS", { time: (test.ms / 1000).toFixed(1) }) : t("aiModelConfig.connectionFailed2", { message: test.message })}
             </span>
           </div>
         )}
 
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />
-          {tx("设为全局默认模型", "Make this the global default")}
+          {t("aiModelConfig.makeThisTheGlobal")}
         </label>
         {problem && editable && (draft.baseUrl || draft.apiKey || draft.model) ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
 
@@ -439,10 +440,10 @@ export function AIModelConfigDialog({
         {providers.length > 0 && <FallbackSection providers={providers} />}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
-          {selected && editable && <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void remove()} disabled={Boolean(busy)}>{busy === "delete" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}{tx("删除", "Delete")}</Button>}
+          {selected && editable && <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void remove()} disabled={Boolean(busy)}>{busy === "delete" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}{t("aiModelConfig.delete")}</Button>}
           <div className="ml-auto flex gap-2">
-            <Button variant="outline" title={editable ? tx("会先保存当前填写的配置，再发起一次测试请求", "Saves the form first, then sends a test request") : undefined} onClick={() => void runTest()} disabled={Boolean(busy) || (editable && Boolean(problem))}>{busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}{tx("测试连通性", "Test connection")}</Button>
-            <Button onClick={() => void save()} disabled={Boolean(busy) || Boolean(problem) || !editable}>{busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+            <Button variant="outline" title={editable ? t("aiModelConfig.savesTheFormFirst") : undefined} onClick={() => void runTest()} disabled={Boolean(busy) || (editable && Boolean(problem))}>{busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}{t("aiModelConfig.testConnection")}</Button>
+            <Button onClick={() => void save()} disabled={Boolean(busy) || Boolean(problem) || !editable}>{busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}{t("aiModelConfig.save")}</Button>
           </div>
         </div>
       </DialogContent>

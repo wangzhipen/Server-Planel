@@ -20,6 +20,8 @@ import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { appActionText, ErrorState, Info, LoadingState, Metric, operationLabel, record, statusLabel, statusVariant, text } from "@/pages/apps/shared";
 import { ConfigurationCard } from "@/pages/apps/configuration-card";
 import { Input } from "@/components/ui/input";
+import "@/i18n/pages/instance-view";
+import { translate } from "@/i18n";
 
 export function InstanceView({
   id,
@@ -298,7 +300,7 @@ export function InstanceView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>{t("apps.actions")}</CardTitle>
-              {removed && <CardDescription>{dataDeleted ? localize("应用和数据都已删除。", "The app and its data are gone.") : localize("应用已卸载，数据还保留在主机上。", "The app is uninstalled. Its data is still on the host.")}</CardDescription>}
+              {removed && <CardDescription>{dataDeleted ? translate("instanceView.theAppAndIts") : translate("instanceView.theAppIsUninstalled")}</CardDescription>}
             </div>
             <div className="flex flex-wrap gap-2">
               {!removed && <>
@@ -362,7 +364,7 @@ export function InstanceView({
                   onClick={() => { setDeleteData(removed); setUninstallOpen(true); }}
                 >
                   <Trash2 className="h-4 w-4" />
-                  {removed ? localize("删除保留的数据", "Delete the kept data") : t("apps.uninstall")}
+                  {removed ? translate("instanceView.deleteTheKeptData") : t("apps.uninstall")}
                 </Button>
               )}
               {!removed && (
@@ -504,19 +506,19 @@ export function InstanceView({
           </div>
         </DialogContent>
       </Dialog>
-      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}{localize("。先刷新原实例和关联任务，核对是否已执行；不要重复提交结果不明的操作。", ". Refresh the instance and its tasks to see whether it ran; do not resubmit an operation with an unknown result.")}</p>}
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}{translate("instanceView.refreshTheInstanceAnd")}</p>}
       <Dialog open={uninstallOpen} onOpenChange={setUninstallOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{removed ? localize("删除保留的数据", "Delete the kept data") : t("apps.uninstallConfirm")}</DialogTitle>
-            <DialogDescription>{removed ? t("apps.deleteDataWarning") : localize("容器会被删除，占用的端口会释放。", "The containers are removed and their ports are freed.")}</DialogDescription>
+            <DialogTitle>{removed ? translate("instanceView.deleteTheKeptData") : t("apps.uninstallConfirm")}</DialogTitle>
+            <DialogDescription>{removed ? t("apps.deleteDataWarning") : translate("instanceView.theContainersAreRemoved")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm">
             <Info label={t("apps.instance")} value={item.name} />
             <Info label={t("apps.host")} value={hostName} />
             {!removed && <>
             <RadioGroup
-              label={localize("应用数据", "The app's data")}
+              label={translate("instanceView.theAppSData")}
               value={deleteData ? "delete" : "keep"}
               onValueChange={(value) => setDeleteData(value === "delete")}
               options={[
@@ -538,7 +540,7 @@ export function InstanceView({
               {actionBusy === "uninstall" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : null}
-              {removed ? localize("删除数据", "Delete data") : t("apps.uninstall")}
+              {removed ? translate("instanceView.deleteData") : t("apps.uninstall")}
             </Button>
           </div>
         </DialogContent>

@@ -24,6 +24,8 @@ import { DataTable } from "@/components/data-table";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { checkName, checkStatus, compatibilityLabel, display, operationLabel, platformSummary, requireSuccess, rows, SoftwareTaskObservation, taskIsActive, useSoftwareHost } from "@/pages/software/parts";
+import "@/i18n/pages/software-management-page";
+import { translate } from "@/i18n";
 
 export function SoftwareManagementPage({
   hostId: preferredHostId,
@@ -168,12 +170,12 @@ export function SoftwareManagementPage({
       tasks.reload();
       const started = await v8Api.startSoftwareTask(taskId);
       if (started.success !== true) throw new Error(t("core.operationFailed"));
-      toast(localize("任务已接受", "Task accepted"), localize("任务 {id}；等待实际安装及结果核验", "Task {id}; waiting for the install and its verification", { id: taskId }));
+      toast(translate("softwareManagementPage.taskAccepted"), translate("softwareManagementPage.taskWaitingForThe", { id: taskId }));
       tasks.reload();
       installed.reload();
     } catch (error) {
       setSubmissionError(acceptedTask
-        ? localize("任务 {id} 已创建，启动响应未确认。请查看原任务后继续，不要重复安装。{error}", "Task {id} was created but its start was not confirmed. Check that task before continuing; do not install again. {error}", { id: String(acceptedTask), error: errorMessage(error, t) })
+        ? translate("softwareManagementPage.taskWasCreatedBut", { id: String(acceptedTask), error: errorMessage(error, t) })
         : errorMessage(error, t));
       tasks.reload();
     } finally {
@@ -186,10 +188,10 @@ export function SoftwareManagementPage({
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
-            {scope === "docker" ? localize("Docker 应用商店", "Docker app store") : scope === "stacks" ? localize("一键部署环境", "One-click stacks") : t("software.title")}
+            {scope === "docker" ? translate("softwareManagementPage.dockerAppStore") : scope === "stacks" ? translate("softwareManagementPage.oneClickStacks") : t("software.title")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {scope === "docker" ? localize("选择主机后，会先检查它是否满足应用要求；缺少 Docker 等依赖时可以一键补齐，再一键安装应用。", "Pick a host: it is checked against each app first, missing dependencies such as Docker can be installed in one click, then the app.") : scope === "stacks" ? localize("一次装好整套环境并自动完成组件之间的配置；缺什么、为什么不能装都会逐项说明。", "Install a whole stack and wire its parts together; anything missing or blocking is explained item by item.") : t("core.softwareDescription")}
+            {scope === "docker" ? translate("softwareManagementPage.pickAHostIt") : scope === "stacks" ? translate("softwareManagementPage.installAWholeStack") : t("core.softwareDescription")}
           </p>
         </div>
         <PageBarActions>
@@ -223,12 +225,12 @@ export function SoftwareManagementPage({
       </div>
       {scope !== "software" ? <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} scope={scope} /> : <Tabs defaultValue="market">
         <TabsList>
-          <TabsTrigger value="market"><Store className="h-4 w-4" />{localize("软件市场", "Software market")}</TabsTrigger>
-          <TabsTrigger value="classic"><Package className="h-4 w-4" />{localize("系统软件包", "System packages")}</TabsTrigger>
+          <TabsTrigger value="market"><Store className="h-4 w-4" />{translate("softwareManagementPage.softwareMarket")}</TabsTrigger>
+          <TabsTrigger value="classic"><Package className="h-4 w-4" />{translate("softwareManagementPage.systemPackages")}</TabsTrigger>
           {isAdmin && host.hostId && <>
-            <TabsTrigger value="updates">{localize("更新与回滚", "Updates and rollback")}</TabsTrigger>
-            <TabsTrigger value="runtimes">{localize("运行环境版本", "Runtime versions")}</TabsTrigger>
-            <TabsTrigger value="configs">{localize("配置文件", "Config files")}</TabsTrigger>
+            <TabsTrigger value="updates">{translate("softwareManagementPage.updatesAndRollback")}</TabsTrigger>
+            <TabsTrigger value="runtimes">{translate("softwareManagementPage.runtimeVersions")}</TabsTrigger>
+            <TabsTrigger value="configs">{translate("softwareManagementPage.configFiles")}</TabsTrigger>
           </>}
         </TabsList>
         {isAdmin && host.hostId && <>
@@ -259,10 +261,10 @@ export function SoftwareManagementPage({
           {catalog.error && <ErrorNotice error={catalog.error} onRetry={catalog.reload} compact />}
           <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto]">
             <Input
-              aria-label={localize("搜索软件", "Search software")}
+              aria-label={translate("softwareManagementPage.searchSoftware")}
               value={catalogQuery}
               onChange={(event) => setCatalogQuery(event.target.value)}
-              placeholder={localize("搜索名称、ID或描述", "Search name, ID or description")}
+              placeholder={translate("softwareManagementPage.searchNameIdOr")}
               className="h-10 rounded-md border bg-background px-3 text-sm md:col-span-2"
             />
             <Select
@@ -287,7 +289,7 @@ export function SoftwareManagementPage({
               <option value="">{t("core.selectVersion")}</option>
               {versions.map((item) => (
                 <option key={display(item)} value={display(item)}>
-                  {display(item) === "system" ? localize("系统软件源的版本", "From the system repositories") : display(item)}
+                  {display(item) === "system" ? translate("softwareManagementPage.fromTheSystemRepositories") : display(item)}
                 </option>
               ))}
             </Select>
@@ -323,7 +325,7 @@ export function SoftwareManagementPage({
               <p className="font-medium">
                 <span>{display(selected.name || selected.id)}</span>{" "}
                 <Badge variant={selectedInstallable ? "success" : "warning"}>
-                  {selectedInstallable ? localize("可安装", "Installable") : localize("仅目录", "Catalog only")}
+                  {selectedInstallable ? translate("softwareManagementPage.installable") : translate("softwareManagementPage.catalogOnly")}
                 </Badge>
               </p>
               {compatibilityStatus && (
@@ -339,7 +341,7 @@ export function SoftwareManagementPage({
               {compatibility.data && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   {platformSummary(compatibilityRecord.platform)}
-                  {compatibilityRecord.recommended ? localize(" · 推荐 {version}", " · recommended {version}", { version: display(compatibilityRecord.recommended) }) : ""}
+                  {compatibilityRecord.recommended ? translate("softwareManagementPage.recommended", { version: display(compatibilityRecord.recommended) }) : ""}
                 </p>
               )}
               {Array.isArray(compatibilityRecord.checks) && compatibilityRecord.checks.length > 0 && (
@@ -402,7 +404,7 @@ export function SoftwareManagementPage({
               { key: "operation", header: t("core.action"), value: (item) => display(item.operation), cell: (item) => operationLabel(display(item.operation)) },
               { key: "status", header: t("common.status"), value: (item) => display(item.status), cell: (item) => <Badge variant={statusVariant(display(item.status))}>{statusLabel(display(item.status), t)}</Badge> },
               { key: "updatedAt", header: t("core.updatedAt"), value: (item) => String(item.updatedAt || item.createdAt || ""), cell: (item) => formatTimestamp(item.updatedAt || item.createdAt) },
-              { key: "details", header: localize("任务详情", "Task details"), cell: (item) => <Button variant="outline" size="sm" onClick={() => setObservedTaskId(String(item.id))}>{localize("阶段与日志", "Stages and logs")}</Button> },
+              { key: "details", header: translate("softwareManagementPage.taskDetails"), cell: (item) => <Button variant="outline" size="sm" onClick={() => setObservedTaskId(String(item.id))}>{translate("softwareManagementPage.stagesAndLogs")}</Button> },
             ]}
           />
         </CardContent>

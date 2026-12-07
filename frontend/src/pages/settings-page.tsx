@@ -36,11 +36,12 @@ import { Select } from "@/components/ui/select";
 import { Field } from "@/components/ui/field";
 import { ModuleSettings } from "@/pages/settings-modules";
 import { usePanelModules } from "@/lib/panel-modules";
+import "@/i18n/pages/settings-page";
 
 export type SettingsSection = "account" | "system" | "general" | "appearance" | "terminal" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
 
 export function SettingsPage({ section = "general" }: { section?: SettingsSection } = {}) {
-  const { t, tx, language, setLanguage } = useI18n();
+  const { t, language, setLanguage } = useI18n();
   const { toast } = useToast();
   const { mode, setMode } = useTheme();
   const settings = useV8Query(() => v8Api.getSettings(), []);
@@ -231,7 +232,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       : currentSection === "runtime"
         ? settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays", "auditHistoryRetentionDays"].includes(field.key))
         : [];
-  const sectionLabel = (key: SettingsSection) => key === "account" ? tx("我的账号", "My account") : key === "terminal" ? tx("终端", "Terminal") : key === "system" ? tx("系统", "System") : t(`settings.sections.${key}`);
+  const sectionLabel = (key: SettingsSection) => key === "account" ? t("settingsPage.myAccount") : key === "terminal" ? t("settingsPage.terminal") : key === "system" ? t("settingsPage.system") : t(`settings.sections.${key}`);
   const currentGroup = settingsGroupOf(currentSection);
   const groupTabs = SETTINGS_GROUPS.filter((group) => groupSections(group.key, isAdmin).length > 0);
   const settingsSections = groupSections(currentGroup, isAdmin).map((key) => ({ key, label: sectionLabel(key) }));
@@ -319,8 +320,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   return (
     <div className="space-y-6">
       <PageHeader
-        title={currentSection === "account" ? tx("我的账号", "My account") : currentSection === "system" ? tx("系统", "System") : currentSection === "terminal" ? tx("终端", "Terminal") : t(`settings.sections.${currentSection}`)}
-        description={currentSection === "account" ? tx("个人资料、密码、两步验证和登录设备。", "Profile, password, two-factor authentication and signed-in devices.") : currentSection === "terminal" ? tx("Web 终端的字体、配色、光标、滚动缓冲和复制粘贴行为。", "Font, colours, cursor, scrollback and copy/paste of the web terminal.") : currentSection === "system" ? tx("对外地址、Relay、端口映射范围、更新检查和配置导入导出。", "Public address, Relay, port-mapping range, update check and configuration import/export.") : t(`settings.sectionDescriptions.${currentSection}`)}
+        title={currentSection === "account" ? t("settingsPage.myAccount") : currentSection === "system" ? t("settingsPage.system") : currentSection === "terminal" ? t("settingsPage.terminal") : t(`settings.sections.${currentSection}`)}
+        description={currentSection === "account" ? t("settingsPage.profilePasswordTwoFactor") : currentSection === "terminal" ? t("settingsPage.fontColoursCursorScrollback") : currentSection === "system" ? t("settingsPage.publicAddressRelayPort") : t(`settings.sectionDescriptions.${currentSection}`)}
       />
       <ModuleTabs label={t("settingsGroups.label")} value={currentGroup} onValueChange={(key) => openAppPath(appPath(`/settings/${groupSections(key, isAdmin)[0]}`))} items={groupTabs.map((group) => ({ value: group.key, label: t(`settingsGroups.${group.key}`) }))} />
       {settingsSections.length > 1 && <ModuleTabs label={t("settings.navigation")} value={currentSection} onValueChange={(key) => openAppPath(appPath(`/settings/${key}`))} items={settingsSections.map((item) => ({ value: item.key, label: item.label }))} />}
@@ -416,9 +417,9 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       {currentSection === "security" && (isAdmin ? <SecuritySection /> : <Card>
         <CardHeader>
           <CardTitle>{t("settings.sections.security")}</CardTitle>
-          <CardDescription>{tx("面板的密码策略和登录保护由管理员设置。你可以在「我的账号」中修改密码、开启两步验证和管理登录设备。", "Administrators set the password and sign-in policy. Change your password, enable two-factor authentication and manage devices under My account.")}</CardDescription>
+          <CardDescription>{t("settingsPage.administratorsSetThePassword")}</CardDescription>
         </CardHeader>
-        <CardContent><a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/settings/account")}>{tx("前往我的账号", "Open My account")}</a></CardContent>
+        <CardContent><a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/settings/account")}>{t("settingsPage.openMyAccount")}</a></CardContent>
       </Card>)}
       {currentSection === "advanced" && isAdmin && <Card>
         <CardHeader>
@@ -443,8 +444,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <SettingsInfoItem label={t("aboutVersion.build")} value={runtime.data?.version || "—"} mono />
           <SettingsInfoItem label={t("settings.commit")} value={(runtime.data?.commit || "—").slice(0, 12)} mono />
           <SettingsInfoItem label={t("settings.runtimeStatus")} value={runtimeStatusLabel} />
-          <SettingsInfoItem label={tx("当前用户", "Signed in as")} value={`${agentContext.session?.username || "—"}`} />
-          <SettingsInfoItem label={tx("界面语言", "Language")} value={language === "en-US" ? "English" : tx("中文", "Chinese")} />
+          <SettingsInfoItem label={t("settingsPage.signedInAs")} value={`${agentContext.session?.username || "—"}`} />
+          <SettingsInfoItem label={t("settingsPage.language")} value={language === "en-US" ? "English" : t("settingsPage.chinese")} />
           <p className="text-sm text-muted-foreground sm:col-span-2">{t("aboutVersion.hint")}</p>
           <div className="sm:col-span-2"><Button variant="outline" onClick={openWhatsNew}><Sparkles className="h-4 w-4" />{t("whatsNew.aboutButton")}</Button></div>
         </CardContent>

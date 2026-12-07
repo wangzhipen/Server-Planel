@@ -22,6 +22,7 @@ import "@/i18n/pages/ai-task";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { parseSystemRules, systemRulesText, type SystemRule } from "@/pages/system/ai-permission-rules";
+import "@/i18n/pages/ai-section";
 
 /* ---------------- AI ---------------- */
 
@@ -46,7 +47,7 @@ const providerModels = (item?: ProviderRecord) => {
 };
 
 export function AISection({ isAdmin }: { isAdmin: boolean }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [value, setValue] = useState<AISettings | null>(null);
   const [usage, setUsage] = useState<UsageRow[]>([]);
@@ -54,7 +55,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
   const [busy, setBusy] = useState(false);
   const [rulesText, setRulesText] = useState("");
   useEffect(() => {
-    aiSettingsApi.get().then((r) => { setValue(r.ai); setRulesText(systemRulesText(r.ai.permissionRules)); setUsage(r.usage || []); }).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
+    aiSettingsApi.get().then((r) => { setValue(r.ai); setRulesText(systemRulesText(r.ai.permissionRules)); setUsage(r.usage || []); }).catch((e) => toast(t("aiSection.loadFailed"), text(e)));
     v8Api.listAIProviders().then((r) => {
       // An admin's own providers are also in "managed": list each one once.
       const all = [...((r as { providers?: ProviderRecord[] }).providers || []), ...((r as { managed?: ProviderRecord[] }).managed || [])];
@@ -70,21 +71,21 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Bot className="h-4 w-4" />{tx("助手默认设置", "Assistant defaults")}</CardTitle>
-          <CardDescription>{tx("所有用户打开 AI 助手时默认使用的接入与模型；用户仍可在对话框中临时切换。接入的地址和密钥在本页下方管理。", "Provider and model every user starts with; users can still switch per conversation. Endpoints and keys are managed further down this page.")}</CardDescription>
+          <CardTitle className="flex items-center gap-2"><Bot className="h-4 w-4" />{t("aiSection.assistantDefaults")}</CardTitle>
+          <CardDescription>{t("aiSection.providerAndModelEvery")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-3">
-          <Field label={tx("默认接入", "Default provider")}><Select className={`${field}`} disabled={!isAdmin} value={value.defaultProviderId} onChange={(e) => setValue({ ...value, defaultProviderId: e.target.value, defaultModel: "" })}>
-              <option value="">{tx("自动（第一个可用接入）", "Automatic (first available)")}</option>
+          <Field label={t("aiSection.defaultProvider")}><Select className={`${field}`} disabled={!isAdmin} value={value.defaultProviderId} onChange={(e) => setValue({ ...value, defaultProviderId: e.target.value, defaultModel: "" })}>
+              <option value="">{t("aiSection.automaticFirstAvailable")}</option>
               {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
             </Select></Field>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("默认模型", "Default model")}</span>
-            <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-default-models" value={value.defaultModel} onChange={(e) => setValue({ ...value, defaultModel: e.target.value })} placeholder={tx("留空使用接入的默认模型", "Empty = provider default")} />
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiSection.defaultModel")}</span>
+            <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-default-models" value={value.defaultModel} onChange={(e) => setValue({ ...value, defaultModel: e.target.value })} placeholder={t("aiSection.emptyProviderDefault")} />
             <datalist id="ai-default-models">{providerModels(selected || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
           </label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("每次回答最多工具步数", "Max tool steps per reply")}</span>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiSection.maxToolStepsPer")}</span>
             <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
-            <span className="block text-xs text-muted-foreground">{tx("普通问答和排障最多用这么多步（1–20）。有任务清单的长任务（如开发并部署网站）会按这个步数分段自动续上，最多 120 步", "Questions and troubleshooting stop at this many steps (1–20). A long task with a checklist (such as building and deploying a site) carries on in stages of this size, up to 120 steps")}</span>
+            <span className="block text-xs text-muted-foreground">{t("aiSection.questionsAndTroubleshootingStop")}</span>
           </label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiAgents.maxRuns")}</span>
             <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={8} value={value.maxRuns || 3} onChange={(e) => setValue({ ...value, maxRuns: Number(e.target.value) })} />
@@ -135,10 +136,10 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
           {isAdmin && <div className="flex gap-2 md:col-span-3">
             <Button disabled={busy} onClick={async () => {
               const parsed = parseSystemRules(rulesText);
-              if (parsed.badLine) { toast(tx("保存失败", "Save failed"), t("aiPermissions.admin.rulesInvalid", { line: parsed.badLine })); return; }
+              if (parsed.badLine) { toast(t("aiSection.saveFailed"), t("aiPermissions.admin.rulesInvalid", { line: parsed.badLine })); return; }
               setBusy(true);
-              try { const r = await aiSettingsApi.save({ ...value, permissionRules: parsed.rules }); setValue(r.ai); setRulesText(systemRulesText(r.ai.permissionRules)); toast(tx("已保存", "Saved")); } catch (e) { toast(tx("保存失败", "Save failed"), text(e)); } finally { setBusy(false); }
-            }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+              try { const r = await aiSettingsApi.save({ ...value, permissionRules: parsed.rules }); setValue(r.ai); setRulesText(systemRulesText(r.ai.permissionRules)); toast(t("aiSection.saved")); } catch (e) { toast(t("aiSection.saveFailed"), text(e)); } finally { setBusy(false); }
+            }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t("aiSection.save")}</Button>
           </div>}
         </CardContent>
       </Card>
@@ -146,13 +147,13 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
       {isAdmin && <AIEvalCard providers={providers.map((item) => ({ id: providerID(item), name: String(item.name || providerID(item)) }))} defaults={{ providerId: value.defaultProviderId, model: value.defaultModel }} />}
       {isAdmin && <Card>
         <CardHeader>
-          <CardTitle>{tx("最近 30 天用量", "Usage, last 30 days")}</CardTitle>
-          <CardDescription>{tx("共 {r} 次请求，失败 {f} 次，约 {t} tokens。", "{r} requests, {f} failed, about {t} tokens.", { r: formatNumber(totals.requests), f: formatNumber(totals.failures), t: formatNumber(totals.tokens) })}</CardDescription>
+          <CardTitle>{t("aiSection.usageLast30Days")}</CardTitle>
+          <CardDescription>{t("aiSection.requestsFailedAboutTokens", { r: formatNumber(totals.requests), f: formatNumber(totals.failures), t: formatNumber(totals.tokens) })}</CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {usage.length ? (
             <Table>
-              <TableHeader><TableRow><TableHead>{tx("接入", "Provider")}</TableHead><TableHead>{tx("模型", "Model")}</TableHead><TableHead>{t("aiModelUsage.purpose.title")}</TableHead><TableHead className="text-right">{tx("请求", "Requests")}</TableHead><TableHead className="text-right">{tx("失败", "Failed")}</TableHead><TableHead className="text-right">Tokens</TableHead><TableHead className="text-right">{tx("平均耗时", "Avg latency")}</TableHead><TableHead className="text-right">{tx("用户数", "Users")}</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>{t("aiSection.provider")}</TableHead><TableHead>{t("aiSection.model")}</TableHead><TableHead>{t("aiModelUsage.purpose.title")}</TableHead><TableHead className="text-right">{t("aiSection.requests")}</TableHead><TableHead className="text-right">{t("aiSection.failed")}</TableHead><TableHead className="text-right">Tokens</TableHead><TableHead className="text-right">{t("aiSection.avgLatency")}</TableHead><TableHead className="text-right">{t("aiSection.users")}</TableHead></TableRow></TableHeader>
               <TableBody>{usage.map((row) => (
                 <TableRow key={`${row.providerId}/${row.model}/${row.purpose || ""}`}>
                   <TableCell title={row.providerId}>{String(providers.find((item) => providerID(item) === row.providerId)?.name || row.providerId || "—")}</TableCell><TableCell className="font-mono text-xs">{row.model || "—"}</TableCell><TableCell className="text-xs">{t(`aiModelUsage.purpose.${row.purpose || "chat"}`)}</TableCell>
@@ -164,7 +165,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
                 </TableRow>
               ))}</TableBody>
             </Table>
-          ) : <p className="text-sm text-muted-foreground">{tx("最近 30 天没有使用记录。", "No usage in the last 30 days.")}</p>}
+          ) : <p className="text-sm text-muted-foreground">{t("aiSection.noUsageInThe")}</p>}
         </CardContent>
       </Card>}
     </div>

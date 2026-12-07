@@ -4,6 +4,7 @@ import { useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import type { Channel } from "./system-settings";
+import "@/i18n/pages/notify-health";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
@@ -25,7 +26,7 @@ export function notifyProblems(channels: Channel[], tx: Tx): string[] {
 /** A banner for administrators while a notification channel is failing. It
  * shows nothing to anyone who cannot read the channels. */
 export function NotifyHealthBanner({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const channels = useV8Query((signal) => v8Api.call<{ channels: Channel[] }>("GET", "/api/v8/notifications/channels", undefined, { signal }), [], { passSignal: true, dedupKey: "notification-channels" });
   const problems = channels.data ? notifyProblems(channels.data.channels || [], tx) : [];
   if (!problems.length) return null;
@@ -33,10 +34,10 @@ export function NotifyHealthBanner({ onNavigate }: { onNavigate: (path: string) 
     <div role="alert" className="flex flex-wrap items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
       <BellOff className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="font-medium text-destructive">{tx("通知渠道有问题", "Notifications are failing")}</p>
+        <p className="font-medium text-destructive">{t("notifyHealth.notificationsAreFailing")}</p>
         {problems.slice(0, 4).map((problem) => <p key={problem} className="break-words text-muted-foreground">{problem}</p>)}
       </div>
-      <Button size="sm" variant="outline" onClick={() => onNavigate("/settings/notifications")}>{tx("去检查", "Check channels")}</Button>
+      <Button size="sm" variant="outline" onClick={() => onNavigate("/settings/notifications")}>{t("notifyHealth.checkChannels")}</Button>
     </div>
   );
 }

@@ -37,6 +37,7 @@ import {
 import { PlainButton } from "@/components/ui/plain-button";
 import { TableViews } from "@/components/table-views";
 import { LazyBatchAIButton } from "@/components/ai-entry/lazy";
+import "@/i18n/pages/data-table";
 
 export type DataColumn<T> = {
   key: string;
@@ -147,7 +148,7 @@ export function DataTable<T>({
   rowHeight = 41,
   className,
 }: DataTableProps<T>) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const columnKeys = useMemo(() => columns.map((column) => column.key), [columns]);
   const fallback = useMemo(() => defaultPrefs(columns.filter((column) => column.defaultHidden).map((column) => column.key), initialSort), [columns, initialSort]);
   const [prefs, setPrefs] = useState<TablePrefs>(() => loadPrefs(id, columnKeys, fallback));
@@ -340,7 +341,7 @@ export function DataTable<T>({
               onChange={(event) => setFilterState((current) => ({ ...current, [filter.key]: event.target.value ? [event.target.value] : [] }))}
               className={cn("h-9 w-auto max-w-[12rem] bg-card max-md:min-w-0 max-md:max-w-none max-md:flex-1 max-md:basis-[calc(50%-0.25rem)]", chosen && "border-primary/50")}
             >
-              <option value="">{tx("全部{label}", "All {label}", { label: filter.label })}</option>
+              <option value="">{t("dataTable.all", { label: filter.label })}</option>
               {options.map((option) => <option key={option.value} value={option.value}>{option.label} ({counts.get(option.value) ?? 0})</option>)}
             </Select>
           );
@@ -353,11 +354,11 @@ export function DataTable<T>({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Escape" && query) { event.stopPropagation(); setQuery(""); } }}
-              placeholder={searchPlaceholder || tx("搜索", "Search")}
-              aria-label={searchPlaceholder || tx("搜索", "Search")}
+              placeholder={searchPlaceholder || t("dataTable.search")}
+              aria-label={searchPlaceholder || t("dataTable.search")}
               className="border-input bg-card pl-9 pr-8"
             />
-            {query && <PlainButton type="button" aria-label={tx("清除搜索", "Clear search")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => setQuery("")}><X className="h-3.5 w-3.5" /></PlainButton>}
+            {query && <PlainButton type="button" aria-label={t("dataTable.clearSearch")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => setQuery("")}><X className="h-3.5 w-3.5" /></PlainButton>}
           </label>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -379,10 +380,10 @@ export function DataTable<T>({
             <Popover
               open={columnsOpen}
               onOpenChange={setColumnsOpen}
-              trigger={<Button type="button" size="sm" variant="outline" aria-label={tx("显示的列", "Columns")} title={tx("显示的列", "Columns")} onClick={() => setColumnsOpen((open) => !open)}><Columns3 className="h-4 w-4" /></Button>}
+              trigger={<Button type="button" size="sm" variant="outline" aria-label={t("dataTable.columns")} title={t("dataTable.columns")} onClick={() => setColumnsOpen((open) => !open)}><Columns3 className="h-4 w-4" /></Button>}
               className="w-56 p-2"
             >
-              <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{tx("显示的列", "Columns")}</p>
+              <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{t("dataTable.columns")}</p>
               {hideable.map((column) => {
                 const shown = !prefs.hidden.includes(column.key);
                 const last = shown && visible.length <= 1;
@@ -393,25 +394,25 @@ export function DataTable<T>({
                   </label>
                 );
               })}
-              <PlainButton type="button" className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => update(() => fallback)}>{tx("恢复默认列、宽度和排序", "Reset columns, widths and sort")}</PlainButton>
+              <PlainButton type="button" className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => update(() => fallback)}>{t("dataTable.resetColumnsWidthsAnd")}</PlainButton>
             </Popover>
           )}
           {exportName !== undefined && (
-            <Button type="button" size="sm" variant="outline" disabled={sorted.length === 0} onClick={exportCsv} title={tx("导出当前筛选结果为 CSV", "Export the filtered rows as CSV")}>
-              <Download className="h-4 w-4" />{tx("导出", "Export")}
+            <Button type="button" size="sm" variant="outline" disabled={sorted.length === 0} onClick={exportCsv} title={t("dataTable.exportTheFilteredRows")}>
+              <Download className="h-4 w-4" />{t("dataTable.export")}
             </Button>
           )}
         </div>
       </div>
 
       {selectable && selectedRows.length > 0 && (
-        <div role="region" aria-label={tx("批量操作", "Batch actions")} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-          <span className="font-medium">{tx("已选 {count} 项", "{count} selected", { count: selectedRows.length })}</span>
-          {selectedRows.length < sorted.length && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setSelected(new Set(sorted.map(rowKey)))}>{tx("选择全部 {count} 项", "Select all {count}", { count: sorted.length })}</PlainButton>}
+        <div role="region" aria-label={t("dataTable.batchActions")} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+          <span className="font-medium">{t("dataTable.selected", { count: selectedRows.length })}</span>
+          {selectedRows.length < sorted.length && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setSelected(new Set(sorted.map(rowKey)))}>{t("dataTable.selectAll", { count: sorted.length })}</PlainButton>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {bulkActions?.(selectedRows, clear)}
             <LazyBatchAIButton rows={selectedRows.map(describeRow)} table={id} />
-            <Button type="button" size="sm" variant="ghost" onClick={clear}>{tx("取消选择", "Clear")}</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={clear}>{t("dataTable.clear")}</Button>
           </div>
         </div>
       )}
@@ -419,8 +420,8 @@ export function DataTable<T>({
       <QueryState loading={loading} error={error} empty={empty} onRetry={onRetry} emptyTitle={emptyTitle} emptyHint={emptyHint} emptyAction={emptyAction}>
         {sorted.length === 0 ? (
           <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-            {tx("没有符合条件的结果", "No matching rows")}
-            {(query || filtering) && <PlainButton type="button" className="ml-2 text-primary hover:underline" onClick={clearFilters}>{tx("清除筛选和搜索", "Clear filters and search")}</PlainButton>}
+            {t("dataTable.noMatchingRows")}
+            {(query || filtering) && <PlainButton type="button" className="ml-2 text-primary hover:underline" onClick={clearFilters}>{t("dataTable.clearFiltersAndSearch")}</PlainButton>}
           </div>
         ) : narrow ? (
           <ul className="space-y-2" aria-label={id}>
@@ -449,7 +450,7 @@ export function DataTable<T>({
                   onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(event, row) : undefined}
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    {selectable && <Checkbox aria-label={tx("选择", "Select")} checked={checked} onChange={() => toggle(key)} />}
+                    {selectable && <Checkbox aria-label={t("dataTable.select")} checked={checked} onChange={() => toggle(key)} />}
                     <div className="min-w-0 flex-1 truncate font-medium">{title?.cell(row)}</div>
                   </div>
                   {fields.length > 0 && (
@@ -482,7 +483,7 @@ export function DataTable<T>({
                 {selectable && (
                   <TableHead className="w-10 px-3">
                     <Checkbox
-                      aria-label={windowed ? tx("全选", "Select all") : tx("选择本页", "Select this page")}
+                      aria-label={windowed ? t("dataTable.selectAll2") : t("dataTable.selectThisPage")}
                       checked={pageAllSelected}
                       ref={(input) => { if (input) input.indeterminate = pageSomeSelected && !pageAllSelected; }}
                       onChange={togglePage}
@@ -509,7 +510,7 @@ export function DataTable<T>({
                       <span
                         role="separator"
                         aria-orientation="vertical"
-                        aria-label={tx("拖动调整列宽", "Drag to resize")}
+                        aria-label={t("dataTable.dragToResize")}
                         className="absolute right-0 top-1/4 h-1/2 w-1.5 cursor-col-resize rounded bg-transparent hover:bg-primary/40"
                         onPointerDown={(event) => startResize(event, column.key)}
                         onPointerMove={moveResize}
@@ -548,7 +549,7 @@ export function DataTable<T>({
                   >
                     {selectable && (
                       <TableCell className="w-10 px-3">
-                        <Checkbox aria-label={tx("选择", "Select")} checked={checked} onChange={() => toggle(key)} />
+                        <Checkbox aria-label={t("dataTable.select")} checked={checked} onChange={() => toggle(key)} />
                       </TableCell>
                     )}
                     {visible.map((column) => {
@@ -574,7 +575,7 @@ export function DataTable<T>({
           <div className="flex flex-wrap items-center justify-end gap-3">
             {sorted.length > PAGE_SIZES[0] && (
               <label className="flex items-center gap-1.5 pt-3 text-xs text-muted-foreground">
-                {tx("每页", "Per page")}
+                {t("dataTable.perPage")}
                 <Select value={prefs.pageSize} onChange={(event) => { const size = Number(event.target.value); update((current) => ({ ...current, pageSize: size })); setOffset(0); }} className="h-8 w-auto bg-card text-xs">
                   {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
                 </Select>

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
 import { TrialOption, trialDefault, trialPayload, useTrialLine, type TrialRecord } from "@/components/trial/trial-option";
+import "@/i18n/pages/compose-manage";
 
 /* One Compose project in depth: service health, the compose file with its
    history, the .env with secrets masked, and pull-and-recreate. */
@@ -63,7 +64,7 @@ async function runTask(hostId: string, action: string, file: string, fallback: s
 }
 
 export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: string; file: string; name: string; onClose: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [tab, setTab] = useState<"services" | "file" | "env" | "history">("services");
@@ -85,7 +86,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
 
   async function saveFile(up: boolean) {
     if (!data || content === null) return;
-    if (up && !await confirm(tx("保存后执行 docker compose up -d，有变化的服务会被重建。", "Saves, then runs docker compose up -d; changed services are recreated."), { title: tx("保存并部署", "Save and deploy"), confirmLabel: tx("保存并部署", "Save and deploy") })) return;
+    if (up && !await confirm(t("composeManage.savesThenRunsDocker"), { title: t("composeManage.saveAndDeploy"), confirmLabel: t("composeManage.saveAndDeploy") })) return;
     setBusy(up ? "file-up" : "file");
     setOutput("");
     try {
@@ -93,12 +94,12 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
       await keepVersion(hostId, data.file, data.content);
       const response = await v8Api.call<{ output?: string; trial?: TrialRecord | null }>("PUT", `${base(hostId)}/project`, { file: data.file, content, up, trial: trialPayload(trial, up) });
       setOutput(response.output || "");
-      toast(up ? tx("已保存并部署", "Saved and deployed") : tx("已保存（已通过 docker compose 校验）", "Saved (docker compose accepted it)"), trialLine(response.trial, trial.minutes) || name);
+      toast(up ? t("composeManage.savedAndDeployed") : t("composeManage.savedDockerComposeAccepted"), trialLine(response.trial, trial.minutes) || name);
       setContent(null);
       setEnv(null);
       project.reload();
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("composeManage.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -106,19 +107,19 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
 
   async function saveEnv(up: boolean) {
     if (!data || env === null) return;
-    if (up && !await confirm(tx("保存 .env 后执行 docker compose up -d，用到这些变量的服务会被重建。", "Saves .env, then runs docker compose up -d; services using these variables are recreated."), { title: tx("保存并部署", "Save and deploy"), confirmLabel: tx("保存并部署", "Save and deploy") })) return;
+    if (up && !await confirm(t("composeManage.savesEnvThenRuns"), { title: t("composeManage.saveAndDeploy"), confirmLabel: t("composeManage.saveAndDeploy") })) return;
     setBusy(up ? "env-up" : "env");
     setOutput("");
     try {
       const entries = env.filter((entry) => entry.key.trim()).map((entry) => ({ key: entry.key.trim(), value: entry.keep ? "" : entry.value, keep: Boolean(entry.keep), secret: entry.secret }));
       const response = await v8Api.call<{ output?: string; trial?: TrialRecord | null }>("PUT", `${base(hostId)}/env`, { file: data.file, entries, up, trial: trialPayload(trial, up) });
       setOutput(response.output || "");
-      toast(up ? tx(".env 已保存并部署", ".env saved and deployed") : tx(".env 已保存，旧文件已备份", ".env saved; the old file was backed up"), trialLine(response.trial, trial.minutes) || name);
+      toast(up ? t("composeManage.envSavedAndDeployed") : t("composeManage.envSavedTheOld"), trialLine(response.trial, trial.minutes) || name);
       setContent(null);
       setEnv(null);
       project.reload();
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("composeManage.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -126,15 +127,15 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
 
   async function pullRecreate() {
     if (!data) return;
-    if (!await confirm(tx("拉取项目用到的最新镜像，然后执行 up -d：镜像有更新的服务会被重建，期间会短暂中断。", "Pull the latest images, then run up -d: services with a newer image are recreated, with a short interruption."), { title: tx("拉取并重建", "Pull and recreate"), confirmLabel: tx("拉取并重建", "Pull and recreate") })) return;
+    if (!await confirm(t("composeManage.pullTheLatestImages"), { title: t("composeManage.pullAndRecreate"), confirmLabel: t("composeManage.pullAndRecreate") })) return;
     setBusy("pull");
     try {
-      await runTask(hostId, "compose_pull", data.file, tx("拉取镜像失败", "Pulling images failed"));
-      await runTask(hostId, "compose_up", data.file, tx("重建失败", "Recreating failed"));
-      toast(tx("已拉取并重建", "Pulled and recreated"), name);
+      await runTask(hostId, "compose_pull", data.file, t("composeManage.pullingImagesFailed"));
+      await runTask(hostId, "compose_up", data.file, t("composeManage.recreatingFailed"));
+      toast(t("composeManage.pulledAndRecreated"), name);
       project.reload();
     } catch (error) {
-      toast(tx("拉取并重建失败", "Pull and recreate failed"), errorMessage(error, t));
+      toast(t("composeManage.pullAndRecreateFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -143,7 +144,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
   const setEntry = (index: number, patch: Partial<EnvEntry>) => setEnv((current) => (current || []).map((entry, at) => at === index ? { ...entry, ...patch } : entry));
   const duplicate = useMemo(() => { const seen = new Set<string>(); for (const entry of env || []) { const key = entry.key.trim(); if (key && seen.has(key)) return key; seen.add(key); } return ""; }, [env]);
   const badKey = (env || []).find((entry) => entry.key.trim() && !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(entry.key.trim()))?.key;
-  const tabs: Array<[typeof tab, string]> = [["services", tx("服务状态 ({n})", "Services ({n})", { n: summary.total })], ["file", tx("Compose 文件", "Compose file") + (fileDirty ? " •" : "")], ["env", tx(".env 变量 ({n})", ".env ({n})", { n: (env || data?.env || []).length }) + (envDirty ? " •" : "")], ["history", tx("变更记录", "History")]];
+  const tabs: Array<[typeof tab, string]> = [["services", t("composeManage.services", { n: summary.total })], ["file", t("composeManage.composeFile") + (fileDirty ? " •" : "")], ["env", t("composeManage.env", { n: (env || data?.env || []).length }) + (envDirty ? " •" : "")], ["history", t("composeManage.history")]];
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
@@ -161,19 +162,19 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
             {tab === "services" && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <Badge variant={summary.stopped ? "warning" : "success"}>{tx("运行 {r}/{n}", "Running {r}/{n}", { r: summary.running, n: summary.total })}</Badge>
-                  {summary.healthy > 0 && <Badge variant="success">{tx("健康 {n}", "Healthy {n}", { n: summary.healthy })}</Badge>}
-                  {summary.unhealthy > 0 && <Badge variant="danger">{tx("不健康 {n}", "Unhealthy {n}", { n: summary.unhealthy })}</Badge>}
-                  {summary.starting > 0 && <Badge variant="secondary">{tx("启动中 {n}", "Starting {n}", { n: summary.starting })}</Badge>}
+                  <Badge variant={summary.stopped ? "warning" : "success"}>{t("composeManage.running", { r: summary.running, n: summary.total })}</Badge>
+                  {summary.healthy > 0 && <Badge variant="success">{t("composeManage.healthy", { n: summary.healthy })}</Badge>}
+                  {summary.unhealthy > 0 && <Badge variant="danger">{t("composeManage.unhealthy", { n: summary.unhealthy })}</Badge>}
+                  {summary.starting > 0 && <Badge variant="secondary">{t("composeManage.starting", { n: summary.starting })}</Badge>}
                   <div className="ml-auto flex gap-2">
                     <Button size="sm" variant="outline" onClick={project.reload} disabled={Boolean(busy)}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button>
-                    <Button size="sm" onClick={() => void pullRecreate()} disabled={Boolean(busy)}>{busy === "pull" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCw className="h-4 w-4" />}{tx("拉取并重建", "Pull and recreate")}</Button>
+                    <Button size="sm" onClick={() => void pullRecreate()} disabled={Boolean(busy)}>{busy === "pull" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCw className="h-4 w-4" />}{t("composeManage.pullAndRecreate")}</Button>
                   </div>
                 </div>
-                {data.psError ? <p className="text-sm text-destructive">{data.psError}</p> : !data.services.length ? <p className="text-sm text-muted-foreground">{tx("还没有容器，部署后这里会显示每个服务的状态。", "No containers yet; each service shows here once deployed.")}</p> : (
+                {data.psError ? <p className="text-sm text-destructive">{data.psError}</p> : !data.services.length ? <p className="text-sm text-muted-foreground">{t("composeManage.noContainersYetEach")}</p> : (
                   <div className="overflow-auto">
                     <Table>
-                      <TableHeader><TableRow><TableHead>{tx("服务", "Service")}</TableHead><TableHead>{tx("状态", "State")}</TableHead><TableHead>{tx("镜像", "Image")}</TableHead><TableHead>{tx("端口", "Ports")}</TableHead></TableRow></TableHeader>
+                      <TableHeader><TableRow><TableHead>{t("composeManage.service")}</TableHead><TableHead>{t("composeManage.state")}</TableHead><TableHead>{t("composeManage.image")}</TableHead><TableHead>{t("composeManage.ports")}</TableHead></TableRow></TableHeader>
                       <TableBody>
                         {data.services.map((item) => (
                           <TableRow key={item.name}>
@@ -192,14 +193,14 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
 
             {tab === "file" && (
               <div className="space-y-2">
-                <Textarea value={content ?? ""} onChange={(event) => setContent(event.target.value)} spellCheck={false} rows={20} className="w-full rounded-lg border bg-background p-3 font-mono text-xs leading-5" aria-label={tx("Compose 文件内容", "Compose file content")} />
+                <Textarea value={content ?? ""} onChange={(event) => setContent(event.target.value)} spellCheck={false} rows={20} className="w-full rounded-lg border bg-background p-3 font-mono text-xs leading-5" aria-label={t("composeManage.composeFileContent")} />
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setHistory(true)}><History className="h-4 w-4" />{tx("历史版本与对比", "History and diff")}</Button>
-                  {fileDirty && <Button size="sm" variant="ghost" onClick={() => setContent(data.content)}>{tx("放弃修改", "Discard changes")}</Button>}
-                  <span className="ml-auto text-xs text-muted-foreground">{tx("保存前先用 docker compose config 校验，不通过会自动恢复原文件。", "docker compose config checks it first; a rejected file is put back.")}</span>
-                  <Button size="sm" variant="outline" disabled={!fileDirty || Boolean(busy)} onClick={() => void saveFile(false)}>{busy === "file" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => setHistory(true)}><History className="h-4 w-4" />{t("composeManage.historyAndDiff")}</Button>
+                  {fileDirty && <Button size="sm" variant="ghost" onClick={() => setContent(data.content)}>{t("composeManage.discardChanges")}</Button>}
+                  <span className="ml-auto text-xs text-muted-foreground">{t("composeManage.dockerComposeConfigChecks")}</span>
+                  <Button size="sm" variant="outline" disabled={!fileDirty || Boolean(busy)} onClick={() => void saveFile(false)}>{busy === "file" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t("composeManage.save")}</Button>
                   <TrialOption value={trial} onChange={setTrial} takesEffect />
-                  <Button size="sm" disabled={!fileDirty || Boolean(busy)} onClick={() => void saveFile(true)}>{busy === "file-up" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存并部署", "Save and deploy")}</Button>
+                  <Button size="sm" disabled={!fileDirty || Boolean(busy)} onClick={() => void saveFile(true)}>{busy === "file-up" && <Loader2 className="h-4 w-4 animate-spin" />}{t("composeManage.saveAndDeploy")}</Button>
                 </div>
               </div>
             )}
@@ -207,28 +208,28 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
             {tab === "history" && <div className="max-h-[55vh] overflow-y-auto pr-1"><ObjectHistory hostId={hostId} names={[file, name]} /></div>}
             {tab === "env" && env && (
               <div className="space-y-2">
-                {!data.envExists && <p className="text-xs text-muted-foreground">{tx("项目目录里还没有 .env，添加变量后保存会新建（权限 600）。", "The project has no .env yet; saving creates one (mode 600).")}</p>}
+                {!data.envExists && <p className="text-xs text-muted-foreground">{t("composeManage.theProjectHasNo")}</p>}
                 <div className="space-y-1.5">
                   {env.map((entry, index) => (
                     <div key={index} className="flex items-center gap-1.5">
-                      <Input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={entry.key} onChange={(event) => setEntry(index, { key: event.target.value })} placeholder="KEY" aria-label={tx("变量名", "Name")} />
+                      <Input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={entry.key} onChange={(event) => setEntry(index, { key: event.target.value })} placeholder="KEY" aria-label={t("composeManage.name")} />
                       {entry.keep ? (
-                        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-muted/30 px-2 text-xs"><span className="font-mono">{MASK}</span><span className="text-muted-foreground">{tx("已隐藏，保持不变", "Hidden, unchanged")}</span><PlainButton type="button" className="ml-auto text-primary hover:underline" onClick={() => setEntry(index, { keep: false, value: "" })}>{tx("修改", "Change")}</PlainButton></div>
-                      ) : <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={entry.secret ? "password" : "text"} autoComplete="off" value={entry.value} onChange={(event) => setEntry(index, { value: event.target.value })} placeholder={entry.secret ? tx("输入新值", "New value") : "value"} aria-label={tx("值", "Value")} />}
-                      <Button size="icon" variant="ghost" onClick={() => setEnv(env.filter((_, at) => at !== index))} aria-label={tx("删除变量", "Delete variable")}><Trash2 className="h-4 w-4" /></Button>
+                        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-muted/30 px-2 text-xs"><span className="font-mono">{MASK}</span><span className="text-muted-foreground">{t("composeManage.hiddenUnchanged")}</span><PlainButton type="button" className="ml-auto text-primary hover:underline" onClick={() => setEntry(index, { keep: false, value: "" })}>{t("composeManage.change")}</PlainButton></div>
+                      ) : <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={entry.secret ? "password" : "text"} autoComplete="off" value={entry.value} onChange={(event) => setEntry(index, { value: event.target.value })} placeholder={entry.secret ? t("composeManage.newValue") : "value"} aria-label={t("composeManage.value")} />}
+                      <Button size="icon" variant="ghost" onClick={() => setEnv(env.filter((_, at) => at !== index))} aria-label={t("composeManage.deleteVariable")}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEnv([...env, { key: "", value: "", secret: false }])} disabled={env.length >= 500}><Plus className="h-4 w-4" />{tx("添加变量", "Add variable")}</Button>
-                  {envDirty && <Button size="sm" variant="ghost" onClick={() => setEnv(initialEnv)}>{tx("放弃修改", "Discard changes")}</Button>}
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground"><Eye className="h-3.5 w-3.5" />{tx("名称像密码、密钥、令牌的值不会发到浏览器；保存时旧 .env 会在主机上备份（保留 10 份，仅 root 可读）。", "Values whose names look like passwords, keys or tokens never reach the browser; saving backs up the old .env on the host (10 kept, root only).")}</span>
+                  <Button size="sm" variant="outline" onClick={() => setEnv([...env, { key: "", value: "", secret: false }])} disabled={env.length >= 500}><Plus className="h-4 w-4" />{t("composeManage.addVariable")}</Button>
+                  {envDirty && <Button size="sm" variant="ghost" onClick={() => setEnv(initialEnv)}>{t("composeManage.discardChanges")}</Button>}
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground"><Eye className="h-3.5 w-3.5" />{t("composeManage.valuesWhoseNamesLook")}</span>
                 </div>
-                {(duplicate || badKey) && <p className="text-xs text-destructive">{duplicate ? tx("变量 {k} 重复", "Variable {k} is listed twice", { k: duplicate }) : tx("变量名无效：{k}", "Invalid variable name: {k}", { k: badKey || "" })}</p>}
+                {(duplicate || badKey) && <p className="text-xs text-destructive">{duplicate ? t("composeManage.variableIsListedTwice", { k: duplicate }) : t("composeManage.invalidVariableName", { k: badKey || "" })}</p>}
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <TrialOption value={trial} onChange={setTrial} takesEffect />
-                  <Button size="sm" variant="outline" disabled={!envDirty || Boolean(busy) || Boolean(duplicate || badKey)} onClick={() => void saveEnv(false)}>{busy === "env" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
-                  <Button size="sm" disabled={!envDirty || Boolean(busy) || Boolean(duplicate || badKey)} onClick={() => void saveEnv(true)}>{busy === "env-up" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存并部署", "Save and deploy")}</Button>
+                  <Button size="sm" variant="outline" disabled={!envDirty || Boolean(busy) || Boolean(duplicate || badKey)} onClick={() => void saveEnv(false)}>{busy === "env" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t("composeManage.save")}</Button>
+                  <Button size="sm" disabled={!envDirty || Boolean(busy) || Boolean(duplicate || badKey)} onClick={() => void saveEnv(true)}>{busy === "env-up" && <Loader2 className="h-4 w-4 animate-spin" />}{t("composeManage.saveAndDeploy")}</Button>
                 </div>
               </div>
             )}

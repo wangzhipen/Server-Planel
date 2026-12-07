@@ -3,23 +3,24 @@ import { Inbox, Loader2 } from "lucide-react";
 import { ErrorNotice } from "@/components/error-notice";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import "@/i18n/pages/states";
 
 /** The one loading look: a spinner with an optional line of text. */
 export function LoadingState({ label, className }: { label?: string; className?: string }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   return (
     <div role="status" className={cn("flex flex-col items-center justify-center gap-2 py-10 text-sm text-muted-foreground", className)}>
       <Loader2 className="h-5 w-5 animate-spin" />
-      <span>{label || tx("加载中…", "Loading…")}</span>
+      <span>{label || t("states.loading")}</span>
     </div>
   );
 }
 
 /** Placeholder rows shaped like the list that is loading, so the page does not jump when it arrives. */
 export function SkeletonRows({ rows = 4, className }: { rows?: number; className?: string }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   return (
-    <div role="status" aria-label={tx("加载中…", "Loading…")} className={cn("space-y-2 py-2", className)}>
+    <div role="status" aria-label={t("states.loading")} className={cn("space-y-2 py-2", className)}>
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className="flex animate-pulse items-center gap-3 rounded-lg border border-border/60 px-3 py-2.5">
           <div className="h-3 rounded bg-muted" style={{ width: `${[38, 52, 30, 46, 41, 34][index % 6]}%` }} />
@@ -32,11 +33,11 @@ export function SkeletonRows({ rows = 4, className }: { rows?: number; className
 
 /** The one empty look: what is missing, and what to do about it. */
 export function EmptyState({ title, hint, action, icon, className }: { title?: string; hint?: ReactNode; action?: ReactNode; icon?: ReactNode; className?: string }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   return (
     <div className={cn("flex flex-col items-center justify-center gap-2 py-10 text-center text-sm text-muted-foreground", className)}>
       {icon || <Inbox className="h-6 w-6 opacity-70" />}
-      <p className="font-medium text-foreground/80">{title || tx("暂无数据", "Nothing here yet")}</p>
+      <p className="font-medium text-foreground/80">{title || t("states.nothingHereYet")}</p>
       {hint && <p className="max-w-md text-xs">{hint}</p>}
       {action}
     </div>

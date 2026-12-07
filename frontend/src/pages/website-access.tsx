@@ -11,6 +11,7 @@ import { formatBytes } from "@/lib/formatters";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/website-access";
 
 /** The access rules of a site, as the website list reports them. */
 export type SiteAccess = { authUser?: string; allow?: string[]; rateLimit?: number };
@@ -29,7 +30,7 @@ const addressPattern = /^(\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?|[0-9a-fA-F:]+(\/\d{1
  * rules sit in the site's own include file, so editing the site keeps them.
  */
 export function WebsiteAccessDialog({ hostId, domain, access, onClose, onSaved }: { hostId: string; domain: string; access: SiteAccess; onClose: () => void; onSaved: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [allowText, setAllowText] = useState((access.allow || []).join("\n"));
   const [authOn, setAuthOn] = useState(Boolean(access.authUser));
@@ -40,22 +41,22 @@ export function WebsiteAccessDialog({ hostId, domain, access, onClose, onSaved }
   const allow = allowText.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
   const badAddress = allow.find((value) => !addressPattern.test(value));
   const rateValue = rate.trim() ? Number(rate) : 0;
-  const problem = badAddress ? tx("不是有效的 IP 或网段：{v}", "Not a valid address or network: {v}", { v: badAddress })
-    : allow.length > 50 ? tx("最多 50 条", "At most 50 entries")
-    : authOn && !/^[A-Za-z0-9._-]{1,32}$/.test(authUser) ? tx("用户名只能用字母、数字和 . _ -", "The user name may use letters, digits and . _ -")
-    : authOn && !access.authUser && password.length < 6 ? tx("请设置至少 6 位的密码", "Set a password of at least 6 characters")
-    : password && password.length < 6 ? tx("密码至少 6 位", "The password needs at least 6 characters")
-    : !Number.isInteger(rateValue) || rateValue < 0 || rateValue > 10000 ? tx("限流填 1–10000 的整数，留空表示不限", "Use a whole number from 1 to 10000, or leave it empty")
+  const problem = badAddress ? t("websiteAccess.notAValidAddress", { v: badAddress })
+    : allow.length > 50 ? t("websiteAccess.atMost50Entries")
+    : authOn && !/^[A-Za-z0-9._-]{1,32}$/.test(authUser) ? t("websiteAccess.theUserNameMay")
+    : authOn && !access.authUser && password.length < 6 ? t("websiteAccess.setAPasswordOf")
+    : password && password.length < 6 ? t("websiteAccess.thePasswordNeedsAt")
+    : !Number.isInteger(rateValue) || rateValue < 0 || rateValue > 10000 ? t("websiteAccess.useAWholeNumber")
     : "";
   const save = async () => {
     if (problem) return;
     setBusy(true);
     try {
       await websiteCall(hostId, "access", { domain, confirm: true, allow, authUser: authOn ? authUser : "", authPassword: authOn ? password : "", rateLimit: rateValue });
-      toast(tx("访问规则已生效", "Access rules applied"), domain);
+      toast(t("websiteAccess.accessRulesApplied"), domain);
       onSaved();
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("websiteAccess.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
@@ -65,35 +66,35 @@ export function WebsiteAccessDialog({ hostId, domain, access, onClose, onSaved }
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />{tx("访问控制", "Access control")} · {domain}</DialogTitle>
-          <DialogDescription>{tx("限制谁能访问这个网站。保存前会用 nginx -t 校验，不通过就保持原样。", "Limit who can reach this site. nginx -t checks the result first; if it fails nothing changes.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />{t("websiteAccess.accessControl")} · {domain}</DialogTitle>
+          <DialogDescription>{t("websiteAccess.limitWhoCanReach")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
           <>
             <label className="block space-y-1.5">
-              <span className="font-medium">{tx("IP 白名单", "IP allowlist")}</span>
-              <span className="block text-xs text-muted-foreground">{tx("每行一个 IP 或网段（如 203.0.113.7、10.0.0.0/8）。留空表示不限制来源。", "One address or network per line (e.g. 203.0.113.7, 10.0.0.0/8). Empty means anyone.")}</span>
+              <span className="font-medium">{t("websiteAccess.ipAllowlist")}</span>
+              <span className="block text-xs text-muted-foreground">{t("websiteAccess.oneAddressOrNetwork")}</span>
               <Textarea value={allowText} onChange={(event) => setAllowText(event.target.value)} rows={4} className="w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" />
             </label>
             <div className="space-y-2">
-              <label className="flex items-center gap-2 font-medium"><Checkbox checked={authOn} onChange={(event) => setAuthOn(event.target.checked)} />{tx("密码保护（Basic Auth）", "Password protection (Basic Auth)")}</label>
+              <label className="flex items-center gap-2 font-medium"><Checkbox checked={authOn} onChange={(event) => setAuthOn(event.target.checked)} />{t("websiteAccess.passwordProtectionBasicAuth")}</label>
               {authOn && <div className="grid gap-2 sm:grid-cols-2">
-                <Input value={authUser} onChange={(event) => setAuthUser(event.target.value.trim())} placeholder={tx("用户名", "User name")} aria-label={tx("用户名", "User name")} className={`w-auto ${field}`} />
-                <Input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={access.authUser ? tx("留空则保留原密码", "Leave empty to keep it") : tx("密码", "Password")} aria-label={tx("密码", "Password")} className={`w-auto ${field}`} />
+                <Input value={authUser} onChange={(event) => setAuthUser(event.target.value.trim())} placeholder={t("websiteAccess.userName")} aria-label={t("websiteAccess.userName")} className={`w-auto ${field}`} />
+                <Input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={access.authUser ? t("websiteAccess.leaveEmptyToKeep") : t("websiteAccess.password")} aria-label={t("websiteAccess.password")} className={`w-auto ${field}`} />
               </div>}
-              {authOn && <p className="text-xs text-muted-foreground">{tx("密码在面板里加密成哈希后才写到服务器。没有 HTTPS 时浏览器会明文发送密码，建议先开启 HTTPS。", "The panel stores only a hash on the server. Without HTTPS the browser sends the password in clear, so turn HTTPS on first.")}</p>}
+              {authOn && <p className="text-xs text-muted-foreground">{t("websiteAccess.thePanelStoresOnly")}</p>}
             </div>
             <label className="block space-y-1.5">
-              <span className="font-medium">{tx("限流（每个 IP 每秒请求数）", "Rate limit (requests per second per address)")}</span>
-              <Input type="number" min={1} max={10000} value={rate} onChange={(event) => setRate(event.target.value)} placeholder={tx("不限", "No limit")} className={`${field} w-40`} />
-              <span className="block text-xs text-muted-foreground">{tx("允许短时突发到两倍，超出返回 429。", "Short bursts up to twice the rate pass; beyond that the answer is 429.")}</span>
+              <span className="font-medium">{t("websiteAccess.rateLimitRequestsPer")}</span>
+              <Input type="number" min={1} max={10000} value={rate} onChange={(event) => setRate(event.target.value)} placeholder={t("websiteAccess.noLimit")} className={`${field} w-40`} />
+              <span className="block text-xs text-muted-foreground">{t("websiteAccess.shortBurstsUpTo")}</span>
             </label>
             {problem && <p className="text-xs text-destructive">{problem}</p>}
           </>
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={busy}>{tx("取消", "Cancel")}</Button>
-          <Button onClick={() => void save()} disabled={busy || Boolean(problem)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+          <Button variant="outline" onClick={onClose} disabled={busy}>{t("websiteAccess.cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy || Boolean(problem)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("websiteAccess.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -125,7 +126,7 @@ export function parseAccessStats(output: string): Stats | null {
 
 /** What the last 20000 requests of a site looked like. */
 export function WebsiteStatsDialog({ hostId, domain, onClose }: { hostId: string; domain: string; onClose: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [state, setState] = useState<{ loading: boolean; error?: string; stats?: Stats | null }>({ loading: true });
   useEffect(() => {
     let alive = true;
@@ -142,29 +143,29 @@ export function WebsiteStatsDialog({ hostId, domain, onClose }: { hostId: string
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" />{tx("访问统计", "Traffic")} · {domain}</DialogTitle>
-          <DialogDescription>{tx("最近 20000 条访问记录的汇总。", "A summary of the last 20000 requests.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" />{t("websiteAccess.traffic")} · {domain}</DialogTitle>
+          <DialogDescription>{t("websiteAccess.aSummaryOfThe")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
-          {state.loading ? <LoadingState /> : state.error ? <p className="text-destructive">{state.error}</p> : !stats || !stats.total ? <EmptyState title={tx("还没有访问记录", "No requests yet")} /> : <>
-            {stats.file.endsWith("/access.log") && <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs">{tx("这个网站还没有单独的日志（在面板里保存一次网站即可开启），下面是整台服务器的访问汇总。", "This site has no log of its own yet (save the site once in the panel to start one); below is the whole server's traffic.")}</p>}
+          {state.loading ? <LoadingState /> : state.error ? <p className="text-destructive">{state.error}</p> : !stats || !stats.total ? <EmptyState title={t("websiteAccess.noRequestsYet")} /> : <>
+            {stats.file.endsWith("/access.log") && <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs">{t("websiteAccess.thisSiteHasNo")}</p>}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{tx("请求", "Requests")}</p><p className="num text-lg font-semibold">{stats.total}</p></div>
-              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{tx("流量", "Traffic")}</p><p className="num text-lg font-semibold">{formatBytes(stats.bytes)}</p></div>
-              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{tx("独立 IP（前 10）", "Addresses (top 10)")}</p><p className="num text-lg font-semibold">{stats.ips.length}</p></div>
-              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{tx("错误占比", "Errors")}</p><p className="num text-lg font-semibold">{share(stats.status.filter(([code]) => /^[45]/.test(code)).reduce((sum, [, count]) => sum + count, 0)) || "0%"}</p></div>
+              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{t("websiteAccess.requests")}</p><p className="num text-lg font-semibold">{stats.total}</p></div>
+              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{t("websiteAccess.traffic2")}</p><p className="num text-lg font-semibold">{formatBytes(stats.bytes)}</p></div>
+              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{t("websiteAccess.addressesTop10")}</p><p className="num text-lg font-semibold">{stats.ips.length}</p></div>
+              <div className="rounded-lg border p-2.5"><p className="text-xs text-muted-foreground">{t("websiteAccess.errors")}</p><p className="num text-lg font-semibold">{share(stats.status.filter(([code]) => /^[45]/.test(code)).reduce((sum, [, count]) => sum + count, 0)) || "0%"}</p></div>
             </div>
             {stats.hours.length > 1 && <div>
-              <p className="mb-1 text-xs text-muted-foreground">{tx("每小时请求数", "Requests per hour")}</p>
-              <div className="flex h-24 items-end gap-0.5" role="img" aria-label={tx("每小时请求数", "Requests per hour")}>
+              <p className="mb-1 text-xs text-muted-foreground">{t("websiteAccess.requestsPerHour")}</p>
+              <div className="flex h-24 items-end gap-0.5" role="img" aria-label={t("websiteAccess.requestsPerHour")}>
                 {stats.hours.map(([hour, count]) => <div key={hour} className="flex-1 rounded-t bg-primary/70" style={{ height: `${Math.max(3, (count / peak) * 100)}%` }} title={`${hour}:00 · ${count}`} />)}
               </div>
             </div>}
             <div className="grid gap-4 sm:grid-cols-2">
-              <div><p className="mb-1 text-xs text-muted-foreground">{tx("状态码", "Status codes")}</p>{stats.status.map(([code, count]) => <p key={code} className="flex justify-between font-mono text-xs"><span className={statusClass(code)}>{code}</span><span>{count} · {share(count)}</span></p>)}</div>
-              <div><p className="mb-1 text-xs text-muted-foreground">{tx("访问最多的 IP", "Busiest addresses")}</p>{stats.ips.map(([ip, count]) => <p key={ip} className="flex justify-between gap-2 font-mono text-xs"><span className="truncate">{ip}</span><span>{count}</span></p>)}</div>
+              <div><p className="mb-1 text-xs text-muted-foreground">{t("websiteAccess.statusCodes")}</p>{stats.status.map(([code, count]) => <p key={code} className="flex justify-between font-mono text-xs"><span className={statusClass(code)}>{code}</span><span>{count} · {share(count)}</span></p>)}</div>
+              <div><p className="mb-1 text-xs text-muted-foreground">{t("websiteAccess.busiestAddresses")}</p>{stats.ips.map(([ip, count]) => <p key={ip} className="flex justify-between gap-2 font-mono text-xs"><span className="truncate">{ip}</span><span>{count}</span></p>)}</div>
             </div>
-            <div><p className="mb-1 text-xs text-muted-foreground">{tx("访问最多的路径", "Busiest paths")}</p>{stats.urls.map(([url, count]) => <p key={url} className="flex justify-between gap-2 font-mono text-xs"><span className="truncate" title={url}>{url}</span><span>{count}</span></p>)}</div>
+            <div><p className="mb-1 text-xs text-muted-foreground">{t("websiteAccess.busiestPaths")}</p>{stats.urls.map(([url, count]) => <p key={url} className="flex justify-between gap-2 font-mono text-xs"><span className="truncate" title={url}>{url}</span><span>{count}</span></p>)}</div>
           </>}
         </DialogBody>
       </DialogContent>

@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { Checkbox } from "@/components/ui/checkbox";
+import "@/i18n/pages/panel-selfcheck";
 
 type Tx = (zh: string, en: string, values?: Record<string, string>) => string;
 
@@ -63,7 +64,7 @@ async function downloadDiagnostics(mask: boolean) {
 }
 
 export function PanelSelfCheckCard() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [report, setReport] = useState<V8PanelSelfCheckReport>();
   const [running, setRunning] = useState(false);
@@ -88,9 +89,9 @@ export function PanelSelfCheckCard() {
     setDownloading(true);
     try {
       await downloadDiagnostics(mask);
-      toast(tx("诊断包已下载", "Diagnostics bundle downloaded"), mask ? tx("公网 IP 和邮箱名已隐藏", "Public IPs and e-mail names are hidden") : tx("包含完整地址", "Addresses are included"));
+      toast(t("panelSelfcheck.diagnosticsBundleDownloaded"), mask ? t("panelSelfcheck.publicIpsAndE") : t("panelSelfcheck.addressesAreIncluded"));
     } catch (cause) {
-      toast(tx("诊断包下载失败", "Could not download the bundle"), cause instanceof Error ? cause.message : String(cause));
+      toast(t("panelSelfcheck.couldNotDownloadThe"), cause instanceof Error ? cause.message : String(cause));
     } finally {
       setDownloading(false);
     }
@@ -100,20 +101,20 @@ export function PanelSelfCheckCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Stethoscope className="h-4 w-4" />{tx("面板自检与诊断包", "Panel self-check and diagnostics")}</CardTitle>
-        <CardDescription>{tx("检查面板自身：数据库、Prometheus、磁盘、内存、Agent 连接和证书，只读不改。诊断包含自检结果、面板最近日志、主机与 Agent 状态、版本和最近失败的任务，密码、Token、密钥会被替换成 ***，可以放心发给帮你排查的人。", "Checks the panel itself, read-only: database, Prometheus, disks, memory, Agent connections and certificate. The diagnostics bundle holds the self-check, the panel's recent log, hosts and Agents, releases and recent failed tasks, with passwords, tokens and keys replaced by ***, so it is safe to send to whoever helps you.")}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Stethoscope className="h-4 w-4" />{t("panelSelfcheck.panelSelfCheckAnd")}</CardTitle>
+        <CardDescription>{t("panelSelfcheck.checksThePanelItself")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => void run()} disabled={running}>{running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Stethoscope className="h-3.5 w-3.5" />}{report ? tx("重新自检", "Check again") : tx("立即自检", "Run self-check")}</Button>
-          <Button size="sm" variant="outline" onClick={() => void download()} disabled={downloading}>{downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{tx("下载诊断包", "Download diagnostics")}</Button>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Checkbox checked={mask} onChange={(event) => setMask(event.target.checked)} />{tx("隐藏公网 IP 和邮箱名", "Hide public IPs and e-mail names")}</label>
+          <Button size="sm" onClick={() => void run()} disabled={running}>{running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Stethoscope className="h-3.5 w-3.5" />}{report ? t("panelSelfcheck.checkAgain") : t("panelSelfcheck.runSelfCheck")}</Button>
+          <Button size="sm" variant="outline" onClick={() => void download()} disabled={downloading}>{downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{t("panelSelfcheck.downloadDiagnostics")}</Button>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Checkbox checked={mask} onChange={(event) => setMask(event.target.checked)} />{t("panelSelfcheck.hidePublicIpsAnd")}</label>
         </div>
         {error ? <ErrorNotice error={error} onRetry={() => void run()} compact /> : null}
         {report ? <>
           <p className={report.overall === "failed" ? "text-destructive" : report.overall === "warning" ? "text-amber-600 dark:text-amber-400" : ""}>
-            {report.overall === "healthy" ? tx("全部正常", "All checks passed") : report.overall === "warning" ? tx("有需要注意的项", "Some checks need attention") : tx("有异常项", "Some checks failed")}
-            {" · "}{tx("{ok} 正常 / {warn} 注意 / {fail} 异常", "{ok} OK / {warn} warnings / {fail} failed", { ok: String(tally.healthy || 0), warn: String(tally.warning || 0), fail: String(tally.failed || 0) })}
+            {report.overall === "healthy" ? t("panelSelfcheck.allChecksPassed") : report.overall === "warning" ? t("panelSelfcheck.someChecksNeedAttention") : t("panelSelfcheck.someChecksFailed")}
+            {" · "}{t("panelSelfcheck.okWarningsFailed", { ok: String(tally.healthy || 0), warn: String(tally.warning || 0), fail: String(tally.failed || 0) })}
             {" · "}{report.version}{" · "}{formatTimestamp(report.checkedAt)}
           </p>
           <ul className="divide-y rounded-md border">

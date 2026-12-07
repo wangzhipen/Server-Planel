@@ -26,6 +26,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-create";
+import { translate } from "@/i18n";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -147,7 +149,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
       const response = await v8Api.convertK8sYAML({ yaml });
       if (!response.success) { setYamlError(response.message || ""); return; }
       const next = formFromObjects(response.objects || [], namespace);
-      if (!next) { setYamlError(localize("YAML 里没有负载对象，只能在 YAML 模式下提交", "No workload in the YAML; submit it in YAML mode")); return; }
+      if (!next) { setYamlError(translate("k8sCreate.noWorkloadInThe")); return; }
       setForm(next);
       setView("form");
     } catch (reason) {
@@ -156,7 +158,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
   };
   const claimsHere = (storage.data?.claims || []).filter((claim) => claim.namespace === form.namespace);
   const multiNode = (nodes ?? 1) > 1;
-  const title = mode === "copy" ? localize("以 {name} 为模板创建", "New from {name}", { name: meta(from || {}).name || "" }) : mode === "sidecar" ? localize("给 {name} 加一个容器", "Add a container to {name}", { name: meta(from || {}).name || "" }) : localize("创建应用", "Create an app");
+  const title = mode === "copy" ? translate("k8sCreate.newFrom", { name: meta(from || {}).name || "" }) : mode === "sidecar" ? translate("k8sCreate.addAContainerTo", { name: meta(from || {}).name || "" }) : translate("k8sCreate.createAnApp");
   const submitted = useRef<Record<string, unknown>[]>(objects);
   const doPreview = async (): Promise<Plan> => {
     const response = view === "yaml" ? await v8Api.planK8sChange(cluster.id, { yaml }) : await v8Api.planK8sChange(cluster.id, { objects });
@@ -170,16 +172,16 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
         <DialogContent className="max-w-5xl">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{localize("每一项都可选，没填的使用安全的默认值。生成的 YAML 随填写实时更新（宽屏在右侧，窄屏切到「YAML」查看）。", "Everything is optional with safe defaults. The generated YAML updates live (on the right on wide screens, under “YAML” on narrow ones).")}</DialogDescription>
+            <DialogDescription>{translate("k8sCreate.everythingIsOptionalWith")}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             {mode === "create" && <Suspense fallback={null}><div className="mb-3"><ReadinessStrip cluster={cluster} admin={admin} /></div></Suspense>}
             <div className="mb-3 flex items-center gap-2">
               <TabBar>
-                <TabBarItem active={view === "form"} onClick={() => view === "yaml" ? toForm() : undefined}>{localize("表单", "Form")}</TabBarItem>
+                <TabBarItem active={view === "form"} onClick={() => view === "yaml" ? toForm() : undefined}>{translate("k8sCreate.form")}</TabBarItem>
                 <TabBarItem active={view === "yaml"} onClick={() => view === "form" ? toYaml() : undefined}>YAML</TabBarItem>
               </TabBar>
-              {view === "yaml" && <span className="text-xs text-muted-foreground">{localize("可以直接编辑或粘贴多个对象（用 --- 分隔）", "Edit or paste several objects separated by ---")}</span>}
+              {view === "yaml" && <span className="text-xs text-muted-foreground">{translate("k8sCreate.editOrPasteSeveral")}</span>}
             </div>
             {view === "yaml" ? (
               <div className="space-y-2">
@@ -193,7 +195,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                     <ContainerEditor cluster={cluster} namespace={meta(from || {}).namespace || namespace} pullSecret="" value={sidecar} onChange={setSidecar} />
                   ) : (
                     <>
-                      <Section title={localize("1. 运行方式", "1. How it runs")}>
+                      <Section title={translate("k8sCreate.n1HowItRuns")}>
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                           {kinds.map((item) => (
                             <PlainButton key={item.kind} type="button" onClick={() => set({ kind: item.kind })} className={cn("rounded-lg border p-2 text-left", form.kind === item.kind ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
@@ -203,17 +205,17 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                           ))}
                         </div>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <Label text={localize("名称", "Name")} hint={localize("小写字母、数字和 -", "lowercase letters, digits and -")}><Input className={`w-auto ${field}`} value={form.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} placeholder="my-app" /></Label>
-                          <Label text={localize("命名空间", "Namespace")}>
+                          <Label text={translate("k8sCreate.name")} hint={translate("k8sCreate.lowercaseLettersDigitsAnd")}><Input className={`w-auto ${field}`} value={form.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} placeholder="my-app" /></Label>
+                          <Label text={translate("k8sCreate.namespace")}>
                             <Select className={`w-auto ${field}`} value={form.namespace} onChange={(event) => set({ namespace: event.target.value })}>
                               {/* System namespaces last, marked: apps rarely belong there. */}
-                              {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? localize("（系统）", " (system)") : ""}</option>)}
+                              {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? translate("k8sCreate.system") : ""}</option>)}
                               {!namespaces.items.some((item) => meta(item).name === form.namespace) && <option value={form.namespace}>{form.namespace}</option>}
                             </Select>
                           </Label>
                         </div>
                         {form.kind === "CronJob" && <>
-                          <Label text={localize("执行计划（cron）", "Schedule (cron)")} hint={localize("分 时 日 月 周；按集群时区（通常是 UTC，比北京时间晚 8 小时）", "minute hour day month weekday, in the cluster time zone (usually UTC)")}>
+                          <Label text={translate("k8sCreate.scheduleCron")} hint={translate("k8sCreate.minuteHourDayMonth")}>
                             <div className="space-y-1.5">
                               <Input className={`w-auto ${field}`} value={form.schedule} onChange={(event) => set({ schedule: event.target.value })} />
                               <div className="flex flex-wrap gap-1">
@@ -221,95 +223,95 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                               </div>
                             </div>
                           </Label>
-                          <Label text={localize("上一次还没跑完时", "If the last run is still going")}>
+                          <Label text={translate("k8sCreate.ifTheLastRun")}>
                             <Select className={`w-auto ${field}`} value={form.concurrency || "Forbid"} onChange={(event) => set({ concurrency: event.target.value as "Allow" | "Forbid" | "Replace" })}>
-                              <option value="Forbid">{localize("跳过这一次（推荐，避免重复执行）", "Skip this run (recommended)")}</option>
-                              <option value="Replace">{localize("停掉上一次，开始新的", "Stop the last run and start anew")}</option>
-                              <option value="Allow">{localize("同时运行", "Run both")}</option>
+                              <option value="Forbid">{translate("k8sCreate.skipThisRunRecommended")}</option>
+                              <option value="Replace">{translate("k8sCreate.stopTheLastRun")}</option>
+                              <option value="Allow">{translate("k8sCreate.runBoth")}</option>
                             </Select>
                           </Label>
                         </>}
                       </Section>
-                      <Section title={localize("2. 镜像与容器", "2. Image and containers")}>
+                      <Section title={translate("k8sCreate.n2ImageAndContainers")}>
                         {form.containers.map((container, index) => (
                           <div key={index} className="space-y-2 rounded-lg border p-3">
                             <ContainerEditor cluster={cluster} namespace={form.namespace} pullSecret={form.imagePullSecret} value={container} onChange={(next) => set({ containers: form.containers.map((item, i) => i === index ? next : item) })} />
-                            {form.containers.length > 1 && <Button size="sm" variant="ghost" onClick={() => set({ containers: form.containers.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" />{localize("删除这个容器", "Remove container")}</Button>}
+                            {form.containers.length > 1 && <Button size="sm" variant="ghost" onClick={() => set({ containers: form.containers.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" />{translate("k8sCreate.removeContainer")}</Button>}
                           </div>
                         ))}
-                        <Button size="sm" variant="outline" onClick={() => set({ containers: [...form.containers, emptyContainer(`app-${form.containers.length + 1}`)] })}><Plus className="h-4 w-4" />{localize("再加一个容器", "Add a container")}</Button>
+                        <Button size="sm" variant="outline" onClick={() => set({ containers: [...form.containers, emptyContainer(`app-${form.containers.length + 1}`)] })}><Plus className="h-4 w-4" />{translate("k8sCreate.addAContainer")}</Button>
                       </Section>
                       {(form.kind === "Deployment" || form.kind === "StatefulSet") && (
-                        <Section title={localize("3. 副本数", "3. Replicas")}>
+                        <Section title={translate("k8sCreate.n3Replicas")}>
                           {autoscalable(form.kind) && (
                             <label className="flex items-center gap-2 text-sm">
                               <Checkbox checked={form.autoscale.enabled} onChange={(event) => set({ autoscale: { ...form.autoscale, enabled: event.target.checked } })} />
-                              {localize("按 CPU 使用率自动伸缩", "Scale automatically by CPU usage")}
+                              {translate("k8sCreate.scaleAutomaticallyByCpu")}
                             </label>
                           )}
                           {form.autoscale.enabled && autoscalable(form.kind) ? (
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                              <Label text={localize("最少副本", "Minimum")}><Input type="number" min={1} className={`w-auto ${field}`} value={form.autoscale.min} onChange={(event) => set({ autoscale: { ...form.autoscale, min: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
-                              <Label text={localize("最多副本", "Maximum")}><Input type="number" min={1} className={`w-auto ${field}`} value={form.autoscale.max} onChange={(event) => set({ autoscale: { ...form.autoscale, max: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
-                              <Label text={localize("目标 CPU 使用率 %", "Target CPU %")} hint={localize("按容器的 CPU 预留计算，需要填写 CPU 预留", "of the CPU request; set a CPU request")}><Input type="number" min={1} max={100} className={`w-auto ${field}`} value={form.autoscale.cpu} onChange={(event) => set({ autoscale: { ...form.autoscale, cpu: Math.min(100, Math.max(1, Number(event.target.value) || 80)) } })} /></Label>
+                              <Label text={translate("k8sCreate.minimum")}><Input type="number" min={1} className={`w-auto ${field}`} value={form.autoscale.min} onChange={(event) => set({ autoscale: { ...form.autoscale, min: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
+                              <Label text={translate("k8sCreate.maximum")}><Input type="number" min={1} className={`w-auto ${field}`} value={form.autoscale.max} onChange={(event) => set({ autoscale: { ...form.autoscale, max: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
+                              <Label text={translate("k8sCreate.targetCpu")} hint={translate("k8sCreate.ofTheCpuRequest")}><Input type="number" min={1} max={100} className={`w-auto ${field}`} value={form.autoscale.cpu} onChange={(event) => set({ autoscale: { ...form.autoscale, cpu: Math.min(100, Math.max(1, Number(event.target.value) || 80)) } })} /></Label>
                             </div>
                           ) : (
                             <Input type="number" min={0} max={1000} className={`w-auto ${cn(field, "w-32")}`} value={form.replicas} onChange={(event) => set({ replicas: Math.max(0, Number(event.target.value) || 0) })} />
                           )}
-                          {form.autoscale.enabled && autoscalable(form.kind) && form.containers.some((container) => !container.cpuRequest) && <p className="text-xs text-warning">{localize("有容器没有填 CPU 预留，自动伸缩算不出使用率。", "A container has no CPU request; the autoscaler cannot compute usage.")}</p>}
+                          {form.autoscale.enabled && autoscalable(form.kind) && form.containers.some((container) => !container.cpuRequest) && <p className="text-xs text-warning">{translate("k8sCreate.aContainerHasNo")}</p>}
                         </Section>
                       )}
-                      <Section title={localize("4. 存储", "4. Storage")}>
+                      <Section title={translate("k8sCreate.n4Storage")}>
                         {form.volumes.map((volume, index) => (
                           <VolumeEditor key={index} value={volume} kind={form.kind} replicas={form.replicas} multiNode={multiNode} claims={claimsHere} classes={storage.data?.classes || []}
                             onChange={(next) => set({ volumes: form.volumes.map((item, i) => i === index ? next : item) })}
                             onRemove={() => set({ volumes: form.volumes.filter((_, i) => i !== index) })} />
                         ))}
-                        <Button size="sm" variant="outline" onClick={() => set({ volumes: [...form.volumes, emptyVolume(form.volumes.length)] })}><Plus className="h-4 w-4" />{localize("挂载存储", "Mount storage")}</Button>
-                        {form.kind === "Deployment" && singleNodeStorage(form) && form.strategy === "auto" && <p className="text-xs text-muted-foreground">{localize("挂了单节点存储，更新方式自动用「先停旧的再起新的」，避免新 Pod 挂不上存储。", "Single-node storage: updates stop the old pod first so the new one can mount it.")}</p>}
+                        <Button size="sm" variant="outline" onClick={() => set({ volumes: [...form.volumes, emptyVolume(form.volumes.length)] })}><Plus className="h-4 w-4" />{translate("k8sCreate.mountStorage")}</Button>
+                        {form.kind === "Deployment" && singleNodeStorage(form) && form.strategy === "auto" && <p className="text-xs text-muted-foreground">{translate("k8sCreate.singleNodeStorageUpdates")}</p>}
                       </Section>
                       {form.kind !== "Job" && form.kind !== "CronJob" && (
-                        <Section title={localize("5. 访问方式", "5. Access")}>
+                        <Section title={translate("k8sCreate.n5Access")}>
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <Label text={localize("方式", "Type")}>
+                            <Label text={translate("k8sCreate.type")}>
                               <Select className={`w-auto ${field}`} value={form.access.type} onChange={(event) => set({ access: { ...form.access, type: event.target.value as AppForm["access"]["type"] } })}>
-                                <option value="none">{localize("不对外提供", "None")}</option>
-                                <option value="ClusterIP">{localize("集群内访问", "Inside the cluster")}</option>
-                                <option value="NodePort">{localize("节点端口", "Node port")}</option>
-                                <option value="Ingress">{localize("域名（Ingress）", "Domain (Ingress)")}</option>
+                                <option value="none">{translate("k8sCreate.none")}</option>
+                                <option value="ClusterIP">{translate("k8sCreate.insideTheCluster")}</option>
+                                <option value="NodePort">{translate("k8sCreate.nodePort")}</option>
+                                <option value="Ingress">{translate("k8sCreate.domainIngress")}</option>
                               </Select>
                             </Label>
-                            {form.access.type !== "none" && <Label text={localize("服务端口", "Service port")}><Input type="number" className={`w-auto ${field}`} value={form.access.port} onChange={(event) => set({ access: { ...form.access, port: Number(event.target.value) || 80 } })} /></Label>}
-                            {form.access.type === "NodePort" && <Label text={localize("节点端口（可选）", "Node port (optional)")} hint="30000–32767"><Input type="number" className={`w-auto ${field}`} value={form.access.nodePort || ""} onChange={(event) => set({ access: { ...form.access, nodePort: Number(event.target.value) || 0 } })} /></Label>}
+                            {form.access.type !== "none" && <Label text={translate("k8sCreate.servicePort")}><Input type="number" className={`w-auto ${field}`} value={form.access.port} onChange={(event) => set({ access: { ...form.access, port: Number(event.target.value) || 80 } })} /></Label>}
+                            {form.access.type === "NodePort" && <Label text={translate("k8sCreate.nodePortOptional")} hint="30000–32767"><Input type="number" className={`w-auto ${field}`} value={form.access.nodePort || ""} onChange={(event) => set({ access: { ...form.access, nodePort: Number(event.target.value) || 0 } })} /></Label>}
                             {form.access.type === "Ingress" && <>
-                              <Label text={localize("域名", "Host")}><Input className={`w-auto ${field}`} value={form.access.host} onChange={(event) => set({ access: { ...form.access, host: event.target.value.trim().toLowerCase() } })} placeholder="app.example.com" /></Label>
-                              <Label text={localize("路径", "Path")}><Input className={`w-auto ${field}`} value={form.access.path} onChange={(event) => set({ access: { ...form.access, path: event.target.value } })} /></Label>
+                              <Label text={translate("k8sCreate.host")}><Input className={`w-auto ${field}`} value={form.access.host} onChange={(event) => set({ access: { ...form.access, host: event.target.value.trim().toLowerCase() } })} placeholder="app.example.com" /></Label>
+                              <Label text={translate("k8sCreate.path")}><Input className={`w-auto ${field}`} value={form.access.path} onChange={(event) => set({ access: { ...form.access, path: event.target.value } })} /></Label>
                             </>}
                           </div>
                         </Section>
                       )}
-                      <Section title={localize("6. 高级", "6. Advanced")}>
+                      <Section title={translate("k8sCreate.n6Advanced")}>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {form.kind === "Deployment" && (
-                            <Label text={localize("更新方式", "Update strategy")}>
+                            <Label text={translate("k8sCreate.updateStrategy")}>
                               <Select className={`w-auto ${field}`} value={form.strategy} onChange={(event) => set({ strategy: event.target.value as AppForm["strategy"] })}>
-                                <option value="auto">{localize("自动选择", "Automatic")}</option>
-                                <option value="RollingUpdate">{localize("滚动更新（不停机）", "Rolling update")}</option>
-                                <option value="Recreate">{localize("先停旧的再起新的", "Recreate")}</option>
+                                <option value="auto">{translate("k8sCreate.automatic")}</option>
+                                <option value="RollingUpdate">{translate("k8sCreate.rollingUpdate")}</option>
+                                <option value="Recreate">{translate("k8sCreate.recreate")}</option>
                               </Select>
                             </Label>
                           )}
                           {(form.kind === "Job" || form.kind === "CronJob" || form.kind === "Pod") && (
-                            <Label text={localize("失败后", "On failure")}>
+                            <Label text={translate("k8sCreate.onFailure")}>
                               <Select className={`w-auto ${field}`} value={form.restartPolicy} onChange={(event) => set({ restartPolicy: event.target.value as AppForm["restartPolicy"] })}>
-                                {form.kind === "Pod" && <option value="Always">{localize("总是重启", "Always restart")}</option>}
-                                <option value="OnFailure">{localize("失败时重试", "Retry on failure")}</option>
-                                <option value="Never">{localize("不重试", "Never")}</option>
+                                {form.kind === "Pod" && <option value="Always">{translate("k8sCreate.alwaysRestart")}</option>}
+                                <option value="OnFailure">{translate("k8sCreate.retryOnFailure")}</option>
+                                <option value="Never">{translate("k8sCreate.never")}</option>
                               </Select>
                             </Label>
                           )}
                           <SchedulingEditor nodes={sortObjects(nodeList.items).map((item) => meta(item).name || "")} value={form} onChange={set} />
-                          <Label text={localize("镜像拉取凭据（可选）", "Image pull secret (optional)")} hint={localize("私有仓库时选择或填写凭据名（在“配置 → 镜像仓库凭据”里管理）", "pick or type credentials for a private registry (managed under Config → Registry credentials)")}>
+                          <Label text={translate("k8sCreate.imagePullSecretOptional")} hint={translate("k8sCreate.pickOrTypeCredentials")}>
                             <Input className={`w-auto ${field}`} list="k8s-pull-secrets" value={form.imagePullSecret} onChange={(event) => set({ imagePullSecret: event.target.value.trim() })} />
                             <datalist id="k8s-pull-secrets">{(pullSecrets.data || []).map((item) => <option key={item.name} value={item.name}>{item.servers.join(", ")}</option>)}</datalist>
                           </Label>
@@ -320,7 +322,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                 </div>
                 <div className="hidden min-w-0 lg:block">
                   <div className="sticky top-0 space-y-1">
-                    <p className="text-xs text-muted-foreground">{localize("生成的 YAML（切到 YAML 标签可直接编辑）", "Generated YAML (switch to YAML to edit)")}</p>
+                    <p className="text-xs text-muted-foreground">{translate("k8sCreate.generatedYamlSwitchTo")}</p>
                     <pre className="max-h-[62vh] overflow-auto rounded-lg bg-muted/60 p-3 font-mono text-micro leading-5">{preview}</pre>
                   </div>
                 </div>
@@ -328,9 +330,9 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
             )}
           </DialogBody>
           <DialogFooter>
-            {view === "form" && problems.length > 0 && <span className="mr-auto self-center text-xs text-muted-foreground">{localize("还有 {n} 处需要填写或修正", "{n} fields need attention", { n: problems.length })}</span>}
-            <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-            <Button disabled={view === "form" ? problems.length > 0 : !yaml.trim()} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
+            {view === "form" && problems.length > 0 && <span className="mr-auto self-center text-xs text-muted-foreground">{translate("k8sCreate.fieldsNeedAttention", { n: problems.length })}</span>}
+            <Button variant="outline" onClick={onClose}>{translate("k8sCreate.cancel")}</Button>
+            <Button disabled={view === "form" ? problems.length > 0 : !yaml.trim()} onClick={() => setReview(true)}>{translate("k8sCreate.preview")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -364,40 +366,40 @@ function SchedulingEditor({ nodes, value, onChange }: { nodes: string[]; value: 
   const setTolerations = (tolerations: Toleration[]) => onChange({ tolerations });
   return (
     <div className="space-y-3 sm:col-span-2">
-      <Label text={localize("运行在哪个节点", "Node")} hint={localize("一般交给集群自动安排；挂了节点目录的应用可以固定到那个节点", "usually left to the cluster; pin apps that use a node directory")}>
+      <Label text={translate("k8sCreate.node")} hint={translate("k8sCreate.usuallyLeftToThe")}>
         <Select className={`w-auto ${field}`} value={pinned} onChange={(event) => setSelector(event.target.value, others)}>
-          <option value="">{localize("自动安排", "Automatic")}</option>
+          <option value="">{translate("k8sCreate.automatic2")}</option>
           {nodes.map((node) => <option key={node} value={node}>{node}</option>)}
           {pinned && !nodes.includes(pinned) && <option value={pinned}>{pinned}</option>}
         </Select>
       </Label>
       <div className="space-y-1.5">
-        <p className="text-sm font-medium">{localize("节点标签要求（可选）", "Node labels (optional)")}</p>
+        <p className="text-sm font-medium">{translate("k8sCreate.nodeLabelsOptional")}</p>
         {others.map((entry, index) => (
           <div key={index} className="flex gap-2">
             <Input className={`w-auto ${field}`} value={entry.key} placeholder="disktype" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
             <Input className={`w-auto ${field}`} value={entry.value} placeholder="ssd" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
-            <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => setSelector(pinned, others.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
+            <Button size="sm" variant="ghost" aria-label={translate("k8sCreate.remove")} onClick={() => setSelector(pinned, others.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
           </div>
         ))}
-        <Button size="sm" variant="ghost" onClick={() => setSelector(pinned, [...others, { key: "", value: "" }])}><Plus className="h-4 w-4" />{localize("添加标签要求", "Add a label")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setSelector(pinned, [...others, { key: "", value: "" }])}><Plus className="h-4 w-4" />{translate("k8sCreate.addALabel")}</Button>
       </div>
       <div className="space-y-1.5">
-        <p className="text-sm font-medium">{localize("容忍的节点污点（可选）", "Tolerated taints (optional)")}</p>
+        <p className="text-sm font-medium">{translate("k8sCreate.toleratedTaintsOptional")}</p>
         {value.tolerations.map((entry, index) => (
           <div key={index} className="flex gap-2">
             <Input className={`w-auto ${field}`} value={entry.key} placeholder="dedicated" onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
-            <Input className={`w-auto ${field}`} value={entry.value} placeholder={localize("值（空表示任意）", "value (any if empty)")} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
+            <Input className={`w-auto ${field}`} value={entry.value} placeholder={translate("k8sCreate.valueAnyIfEmpty")} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
             <Select className={`w-auto ${cn(field, "w-40")}`} value={entry.effect} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, effect: event.target.value as Toleration["effect"] } : item))}>
-              <option value="">{localize("任意效果", "Any effect")}</option>
+              <option value="">{translate("k8sCreate.anyEffect")}</option>
               <option value="NoSchedule">NoSchedule</option>
               <option value="PreferNoSchedule">PreferNoSchedule</option>
               <option value="NoExecute">NoExecute</option>
             </Select>
-            <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => setTolerations(value.tolerations.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
+            <Button size="sm" variant="ghost" aria-label={translate("k8sCreate.remove")} onClick={() => setTolerations(value.tolerations.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
           </div>
         ))}
-        <Button size="sm" variant="ghost" onClick={() => setTolerations([...value.tolerations, { key: "", value: "", effect: "" }])}><Plus className="h-4 w-4" />{localize("添加容忍", "Add a toleration")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setTolerations([...value.tolerations, { key: "", value: "", effect: "" }])}><Plus className="h-4 w-4" />{translate("k8sCreate.addAToleration")}</Button>
       </div>
     </div>
   );
@@ -409,28 +411,28 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[10rem_1fr]">
-        <Label text={localize("容器名", "Container")}><Input className={`w-auto ${field}`} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
+        <Label text={translate("k8sCreate.container")}><Input className={`w-auto ${field}`} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
         <ImageInput cluster={cluster} namespace={namespace} pullSecret={pullSecret} value={value.image} onChange={(image) => set({ image })} />
       </div>
-      <Label text={localize("容器端口（多个用逗号分隔）", "Ports (comma separated)")}>
+      <Label text={translate("k8sCreate.portsCommaSeparated")}>
         <Input className={`w-auto ${field}`} value={value.ports.join(", ")} onChange={(event) => set({ ports: event.target.value.split(/[ ,，]+/).map(Number).filter((port) => port > 0) })} placeholder="80" />
       </Label>
-      <PlainButton type="button" className="text-xs text-primary" onClick={() => setOpen(!open)}>{open ? localize("收起更多设置", "Fewer settings") : localize("环境变量、命令、资源限制、健康检查…", "Env, command, limits, health check…")}</PlainButton>
+      <PlainButton type="button" className="text-xs text-primary" onClick={() => setOpen(!open)}>{open ? translate("k8sCreate.fewerSettings") : translate("k8sCreate.envCommandLimitsHealth")}</PlainButton>
       {open && (
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <p className="text-sm font-medium">{localize("环境变量", "Environment")}</p>
+            <p className="text-sm font-medium">{translate("k8sCreate.environment")}</p>
             {value.env.map((item, index) => (
               <div key={index} className="flex gap-2">
                 <Input className={`w-auto ${field}`} value={item.name} placeholder="NAME" onChange={(event) => set({ env: value.env.map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
                 {item.secret
-                  ? <span className="flex h-9 w-full items-center rounded-md bg-muted px-2 text-xs">{localize("来自密钥", "from secret")} {item.secret.name}/{item.secret.key}</span>
+                  ? <span className="flex h-9 w-full items-center rounded-md bg-muted px-2 text-xs">{translate("k8sCreate.fromSecret")} {item.secret.name}/{item.secret.key}</span>
                   : <Input className={`w-auto ${field}`} value={item.value} placeholder="value" onChange={(event) => set({ env: value.env.map((e, i) => i === index ? { ...e, value: event.target.value } : e) })} />}
-                <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => set({ env: value.env.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
+                <Button size="sm" variant="ghost" aria-label={translate("k8sCreate.remove")} onClick={() => set({ env: value.env.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
             <div className="flex flex-wrap items-center gap-1">
-              <Button size="sm" variant="ghost" onClick={() => set({ env: [...value.env, { name: "", value: "" }] })}><Plus className="h-4 w-4" />{localize("添加", "Add")}</Button>
+              <Button size="sm" variant="ghost" onClick={() => set({ env: [...value.env, { name: "", value: "" }] })}><Plus className="h-4 w-4" />{translate("k8sCreate.add")}</Button>
               {ENV_PRESETS.map((preset) => (
                 <Button key={preset.name} size="sm" variant="outline" className="h-7 text-xs" disabled={value.env.some((item) => item.name === preset.name)} title={localize(preset.zh, preset.en)}
                   onClick={() => set({ env: [...value.env, { name: preset.name, value: preset.value }] })}>+ {preset.name}</Button>
@@ -438,52 +440,52 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
             </div>
             {(value.envFrom || []).map((item, index) => (
               <div key={index} className="flex gap-2">
-                <Select className={`w-auto ${cn(field, "w-36 shrink-0")}`} value={item.kind} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, kind: event.target.value as "configMap" | "secret" } : e) })} aria-label={localize("来源", "Source")}>
-                  <option value="configMap">{localize("整个配置", "Whole ConfigMap")}</option>
-                  <option value="secret">{localize("整个密钥", "Whole Secret")}</option>
+                <Select className={`w-auto ${cn(field, "w-36 shrink-0")}`} value={item.kind} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, kind: event.target.value as "configMap" | "secret" } : e) })} aria-label={translate("k8sCreate.source")}>
+                  <option value="configMap">{translate("k8sCreate.wholeConfigmap")}</option>
+                  <option value="secret">{translate("k8sCreate.wholeSecret")}</option>
                 </Select>
-                <Input className={`w-auto ${field}`} value={item.name} placeholder={localize("名称", "name")} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
-                <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => set({ envFrom: (value.envFrom || []).filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
+                <Input className={`w-auto ${field}`} value={item.name} placeholder={translate("k8sCreate.name2")} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
+                <Button size="sm" variant="ghost" aria-label={translate("k8sCreate.remove")} onClick={() => set({ envFrom: (value.envFrom || []).filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
-            <Button size="sm" variant="ghost" onClick={() => set({ envFrom: [...(value.envFrom || []), { kind: "configMap", name: "" }] })}><Plus className="h-4 w-4" />{localize("导入整个配置或密钥", "Import a whole ConfigMap or Secret")}</Button>
-            <p className="text-xs text-muted-foreground">{localize("密码一类的值请放进「配置 → 密钥」，再在 YAML 里用 secretKeyRef 引用，不要明文写在这里。", "Put passwords in a Secret and reference it with secretKeyRef instead of plain values.")}</p>
+            <Button size="sm" variant="ghost" onClick={() => set({ envFrom: [...(value.envFrom || []), { kind: "configMap", name: "" }] })}><Plus className="h-4 w-4" />{translate("k8sCreate.importAWholeConfigmap")}</Button>
+            <p className="text-xs text-muted-foreground">{translate("k8sCreate.putPasswordsInA")}</p>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Label text={localize("启动命令（可选）", "Command (optional)")}><Input className={`w-auto ${field}`} value={value.command} onChange={(event) => set({ command: event.target.value })} /></Label>
-            <Label text={localize("参数（可选）", "Args (optional)")}><Input className={`w-auto ${field}`} value={value.args} onChange={(event) => set({ args: event.target.value })} /></Label>
+            <Label text={translate("k8sCreate.commandOptional")}><Input className={`w-auto ${field}`} value={value.command} onChange={(event) => set({ command: event.target.value })} /></Label>
+            <Label text={translate("k8sCreate.argsOptional")}><Input className={`w-auto ${field}`} value={value.args} onChange={(event) => set({ args: event.target.value })} /></Label>
           </div>
           <div className="flex flex-wrap items-center gap-1 text-xs">
-            <span className="text-muted-foreground">{localize("资源规格：", "Size: ")}</span>
+            <span className="text-muted-foreground">{translate("k8sCreate.size")}</span>
             {RESOURCE_PRESETS.map((preset) => (
-              <Button key={preset.id} size="sm" variant={value.cpuRequest === preset.cpuRequest && value.memoryLimit === preset.memoryLimit ? "default" : "outline"} className="h-7 text-xs" title={`CPU ${preset.cpuRequest}–${preset.cpuLimit} · ${localize("内存", "memory")} ${preset.memoryRequest}–${preset.memoryLimit}`}
+              <Button key={preset.id} size="sm" variant={value.cpuRequest === preset.cpuRequest && value.memoryLimit === preset.memoryLimit ? "default" : "outline"} className="h-7 text-xs" title={`CPU ${preset.cpuRequest}–${preset.cpuLimit} · ${translate("k8sCreate.memory")} ${preset.memoryRequest}–${preset.memoryLimit}`}
                 onClick={() => set({ cpuRequest: preset.cpuRequest, cpuLimit: preset.cpuLimit, memoryRequest: preset.memoryRequest, memoryLimit: preset.memoryLimit })}>{localize(preset.zh, preset.en)}</Button>
             ))}
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Label text={localize("CPU 预留", "CPU request")}><QuantityInput kind="cpu" value={value.cpuRequest} onChange={(cpuRequest) => set({ cpuRequest })} /></Label>
-            <Label text={localize("CPU 上限", "CPU limit")}><QuantityInput kind="cpu" value={value.cpuLimit} onChange={(cpuLimit) => set({ cpuLimit })} /></Label>
-            <Label text={localize("内存预留", "Memory request")}><QuantityInput kind="memory" value={value.memoryRequest} onChange={(memoryRequest) => set({ memoryRequest })} /></Label>
-            <Label text={localize("内存上限", "Memory limit")}><QuantityInput kind="memory" value={value.memoryLimit} onChange={(memoryLimit) => set({ memoryLimit })} /></Label>
+            <Label text={translate("k8sCreate.cpuRequest")}><QuantityInput kind="cpu" value={value.cpuRequest} onChange={(cpuRequest) => set({ cpuRequest })} /></Label>
+            <Label text={translate("k8sCreate.cpuLimit")}><QuantityInput kind="cpu" value={value.cpuLimit} onChange={(cpuLimit) => set({ cpuLimit })} /></Label>
+            <Label text={translate("k8sCreate.memoryRequest")}><QuantityInput kind="memory" value={value.memoryRequest} onChange={(memoryRequest) => set({ memoryRequest })} /></Label>
+            <Label text={translate("k8sCreate.memoryLimit")}><QuantityInput kind="memory" value={value.memoryLimit} onChange={(memoryLimit) => set({ memoryLimit })} /></Label>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Label text={localize("健康检查", "Health check")}>
+            <Label text={translate("k8sCreate.healthCheck")}>
               <Select className={`w-auto ${field}`} value={value.probe.type} onChange={(event) => set({ probe: { ...value.probe, type: event.target.value as ContainerForm["probe"]["type"], port: value.ports[0] || value.probe.port } })}>
-                <option value="none">{localize("不检查", "None")}</option>
+                <option value="none">{translate("k8sCreate.none2")}</option>
                 <option value="http">HTTP</option>
                 <option value="tcp">TCP</option>
-                <option value="exec">{localize("执行命令", "Command")}</option>
+                <option value="exec">{translate("k8sCreate.command")}</option>
               </Select>
             </Label>
-            {value.probe.type === "exec" && <div className="sm:col-span-2"><Label text={localize("检查命令（退出码 0 表示健康）", "Command (exit code 0 = healthy)")}><Input className={`w-auto ${field}`} value={value.probe.command || ""} placeholder="pg_isready -U postgres" onChange={(event) => set({ probe: { ...value.probe, command: event.target.value } })} /></Label></div>}
-            {value.probe.type !== "none" && value.probe.type !== "exec" && <Label text={localize("端口", "Port")}><Input type="number" className={`w-auto ${field}`} value={value.probe.port} onChange={(event) => set({ probe: { ...value.probe, port: Number(event.target.value) || 80 } })} /></Label>}
-            {value.probe.type === "http" && <Label text={localize("路径", "Path")}><Input className={`w-auto ${field}`} value={value.probe.path} onChange={(event) => set({ probe: { ...value.probe, path: event.target.value } })} /></Label>}
+            {value.probe.type === "exec" && <div className="sm:col-span-2"><Label text={translate("k8sCreate.commandExitCode0")}><Input className={`w-auto ${field}`} value={value.probe.command || ""} placeholder="pg_isready -U postgres" onChange={(event) => set({ probe: { ...value.probe, command: event.target.value } })} /></Label></div>}
+            {value.probe.type !== "none" && value.probe.type !== "exec" && <Label text={translate("k8sCreate.port")}><Input type="number" className={`w-auto ${field}`} value={value.probe.port} onChange={(event) => set({ probe: { ...value.probe, port: Number(event.target.value) || 80 } })} /></Label>}
+            {value.probe.type === "http" && <Label text={translate("k8sCreate.path")}><Input className={`w-auto ${field}`} value={value.probe.path} onChange={(event) => set({ probe: { ...value.probe, path: event.target.value } })} /></Label>}
           </div>
           {value.probe.type !== "none" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Label text={localize("启动后多久开始检查（秒）", "First check after (s)")} hint={localize("启动慢的应用（如 Java）调大，避免还没启动完就被重启", "Raise it for slow starters (e.g. Java) so they are not restarted while starting")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.delay || 15} onChange={(event) => set({ probe: { ...value.probe, delay: Number(event.target.value) || 15 } })} /></Label>
-              <Label text={localize("检查间隔（秒）", "Every (s)")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.period || 10} onChange={(event) => set({ probe: { ...value.probe, period: Number(event.target.value) || 10 } })} /></Label>
-              <Label text={localize("连续失败几次重启", "Restart after failures")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.failures || 3} onChange={(event) => set({ probe: { ...value.probe, failures: Number(event.target.value) || 3 } })} /></Label>
+              <Label text={translate("k8sCreate.firstCheckAfterS")} hint={translate("k8sCreate.raiseItForSlow")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.delay || 15} onChange={(event) => set({ probe: { ...value.probe, delay: Number(event.target.value) || 15 } })} /></Label>
+              <Label text={translate("k8sCreate.everyS")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.period || 10} onChange={(event) => set({ probe: { ...value.probe, period: Number(event.target.value) || 10 } })} /></Label>
+              <Label text={translate("k8sCreate.restartAfterFailures")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.failures || 3} onChange={(event) => set({ probe: { ...value.probe, failures: Number(event.target.value) || 3 } })} /></Label>
             </div>
           )}
         </div>
@@ -503,60 +505,60 @@ function VolumeEditor({ value, kind, replicas, multiNode, claims, classes, onCha
   const usable = (claim: StorageInfo["claims"][number]) => {
     const shared = claim.accessModes.includes("ReadWriteMany") || claim.accessModes.includes("ReadOnlyMany");
     if (shared) return "";
-    if (replicas > 1 && multiNode) return localize("只能单节点挂载，多副本不可用", "single-node only");
-    if (claim.pods.length && kind !== "DaemonSet") return localize("已被 {pods} 使用", "used by {pods}", { pods: claim.pods.join(", ") });
+    if (replicas > 1 && multiNode) return translate("k8sCreate.singleNodeOnly");
+    if (claim.pods.length && kind !== "DaemonSet") return translate("k8sCreate.usedBy", { pods: claim.pods.join(", ") });
     return "";
   };
   return (
     <div className="space-y-3 rounded-lg border p-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Label text={localize("来源", "Source")}>
+        <Label text={translate("k8sCreate.source")}>
           <Select className={`w-auto ${field}`} value={value.source} onChange={(event) => set({ source: event.target.value as VolumeForm["source"] })}>
-            <option value="newClaim">{kind === "StatefulSet" ? localize("每个副本一块新存储", "New storage per replica") : localize("新建存储", "New storage")}</option>
-            {kind !== "StatefulSet" && <option value="claim">{localize("已有的存储申请", "Existing claim")}</option>}
-            <option value="emptyDir">{localize("临时目录（Pod 删除即清空）", "Temporary (emptyDir)")}</option>
-            <option value="configMap">{localize("配置文件（ConfigMap）", "Config (ConfigMap)")}</option>
-            <option value="secret">{localize("密钥文件（Secret）", "Secret")}</option>
-            <option value="hostPath">{localize("节点目录（仅管理员）", "Node directory (admin)")}</option>
+            <option value="newClaim">{kind === "StatefulSet" ? translate("k8sCreate.newStoragePerReplica") : translate("k8sCreate.newStorage")}</option>
+            {kind !== "StatefulSet" && <option value="claim">{translate("k8sCreate.existingClaim")}</option>}
+            <option value="emptyDir">{translate("k8sCreate.temporaryEmptydir")}</option>
+            <option value="configMap">{translate("k8sCreate.configConfigmap")}</option>
+            <option value="secret">{translate("k8sCreate.secret")}</option>
+            <option value="hostPath">{translate("k8sCreate.nodeDirectoryAdmin")}</option>
           </Select>
         </Label>
-        <Label text={localize("挂载到", "Mount path")}><Input className={`w-auto ${field}`} value={value.mountPath} onChange={(event) => set({ mountPath: event.target.value })} /></Label>
-        <Label text={localize("卷名", "Volume name")}><Input className={`w-auto ${field}`} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
+        <Label text={translate("k8sCreate.mountPath")}><Input className={`w-auto ${field}`} value={value.mountPath} onChange={(event) => set({ mountPath: event.target.value })} /></Label>
+        <Label text={translate("k8sCreate.volumeName")}><Input className={`w-auto ${field}`} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
       </div>
       {value.source === "claim" && (
-        <Label text={localize("存储申请", "Claim")}>
+        <Label text={translate("k8sCreate.claim")}>
           <Select className={`w-auto ${field}`} value={value.claimName} onChange={(event) => { const claim = claims.find((item) => item.name === event.target.value); set({ claimName: event.target.value, accessMode: (claim?.accessModes[0] as VolumeForm["accessMode"]) || "ReadWriteOnce" }); }}>
-            <option value="">{localize("选择…", "Choose…")}</option>
+            <option value="">{translate("k8sCreate.choose")}</option>
             {claims.map((claim) => {
               const reason = usable(claim);
-              return <option key={claim.name} value={claim.name} disabled={Boolean(reason) && reason.includes(localize("多副本", "single"))}>{claim.name} · {claim.requested} · {claim.accessModes.join("/")}{reason ? ` · ${reason}` : ""}</option>;
+              return <option key={claim.name} value={claim.name} disabled={Boolean(reason) && reason.includes(translate("k8sCreate.single"))}>{claim.name} · {claim.requested} · {claim.accessModes.join("/")}{reason ? ` · ${reason}` : ""}</option>;
             })}
           </Select>
         </Label>
       )}
       {value.source === "newClaim" && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Label text={localize("存储类型", "Storage class")}>
+          <Label text={translate("k8sCreate.storageClass")}>
             <Select className={`w-auto ${field}`} value={value.storageClass} onChange={(event) => set({ storageClass: event.target.value })}>
-              <option value="">{localize("默认", "Default")}{classes.find((item) => item.default) ? `（${classes.find((item) => item.default)!.name}）` : ""}</option>
+              <option value="">{translate("k8sCreate.default")}{classes.find((item) => item.default) ? `（${classes.find((item) => item.default)!.name}）` : ""}</option>
               {classes.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
             </Select>
           </Label>
-          <Label text={localize("大小", "Size")}><QuantityInput kind="memory" value={value.size} onChange={(size) => set({ size })} /></Label>
-          <Label text={localize("访问模式", "Access mode")}>
+          <Label text={translate("k8sCreate.size2")}><QuantityInput kind="memory" value={value.size} onChange={(size) => set({ size })} /></Label>
+          <Label text={translate("k8sCreate.accessMode")}>
             <Select className={`w-auto ${field}`} value={value.accessMode} onChange={(event) => set({ accessMode: event.target.value as VolumeForm["accessMode"] })}>
-              <option value="ReadWriteOnce">{localize("单节点读写", "Single node")}</option>
-              <option value="ReadWriteMany">{localize("多节点读写（需要存储支持）", "Many nodes (if supported)")}</option>
+              <option value="ReadWriteOnce">{translate("k8sCreate.singleNode")}</option>
+              <option value="ReadWriteMany">{translate("k8sCreate.manyNodesIfSupported")}</option>
             </Select>
           </Label>
         </div>
       )}
-      {(value.source === "configMap" || value.source === "secret") && <Label text={localize("名称", "Name")}><Input className={`w-auto ${field}`} value={value.ref} onChange={(event) => set({ ref: event.target.value.trim() })} /></Label>}
-      {value.source === "hostPath" && <Label text={localize("节点上的目录", "Directory on the node")} hint={localize("挂载节点目录需要管理员逐项确认", "requires administrator confirmation")}><Input className={`w-auto ${field}`} value={value.hostPath} onChange={(event) => set({ hostPath: event.target.value.trim() })} placeholder="/data/app" /></Label>}
+      {(value.source === "configMap" || value.source === "secret") && <Label text={translate("k8sCreate.name")}><Input className={`w-auto ${field}`} value={value.ref} onChange={(event) => set({ ref: event.target.value.trim() })} /></Label>}
+      {value.source === "hostPath" && <Label text={translate("k8sCreate.directoryOnTheNode")} hint={translate("k8sCreate.requiresAdministratorConfirmation")}><Input className={`w-auto ${field}`} value={value.hostPath} onChange={(event) => set({ hostPath: event.target.value.trim() })} placeholder="/data/app" /></Label>}
       {value.source === "newClaim" && kind === "Deployment" && replicas > 1 && value.accessMode !== "ReadWriteMany" && (
-        <p className="text-xs text-warning">{multiNode ? localize("多节点集群里，多个副本不能共用单节点存储：请改用有状态负载或多节点存储。", "On several nodes, replicas cannot share single-node storage: use a StatefulSet or shared storage.") : localize("单节点集群：所有副本会在同一节点上共用这块存储。", "Single node: all replicas share this storage on one node.")}</p>
+        <p className="text-xs text-warning">{multiNode ? translate("k8sCreate.onSeveralNodesReplicas") : translate("k8sCreate.singleNodeAllReplicas")}</p>
       )}
-      <Button size="sm" variant="ghost" onClick={onRemove}><Trash2 className="h-4 w-4" />{localize("移除", "Remove")}</Button>
+      <Button size="sm" variant="ghost" onClick={onRemove}><Trash2 className="h-4 w-4" />{translate("k8sCreate.remove2")}</Button>
     </div>
   );
 }

@@ -21,6 +21,7 @@ import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/pages-backup-offsite";
 
 const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 const base = "/api/v8/backups/offsite";
@@ -33,7 +34,7 @@ export function useOffsite(refresh: number) {
 
 /** The 3-2-1 hint on the overview: backups that exist only on this server. */
 export function OffsiteHint({ summary, onNavigate }: { summary?: V8BackupOffsiteSummary; onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   if (!summary) return null;
   const warnings = summary.warnings || [];
   const none = warnings.includes("no_offsite");
@@ -41,19 +42,19 @@ export function OffsiteHint({ summary, onNavigate }: { summary?: V8BackupOffsite
   const failed = warnings.includes("copies_failed");
   const targetErrors = warnings.filter((item) => item.startsWith("target_error:")).map((item) => item.slice("target_error:".length));
   if (!warnings.length && summary.uploaded > 0 && summary.panelCovered) {
-    return <Card className="border-success/30 bg-success/5"><CardContent className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm"><CloudUpload className="h-4 w-4 text-success" />{tx("异地副本 {n} 份，最近一次 {time}", "{n} offsite copies, last {time}", { n: summary.uploaded, time: formatTimestamp(summary.lastUploadAt) })}</CardContent></Card>;
+    return <Card className="border-success/30 bg-success/5"><CardContent className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm"><CloudUpload className="h-4 w-4 text-success" />{t("pagesBackupOffsite.offsiteCopiesLast", { n: summary.uploaded, time: formatTimestamp(summary.lastUploadAt) })}</CardContent></Card>;
   }
   return <Card className="border-warning/40 bg-warning/10"><CardContent className="flex flex-col gap-3 px-4 py-3 text-sm md:flex-row md:items-center">
     <ShieldAlert className="h-5 w-5 shrink-0 text-warning" />
     <div className="min-w-0 flex-1 space-y-1">
-      {warnings.includes("status_unavailable") && <p>{tx("无法读取异地备份状态，请稍后重试。", "Offsite backup status is unavailable; try again.")}</p>}
-      {warnings.includes("no_recent_copy") && <p>{tx("尚无最近 24 小时内成功上传到可用目标的副本。", "No copy has been uploaded to an available target in the last 24 hours.")}</p>}
-      {none && <p>{tx("备份只保存在面板服务器上：服务器损坏或被入侵时，备份会和它一起丢失。建议添加一个异地存储（对象存储或另一台机器）。", "Backups exist only on the panel server: if it fails or is compromised, they go with it. Add offsite storage (an object store or another machine).")}</p>}
-      {panel && <p>{tx("面板自身的灾备包还没有异地副本：重装面板时需要它恢复所有配置。", "The panel's own recovery bundles have no offsite copy yet; reinstalling the panel needs them.")}</p>}
-      {failed && <p>{tx("有异地复制失败，请查看「存储」页的复制记录。", "Some offsite copies failed; see the copy list on the Storage page.")}</p>}
-      {targetErrors.length > 0 && <p>{tx("异地存储连接失败：{names}", "Offsite storage unreachable: {names}", { names: targetErrors.join(listSep()) })}</p>}
+      {warnings.includes("status_unavailable") && <p>{t("pagesBackupOffsite.offsiteBackupStatusIs")}</p>}
+      {warnings.includes("no_recent_copy") && <p>{t("pagesBackupOffsite.noCopyHasBeen")}</p>}
+      {none && <p>{t("pagesBackupOffsite.backupsExistOnlyOn")}</p>}
+      {panel && <p>{t("pagesBackupOffsite.thePanelSOwn")}</p>}
+      {failed && <p>{t("pagesBackupOffsite.someOffsiteCopiesFailed")}</p>}
+      {targetErrors.length > 0 && <p>{t("pagesBackupOffsite.offsiteStorageUnreachable", { names: targetErrors.join(listSep()) })}</p>}
     </div>
-    <Button size="sm" variant="outline" onClick={() => onNavigate("/backups/storage")}>{none ? tx("添加异地存储", "Add offsite storage") : tx("查看", "View")}</Button>
+    <Button size="sm" variant="outline" onClick={() => onNavigate("/backups/storage")}>{none ? t("pagesBackupOffsite.addOffsiteStorage") : t("pagesBackupOffsite.view")}</Button>
   </CardContent></Card>;
 }
 
@@ -77,7 +78,7 @@ type OneDriveLogin = { id: string; userCode: string; verificationUri: string; ex
 
 /** Device-code sign-in: the person types the code at Microsoft and approves. */
 function OneDriveSignIn({ draft, onSignedIn }: { draft: V8BackupOffsiteTargetInput; onSignedIn: (authorization: string) => void }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const [login, setLogin] = useState<OneDriveLogin>();
   const [state, setState] = useState("");
   const [account, setAccount] = useState("");
@@ -163,11 +164,11 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
     setSaving(true);
     try {
       await v8Api.call("POST", `${base}/targets`, draft);
-      toast(tx("异地存储已保存", "Offsite storage saved"), tx("测试写入成功", "Test write succeeded"));
+      toast(t("pagesBackupOffsite.offsiteStorageSaved"), t("pagesBackupOffsite.testWriteSucceeded"));
       setDraft(undefined);
       reload();
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("pagesBackupOffsite.saveFailed"), errorMessage(error, t));
     } finally {
       setSaving(false);
     }
@@ -177,11 +178,11 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
     setActing(target.id);
     try {
       const result = await v8Api.call<{ target: V8BackupOffsiteTarget }>("POST", `${base}/targets/${encodeURIComponent(target.id)}/test`);
-      if (result.target.lastError) toast(tx("连接失败", "Connection failed"), result.target.lastError);
-      else toast(tx("连接正常", "Connection works"), target.name);
+      if (result.target.lastError) toast(t("pagesBackupOffsite.connectionFailed"), result.target.lastError);
+      else toast(t("pagesBackupOffsite.connectionWorks"), target.name);
       reload();
     } catch (error) {
-      toast(tx("测试失败", "Test failed"), errorMessage(error, t));
+      toast(t("pagesBackupOffsite.testFailed"), errorMessage(error, t));
     } finally {
       setActing("");
     }
@@ -192,16 +193,16 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
     // question with no answer. While the list has not loaded, ask anyway.
     const uploaded = copyItems.filter((item) => item.targetId === target.id && item.state === "uploaded").length;
     const none = Boolean(copies.data) && !uploaded;
-    const ok = await confirm(none ? t("backupPolish.offsiteRemoveEmpty", { name: target.name }) : tx("移除异地存储「{name}」？已上传的副本会保留在对方存储中（如需一并删除，请在下一步确认）。", "Remove offsite storage \"{name}\"? Uploaded copies stay there (you can delete them in the next step).", { name: target.name }), { destructive: true, confirmLabel: tx("移除", "Remove") });
+    const ok = await confirm(none ? t("backupPolish.offsiteRemoveEmpty", { name: target.name }) : t("pagesBackupOffsite.removeOffsiteStorageUploaded", { name: target.name }), { destructive: true, confirmLabel: t("pagesBackupOffsite.remove") });
     if (!ok) return;
-    const removeCopies = none ? false : await confirm(tx("同时删除它上面由面板上传的 {n} 份副本吗？选择「取消」则保留副本。", "Also delete the {n} copies the panel uploaded there? Cancel keeps them.", { n: uploaded }), { destructive: true, confirmLabel: tx("删除副本", "Delete copies") });
+    const removeCopies = none ? false : await confirm(t("pagesBackupOffsite.alsoDeleteTheCopies", { n: uploaded }), { destructive: true, confirmLabel: t("pagesBackupOffsite.deleteCopies") });
     setActing(target.id);
     try {
       await v8Api.call("DELETE", `${base}/targets/${encodeURIComponent(target.id)}`, { removeCopies });
-      toast(tx("已移除", "Removed"), target.name);
+      toast(t("pagesBackupOffsite.removed"), target.name);
       reload();
     } catch (error) {
-      toast(tx("移除失败", "Remove failed"), errorMessage(error, t));
+      toast(t("pagesBackupOffsite.removeFailed"), errorMessage(error, t));
     } finally {
       setActing("");
     }
@@ -211,10 +212,10 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
     setActing(item.id);
     try {
       await v8Api.call("POST", `${base}/copies/${encodeURIComponent(item.id)}/retry`);
-      toast(tx("已重新排队", "Queued again"), item.name);
+      toast(t("pagesBackupOffsite.queuedAgain"), item.name);
       reload();
     } catch (error) {
-      toast(tx("重试失败", "Retry failed"), errorMessage(error, t));
+      toast(t("pagesBackupOffsite.retryFailed"), errorMessage(error, t));
     } finally {
       setActing("");
     }
@@ -226,14 +227,14 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
       await v8Api.call("POST", `${base}/copies/${encodeURIComponent(item.id)}/fetch`, passphrase ? { passphrase } : undefined);
       setRecoveryCopy(undefined);
       setOldPassphrase("");
-      toast(tx("已从异地取回", "Fetched back"), tx("校验通过，归档可以恢复了", "Checksum matches; the archive can be restored"));
+      toast(t("pagesBackupOffsite.fetchedBack"), t("pagesBackupOffsite.checksumMatchesTheArchive"));
       reload();
     } catch (error) {
       if ((error as { body?: { code?: string } })?.body?.code === "OFFSITE_PASSPHRASE_REQUIRED") {
         setRecoveryCopy(item);
         setOldPassphrase("");
       }
-      toast(tx("取回失败", "Fetch failed"), errorMessage(error, t));
+      toast(t("pagesBackupOffsite.fetchFailed"), errorMessage(error, t));
     } finally {
       setActing("");
     }
@@ -250,70 +251,70 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
         <div>
-          <CardTitle className="flex items-center gap-2"><CloudUpload className="h-4 w-4 text-primary" />{tx("异地存储", "Offsite storage")}</CardTitle>
+          <CardTitle className="flex items-center gap-2"><CloudUpload className="h-4 w-4 text-primary" />{t("pagesBackupOffsite.offsiteStorage")}</CardTitle>
           <CardDescription>{t("backupOffsite.finishedBackupsAreCopied")}</CardDescription>
         </div>
-        <Button size="sm" onClick={() => setDraft({ ...emptyDraft })}><Plus className="h-4 w-4" />{tx("添加", "Add")}</Button>
+        <Button size="sm" onClick={() => setDraft({ ...emptyDraft })}><Plus className="h-4 w-4" />{t("pagesBackupOffsite.add")}</Button>
       </CardHeader>
       <CardContent className="space-y-3">
         {targets.error && <ErrorNotice error={targets.error} onRetry={targets.reload} compact />}
         {items.map((target) => <div key={target.id} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{target.name}</span><Badge variant="secondary">{kindLabel(target.kind, t)}</Badge>{target.encrypt && <Badge variant="secondary">{tx("加密", "Encrypted")}</Badge>}{target.panelBackups && <Badge variant="secondary">{tx("含面板灾备包", "Panel bundles")}</Badge>}{!target.enabled && <Badge variant="warning">{tx("已停用", "Disabled")}</Badge>}{target.lastError ? <Badge variant="danger">{tx("连接失败", "Unreachable")}</Badge> : <Badge variant="success">{tx("正常", "OK")}</Badge>}</div>
-            <p className="mt-1 truncate text-xs text-muted-foreground">{targetWhere(target)} · {target.scope === "all" ? tx("复制所有新备份", "every new backup") : target.scope === "policies" ? tx("复制所选策略的备份", "backups of chosen policies") : tx("仅手动复制", "manual only")} · {target.keepDays ? tx("保留 {n} 天", "keep {n} days", { n: target.keepDays }) : tx("随本地保留策略", "follows local retention")}{target.lockDays ? ` · ${target.lockMode === "compliance" ? tx("合规锁定 {n} 天", "compliance lock {n} days", { n: target.lockDays }) : tx("治理锁定 {n} 天", "governance lock {n} days", { n: target.lockDays })}` : ""}</p>
+            <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{target.name}</span><Badge variant="secondary">{kindLabel(target.kind, t)}</Badge>{target.encrypt && <Badge variant="secondary">{t("pagesBackupOffsite.encrypted")}</Badge>}{target.panelBackups && <Badge variant="secondary">{t("pagesBackupOffsite.panelBundles")}</Badge>}{!target.enabled && <Badge variant="warning">{t("pagesBackupOffsite.disabled")}</Badge>}{target.lastError ? <Badge variant="danger">{t("pagesBackupOffsite.unreachable")}</Badge> : <Badge variant="success">{t("pagesBackupOffsite.ok")}</Badge>}</div>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{targetWhere(target)} · {target.scope === "all" ? t("pagesBackupOffsite.everyNewBackup") : target.scope === "policies" ? t("pagesBackupOffsite.backupsOfChosenPolicies") : t("pagesBackupOffsite.manualOnly")} · {target.keepDays ? t("pagesBackupOffsite.keepDays", { n: target.keepDays }) : t("pagesBackupOffsite.followsLocalRetention")}{target.lockDays ? ` · ${target.lockMode === "compliance" ? t("pagesBackupOffsite.complianceLockDays", { n: target.lockDays }) : t("pagesBackupOffsite.governanceLockDays", { n: target.lockDays })}` : ""}</p>
             {target.lastError && <p className="mt-1 break-all text-xs text-destructive">{target.lastError}</p>}
-            {target.kind === "sftp" && target.hostKey && <p className="mt-1 break-all font-mono text-micro text-muted-foreground">{tx("服务器指纹", "Server key")} {target.hostKey}</p>}
+            {target.kind === "sftp" && target.hostKey && <p className="mt-1 break-all font-mono text-micro text-muted-foreground">{t("pagesBackupOffsite.serverKey")} {target.hostKey}</p>}
           </div>
           <div className="flex flex-wrap gap-1">
-            <Button size="sm" variant="ghost" onClick={() => void test(target)} disabled={acting === target.id}><RefreshCw className={`h-3.5 w-3.5 ${acting === target.id ? "animate-spin" : ""}`} />{tx("测试", "Test")}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setDraft({ ...target, id: target.id })}><Pencil className="h-3.5 w-3.5" />{tx("编辑", "Edit")}</Button>
-            <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("移除", "Remove")} onClick={() => void remove(target)} disabled={acting === target.id}><Trash2 className="h-3.5 w-3.5" /></Button>
+            <Button size="sm" variant="ghost" onClick={() => void test(target)} disabled={acting === target.id}><RefreshCw className={`h-3.5 w-3.5 ${acting === target.id ? "animate-spin" : ""}`} />{t("pagesBackupOffsite.test")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setDraft({ ...target, id: target.id })}><Pencil className="h-3.5 w-3.5" />{t("pagesBackupOffsite.edit")}</Button>
+            <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={t("pagesBackupOffsite.remove")} onClick={() => void remove(target)} disabled={acting === target.id}><Trash2 className="h-3.5 w-3.5" /></Button>
           </div>
         </div>)}
-        {!items.length && !targets.loading && <EmptyState title={tx("还没有异地存储。", "No offsite storage yet.")} className="py-6" />}
+        {!items.length && !targets.loading && <EmptyState title={t("pagesBackupOffsite.noOffsiteStorageYet")} className="py-6" />}
       </CardContent>
     </Card>
 
     <Card>
-      <CardHeader><CardTitle className="text-base">{tx("复制记录", "Copies")}</CardTitle><CardDescription>{tx("失败的复制会自动重试（间隔逐渐拉长），连续失败后会通知你。本地归档丢失时可以「取回」。", "Failed copies are retried with growing intervals and you are notified when they keep failing. Fetch a copy back when the local archive is lost.")}</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-base">{t("pagesBackupOffsite.copies")}</CardTitle><CardDescription>{t("pagesBackupOffsite.failedCopiesAreRetried")}</CardDescription></CardHeader>
       <CardContent>
         {copyItems.length ? <ul className="divide-y rounded-xl border">{copyItems.slice(0, 50).map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
           <div className="min-w-0 flex-1 basis-60">
-            <div className="flex flex-wrap items-center gap-2"><span className="truncate font-medium" title={item.remoteKey}>{item.kind === "panel" ? tx("面板灾备包", "Panel bundle") : item.name}</span><Badge variant={item.state === "uploaded" && item.error ? "warning" : copyVariant(item.state)}>{item.state === "uploaded" && item.error ? tx("远端复核未通过", "Remote verification failed") : copyState(item.state, tx)}</Badge></div>
+            <div className="flex flex-wrap items-center gap-2"><span className="truncate font-medium" title={item.remoteKey}>{item.kind === "panel" ? t("pagesBackupOffsite.panelBundle") : item.name}</span><Badge variant={item.state === "uploaded" && item.error ? "warning" : copyVariant(item.state)}>{item.state === "uploaded" && item.error ? t("pagesBackupOffsite.remoteVerificationFailed") : copyState(item.state, tx)}</Badge></div>
             <p className="truncate text-xs text-muted-foreground">{targetName(item.targetId)} · {item.remoteKey}{item.size ? ` · ${formatBytes(item.size)}` : ""} · {formatTimestamp(item.uploadedAt || item.updatedAt)}</p>
-            {item.error && <p className="break-all text-xs text-destructive">{item.error}{item.nextAttemptAt ? ` · ${tx("下次重试", "next retry")} ${formatTimestamp(item.nextAttemptAt)}` : ""}</p>}
+            {item.error && <p className="break-all text-xs text-destructive">{item.error}{item.nextAttemptAt ? ` · ${t("pagesBackupOffsite.nextRetry")} ${formatTimestamp(item.nextAttemptAt)}` : ""}</p>}
           </div>
           <div className="flex gap-1">
-            {(item.state !== "uploaded" || item.error) && <Button size="sm" variant="ghost" onClick={() => void retry(item)} disabled={acting === item.id || item.state === "uploading" || item.state === "deleting"}><RefreshCw className="h-3.5 w-3.5" />{tx("重试", "Retry")}</Button>}
-            {item.state === "uploaded" && item.kind === "artifact" && <Button size="sm" variant="ghost" onClick={() => void fetchBack(item)} disabled={acting === item.id}><Download className="h-3.5 w-3.5" />{tx("取回", "Fetch")}</Button>}
+            {(item.state !== "uploaded" || item.error) && <Button size="sm" variant="ghost" onClick={() => void retry(item)} disabled={acting === item.id || item.state === "uploading" || item.state === "deleting"}><RefreshCw className="h-3.5 w-3.5" />{t("pagesBackupOffsite.retry")}</Button>}
+            {item.state === "uploaded" && item.kind === "artifact" && <Button size="sm" variant="ghost" onClick={() => void fetchBack(item)} disabled={acting === item.id}><Download className="h-3.5 w-3.5" />{t("pagesBackupOffsite.fetch")}</Button>}
           </div>
-        </li>)}</ul> : <EmptyState title={tx("暂无复制记录", "No copies yet")} className="py-6" />}
+        </li>)}</ul> : <EmptyState title={t("pagesBackupOffsite.noCopiesYet")} className="py-6" />}
       </CardContent>
     </Card>
 
     <Dialog open={Boolean(recoveryCopy)} onOpenChange={(open) => { if (!open && !acting) { setRecoveryCopy(undefined); setOldPassphrase(""); } }}>
       <DialogContent className="max-w-md">
-        <DialogHeader><DialogTitle>{tx("使用旧口令取回", "Fetch with a historical passphrase")}</DialogTitle><DialogDescription>{recoveryCopy?.name}</DialogDescription></DialogHeader>
-        <DialogBody><label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("备份加密时的口令", "Passphrase used for this backup")}</span><Input className={`w-auto ${inputClass}`} type="password" value={oldPassphrase} onChange={(event) => setOldPassphrase(event.target.value)} autoComplete="off" /></label></DialogBody>
-        <DialogFooter><Button variant="outline" disabled={Boolean(acting)} onClick={() => { setRecoveryCopy(undefined); setOldPassphrase(""); }}>{tx("取消", "Cancel")}</Button><Button disabled={!oldPassphrase || Boolean(acting)} onClick={() => recoveryCopy && void fetchBack(recoveryCopy, oldPassphrase)}>{tx("取回", "Fetch")}</Button></DialogFooter>
+        <DialogHeader><DialogTitle>{t("pagesBackupOffsite.fetchWithAHistorical")}</DialogTitle><DialogDescription>{recoveryCopy?.name}</DialogDescription></DialogHeader>
+        <DialogBody><label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("pagesBackupOffsite.passphraseUsedForThis")}</span><Input className={`w-auto ${inputClass}`} type="password" value={oldPassphrase} onChange={(event) => setOldPassphrase(event.target.value)} autoComplete="off" /></label></DialogBody>
+        <DialogFooter><Button variant="outline" disabled={Boolean(acting)} onClick={() => { setRecoveryCopy(undefined); setOldPassphrase(""); }}>{t("pagesBackupOffsite.cancel")}</Button><Button disabled={!oldPassphrase || Boolean(acting)} onClick={() => recoveryCopy && void fetchBack(recoveryCopy, oldPassphrase)}>{t("pagesBackupOffsite.fetch")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
 
     <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open && !saving) setDraft(undefined); }}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{editing ? tx("编辑异地存储", "Edit offsite storage") : tx("添加异地存储", "Add offsite storage")}</DialogTitle>
-          <DialogDescription>{tx("保存前会写入并删除一个测试文件，确认设置可用。密钥加密保存，不会再显示；留空表示不修改。", "A test file is written and deleted before saving. Secrets are stored encrypted and never shown again; leave them empty to keep them.")}</DialogDescription>
+          <DialogTitle>{editing ? t("pagesBackupOffsite.editOffsiteStorage") : t("pagesBackupOffsite.addOffsiteStorage")}</DialogTitle>
+          <DialogDescription>{t("pagesBackupOffsite.aTestFileIs")}</DialogDescription>
         </DialogHeader>
         {draft && <DialogBody className="space-y-3 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder={tx("例如 腾讯云 COS", "e.g. Tencent COS")} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("类型", "Type")}</span><Select className={`w-auto ${inputClass}`} value={draft.kind} disabled={editing} onChange={(event) => set({ kind: event.target.value, ...(event.target.value === "s3" ? {} : { lockDays: 0, lockMode: undefined }), ...(event.target.value === "onedrive" ? { tenant: draft.tenant || "consumers", cloud: draft.cloud || "global" } : {}) })}><option value="s3">{tx("对象存储（S3 兼容）", "Object storage (S3-compatible)")}</option><option value="sftp">{tx("另一台机器（SFTP）", "Another machine (SFTP)")}</option><option value="webdav">{t("backupOffsite.webdavCloudDriveNas")}</option><option value="onedrive">OneDrive</option></Select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.name")}</span><Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder={t("pagesBackupOffsite.eGTencentCos")} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.type")}</span><Select className={`w-auto ${inputClass}`} value={draft.kind} disabled={editing} onChange={(event) => set({ kind: event.target.value, ...(event.target.value === "s3" ? {} : { lockDays: 0, lockMode: undefined }), ...(event.target.value === "onedrive" ? { tenant: draft.tenant || "consumers", cloud: draft.cloud || "global" } : {}) })}><option value="s3">{t("pagesBackupOffsite.objectStorageS3Compatible")}</option><option value="sftp">{t("pagesBackupOffsite.anotherMachineSftp")}</option><option value="webdav">{t("backupOffsite.webdavCloudDriveNas")}</option><option value="onedrive">OneDrive</option></Select></label>
           </div>
           {kind === "webdav" && <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{t("backupOffsite.webdavFolderAddress")}</span><Input className={`w-auto ${inputClass}`} value={draft.endpoint || ""} onChange={(event) => set({ endpoint: event.target.value })} placeholder="https://dav.jianguoyun.com/dav/server-panel" /></label>
             <label className="space-y-1"><span className="text-muted-foreground">{t("backupOffsite.userName")}</span><Input className={`w-auto ${inputClass}`} value={draft.username || ""} onChange={(event) => set({ username: event.target.value })} autoComplete="off" /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{t("backupOffsite.passwordAppPassword")}</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.password || ""} onChange={(event) => set({ password: event.target.value })} autoComplete="new-password" placeholder={editing ? tx("留空不修改", "Leave empty to keep") : ""} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("backupOffsite.passwordAppPassword")}</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.password || ""} onChange={(event) => set({ password: event.target.value })} autoComplete="new-password" placeholder={editing ? t("pagesBackupOffsite.leaveEmptyToKeep") : ""} /></label>
             <p className="text-xs text-muted-foreground sm:col-span-2">{t("backupOffsite.nextcloudSimilarServicesUse")}</p>
           </div>}
           {kind === "onedrive" && <div className="grid gap-3 sm:grid-cols-2">
@@ -326,48 +327,48 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
             <p className="text-xs text-muted-foreground sm:col-span-2">{t("backupOffsite.onedriveNeedsSizeUp")}</p>
           </div>}
           {kind === "s3" ? <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("服务地址（Endpoint）", "Endpoint")}</span><Input className={`w-auto ${inputClass}`} value={draft.endpoint || ""} onChange={(event) => set({ endpoint: event.target.value })} placeholder="https://cos.ap-shanghai.myqcloud.com" /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("存储桶", "Bucket")}</span><Input className={`w-auto ${inputClass}`} value={draft.bucket || ""} onChange={(event) => set({ bucket: event.target.value })} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("地域（可选）", "Region (optional)")}</span><Input className={`w-auto ${inputClass}`} value={draft.region || ""} onChange={(event) => set({ region: event.target.value })} placeholder="ap-shanghai" /></label>
+            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{t("pagesBackupOffsite.endpoint")}</span><Input className={`w-auto ${inputClass}`} value={draft.endpoint || ""} onChange={(event) => set({ endpoint: event.target.value })} placeholder="https://cos.ap-shanghai.myqcloud.com" /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.bucket")}</span><Input className={`w-auto ${inputClass}`} value={draft.bucket || ""} onChange={(event) => set({ bucket: event.target.value })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.regionOptional")}</span><Input className={`w-auto ${inputClass}`} value={draft.region || ""} onChange={(event) => set({ region: event.target.value })} placeholder="ap-shanghai" /></label>
             <label className="space-y-1"><span className="text-muted-foreground">Access Key</span><Input className={`w-auto ${inputClass}`} value={draft.accessKey || ""} onChange={(event) => set({ accessKey: event.target.value })} autoComplete="off" /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">Secret Key</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.secretKey || ""} onChange={(event) => set({ secretKey: event.target.value })} autoComplete="new-password" placeholder={editing ? tx("留空不修改", "Leave empty to keep") : ""} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("目录前缀（可选）", "Prefix (optional)")}</span><Input className={`w-auto ${inputClass}`} value={draft.prefix || ""} onChange={(event) => set({ prefix: event.target.value })} placeholder="server-panel" /></label>
-            <label className="flex items-center gap-2 pt-6"><Checkbox checked={Boolean(draft.pathStyle)} onChange={(event) => set({ pathStyle: event.target.checked })} />{tx("路径风格（MinIO 通常需要）", "Path-style (MinIO usually needs it)")}</label>
+            <label className="space-y-1"><span className="text-muted-foreground">Secret Key</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.secretKey || ""} onChange={(event) => set({ secretKey: event.target.value })} autoComplete="new-password" placeholder={editing ? t("pagesBackupOffsite.leaveEmptyToKeep") : ""} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.prefixOptional")}</span><Input className={`w-auto ${inputClass}`} value={draft.prefix || ""} onChange={(event) => set({ prefix: event.target.value })} placeholder="server-panel" /></label>
+            <label className="flex items-center gap-2 pt-6"><Checkbox checked={Boolean(draft.pathStyle)} onChange={(event) => set({ pathStyle: event.target.checked })} />{t("pagesBackupOffsite.pathStyleMinioUsually")}</label>
           </div> : kind === "sftp" ? <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Input className={`w-auto ${inputClass}`} value={draft.host || ""} onChange={(event) => set({ host: event.target.value })} placeholder="backup.example.com" /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("端口", "Port")}</span><Input className={`w-auto ${inputClass}`} type="number" min={1} max={65535} value={draft.port || 22} onChange={(event) => set({ port: Number(event.target.value) })} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("用户", "User")}</span><Input className={`w-auto ${inputClass}`} value={draft.username || ""} onChange={(event) => set({ username: event.target.value })} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("目录", "Folder")}</span><Input className={`w-auto ${inputClass}`} value={draft.path || ""} onChange={(event) => set({ path: event.target.value })} placeholder="/backup/server-panel" /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("密码", "Password")}</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.password || ""} onChange={(event) => set({ password: event.target.value })} autoComplete="new-password" placeholder={editing ? tx("留空不修改", "Leave empty to keep") : ""} /></label>
-            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("或私钥（不支持带口令的私钥）", "Or a private key (no passphrase)")}</span><Textarea className="min-h-20 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" value={draft.privateKey || ""} onChange={(event) => set({ privateKey: event.target.value })} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" /></label>
-            <p className="text-xs text-muted-foreground sm:col-span-2">{tx("首次保存时记录服务器指纹，之后指纹变化会拒绝连接，防止备份被发到冒充的服务器。", "The server's key is recorded on first save; later connections to a different key are refused.")}</p>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.host")}</span><Input className={`w-auto ${inputClass}`} value={draft.host || ""} onChange={(event) => set({ host: event.target.value })} placeholder="backup.example.com" /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.port")}</span><Input className={`w-auto ${inputClass}`} type="number" min={1} max={65535} value={draft.port || 22} onChange={(event) => set({ port: Number(event.target.value) })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.user")}</span><Input className={`w-auto ${inputClass}`} value={draft.username || ""} onChange={(event) => set({ username: event.target.value })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.folder")}</span><Input className={`w-auto ${inputClass}`} value={draft.path || ""} onChange={(event) => set({ path: event.target.value })} placeholder="/backup/server-panel" /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.password")}</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.password || ""} onChange={(event) => set({ password: event.target.value })} autoComplete="new-password" placeholder={editing ? t("pagesBackupOffsite.leaveEmptyToKeep") : ""} /></label>
+            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{t("pagesBackupOffsite.orAPrivateKey")}</span><Textarea className="min-h-20 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" value={draft.privateKey || ""} onChange={(event) => set({ privateKey: event.target.value })} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" /></label>
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t("pagesBackupOffsite.theServerSKey")}</p>
           </div> : null}
           <div className="space-y-2 rounded-lg border p-3">
-            <label className="flex items-center gap-2"><Checkbox checked={draft.encrypt} onChange={(event) => set({ encrypt: event.target.checked })} />{tx("加密副本（推荐）", "Encrypt copies (recommended)")}</label>
-            {draft.encrypt && <><Input className={`w-auto ${inputClass}`} type="password" value={draft.passphrase || ""} onChange={(event) => set({ passphrase: event.target.value })} autoComplete="new-password" placeholder={editing && (draft as V8BackupOffsiteTarget).hasPassphrase ? tx("已设置口令，留空不修改", "Passphrase set; leave empty to keep") : tx("加密口令，至少 8 个字符", "Passphrase, at least 8 characters")} />
-            <p className="text-xs text-warning">{tx("请另外妥善保存口令：面板服务器丢失后，只能用它解密副本（server-panelctl backup decrypt 或 panel-restore.sh）。", "Keep the passphrase somewhere else: after losing the panel server it is the only way to decrypt the copies (server-panelctl backup decrypt or panel-restore.sh).")}</p>
-            {draft.passphrase ? <label className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs"><Checkbox className="mt-0.5" checked={passphraseKept} onChange={(event) => setKeptPassphrase(event.target.checked ? draft.passphrase || "" : "")} /><span>{tx("我已把这个口令记在面板以外的地方（密码管理器或纸面）。面板找不回它，丢了口令，异地副本就无法恢复。", "I have stored this passphrase outside the panel (a password manager or on paper). The panel cannot recover it; without it the off-site copies cannot be restored.")}</span></label> : null}</>}
+            <label className="flex items-center gap-2"><Checkbox checked={draft.encrypt} onChange={(event) => set({ encrypt: event.target.checked })} />{t("pagesBackupOffsite.encryptCopiesRecommended")}</label>
+            {draft.encrypt && <><Input className={`w-auto ${inputClass}`} type="password" value={draft.passphrase || ""} onChange={(event) => set({ passphrase: event.target.value })} autoComplete="new-password" placeholder={editing && (draft as V8BackupOffsiteTarget).hasPassphrase ? t("pagesBackupOffsite.passphraseSetLeaveEmpty") : t("pagesBackupOffsite.passphraseAtLeast8")} />
+            <p className="text-xs text-warning">{t("pagesBackupOffsite.keepThePassphraseSomewhere")}</p>
+            {draft.passphrase ? <label className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs"><Checkbox className="mt-0.5" checked={passphraseKept} onChange={(event) => setKeptPassphrase(event.target.checked ? draft.passphrase || "" : "")} /><span>{t("pagesBackupOffsite.iHaveStoredThis")}</span></label> : null}</>}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("自动复制", "Copy automatically")}</span><Select className={`w-auto ${inputClass}`} value={draft.scope || "all"} onChange={(event) => set({ scope: event.target.value })}><option value="all">{tx("所有新备份", "Every new backup")}</option><option value="policies">{tx("所选策略的备份", "Backups of chosen policies")}</option><option value="manual">{tx("不自动，仅手动", "Manual only")}</option></Select></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("异地保留天数（0 = 随本地）", "Keep days (0 = follow local)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={3650} value={draft.keepDays || 0} onChange={(event) => set({ keepDays: Number(event.target.value) })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.copyAutomatically")}</span><Select className={`w-auto ${inputClass}`} value={draft.scope || "all"} onChange={(event) => set({ scope: event.target.value })}><option value="all">{t("pagesBackupOffsite.everyNewBackup2")}</option><option value="policies">{t("pagesBackupOffsite.backupsOfChosenPolicies2")}</option><option value="manual">{t("pagesBackupOffsite.manualOnly2")}</option></Select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.keepDays0Follow")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={3650} value={draft.keepDays || 0} onChange={(event) => set({ keepDays: Number(event.target.value) })} /></label>
           </div>
           {draft.kind === "s3" && <div className="space-y-2 rounded-lg border p-3">
-            <label className="flex items-center gap-2"><Checkbox checked={(draft.lockDays || 0) > 0} onChange={(event) => set({ lockDays: event.target.checked ? 30 : 0, lockMode: event.target.checked ? draft.lockMode || "governance" : undefined })} />{tx("不可删除（对象锁定，防勒索）", "Undeletable (Object Lock, against ransomware)")}</label>
+            <label className="flex items-center gap-2"><Checkbox checked={(draft.lockDays || 0) > 0} onChange={(event) => set({ lockDays: event.target.checked ? 30 : 0, lockMode: event.target.checked ? draft.lockMode || "governance" : undefined })} />{t("pagesBackupOffsite.undeletableObjectLockAgainst")}</label>
             {(draft.lockDays || 0) > 0 && <><div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1"><span className="text-muted-foreground">{tx("锁定天数", "Lock days")}</span><Input className={`w-auto ${inputClass}`} type="number" min={1} max={3650} value={draft.lockDays || 1} onChange={(event) => set({ lockDays: Math.max(1, Number(event.target.value) || 1) })} /></label>
-              <label className="space-y-1"><span className="text-muted-foreground">{tx("模式", "Mode")}</span><Select className={`w-auto ${inputClass}`} value={draft.lockMode || "governance"} onChange={(event) => set({ lockMode: event.target.value })}><option value="governance">{tx("治理：有特殊权限的账号仍可删除", "Governance: accounts with the bypass permission can still delete")}</option><option value="compliance">{tx("合规：到期前任何人都删不掉", "Compliance: nobody can delete before it ends")}</option></Select></label>
+              <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.lockDays")}</span><Input className={`w-auto ${inputClass}`} type="number" min={1} max={3650} value={draft.lockDays || 1} onChange={(event) => set({ lockDays: Math.max(1, Number(event.target.value) || 1) })} /></label>
+              <label className="space-y-1"><span className="text-muted-foreground">{t("pagesBackupOffsite.mode")}</span><Select className={`w-auto ${inputClass}`} value={draft.lockMode || "governance"} onChange={(event) => set({ lockMode: event.target.value })}><option value="governance">{t("pagesBackupOffsite.governanceAccountsWithThe")}</option><option value="compliance">{t("pagesBackupOffsite.complianceNobodyCanDelete")}</option></Select></label>
             </div>
-            <p className="text-xs text-muted-foreground">{tx("每个副本上传后在这段时间内不能被删除或覆盖，即使面板或存储密钥被盗也一样；到期前面板也不会清理它（存储费用照算）。存储桶必须在创建时开启对象锁定（会同时开启版本控制），保存时会检查。只影响之后上传的副本。", "Each copy cannot be deleted or overwritten for this long after upload, even with a stolen panel or storage key; the panel does not clean it up before then (it is still billed). The bucket must have Object Lock turned on when it was created (which also turns on versioning); saving checks it. Only copies uploaded from now on are locked.")}</p>
-            {draft.lockMode === "compliance" && <p className="text-xs text-warning">{tx("合规模式无法提前解除，连云账号的主账号也不行；建议先用治理模式和较短天数试用。", "Compliance mode cannot be lifted early, not even by the cloud account's root user; try governance mode with a few days first.")}</p>}</>}
+            <p className="text-xs text-muted-foreground">{t("pagesBackupOffsite.eachCopyCannotBe")}</p>
+            {draft.lockMode === "compliance" && <p className="text-xs text-warning">{t("pagesBackupOffsite.complianceModeCannotBe")}</p>}</>}
           </div>}
-          {draft.scope === "policies" && <div className="space-y-1 rounded-lg border p-3">{policies.length ? policies.map((policy) => { const id = String(policy.id); const checked = (draft.policyIds || []).includes(id); return <label key={id} className="flex items-center gap-2"><Checkbox checked={checked} onChange={(event) => set({ policyIds: event.target.checked ? [...(draft.policyIds || []), id] : (draft.policyIds || []).filter((item) => item !== id) })} />{String(policy.name)}</label>; }) : <p className="text-xs text-muted-foreground">{tx("还没有备份策略", "No backup policies yet")}</p>}</div>}
-          <label className="flex items-center gap-2"><Checkbox checked={draft.panelBackups} onChange={(event) => set({ panelBackups: event.target.checked })} />{tx("同时复制面板自身的每日灾备包（重装面板时用它恢复全部配置）", "Also copy the panel's daily recovery bundles (used to restore everything after a reinstall)")}</label>
-          <label className="flex items-center gap-2"><Checkbox checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
+          {draft.scope === "policies" && <div className="space-y-1 rounded-lg border p-3">{policies.length ? policies.map((policy) => { const id = String(policy.id); const checked = (draft.policyIds || []).includes(id); return <label key={id} className="flex items-center gap-2"><Checkbox checked={checked} onChange={(event) => set({ policyIds: event.target.checked ? [...(draft.policyIds || []), id] : (draft.policyIds || []).filter((item) => item !== id) })} />{String(policy.name)}</label>; }) : <p className="text-xs text-muted-foreground">{t("pagesBackupOffsite.noBackupPoliciesYet")}</p>}</div>}
+          <label className="flex items-center gap-2"><Checkbox checked={draft.panelBackups} onChange={(event) => set({ panelBackups: event.target.checked })} />{t("pagesBackupOffsite.alsoCopyThePanel")}</label>
+          <label className="flex items-center gap-2"><Checkbox checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{t("pagesBackupOffsite.enabled")}</label>
         </DialogBody>}
         <DialogFooter>
-          <Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button>
-          <Button onClick={() => void save()} disabled={saving || !draft?.name || passphraseUnconfirmed || (kind === "onedrive" && !signedIn)} title={passphraseUnconfirmed ? tx("请先确认口令已另外保存", "Confirm the passphrase is stored elsewhere first") : undefined}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}{tx("测试并保存", "Test and save")}</Button>
+          <Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{t("pagesBackupOffsite.cancel")}</Button>
+          <Button onClick={() => void save()} disabled={saving || !draft?.name || passphraseUnconfirmed || (kind === "onedrive" && !signedIn)} title={passphraseUnconfirmed ? t("pagesBackupOffsite.confirmThePassphraseIs") : undefined}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}{t("pagesBackupOffsite.testAndSave")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -390,17 +391,17 @@ export function ArtifactOffsite({ artifactId, refresh, reload }: { artifactId: s
     setBusy(true);
     try {
       await v8Api.call("POST", `/api/v8/backups/artifacts/${encodeURIComponent(artifactId)}/offsite`, { targetId: chosen });
-      toast(tx("已加入复制队列", "Queued for copying"), items.find((item) => item.id === chosen)?.name || chosen);
+      toast(t("pagesBackupOffsite.queuedForCopying"), items.find((item) => item.id === chosen)?.name || chosen);
       reload();
     } catch (error) {
-      toast(tx("复制失败", "Copy failed"), errorMessage(error, t));
+      toast(t("pagesBackupOffsite.copyFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
   }
   return <div className="space-y-2 sm:col-span-2 lg:col-span-3">
-    <p className="text-xs text-muted-foreground">{tx("异地副本", "Offsite copies")}</p>
-    {mine.length ? <div className="flex flex-wrap gap-2">{mine.map((item) => <Badge key={item.id} variant={copyVariant(item.state)}>{items.find((target) => target.id === item.targetId)?.name || item.targetId} · {copyState(item.state, tx)}</Badge>)}</div> : <p className="text-sm text-muted-foreground">{tx("还没有异地副本", "No offsite copy yet")}</p>}
-    <div className="flex flex-wrap gap-2"><Select className={`${inputClass} w-auto`} value={targetId || items[0]?.id} onChange={(event) => setTargetId(event.target.value)}>{items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Button size="sm" variant="outline" onClick={() => void send()} disabled={busy}><CloudUpload className="h-3.5 w-3.5" />{tx("复制到异地", "Copy offsite")}</Button></div>
+    <p className="text-xs text-muted-foreground">{t("pagesBackupOffsite.offsiteCopies")}</p>
+    {mine.length ? <div className="flex flex-wrap gap-2">{mine.map((item) => <Badge key={item.id} variant={copyVariant(item.state)}>{items.find((target) => target.id === item.targetId)?.name || item.targetId} · {copyState(item.state, tx)}</Badge>)}</div> : <p className="text-sm text-muted-foreground">{t("pagesBackupOffsite.noOffsiteCopyYet")}</p>}
+    <div className="flex flex-wrap gap-2"><Select className={`${inputClass} w-auto`} value={targetId || items[0]?.id} onChange={(event) => setTargetId(event.target.value)}>{items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Button size="sm" variant="outline" onClick={() => void send()} disabled={busy}><CloudUpload className="h-3.5 w-3.5" />{t("pagesBackupOffsite.copyOffsite")}</Button></div>
   </div>;
 }

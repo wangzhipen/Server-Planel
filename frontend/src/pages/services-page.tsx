@@ -40,6 +40,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ManagedApps } from "@/pages/services/managed-apps";
 import { useDefaultHost } from "@/lib/use-default-host";
+import "@/i18n/pages/services-page";
+import { translate } from "@/i18n";
 
 function statusVariant(status?: string) {
   if (status === "active" || status === "running") return "success" as const;
@@ -159,7 +161,7 @@ export function ServicesPage({
       await v8Api.call("PUT", `/api/v8/hosts/${encodeURIComponent(activeHostId)}/services/${encodeURIComponent(name)}/ignore-failure`, { ignore });
       ignored.reload();
     } catch (error) {
-      toast(localize("无法保存", "Could not save"), errorMessage(error, t));
+      toast(translate("servicesPage.couldNotSave"), errorMessage(error, t));
     } finally {
       setIgnoring("");
     }
@@ -342,31 +344,31 @@ export function ServicesPage({
             <div className="relative min-w-40 flex-1 sm:max-w-xs">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                aria-label={localize("搜索服务", "Search services")}
+                aria-label={translate("servicesPage.searchServices")}
                 value={serviceQuery}
                 onChange={(event) => setServiceQuery(event.target.value)}
-                placeholder={localize("搜索服务名", "Search by name")}
+                placeholder={translate("servicesPage.searchByName")}
                 className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm"
               />
             </div>
-            <TabBar aria-label={localize("按状态筛选", "Filter by state")}>
+            <TabBar aria-label={translate("servicesPage.filterByState")}>
               {([
-                ["all", localize("全部", "All"), serviceList.length],
-                ["running", localize("运行中", "Running"), runningCount],
-                ["stopped", localize("未运行", "Stopped"), serviceList.length - runningCount - failedCount],
-                ["failed", localize("失败", "Failed"), failedCount],
+                ["all", translate("servicesPage.all"), serviceList.length],
+                ["running", translate("servicesPage.running"), runningCount],
+                ["stopped", translate("servicesPage.stopped"), serviceList.length - runningCount - failedCount],
+                ["failed", translate("servicesPage.failed"), failedCount],
               ] as const).map(([value, label, count]) => (
                 <TabBarItem key={value} active={serviceFilter === value} onClick={() => setServiceFilter(value)}>
                   {label} <span className="num">{count}</span>
                 </TabBarItem>
               ))}
             </TabBar>
-            <PageActions className="ml-auto" primary={isAdmin && linuxHost && <Button size="sm" onClick={() => setCreating(true)} disabled={!effectiveHostReady}><Plus className="h-4 w-4" />{localize("新建服务", "New service")}</Button>}>
+            <PageActions className="ml-auto" primary={isAdmin && linuxHost && <Button size="sm" onClick={() => setCreating(true)} disabled={!effectiveHostReady}><Plus className="h-4 w-4" />{translate("servicesPage.newService")}</Button>}>
               <Button size="sm" variant="outline" onClick={services.reload} disabled={!effectiveHostReady}>
               <RefreshCw className="h-4 w-4" />
               {t("common.refresh")}
             </Button>
-              {isAdmin && linuxHost && <Button size="sm" variant="outline" onClick={() => setBatchService("")} disabled={!effectiveHostReady}><Layers className="h-4 w-4" />{localize("多主机操作", "Many hosts")}</Button>}
+              {isAdmin && linuxHost && <Button size="sm" variant="outline" onClick={() => setBatchService("")} disabled={!effectiveHostReady}><Layers className="h-4 w-4" />{translate("servicesPage.manyHosts")}</Button>}
             </PageActions>
           </div>
           {services.loading ? (
@@ -376,7 +378,7 @@ export function ServicesPage({
               <ErrorNotice error={services.error} onRetry={services.reload} compact />
             </div>
           ) : !visibleServices.length ? (
-            <EmptyState title={localize("没有匹配的服务", "No matching services")} />
+            <EmptyState title={translate("servicesPage.noMatchingServices")} />
           ) : (
             <ul className="min-h-0 flex-1 divide-y overflow-auto rounded-xl border">
               {visibleServices.map((service) => {
@@ -392,10 +394,10 @@ export function ServicesPage({
                       <span className={`h-2 w-2 shrink-0 rounded-full ${running ? "bg-success" : isFailed(serviceStatus) ? "bg-destructive" : "bg-muted-foreground/40"}`} />
                       <span className="min-w-0 truncate font-mono text-sm" title={name}>{name}</span>
                       <Badge variant={failedIgnored ? "secondary" : statusVariant(serviceStatus)} className="shrink-0">{statusLabel(serviceStatus, t)}</Badge>
-                      {failedIgnored && <span className="shrink-0 text-xs text-muted-foreground" title={builtInIgnored ? localize("这类服务在大多数主机上失败也无影响，面板默认不计入", "This service fails harmlessly on most hosts; the panel never counts it") : localize("已忽略：不计入失败服务数、告警和健康检查", "Ignored: not counted in failed services, alerts or health checks")}>{localize("已忽略", "Ignored")}</span>}
+                      {failedIgnored && <span className="shrink-0 text-xs text-muted-foreground" title={builtInIgnored ? translate("servicesPage.thisServiceFailsHarmlessly") : translate("servicesPage.ignoredNotCountedIn")}>{translate("servicesPage.ignored")}</span>}
                       {isProtected && (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={localize("保障主机连通与面板运行的系统服务，禁止在面板中操作", "System service that keeps the host and panel reachable; actions are blocked")}>
-                          <ShieldCheck className="h-3.5 w-3.5" />{localize("受保护", "Protected")}
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={translate("servicesPage.systemServiceThatKeeps")}>
+                          <ShieldCheck className="h-3.5 w-3.5" />{translate("servicesPage.protected")}
                         </span>
                       )}
                     </div>
@@ -415,8 +417,8 @@ export function ServicesPage({
                         </Button>
                       )}
                       {isAdmin && isFailed(serviceStatus) && !builtInIgnored && (
-                        <Button variant="ghost" size="sm" disabled={ignoring === name} title={failedIgnored ? localize("重新计入失败服务数和告警", "Count this failure again") : localize("不再计入失败服务数、告警和健康检查", "Stop counting this failure in alerts and health checks")} onClick={() => void toggleIgnore(baseName(name), !failedIgnored)}>
-                          {failedIgnored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{failedIgnored ? localize("取消忽略", "Unignore") : localize("忽略失败", "Ignore")}
+                        <Button variant="ghost" size="sm" disabled={ignoring === name} title={failedIgnored ? translate("servicesPage.countThisFailureAgain") : translate("servicesPage.stopCountingThisFailure")} onClick={() => void toggleIgnore(baseName(name), !failedIgnored)}>
+                          {failedIgnored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{failedIgnored ? translate("servicesPage.unignore") : translate("servicesPage.ignore")}
                         </Button>
                       )}
                       <Button variant="ghost" size="sm" disabled={!effectiveHostReady || !service.canViewLogs} onClick={() => setLogsService(name)}>
@@ -435,27 +437,27 @@ export function ServicesPage({
                         </Button>
                       )}
                       {isAdmin && linuxHost && (
-                        <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={localize("单元文件、自动重启、资源限制和依赖", "Unit file, restart policy, limits and dependencies")} onClick={() => setUnitService(name)}>
-                          <Settings2 className="h-4 w-4" />{localize("配置", "Configure")}
+                        <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={translate("servicesPage.unitFileRestartPolicy")} onClick={() => setUnitService(name)}>
+                          <Settings2 className="h-4 w-4" />{translate("servicesPage.configure")}
                         </Button>
                       )}
                       {isAdmin && linuxHost && (
-                        <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={localize("在多台主机上对这个服务执行同一操作", "Run one action on this service across hosts")} onClick={() => setBatchService(name)}>
+                        <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={translate("servicesPage.runOneActionOn")} onClick={() => setBatchService(name)}>
                           <Layers className="h-4 w-4" />
                         </Button>
                       )}
                       {(service.canReload || service.canEnable || service.canDisable) && (
                         <Select
-                          aria-label={localize("更多操作：{name}", "More actions: {name}", { name })}
+                          aria-label={translate("servicesPage.moreActions", { name })}
                           value=""
                           disabled={busy}
                           onChange={(event) => { const action = event.target.value as "reload" | "enable" | "disable" | ""; if (action) setPending({ service: name, action, phase: "confirm" }); }}
                           className="h-8 w-24 shrink-0 rounded-md border bg-background px-2 text-xs text-muted-foreground"
                         >
-                          <option value="">{localize("更多…", "More…")}</option>
-                          {running && service.canReload && <option value="reload">{localize("重新加载配置", "Reload config")}</option>}
-                          {service.canEnable && <option value="enable">{localize("开机自启", "Start on boot")}</option>}
-                          {service.canDisable && <option value="disable">{localize("取消开机自启", "Don't start on boot")}</option>}
+                          <option value="">{translate("servicesPage.more")}</option>
+                          {running && service.canReload && <option value="reload">{translate("servicesPage.reloadConfig")}</option>}
+                          {service.canEnable && <option value="enable">{translate("servicesPage.startOnBoot")}</option>}
+                          {service.canDisable && <option value="disable">{translate("servicesPage.donTStartOn")}</option>}
                         </Select>
                       )}
                     </div>
@@ -508,10 +510,10 @@ export function ServicesPage({
               size="sm"
               variant={followLogs ? "default" : "outline"}
               onClick={() => setFollowLogs((value) => !value)}
-              title={localize("每 3 秒刷新一次，停在最新的日志", "Refresh every 3 seconds and stay at the newest lines")}
+              title={translate("servicesPage.refreshEvery3Seconds")}
             >
               {followLogs ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              {followLogs ? localize("停止跟随", "Stop following") : localize("实时跟随", "Follow")}
+              {followLogs ? translate("servicesPage.stopFollowing") : translate("servicesPage.follow")}
             </Button>
             <Button
               size="sm"

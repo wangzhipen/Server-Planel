@@ -34,6 +34,7 @@ import {
   type TestResult,
   type ThroughputRate,
 } from "@/pages/penetration-extras";
+import "@/i18n/pages/pages-penetration-page";
 
 type JsonRecord = Record<string, unknown>;
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -88,18 +89,18 @@ function connectGuide(port: number, address: string, listenPort: number, tx: Tx)
 }
 
 function CopyLine({ value }: { value: string }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   return (
     <div className="flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-1.5 font-mono text-body-sm">
       <span className="min-w-0 flex-1 truncate">{value}</span>
-      <PlainButton type="button" className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground" onClick={() => { void copyToClipboard(value); toast(tx("已复制", "Copied")); }} aria-label={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" /></PlainButton>
+      <PlainButton type="button" className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground" onClick={() => { void copyToClipboard(value); toast(t("pagesPenetrationPage.copied")); }} aria-label={t("pagesPenetrationPage.copy")}><Copy className="h-3.5 w-3.5" /></PlainButton>
     </div>
   );
 }
 
 function ConnectGuide({ mapping, address }: { mapping: Pick<Mapping, "targetPort" | "listenPort" | "protocol" | "mode" | "domains">; address: string }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   if (mapping.mode === "domain") {
     const primary = mapping.domains?.[0] || address;
     return (
@@ -124,7 +125,7 @@ function ConnectGuide({ mapping, address }: { mapping: Pick<Mapping, "targetPort
           {step.command ? <CopyLine value={step.command} /> : null}
         </div>
       ))}
-      <p className="flex items-start gap-1.5 text-micro text-muted-foreground"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" />{tx("连不上时：确认云服务器安全组（防火墙）放行了 {p} 端口 {proto}，并且你当前的公网 IP 在允许的来源里。", "Cannot connect? Make sure the cloud security group allows {proto} port {p}, and that your public IP is among the allowed clients.", { p: mapping.listenPort, proto: (mapping.protocol || "tcp").toUpperCase() })}</p>
+      <p className="flex items-start gap-1.5 text-micro text-muted-foreground"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" />{t("pagesPenetrationPage.cannotConnectMakeSure", { p: mapping.listenPort, proto: (mapping.protocol || "tcp").toUpperCase() })}</p>
     </div>
   );
 }
@@ -192,7 +193,7 @@ function MappingCard({
 
   const run = async (action: string, task: () => Promise<unknown>) => {
     setBusy(action);
-    try { await task(); onChanged(); } catch (error) { toast(tx("操作失败", "Action failed"), errorMessage(error, t)); } finally { setBusy(""); }
+    try { await task(); onChanged(); } catch (error) { toast(t("pagesPenetrationPage.actionFailed"), errorMessage(error, t)); } finally { setBusy(""); }
   };
   const test = () => run("test", async () => {
     const response = await v8Api.testPortMapping(mapping.id) as unknown as JsonRecord;
@@ -229,43 +230,43 @@ function MappingCard({
             </Badge>
           ) : null}
           {mapping.rateLimitKbps ? <Badge variant="outline">{mapping.rateLimitKbps} KB/s</Badge> : null}
-          <span className="ml-auto text-xs text-muted-foreground">{state === "off" ? tx("已停用", "Disabled") : state === "on" ? tx("可以使用", "Ready") : tx("监听失败", "Listen failed")}</span>
+          <span className="ml-auto text-xs text-muted-foreground">{state === "off" ? t("pagesPenetrationPage.disabled") : state === "on" ? t("pagesPenetrationPage.ready") : t("pagesPenetrationPage.listenFailed")}</span>
         </div>
 
         <div className="grid items-center gap-2 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs sm:grid-cols-[1fr_auto_1fr_auto_1fr]">
           <div className="min-w-0">
-            <p className="text-muted-foreground">{tx("你连接这里", "You connect to")}</p>
+            <p className="text-muted-foreground">{t("pagesPenetrationPage.youConnectTo")}</p>
             <p className="break-all font-mono text-body-sm font-semibold">{endpoint}</p>
           </div>
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
           <div className="min-w-0">
-            <p className="text-muted-foreground">{tx("经过主机", "Through host")}</p>
-            <p className="truncate text-body-sm font-medium">{mapping.hostName || mapping.hostId} <span className="ml-1 text-micro font-normal text-muted-foreground">{mapping.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : "SSH"}</span></p>
+            <p className="text-muted-foreground">{t("pagesPenetrationPage.throughHost")}</p>
+            <p className="truncate text-body-sm font-medium">{mapping.hostName || mapping.hostId} <span className="ml-1 text-micro font-normal text-muted-foreground">{mapping.connectionMode === "agent" ? t("pagesPenetrationPage.agentTunnel") : "SSH"}</span></p>
           </div>
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
           <div className="min-w-0">
-            <p className="text-muted-foreground">{tx("到达服务", "Reaches")}</p>
+            <p className="text-muted-foreground">{t("pagesPenetrationPage.reaches")}</p>
             <p className="break-all font-mono text-body-sm font-semibold">{isDomain ? `${mapping.targetScheme || "http"}://` : ""}{mapping.targetHost}:{mapping.targetPort}</p>
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-          <div><p className="text-muted-foreground">{tx("活动 / 累计连接", "Active / total")}</p><p className="font-medium tabular-nums">{mapping.active} / {mapping.total}</p></div>
+          <div><p className="text-muted-foreground">{t("pagesPenetrationPage.activeTotal")}</p><p className="font-medium tabular-nums">{mapping.active} / {mapping.total}</p></div>
           <div>
-            <p className="text-muted-foreground">{tx("上行 / 下行", "Up / down")}</p>
+            <p className="text-muted-foreground">{t("pagesPenetrationPage.upDown")}</p>
             <p className="font-medium tabular-nums">{formatBytes(mapping.bytesIn)} / {formatBytes(mapping.bytesOut)}</p>
             {rate && (rate.inBps > 0 || rate.outBps > 0) ? (
               <p className="text-micro text-primary tabular-nums">↑ {formatRate(rate.inBps)} · ↓ {formatRate(rate.outBps)}</p>
             ) : null}
           </div>
-          <div><p className="text-muted-foreground">{tx("被拒绝的来源", "Rejected")}</p><p className={cn("font-medium tabular-nums", mapping.rejected ? "text-warning" : "")}>{mapping.rejected}</p></div>
-          <div><p className="text-muted-foreground">{tx("最近连接", "Last connection")}</p><p className="font-medium">{mapping.lastConnectedAt ? formatTimestamp(mapping.lastConnectedAt) : "—"}</p></div>
+          <div><p className="text-muted-foreground">{t("pagesPenetrationPage.rejected")}</p><p className={cn("font-medium tabular-nums", mapping.rejected ? "text-warning" : "")}>{mapping.rejected}</p></div>
+          <div><p className="text-muted-foreground">{t("pagesPenetrationPage.lastConnection")}</p><p className="font-medium">{mapping.lastConnectedAt ? formatTimestamp(mapping.lastConnectedAt) : "—"}</p></div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <ShieldCheck className="h-3.5 w-3.5" />
-          <span>{tx("只允许这些来源连接：", "Only these clients may connect: ")}</span>
-          {mapping.allowFrom.map((item) => <code key={item} className="rounded bg-muted px-1">{item === "0.0.0.0/0" ? tx("任何人", "anyone") : item}</code>)}
+          <span>{t("pagesPenetrationPage.onlyTheseClientsMay")}</span>
+          {mapping.allowFrom.map((item) => <code key={item} className="rounded bg-muted px-1">{item === "0.0.0.0/0" ? t("pagesPenetrationPage.anyone") : item}</code>)}
           {needsMyIP ? (
             <PlainButton
               type="button"
@@ -278,16 +279,16 @@ function MappingCard({
           ) : null}
         </div>
 
-        {mapping.listenError ? <p className="text-xs text-destructive">{tx("监听失败：", "Listen failed: ")}{mapping.listenError}{mapping.enabled ? tx("。面板每 15 秒自动重试，端口空出后即恢复。", ". The panel retries every 15 seconds and resumes once the port is free.") : ""}</p> : null}
-        {mapping.recovered ? <p className="text-xs text-muted-foreground">{tx("监听中断后已自动恢复 {n} 次，最近一次 {at}", "Recovered on its own {n} times after the listener stopped, last at {at}", { n: String(mapping.recovered), at: mapping.recoveredAt ? formatTimestamp(mapping.recoveredAt) : "—" })}</p> : null}
-        {mapping.lastError ? <p className="text-xs text-warning">{tx("最近一次转发失败：", "Last relay error: ")}{pickLanguage(chineseErrorPhrases(mapping.lastError), mapping.lastError)}</p> : null}
+        {mapping.listenError ? <p className="text-xs text-destructive">{t("pagesPenetrationPage.listenFailed2")}{mapping.listenError}{mapping.enabled ? t("pagesPenetrationPage.thePanelRetriesEvery") : ""}</p> : null}
+        {mapping.recovered ? <p className="text-xs text-muted-foreground">{t("pagesPenetrationPage.recoveredOnItsOwn", { n: String(mapping.recovered), at: mapping.recoveredAt ? formatTimestamp(mapping.recoveredAt) : "—" })}</p> : null}
+        {mapping.lastError ? <p className="text-xs text-warning">{t("pagesPenetrationPage.lastRelayError")}{pickLanguage(chineseErrorPhrases(mapping.lastError), mapping.lastError)}</p> : null}
         {result ? <TestOutcome result={result} tx={tx} /> : null}
         {guide ? <div className="rounded-xl border border-border/70 p-3"><ConnectGuide mapping={mapping} address={address} /></div> : null}
         {editing ? <MappingEditPanel mapping={mapping} clientAddress={clientAddress} onSaved={onChanged} onClose={() => setEditing(false)} /> : null}
         {showEvents ? <MappingEventsPanel mapping={mapping} isAdmin={isAdmin} onAllowAdded={onChanged} /> : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => setGuide((value) => !value)}><HelpCircle className="h-4 w-4" />{guide ? tx("收起连接方法", "Hide how to connect") : tx("怎么连接", "How to connect")}</Button>
+          <Button size="sm" variant="outline" onClick={() => setGuide((value) => !value)}><HelpCircle className="h-4 w-4" />{guide ? t("pagesPenetrationPage.hideHowToConnect") : t("pagesPenetrationPage.howToConnect")}</Button>
           {preview && state === "on" ? (
             <Button size="sm" variant="outline" onClick={() => window.open(preview, "_blank", "noopener,noreferrer")}>
               <ExternalLink className="h-4 w-4" />{translate("penetration-page.open")}
@@ -302,8 +303,8 @@ function MappingCard({
               <Button size="sm" variant="outline" loading={busy === "ttl"} onClick={() => void extendTTL()}><Clock className="h-4 w-4" />{translate("penetration-page.n4h")}</Button>
             ) : null}
             <Button size="sm" variant="outline" loading={busy === "test"} onClick={() => void test()}><Zap className="h-4 w-4" />{translate("penetration-page.test")}</Button>
-            <Button size="sm" variant="outline" loading={busy === "toggle"} onClick={() => void run("toggle", () => v8Api.updatePortMapping(mapping.id, { enabled: !mapping.enabled }))}>{mapping.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
-            <Button size="sm" variant="outline" className="ml-auto text-destructive" loading={busy === "delete"} onClick={() => void confirm(tx("映射 {n} 会被删除，正在进行的连接会被断开。", "The mapping {n} is deleted and open connections are closed.", { n: mapping.name }), { title: tx("删除映射？", "Delete the mapping?"), confirmLabel: tx("删除", "Delete"), destructive: true }).then((yes) => { if (yes) void run("delete", () => v8Api.deletePortMapping(mapping.id)); })}><Trash2 className="h-4 w-4" />{tx("删除", "Delete")}</Button>
+            <Button size="sm" variant="outline" loading={busy === "toggle"} onClick={() => void run("toggle", () => v8Api.updatePortMapping(mapping.id, { enabled: !mapping.enabled }))}>{mapping.enabled ? t("pagesPenetrationPage.disable") : t("pagesPenetrationPage.enable")}</Button>
+            <Button size="sm" variant="outline" className="ml-auto text-destructive" loading={busy === "delete"} onClick={() => void confirm(t("pagesPenetrationPage.theMappingIsDeleted", { n: mapping.name }), { title: t("pagesPenetrationPage.deleteTheMapping"), confirmLabel: t("pagesPenetrationPage.delete"), destructive: true }).then((yes) => { if (yes) void run("delete", () => v8Api.deletePortMapping(mapping.id)); })}><Trash2 className="h-4 w-4" />{t("pagesPenetrationPage.delete")}</Button>
           </> : null}
         </div>
       </CardContent>
@@ -424,7 +425,7 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
     return (
       <Card><CardContent className="flex flex-col items-center gap-3 py-12 text-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="font-medium">{phase === "creating" ? tx("正在创建映射并开始监听…", "Creating the mapping…") : tx("正在检测：面板能不能经 {via} 连到 {t}…", "Checking that the panel reaches {t} via {via}…", { via: host?.connectionMode === "agent" ? "Agent" : "SSH", t: `${targetHost}:${port}` })}</p>
+        <p className="font-medium">{phase === "creating" ? t("pagesPenetrationPage.creatingTheMapping") : t("pagesPenetrationPage.checkingThatThePanel", { via: host?.connectionMode === "agent" ? "Agent" : "SSH", t: `${targetHost}:${port}` })}</p>
       </CardContent></Card>
     );
   }
@@ -437,18 +438,18 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
           <div className={cn("flex items-start gap-3 rounded-xl border p-4", ok ? "border-success/40 bg-success/5" : "border-warning/40 bg-warning/5")}>
             {ok ? <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-success" /> : <XCircle className="mt-0.5 h-6 w-6 shrink-0 text-warning" />}
             <div>
-              <p className="font-semibold">{ok ? tx("映射已创建并验证可用", "The mapping is created and works") : tx("映射已创建，但验证没有通过", "The mapping is created but the check failed")}</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">{ok ? tx("按下面的方法在你的电脑上连接即可。", "Connect from your computer as shown below.") : translate("penetration-page.seeWhichCheckFailed")}</p>
+              <p className="font-semibold">{ok ? t("pagesPenetrationPage.theMappingIsCreated") : t("pagesPenetrationPage.theMappingIsCreated2")}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">{ok ? t("pagesPenetrationPage.connectFromYourComputer") : translate("penetration-page.seeWhichCheckFailed")}</p>
             </div>
           </div>
           <div className="space-y-2 text-sm">
-            <p className="flex items-center gap-2">{listening ? <CheckCircle2 className="h-4 w-4 text-success" /> : <XCircle className="h-4 w-4 text-destructive" />}{created.mode === "domain" ? translate("penetration-page.domainRoutingActive", { d: (created.domains || []).join(", ") }) : listening ? tx("面板已在端口 {p} 监听", "The panel listens on port {p}", { p: created.listenPort }) : tx("面板没能监听端口：{e}", "The panel could not listen: {e}", { e: created.listenError || "" })}</p>
+            <p className="flex items-center gap-2">{listening ? <CheckCircle2 className="h-4 w-4 text-success" /> : <XCircle className="h-4 w-4 text-destructive" />}{created.mode === "domain" ? translate("penetration-page.domainRoutingActive", { d: (created.domains || []).join(", ") }) : listening ? t("pagesPenetrationPage.thePanelListensOn", { p: created.listenPort }) : t("pagesPenetrationPage.thePanelCouldNot", { e: created.listenError || "" })}</p>
             {result ? <TestOutcome result={result} tx={tx} /> : null}
           </div>
-          {ok ? <div className="rounded-xl border border-border/70 p-4"><p className="mb-2 text-sm font-medium">{tx("怎么连接", "How to connect")}</p><ConnectGuide mapping={created} address={address} /></div> : null}
+          {ok ? <div className="rounded-xl border border-border/70 p-4"><p className="mb-2 text-sm font-medium">{t("pagesPenetrationPage.howToConnect")}</p><ConnectGuide mapping={created} address={address} /></div> : null}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => { setPhase("form"); setCreated(null); setResult(null); setServiceKey(""); setTargetPort(""); setName(""); setDomainsText(""); }}>{tx("再建一个", "Create another")}</Button>
-            <Button onClick={onClose}>{tx("完成", "Done")}</Button>
+            <Button variant="outline" onClick={() => { setPhase("form"); setCreated(null); setResult(null); setServiceKey(""); setTargetPort(""); setName(""); setDomainsText(""); }}>{t("pagesPenetrationPage.createAnother")}</Button>
+            <Button onClick={onClose}>{t("pagesPenetrationPage.done")}</Button>
           </div>
         </CardContent>
       </Card>
@@ -463,7 +464,7 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
             <CardTitle className="flex items-center gap-2 text-base"><Plus className="h-4 w-4" />{translate("penetration-page.newIntranetMapping")}</CardTitle>
             <CardDescription className="mt-1">{translate("penetration-page.supportsPortModeAny")}</CardDescription>
           </div>
-          <PlainButton type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></PlainButton>
+          <PlainButton type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={t("pagesPenetrationPage.close")}><X className="h-4 w-4" /></PlainButton>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -486,22 +487,22 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
           </PlainButton>
         </div>
 
-        <Step index={1} title={tx("服务在哪台主机上？", "Which host runs the service?")} done={step1} active={!step1}>
+        <Step index={1} title={t("pagesPenetrationPage.whichHostRunsThe")} done={step1} active={!step1}>
           <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]">
             {hosts.filter((item) => item.enabled !== false).map((item) => {
               const online = hostStatuses[item.id] === "online";
               return (
                 <PlainButton key={item.id} type="button" onClick={() => setHostId(item.id)} className={cn("flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors", hostId === item.id ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
                   <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{item.name || item.address}</span><span className="block text-micro text-muted-foreground">{item.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : tx("SSH 转发", "SSH forwarding")} · {/windows/i.test(item.os || "") ? "Windows" : "Linux"}</span></span>
-                  <span className={cn("h-2 w-2 shrink-0 rounded-full", online ? "bg-success" : hostStatuses[item.id] ? "bg-muted-foreground/40" : "bg-warning")} title={online ? tx("在线", "Online") : tx("离线或未知", "Offline or unknown")} />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{item.name || item.address}</span><span className="block text-micro text-muted-foreground">{item.connectionMode === "agent" ? t("pagesPenetrationPage.agentTunnel") : t("pagesPenetrationPage.sshForwarding")} · {/windows/i.test(item.os || "") ? "Windows" : "Linux"}</span></span>
+                  <span className={cn("h-2 w-2 shrink-0 rounded-full", online ? "bg-success" : hostStatuses[item.id] ? "bg-muted-foreground/40" : "bg-warning")} title={online ? t("pagesPenetrationPage.online") : t("pagesPenetrationPage.offlineOrUnknown")} />
                 </PlainButton>
               );
             })}
           </div>
         </Step>
 
-        <Step index={2} title={mode === "domain" ? translate("penetration-page.webTargetBoundDomain") : tx("要访问它上面的什么服务？", "Which service on it?")} done={step2} active={step1 && !step2}>
+        <Step index={2} title={mode === "domain" ? translate("penetration-page.webTargetBoundDomain") : t("pagesPenetrationPage.whichServiceOnIt")} done={step2} active={step1 && !step2}>
           <div className="space-y-3">
             {mode === "port" ? (
               <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
@@ -512,8 +513,8 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
                   </PlainButton>
                 ))}
                 <PlainButton type="button" disabled={!step1} onClick={() => chooseService(null)} className={cn("rounded-lg border border-dashed px-3 py-2 text-left transition-colors disabled:opacity-50", serviceKey === "custom" ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
-                  <span className="block text-sm font-medium">{tx("其他端口", "Other port")}</span>
-                  <span className="block text-micro text-muted-foreground">{tx("自己填写端口号", "Enter the port yourself")}</span>
+                  <span className="block text-sm font-medium">{t("pagesPenetrationPage.otherPort")}</span>
+                  <span className="block text-micro text-muted-foreground">{t("pagesPenetrationPage.enterThePortYourself")}</span>
                 </PlainButton>
               </div>
             ) : null}
@@ -526,15 +527,15 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
                     <Input className={`w-auto ${field}`} value={domainsText} onChange={(e) => setDomainsText(e.target.value)} placeholder={`app.${address || "panel.example.com"}`} />
                   </label>
                 ) : null}
-                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("服务端口", "Service port")}</span><Input className={`w-auto ${field}`} inputMode="numeric" value={targetPort} onChange={(event) => setTargetPort(event.target.value.replace(/\D/g, ""))} placeholder={mode === "domain" ? "3000" : "22"} /></label>
+                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("pagesPenetrationPage.servicePort")}</span><Input className={`w-auto ${field}`} inputMode="numeric" value={targetPort} onChange={(event) => setTargetPort(event.target.value.replace(/\D/g, ""))} placeholder={mode === "domain" ? "3000" : "22"} /></label>
                 <div className="space-y-1 text-xs">
-                  <span className="font-medium text-muted-foreground">{tx("服务运行在", "The service runs on")}</span>
+                  <span className="font-medium text-muted-foreground">{t("pagesPenetrationPage.theServiceRunsOn")}</span>
                   <div className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-                    <PlainButton type="button" onClick={() => setLocation("local")} className={cn("h-8 flex-1 rounded-md text-xs", location === "local" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("这台主机本身", "This host itself")}</PlainButton>
-                    <PlainButton type="button" onClick={() => setLocation("lan")} className={cn("h-8 flex-1 rounded-md text-xs", location === "lan" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("它内网里的另一台设备", "Another device on its network")}</PlainButton>
+                    <PlainButton type="button" onClick={() => setLocation("local")} className={cn("h-8 flex-1 rounded-md text-xs", location === "local" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{t("pagesPenetrationPage.thisHostItself")}</PlainButton>
+                    <PlainButton type="button" onClick={() => setLocation("lan")} className={cn("h-8 flex-1 rounded-md text-xs", location === "lan" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{t("pagesPenetrationPage.anotherDeviceOnIts")}</PlainButton>
                   </div>
                 </div>
-                {location === "lan" ? <label className="space-y-1 text-xs md:col-span-2"><span className="font-medium text-muted-foreground">{tx("那台设备的内网 IP（例如 192.168.1.20）", "That device's private IP (e.g. 192.168.1.20)")}</span><Input className={`w-auto ${field}`} value={lanAddress} onChange={(event) => setLanAddress(event.target.value)} placeholder="192.168.1.20" /></label> : null}
+                {location === "lan" ? <label className="space-y-1 text-xs md:col-span-2"><span className="font-medium text-muted-foreground">{t("pagesPenetrationPage.thatDeviceSPrivate")}</span><Input className={`w-auto ${field}`} value={lanAddress} onChange={(event) => setLanAddress(event.target.value)} placeholder="192.168.1.20" /></label> : null}
                 {mode === "domain" ? (
                   <>
                     <label className="space-y-1 text-xs">
@@ -574,9 +575,9 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
           <div className="space-y-3">
             <div className="grid gap-2 md:grid-cols-3">
               {([
-                ["me", tx("只有我", "Only me"), translate("penetration-page.yourCurrentPublicIp", { ip: clientAddress || "—" })],
-                ["custom", tx("指定的 IP", "Specific IPs"), tx("填写允许的 IP 或网段，多个用逗号分隔。", "Allowed IPs or ranges, comma separated.")],
-                ["anyone", tx("任何人", "Anyone"), tx("知道地址就能连，只在服务自身有密码时使用。", "Anyone with the address; only when the service has its own password.")],
+                ["me", t("pagesPenetrationPage.onlyMe"), translate("penetration-page.yourCurrentPublicIp", { ip: clientAddress || "—" })],
+                ["custom", t("pagesPenetrationPage.specificIps"), t("pagesPenetrationPage.allowedIpsOrRanges")],
+                ["anyone", t("pagesPenetrationPage.anyone2"), t("pagesPenetrationPage.anyoneWithTheAddress")],
               ] as const).map(([key, label, hint]) => (
                 <PlainButton key={key} type="button" disabled={!step2} onClick={() => setAccess(key)} className={cn("rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50", access === key ? key === "anyone" ? "border-warning bg-warning/10" : "border-primary bg-primary/10" : "hover:bg-muted/60")}>
                   <span className="block text-sm font-medium">{label}</span>
@@ -597,8 +598,8 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
                 </Select>
               </label>
               <label className="space-y-1 text-xs">
-                <span className="font-medium text-muted-foreground">{tx("名称", "Name")}</span>
-                <Input className={`w-auto ${field}`} value={name} onChange={(event) => setName(event.target.value)} placeholder={tx("例如：家里 NAS 的 SSH", "e.g. Home NAS SSH")} />
+                <span className="font-medium text-muted-foreground">{t("pagesPenetrationPage.name")}</span>
+                <Input className={`w-auto ${field}`} value={name} onChange={(event) => setName(event.target.value)} placeholder={t("pagesPenetrationPage.eGHomeNas")} />
               </label>
             </div>
             <PlainButton type="button" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" onClick={() => setAdvanced((value) => !value)}><ChevronDown className={cn("h-3.5 w-3.5 transition-transform", advanced ? "" : "-rotate-90")} />{translate("penetration-page.advancedPortProtocolRate")}</PlainButton>
@@ -606,8 +607,8 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
               <div className="grid gap-3 md:grid-cols-3">
                 {mode === "port" ? (
                   <>
-                    <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("面板监听端口（{min}–{max}）", "Panel port ({min}–{max})", { min: String(range.min ?? "—"), max: String(range.max ?? "—") })}</span><Input className={`w-auto ${field}`} inputMode="numeric" placeholder={tx("留空自动分配", "Empty = automatic")} value={listenPort} onChange={(event) => setListenPort(event.target.value.replace(/\D/g, ""))} /></label>
-                    <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("协议", "Protocol")}</span><Select className={`w-auto ${field}`} value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="tcp">{tx("TCP（绝大多数服务）", "TCP (most services)")}</option><option value="udp" disabled={host?.connectionMode !== "agent"}>{tx("UDP（仅 Agent 主机）", "UDP (Agent hosts only)")}</option></Select></label>
+                    <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("pagesPenetrationPage.panelPort", { min: String(range.min ?? "—"), max: String(range.max ?? "—") })}</span><Input className={`w-auto ${field}`} inputMode="numeric" placeholder={t("pagesPenetrationPage.emptyAutomatic")} value={listenPort} onChange={(event) => setListenPort(event.target.value.replace(/\D/g, ""))} /></label>
+                    <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("pagesPenetrationPage.protocol")}</span><Select className={`w-auto ${field}`} value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="tcp">{t("pagesPenetrationPage.tcpMostServices")}</option><option value="udp" disabled={host?.connectionMode !== "agent"}>{t("pagesPenetrationPage.udpAgentHostsOnly")}</option></Select></label>
                   </>
                 ) : null}
                 <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{translate("penetration-page.rateLimitKbS")}</span><Input className={`w-auto ${field}`} inputMode="numeric" value={rateLimitKbps} onChange={(e) => setRateLimitKbps(e.target.value.replace(/\D/g, ""))} /></label>
@@ -618,21 +619,21 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
           </div>
         </Step>
 
-        <Step index={4} title={tx("创建并验证", "Create and verify")} done={false} active={step3}>
+        <Step index={4} title={t("pagesPenetrationPage.createAndVerify")} done={false} active={step3}>
           <div className="space-y-3">
             {step3 ? (
               <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-sm">
                 <Globe className="h-4 w-4 text-muted-foreground" />
-                <span className="font-mono">{mode === "domain" ? domains.join(", ") : `${address}:${listenPort || tx("自动端口", "auto")}`}</span>
+                <span className="font-mono">{mode === "domain" ? domains.join(", ") : `${address}:${listenPort || t("pagesPenetrationPage.auto")}`}</span>
                 <ArrowRight className="h-4 w-4 text-muted-foreground" />
                 <span>{host?.name || host?.address}</span>
                 <ArrowRight className="h-4 w-4 text-muted-foreground" />
                 <span className="font-mono">{targetHost}:{port}</span>
               </div>
-            ) : <p className="text-xs text-muted-foreground">{tx("完成上面三步后，这里会显示连接路线。", "The route appears here once the steps above are done.")}</p>}
+            ) : <p className="text-xs text-muted-foreground">{t("pagesPenetrationPage.theRouteAppearsHere")}</p>}
             <p className="text-xs text-muted-foreground">{translate("penetration-page.rightAfterCreatingThe")}</p>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
-            <Button disabled={!step3} onClick={() => void submit()}><Zap className="h-4 w-4" />{tx("创建并验证", "Create and verify")}</Button>
+            <Button disabled={!step3} onClick={() => void submit()}><Zap className="h-4 w-4" />{t("pagesPenetrationPage.createAndVerify")}</Button>
           </div>
         </Step>
       </CardContent>
@@ -641,7 +642,7 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, lis
 }
 
 export function PenetrationPage() {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { dedupKey: "hosts-list" });
@@ -732,7 +733,7 @@ export function PenetrationPage() {
       toast(translate("penetration-page.disabledMappings", { n: res.disabled ?? 0 }));
       mappings.reload();
     } catch (err) {
-      toast(tx("操作失败", "Action failed"), errorMessage(err, t));
+      toast(t("pagesPenetrationPage.actionFailed"), errorMessage(err, t));
     } finally {
       setDisablingAll(false);
     }
@@ -743,17 +744,17 @@ export function PenetrationPage() {
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-2">
         <div className="grid flex-1 gap-3 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
-          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{tx("映射", "Mappings")}</p><p className="text-xl font-semibold tabular-nums">{items.length}</p></div>
-          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{tx("可以使用", "Ready")}</p><p className="text-xl font-semibold tabular-nums text-success">{ready}</p></div>
-          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{tx("有问题", "Problems")}</p><p className={cn("text-xl font-semibold tabular-nums", broken ? "text-destructive" : "")}>{broken}</p></div>
-          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{tx("你的公网 IP", "Your public IP")}</p><p className="truncate font-mono text-sm font-semibold">{clientAddress || "—"}</p></div>
+          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{t("pagesPenetrationPage.mappings")}</p><p className="text-xl font-semibold tabular-nums">{items.length}</p></div>
+          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{t("pagesPenetrationPage.ready")}</p><p className="text-xl font-semibold tabular-nums text-success">{ready}</p></div>
+          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{t("pagesPenetrationPage.problems")}</p><p className={cn("text-xl font-semibold tabular-nums", broken ? "text-destructive" : "")}>{broken}</p></div>
+          <div className="rounded-xl border bg-card px-4 py-3"><p className="text-xs text-muted-foreground">{t("pagesPenetrationPage.yourPublicIp")}</p><p className="truncate font-mono text-sm font-semibold">{clientAddress || "—"}</p></div>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{translate("penetration-page.supportsPortForwardingTcp")}</p>
         <PageActions primary={isAdmin && !creating ? <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{translate("penetration-page.newMapping")}</Button> : null}>
-          <Button size="sm" variant="outline" loading={mappings.refreshing} onClick={mappings.reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
+          <Button size="sm" variant="outline" loading={mappings.refreshing} onClick={mappings.reload}><RefreshCw className="h-4 w-4" />{t("pagesPenetrationPage.refresh")}</Button>
           {items.length > 0 ? (
             <Button size="sm" variant="outline" onClick={() => exportMappingsToFile(items)}><Download className="h-4 w-4" />{translate("penetration-page.export")}</Button>
           ) : null}
@@ -789,7 +790,7 @@ export function PenetrationPage() {
             <option value="all">{translate("penetration-page.allStatuses")}</option>
             <option value="ready">{translate("penetration-page.ready")}</option>
             <option value="broken">{translate("penetration-page.problems")}</option>
-            <option value="disabled">{tx("已停用", "Disabled")}</option>
+            <option value="disabled">{t("pagesPenetrationPage.disabled")}</option>
             <option value="port">{translate("penetration-page.portMode")}</option>
             <option value="domain">{translate("penetration-page.domainMode")}</option>
           </Select>

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { localize, useI18n } from "@/i18n";
+import "@/i18n/pages/k8s-unlock";
+import { translate } from "@/i18n";
 
 /** Namespaces the panel keeps read-only until an administrator unlocks them. */
 export const SYSTEM_NAMESPACES = new Set(["kube-system", "kube-public", "kube-node-lease", "server-panel-system"]);
@@ -40,9 +42,9 @@ export function SystemNamespaceLock({ clusterId, namespace, admin }: { clusterId
     setBusy(true);
     try {
       setUntil(await unlockNamespace(clusterId, namespace));
-      toast(localize("已解锁 {ns} 15 分钟", "{ns} unlocked for 15 minutes", { ns: namespace }));
+      toast(translate("k8sUnlock.unlockedFor15Minutes", { ns: namespace }));
     } catch (reason) {
-      toast(localize("解锁失败", "Unlock failed"), errorMessage(reason, t));
+      toast(translate("k8sUnlock.unlockFailed"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
@@ -52,12 +54,12 @@ export function SystemNamespaceLock({ clusterId, namespace, admin }: { clusterId
       {open ? <LockKeyholeOpen className="h-3.5 w-3.5 shrink-0" /> : <LockKeyhole className="h-3.5 w-3.5 shrink-0" />}
       <span className="min-w-0 flex-1">
         {open
-          ? localize("{ns} 已临时解锁，{time} 前可以修改和删除其中的对象。", "{ns} is unlocked until {time}.", { ns: namespace, time: clock(until) })
+          ? translate("k8sUnlock.isUnlockedUntil", { ns: namespace, time: clock(until) })
           : admin
-            ? localize("{ns} 是系统命名空间，默认只读，防止误改集群组件。需要修改时先临时解锁。", "{ns} is a system namespace, read-only to protect cluster components. Unlock it for a while to change it.", { ns: namespace })
-            : localize("{ns} 是系统命名空间，只有管理员临时解锁后才能修改。", "{ns} is a system namespace; only an administrator can unlock it.", { ns: namespace })}
+            ? translate("k8sUnlock.isASystemNamespace", { ns: namespace })
+            : translate("k8sUnlock.isASystemNamespace2", { ns: namespace })}
       </span>
-      {admin && !open && <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void unlock()}>{localize("临时解锁 15 分钟", "Unlock for 15 min")}</Button>}
+      {admin && !open && <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void unlock()}>{translate("k8sUnlock.unlockFor15Min")}</Button>}
     </div>
   );
 }

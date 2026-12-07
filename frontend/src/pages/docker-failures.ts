@@ -1,4 +1,6 @@
 import { localize } from "@/i18n";
+import "@/i18n/pages/docker-failures";
+import { translate } from "@/i18n";
 
 // The Docker broker and service report a closed set of English sentences
 // (internal/service/docker/service.go); host output never reaches them.
@@ -65,7 +67,7 @@ export function dockerFailure(message: string) {
   const pull = /^image pull failed:\s*(.*)$/s.exec(text);
   if (pull) {
     const known = PULL_FAILURES.find(([, start]) => pull[1].toLowerCase().startsWith(start));
-    return known ? localize(known[0], pull[1]) : localize("镜像拉取失败：{detail}", "Image pull failed: {detail}", { detail: pull[1] });
+    return known ? localize(known[0], pull[1]) : translate("dockerFailures.imagePullFailed", { detail: pull[1] });
   }
   const known = FAILURES.find(([, english]) => english === text);
   return known ? localize(known[0], known[1]) : text;

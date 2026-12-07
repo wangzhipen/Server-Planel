@@ -15,6 +15,8 @@ import { formatTimestamp } from "@/lib/formatters";
 import { PlainButton } from "@/components/ui/plain-button";
 import { deploymentError, Info, List, StatusBadge, stepLabel } from "@/pages/deployments/shared";
 import { deploymentProgressAvailable, statusValue } from "@/pages/deployments/normalize";
+import "@/i18n/pages/cards";
+import { translate } from "@/i18n";
 
 export function PlanCard({
   plan,
@@ -217,7 +219,7 @@ export function TaskCard({
               </div>
               <Progress value={deploymentProgressAvailable(task) ? task.progress : undefined} className="mt-3" />
               <div className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
-                <span>{deploymentProgressAvailable(task) ? `${task.progress}%` : localize("等待后端进度", "Waiting for progress")}</span>
+                <span>{deploymentProgressAvailable(task) ? `${task.progress}%` : translate("cards.waitingForProgress")}</span>
                 <span className="truncate">
                   {deploymentError(task.error, t)}
                 </span>

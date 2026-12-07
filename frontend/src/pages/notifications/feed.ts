@@ -5,6 +5,8 @@ import { localize, useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { formatTimestamp } from "@/lib/formatters";
 import { taskTitle } from "@/pages/task-format";
+import "@/i18n/pages/feed";
+import { translate } from "@/i18n";
 
 export type NotificationItem = {
   id: string;
@@ -87,7 +89,7 @@ export async function loadNotificationFeed(signal: AbortSignal | undefined, t: R
       if (isFailure(status) && id)
         alerts.push({
           id: `task:${id}`,
-          title: /interrupt/i.test(String(status)) ? localize("任务中断", "Task interrupted") : t("notifications.taskFailed"),
+          title: /interrupt/i.test(String(status)) ? translate("feed.taskInterrupted") : t("notifications.taskFailed"),
           detail: [taskTitle(text(data.name ?? data.title ?? data.id)), data.message ? text(data.message) : "", formatTimestamp(data.createdAt)].filter((part) => part && part !== "—").join(" · "),
           severity: "danger",
           path: "/tasks",

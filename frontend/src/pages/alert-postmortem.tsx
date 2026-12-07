@@ -10,6 +10,7 @@ import { useI18n } from "@/i18n";
 import { askAI } from "@/lib/ask-ai";
 import { fileSafe } from "@/lib/chart-export";
 import { formatTimestamp } from "@/lib/formatters";
+import "@/i18n/pages/alert-postmortem";
 
 export type PostmortemLine = { at: string; label: string; title: string; detail?: string };
 export type PostmortemNotes = { impact: string; cause: string; fix: string; actions: string };
@@ -66,7 +67,7 @@ export function PostmortemDialog({ event, host, lines, open, onOpenChange }: { e
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setNotes((current) => current.fix || !remediation?.runbookName ? current : { ...current, fix: tx("{at} 执行预案「{name}」，结果：{status}", "{at} ran runbook \"{name}\": {status}", { at: remediation.startedAt ? formatTimestamp(remediation.startedAt) : "", name: remediation.runbookName, status: remediation.status || "" }) });
+    setNotes((current) => current.fix || !remediation?.runbookName ? current : { ...current, fix: t("alertPostmortem.ranRunbook", { at: remediation.startedAt ? formatTimestamp(remediation.startedAt) : "", name: remediation.runbookName, status: remediation.status || "" }) });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const markdown = () => buildPostmortem(event, host, lines, notes, tx);
   const download = () => {
@@ -79,10 +80,7 @@ export function PostmortemDialog({ event, host, lines, open, onOpenChange }: { e
   const draftWithAI = () => {
     askAI({
       hostId: event.hostId || undefined,
-      prompt: tx(
-        "请根据下面的告警事实和时间线写一份故障复盘，按「影响 / 根本原因 / 处置过程 / 改进项」四节输出；根因要有证据，先用只读工具在主机上查证，查不到的写明是推测。",
-        "Write a postmortem from the facts and timeline below in four sections: Impact, Root cause, What was done, Follow-ups. Back the root cause with evidence gathered with read-only tools on the host; mark guesses as such.",
-      ) + "\n\n" + markdown(),
+      prompt: t("alertPostmortem.writeAPostmortemFrom") + "\n\n" + markdown(),
     });
   };
   const keep = async () => {
@@ -90,12 +88,12 @@ export function PostmortemDialog({ event, host, lines, open, onOpenChange }: { e
     try {
       await v8Api.call("POST", "/api/v8/ai/knowledge", {
         problem: event.title,
-        solution: [notes.fix, notes.actions].filter((value) => value.trim()).join("\n\n") || tx("见复盘", "See the postmortem"),
+        solution: [notes.fix, notes.actions].filter((value) => value.trim()).join("\n\n") || t("alertPostmortem.seeThePostmortem"),
         analysis: [notes.cause, notes.impact].filter((value) => value.trim()).join("\n\n"),
       });
-      toast(tx("已存入知识库", "Saved to the knowledge base"), tx("AI 以后遇到类似问题会参考它", "The AI will refer to it for similar problems"));
+      toast(t("alertPostmortem.savedToTheKnowledge"), t("alertPostmortem.theAiWillRefer"));
     } catch (error) {
-      toast(tx("保存失败", "Could not save"), errorMessage(error, t));
+      toast(t("alertPostmortem.couldNotSave"), errorMessage(error, t));
     } finally {
       setSaving(false);
     }
@@ -108,26 +106,26 @@ export function PostmortemDialog({ event, host, lines, open, onOpenChange }: { e
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-w-2xl">
       <DialogHeader>
-        <DialogTitle>{tx("故障复盘", "Postmortem")}：{event.title}</DialogTitle>
-        <DialogDescription>{tx("时间、主机、确认与恢复耗时和时间线由面板自动填写；补充下面几项后下载为 Markdown，或存入知识库供 AI 以后参考。", "Times, host, response times and the timeline are filled in by the panel; add the rest, then download it as Markdown or keep it in the knowledge base for the AI.")}</DialogDescription>
+        <DialogTitle>{t("alertPostmortem.postmortem")}：{event.title}</DialogTitle>
+        <DialogDescription>{t("alertPostmortem.timesHostResponseTimes")}</DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-3">
         <dl className="grid gap-x-4 gap-y-1 rounded-md border bg-muted/30 p-3 text-xs sm:grid-cols-2">
-          <div><dt className="inline text-muted-foreground">{tx("主机", "Host")}：</dt><dd className="inline">{host || "—"}</dd></div>
-          <div><dt className="inline text-muted-foreground">{tx("开始", "Started")}：</dt><dd className="inline">{formatTimestamp(event.firstAt)}</dd></div>
-          <div><dt className="inline text-muted-foreground">{tx("确认耗时", "Time to acknowledge")}：</dt><dd className="inline">{event.ackAt ? spanText(seconds(event.firstAt, event.ackAt), tx) || "—" : tx("未确认", "Not acknowledged")}</dd></div>
-          <div><dt className="inline text-muted-foreground">{tx("恢复耗时", "Time to resolve")}：</dt><dd className="inline">{event.resolvedAt ? spanText(seconds(event.firstAt, event.resolvedAt), tx) || "—" : tx("尚未恢复", "Not resolved yet")}</dd></div>
-          <div className="sm:col-span-2"><dt className="inline text-muted-foreground">{tx("时间线", "Timeline")}：</dt><dd className="inline">{tx("{n} 条记录", "{n} entries", { n: lines.length })}</dd></div>
+          <div><dt className="inline text-muted-foreground">{t("alertPostmortem.host")}：</dt><dd className="inline">{host || "—"}</dd></div>
+          <div><dt className="inline text-muted-foreground">{t("alertPostmortem.started")}：</dt><dd className="inline">{formatTimestamp(event.firstAt)}</dd></div>
+          <div><dt className="inline text-muted-foreground">{t("alertPostmortem.timeToAcknowledge")}：</dt><dd className="inline">{event.ackAt ? spanText(seconds(event.firstAt, event.ackAt), tx) || "—" : t("alertPostmortem.notAcknowledged")}</dd></div>
+          <div><dt className="inline text-muted-foreground">{t("alertPostmortem.timeToResolve")}：</dt><dd className="inline">{event.resolvedAt ? spanText(seconds(event.firstAt, event.resolvedAt), tx) || "—" : t("alertPostmortem.notResolvedYet")}</dd></div>
+          <div className="sm:col-span-2"><dt className="inline text-muted-foreground">{t("alertPostmortem.timeline")}：</dt><dd className="inline">{t("alertPostmortem.entries", { n: lines.length })}</dd></div>
         </dl>
-        {box("impact", tx("影响", "Impact"), tx("哪些服务或用户受影响、持续多久", "What or who was affected, and for how long"))}
-        {box("cause", tx("根本原因", "Root cause"), tx("为什么会发生；可以先让 AI 起草", "Why it happened; the AI can draft it"))}
-        {box("fix", tx("处置过程", "What was done"), tx("做了什么让它恢复", "What brought it back"))}
-        {box("actions", tx("改进项", "Follow-ups"), tx("怎样避免再次发生，每行一项", "How to keep it from happening again, one per line"))}
+        {box("impact", t("alertPostmortem.impact"), t("alertPostmortem.whatOrWhoWas"))}
+        {box("cause", t("alertPostmortem.rootCause"), t("alertPostmortem.whyItHappenedThe"))}
+        {box("fix", t("alertPostmortem.whatWasDone"), t("alertPostmortem.whatBroughtItBack"))}
+        {box("actions", t("alertPostmortem.followUps"), t("alertPostmortem.howToKeepIt"))}
       </DialogBody>
       <DialogFooter className="flex-wrap gap-2">
-        <Button variant="outline" onClick={draftWithAI}><Sparkles className="h-4 w-4" />{tx("让 AI 起草", "Draft with AI")}</Button>
-        <Button variant="outline" onClick={() => void keep()} disabled={saving || !(notes.cause.trim() || notes.fix.trim())} title={tx("填写根本原因或处置过程后可保存", "Write the root cause or what was done first")}><BookOpen className="h-4 w-4" />{tx("存入知识库", "Keep in the knowledge base")}</Button>
-        <Button onClick={download}><Download className="h-4 w-4" />{tx("下载 Markdown", "Download Markdown")}</Button>
+        <Button variant="outline" onClick={draftWithAI}><Sparkles className="h-4 w-4" />{t("alertPostmortem.draftWithAi")}</Button>
+        <Button variant="outline" onClick={() => void keep()} disabled={saving || !(notes.cause.trim() || notes.fix.trim())} title={t("alertPostmortem.writeTheRootCause")}><BookOpen className="h-4 w-4" />{t("alertPostmortem.keepInTheKnowledge")}</Button>
+        <Button onClick={download}><Download className="h-4 w-4" />{t("alertPostmortem.downloadMarkdown")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

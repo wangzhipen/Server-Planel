@@ -15,6 +15,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Slider } from "@/components/ui/slider";
+import "@/i18n/pages/desktop-recordings";
 
 /* Remote desktop recordings: what an RDP session showed, kept by the panel
    while recording is on, listed and replayed here (administrators). */
@@ -32,27 +33,27 @@ export function clock(ms: number) {
 
 /** Tells whoever opens a desktop that the session is recorded. */
 export function RecordingNotice() {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const status = useV8Query((signal) => v8Api.call<{ enabled: boolean }>("GET", "/api/v8/desktop/recording-status", undefined, { signal }), [], { passSignal: true, dedupKey: "desktop-recording-status" });
   if (!status.data?.enabled) return null;
-  return <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-1 text-xs text-destructive" title={tx("管理员开启了远程桌面录屏：会话画面会被保存，键盘输入不会。", "An administrator turned on desktop recording: the picture of the session is kept, typing is not.")}><Circle className="h-2.5 w-2.5 fill-current" />{tx("录屏中", "Recording")}</span>;
+  return <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-1 text-xs text-destructive" title={t("desktopRecordings.anAdministratorTurnedOn")}><Circle className="h-2.5 w-2.5 fill-current" />{t("desktopRecordings.recording")}</span>;
 }
 
 export function DesktopRecordingsButton({ hostId }: { hostId?: string }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const [open, setOpen] = useState(false);
   if (session.data?.user?.role !== "admin") return null;
   return (
     <>
-      <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)}><Film className="h-3 w-3" />{tx("录屏", "Recordings")}</Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)}><Film className="h-3 w-3" />{t("desktopRecordings.recordings")}</Button>
       {open && <DesktopRecordingsDialog hostId={hostId} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 function DesktopRecordingsDialog({ hostId, onClose }: { hostId?: string; onClose: () => void }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [allHosts, setAllHosts] = useState(!hostId);
@@ -62,25 +63,25 @@ function DesktopRecordingsDialog({ hostId, onClose }: { hostId?: string; onClose
   const list = useV8Query((signal) => v8Api.call<{ enabled: boolean; recordings: DesktopRecording[] }>("GET", `/api/v8/desktop/recordings${query}`, undefined, { signal }), [query], { passSignal: true, dedupKey: `desktop-recordings${query}` });
   const items = list.data?.recordings || [];
   async function toggle(enabled: boolean) {
-    if (enabled && !await confirm(tx("开启后，之后每个浏览器远程桌面（RDP）会话的画面都会保存在面板服务器上，保留 30 天，和终端录像一起最多占 2 GB；连接时会提示「录屏中」。键盘输入不会被记录。", "From now on, the picture of every browser remote desktop (RDP) session is kept on the panel server for 30 days, sharing 2 GB with terminal recordings; people connecting see \"Recording\". Typing is not recorded."), { title: tx("开启远程桌面录屏", "Record remote desktops"), confirmLabel: tx("开启", "Turn on") })) return;
+    if (enabled && !await confirm(t("desktopRecordings.fromNowOnThe"), { title: t("desktopRecordings.recordRemoteDesktops"), confirmLabel: t("desktopRecordings.turnOn") })) return;
     setBusy(true);
     try {
       await v8Api.call("PUT", "/api/v8/desktop/recording-settings", { enabled });
       list.reload();
     } catch (error) {
-      toast(tx("保存失败", "Could not save"), errorMessage(error, t));
+      toast(t("desktopRecordings.couldNotSave"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
   }
   async function remove(item: DesktopRecording) {
-    if (!await confirm(tx("删除 {h} 上 {u} 的这段录屏？无法恢复。", "Delete this recording of {u} on {h}? It cannot be undone.", { h: item.hostName, u: item.username }), { title: tx("删除录屏", "Delete recording"), confirmLabel: tx("删除", "Delete"), destructive: true })) return;
+    if (!await confirm(t("desktopRecordings.deleteThisRecordingOf", { h: item.hostName, u: item.username }), { title: t("desktopRecordings.deleteRecording"), confirmLabel: t("desktopRecordings.delete"), destructive: true })) return;
     try {
       await v8Api.call("DELETE", `/api/v8/terminal/recordings/${item.id}`);
       if (playing?.id === item.id) setPlaying(null);
       list.reload();
     } catch (error) {
-      toast(tx("删除失败", "Could not delete"), errorMessage(error, t));
+      toast(t("desktopRecordings.couldNotDelete"), errorMessage(error, t));
     }
   }
   return (
@@ -88,27 +89,27 @@ function DesktopRecordingsDialog({ hostId, onClose }: { hostId?: string; onClose
       <DialogContent className="max-w-5xl">
         {confirmDialog}
         <DialogHeader>
-          <DialogTitle>{tx("远程桌面录屏", "Remote desktop recordings")}</DialogTitle>
-          <DialogDescription>{tx("浏览器里的 RDP 会话画面，不含键盘输入；用本机远程桌面客户端（mstsc）的连接不会录。", "The picture of browser RDP sessions, without typing; connections through the local Remote Desktop client (mstsc) are not recorded.")}</DialogDescription>
+          <DialogTitle>{t("desktopRecordings.remoteDesktopRecordings")}</DialogTitle>
+          <DialogDescription>{t("desktopRecordings.thePictureOfBrowser")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2"><Checkbox disabled={busy || !list.data} checked={Boolean(list.data?.enabled)} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的远程桌面会话", "Record new desktop sessions")}</label>
-            {hostId ? <label className="flex items-center gap-2 text-muted-foreground"><Checkbox checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{tx("全部主机", "All hosts")}</label> : null}
+            <label className="flex items-center gap-2"><Checkbox disabled={busy || !list.data} checked={Boolean(list.data?.enabled)} onChange={(event) => void toggle(event.target.checked)} />{t("desktopRecordings.recordNewDesktopSessions")}</label>
+            {hostId ? <label className="flex items-center gap-2 text-muted-foreground"><Checkbox checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{t("desktopRecordings.allHosts")}</label> : null}
           </div>
           {playing && <RecordingPlayer key={playing.id} recording={playing} />}
           {list.error && !list.data ? <ErrorNotice error={list.error} onRetry={list.reload} compact />
             : list.loading && !list.data ? <SkeletonRows rows={3} />
-            : !items.length ? <EmptyState title={tx("还没有录屏", "No recordings yet")} hint={list.data?.enabled ? tx("开启后的下一个浏览器 RDP 会话会出现在这里。", "The next browser RDP session shows here.") : tx("勾选上面的「录制新的远程桌面会话」后开始录制。", "Tick \"Record new desktop sessions\" above to start.")} className="py-6" />
+            : !items.length ? <EmptyState title={t("desktopRecordings.noRecordingsYet")} hint={list.data?.enabled ? t("desktopRecordings.theNextBrowserRdp") : t("desktopRecordings.tickRecordNewDesktop")} className="py-6" />
             : (
               <ul className="divide-y rounded-lg border">
                 {items.map((item) => (
                   <li key={item.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 ${playing?.id === item.id ? "bg-accent" : ""}`}>
                     <HostLink hostId={item.hostId} name={item.hostName} className="font-medium" />
-                    <span className="text-xs text-muted-foreground">{item.username} · {formatTimestamp(item.startedAt)}{item.endedAt ? ` · ${clock(Date.parse(item.endedAt) - Date.parse(item.startedAt))}` : tx(" · 进行中", " · in progress")} · {formatBytes(item.bytes)}{item.truncated ? tx(" · 超过大小上限，后半段未录", " · over the size limit, the rest was not kept") : ""}</span>
+                    <span className="text-xs text-muted-foreground">{item.username} · {formatTimestamp(item.startedAt)}{item.endedAt ? ` · ${clock(Date.parse(item.endedAt) - Date.parse(item.startedAt))}` : t("desktopRecordings.inProgress")} · {formatBytes(item.bytes)}{item.truncated ? t("desktopRecordings.overTheSizeLimit") : ""}</span>
                     <span className="ml-auto flex gap-1">
-                      <Button size="sm" variant="outline" disabled={!item.endedAt} onClick={() => setPlaying(item)}><Play className="h-3.5 w-3.5" />{tx("播放", "Play")}</Button>
-                      <Button size="sm" variant="ghost" aria-label={tx("删除", "Delete")} onClick={() => void remove(item)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                      <Button size="sm" variant="outline" disabled={!item.endedAt} onClick={() => setPlaying(item)}><Play className="h-3.5 w-3.5" />{t("desktopRecordings.play")}</Button>
+                      <Button size="sm" variant="ghost" aria-label={t("desktopRecordings.delete")} onClick={() => void remove(item)}><Trash2 className="h-3.5 w-3.5" /></Button>
                     </span>
                   </li>
                 ))}
@@ -121,7 +122,7 @@ function DesktopRecordingsDialog({ hostId, onClose }: { hostId?: string; onClose
 }
 
 function RecordingPlayer({ recording }: { recording: DesktopRecording }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<InstanceType<typeof Guacamole.SessionRecording> | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -165,13 +166,13 @@ function RecordingPlayer({ recording }: { recording: DesktopRecording }) {
   return (
     <div className="space-y-2 rounded-lg border bg-black/90 p-2">
       <div ref={host} className="relative flex min-h-[200px] justify-center overflow-hidden [&_canvas]:max-w-none" />
-      {state === "loading" && <p className="flex items-center justify-center gap-2 py-2 text-xs text-white/70"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在载入录屏…", "Loading the recording…")}</p>}
-      {state === "error" && <p role="alert" className="py-2 text-center text-xs text-red-300">{tx("无法播放：{e}", "Cannot play: {e}", { e: error })}</p>}
+      {state === "loading" && <p className="flex items-center justify-center gap-2 py-2 text-xs text-white/70"><Loader2 className="h-4 w-4 animate-spin" />{t("desktopRecordings.loadingTheRecording")}</p>}
+      {state === "error" && <p role="alert" className="py-2 text-center text-xs text-red-300">{t("desktopRecordings.cannotPlay", { e: error })}</p>}
       {state === "ready" && (
         <div className="flex items-center gap-2 px-1 text-xs text-white/80">
-          <Button size="sm" variant="secondary" className="h-7 w-7 p-0" aria-label={playingNow ? tx("暂停", "Pause") : tx("播放", "Play")} onClick={() => (playingNow ? player.current?.pause() : player.current?.play())}>{playingNow ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}</Button>
+          <Button size="sm" variant="secondary" className="h-7 w-7 p-0" aria-label={playingNow ? t("desktopRecordings.pause") : t("desktopRecordings.play")} onClick={() => (playingNow ? player.current?.pause() : player.current?.play())}>{playingNow ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}</Button>
           <span className="num w-12 text-right">{clock(position)}</span>
-          <Slider className="flex-1" min={0} max={Math.max(duration, 1)} value={Math.min(position, duration)} aria-label={tx("进度", "Position")} onChange={(event) => player.current?.seek(Number(event.target.value))} />
+          <Slider className="flex-1" min={0} max={Math.max(duration, 1)} value={Math.min(position, duration)} aria-label={t("desktopRecordings.position")} onChange={(event) => player.current?.seek(Number(event.target.value))} />
           <span className="num w-12">{clock(duration)}</span>
         </div>
       )}

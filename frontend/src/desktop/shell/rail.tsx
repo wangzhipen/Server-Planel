@@ -19,6 +19,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { useSlidingIndicator } from "@/lib/use-sliding-indicator";
 import { preloadPage } from "@/app/shell/pages";
 import { useMoreBelow } from "@/lib/scroll-more";
+import "@/i18n/pages/rail";
 
 export const layoutKey = "server-panel-desktop-layout-v1";
 
@@ -108,8 +109,8 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
   const userEntries: MenuEntry[] = [
     { label: t("header.personalSettings"), icon: <UserRound className="h-3.5 w-3.5" />, onSelect: () => onNavigate("/settings/account") },
     { label: theme === "light" ? t("header.switchToDark") : t("header.switchToLight"), icon: theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />, onSelect: toggleTheme },
-    { label: tx("English", "中文"), icon: <Languages className="h-3.5 w-3.5" />, onSelect: () => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN") },
-    { label: tx("客户端设置", "Client settings"), icon: <MonitorCog className="h-3.5 w-3.5" />, hint: "Ctrl+,", onSelect: onOpenSettings },
+    { label: t("rail.text"), icon: <Languages className="h-3.5 w-3.5" />, onSelect: () => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN") },
+    { label: t("rail.clientSettings"), icon: <MonitorCog className="h-3.5 w-3.5" />, hint: "Ctrl+,", onSelect: onOpenSettings },
     { separator: true },
     { label: t("header.logout"), icon: <LogOut className="h-3.5 w-3.5" />, danger: true, onSelect: () => { forgetOffline(); window.location.assign("/logout"); } },
   ];
@@ -148,12 +149,12 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
       <div ref={topGroup} className="dt-rail-group" data-more={moreBelow || undefined}><span className="dt-rail-slider" style={topSlider} aria-hidden="true" />
         {wide
           ? groups.map((group) => <Fragment key={group.en}><p className="dt-rail-heading">{tx(group.title, group.en)}</p>{group.keys.map(item)}</Fragment>)
-          : <>{primary.map(item)}{moreKeys.length > 0 && <PlainButton type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></PlainButton>}</>}
+          : <>{primary.map(item)}{moreKeys.length > 0 && <PlainButton type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={t("rail.more")} aria-label={t("rail.more")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></PlainButton>}</>}
       </div>
       <div ref={bottomGroup} className="dt-rail-group">
         <span className="dt-rail-slider" style={bottomSlider} aria-hidden="true" />
         {routeByKey.has("settings") && item("settings")}
-        <PlainButton type="button" className="dt-rail-item" title={wide ? tx("收起侧栏（Ctrl+B）", "Collapse sidebar (Ctrl+B)") : tx("展开侧栏（Ctrl+B）", "Expand sidebar (Ctrl+B)")} aria-label={wide ? tx("收起侧栏", "Collapse sidebar") : tx("展开侧栏", "Expand sidebar")} aria-expanded={wide} onClick={onToggle}>{wide ? <PanelLeftClose className="h-[18px] w-[18px] shrink-0" /> : <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" />}{wide && <span className="dt-rail-label">{tx("收起侧栏", "Collapse sidebar")}</span>}</PlainButton>
+        <PlainButton type="button" className="dt-rail-item" title={wide ? t("rail.collapseSidebarCtrlB") : t("rail.expandSidebarCtrlB")} aria-label={wide ? t("rail.collapseSidebar") : t("rail.expandSidebar")} aria-expanded={wide} onClick={onToggle}>{wide ? <PanelLeftClose className="h-[18px] w-[18px] shrink-0" /> : <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" />}{wide && <span className="dt-rail-label">{t("rail.collapseSidebar")}</span>}</PlainButton>
         <PlainButton type="button" className="dt-rail-user" title={`${username} · ${role}`} aria-label={t("header.userMenu")} aria-haspopup="menu" onClick={open("user")}><span className="dt-rail-avatar">{initials(username)}</span>{wide && <span className="dt-rail-who"><span className="dt-rail-label">{username}</span><small>{role}</small></span>}</PlainButton>
       </div>
       {menu?.kind === "more" && <Menu x={menu.x} y={menu.y} width={200} entries={moreEntries} onClose={() => setMenu(null)} />}
@@ -172,7 +173,7 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
 }
 
 export function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { panelName: string; onOpenSettings: () => void; onOpenShortcuts: () => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const { panels } = useNativeState();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState(false);
@@ -183,21 +184,21 @@ export function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { 
       return { label: panel.name || host, sub: panel.name ? host : undefined, icon: panel.icon ? <PanelMark icon={panel.icon} size={16} /> : undefined, checked: panel.current, onSelect: () => { if (!panel.current) desktopPost({ t: "switchPanel", id: panel.id }); } };
     }),
     ...panels.filter((panel) => !panel.current).map<MenuEntry>((panel) => ({
-      label: tx("在新窗口打开 {name}", "Open {name} in a window", { name: panel.name || panel.url.replace(/^https?:\/\//, "") }),
+      label: t("rail.openInAWindow", { name: panel.name || panel.url.replace(/^https?:\/\//, "") }),
       onSelect: () => desktopPost({ t: "openPanel", id: panel.id }),
     })),
     { separator: true },
-    ...(current ? [{ label: tx("名称、图标和地址…", "Name, picture and addresses…"), icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(true) }] : []),
-    { label: tx("连接其他面板…", "Connect to another panel…"), icon: <Plus className="h-3.5 w-3.5" />, onSelect: () => desktopPost({ t: "showConnect" }) },
-    { label: tx("新建窗口", "New window"), hint: "Ctrl+Shift+N", onSelect: () => desktopPost({ t: "newWindow" }) },
+    ...(current ? [{ label: t("rail.namePictureAndAddresses"), icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(true) }] : []),
+    { label: t("rail.connectToAnotherPanel"), icon: <Plus className="h-3.5 w-3.5" />, onSelect: () => desktopPost({ t: "showConnect" }) },
+    { label: t("rail.newWindow"), hint: "Ctrl+Shift+N", onSelect: () => desktopPost({ t: "newWindow" }) },
     { separator: true },
-    { label: tx("客户端设置", "Client settings"), hint: "Ctrl+,", onSelect: onOpenSettings },
-    { label: tx("键盘快捷键", "Keyboard shortcuts"), hint: "F1", onSelect: onOpenShortcuts },
-    { label: tx("退出 Server Panel", "Quit Server Panel"), onSelect: () => desktopPost({ t: "quit" }) },
+    { label: t("rail.clientSettings"), hint: "Ctrl+,", onSelect: onOpenSettings },
+    { label: t("rail.keyboardShortcuts"), hint: "F1", onSelect: onOpenShortcuts },
+    { label: t("rail.quitServerPanel"), onSelect: () => desktopPost({ t: "quit" }) },
   ];
   return (
     <>
-      <PlainButton type="button" className="dt-brand" title={tx("切换面板、新建窗口和客户端设置", "Switch panel, new window and client settings")} aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left + 4, y: box.bottom + 2 }); }}>
+      <PlainButton type="button" className="dt-brand" title={t("rail.switchPanelNewWindow")} aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left + 4, y: box.bottom + 2 }); }}>
         <PanelMark icon={current?.icon} />
         <span className="dt-brand-name">{current ? panelTitle(current) : panelName}</span>
       </PlainButton>

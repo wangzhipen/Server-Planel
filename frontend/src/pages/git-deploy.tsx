@@ -24,6 +24,7 @@ import { fillDeploy } from "@/lib/wizard-fill";
 import "@/i18n/pages/git-deploy-extra";
 import "@/i18n/pages/secret-stores";
 import { PreviewSettings, PreviewsDialog, type PreviewSettingsFields } from "./git-deploy-preview";
+import "@/i18n/pages/git-deploy";
 
 /* Deploy from Git: clone → build → switch "current" → deploy → health
    check, rolling back on failure; push webhooks; versioned variables. */
@@ -106,32 +107,32 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
   }, [anyRunning, apps]);
 
   const deploy = async (app: DeployApp) => {
-    if (!await confirm(tx(`从 ${app.repo}（${app.branch}）拉取最新代码并部署到 ${hostName(app.hostId)}。失败时自动回滚到上一版本。`, `Fetches ${app.repo} (${app.branch}) and deploys it to ${hostName(app.hostId)}; a failure rolls back to the previous release.`), { title: tx("部署", "Deploy") + " " + app.name, confirmLabel: tx("开始部署", "Deploy") })) return;
+    if (!await confirm(tx(`从 ${app.repo}（${app.branch}）拉取最新代码并部署到 ${hostName(app.hostId)}。失败时自动回滚到上一版本。`, `Fetches ${app.repo} (${app.branch}) and deploys it to ${hostName(app.hostId)}; a failure rolls back to the previous release.`), { title: t("gitDeploy.deploy") + " " + app.name, confirmLabel: t("gitDeploy.deploy2") })) return;
     try {
       await v8Api.call("POST", `${API}/apps/${app.id}/deploy`, {});
-      toast(tx("部署已开始", "Deploy started"), app.name);
+      toast(t("gitDeploy.deployStarted"), app.name);
       apps.reload();
       setRunsFor(app);
     } catch (error) {
-      toast(tx("无法开始部署", "Could not start the deploy"), errorMessage(error, t));
+      toast(t("gitDeploy.couldNotStartThe"), errorMessage(error, t));
     }
   };
   const remove = async (app: DeployApp) => {
-    if (!await confirm(tx("只删除面板里的应用、部署记录和变量；主机上的部署目录保持不变。", "Removes the app, its runs and variables from the panel; the directory on the host stays."), { title: tx("删除应用", "Delete app"), confirmLabel: tx("删除", "Delete"), destructive: true, requireText: app.name })) return;
+    if (!await confirm(t("gitDeploy.removesTheAppIts"), { title: t("gitDeploy.deleteApp"), confirmLabel: t("gitDeploy.delete"), destructive: true, requireText: app.name })) return;
     try {
       await v8Api.call("DELETE", `${API}/apps/${app.id}`);
       apps.reload();
     } catch (error) {
-      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+      toast(t("gitDeploy.deleteFailed"), errorMessage(error, t));
     }
   };
   const rotate = async (app: DeployApp) => {
-    if (!await confirm(tx("生成新的 Webhook 密钥，旧密钥立即失效，需要到代码仓库里更新。", "Creates a new webhook secret. The old one stops working at once; update it in the repository."), { title: tx("更换密钥", "New secret"), confirmLabel: tx("更换", "Replace") })) return;
+    if (!await confirm(t("gitDeploy.createsANewWebhook"), { title: t("gitDeploy.newSecret"), confirmLabel: t("gitDeploy.replace") })) return;
     try {
       const response = await v8Api.call<{ secret: string }>("POST", `${API}/apps/${app.id}/secret`);
       setSecret({ app, secret: response.secret });
     } catch (error) {
-      toast(tx("更换失败", "Could not replace it"), errorMessage(error, t));
+      toast(t("gitDeploy.couldNotReplaceIt"), errorMessage(error, t));
     }
   };
 
@@ -139,15 +140,15 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
         <div>
-          <CardTitle className="flex items-center gap-2"><GitBranch className="h-4 w-4 text-primary" />{tx("Git 部署", "Git deploy")}</CardTitle>
-          <CardDescription>{tx("从 Git 仓库构建并发布到主机：每次发布是独立版本目录，健康检查失败自动回滚；可由推送 Webhook 触发。", "Build from a Git repository and release to a host. Every release gets its own directory and a failed health check rolls back; pushes can trigger it through a webhook.")}</CardDescription>
+          <CardTitle className="flex items-center gap-2"><GitBranch className="h-4 w-4 text-primary" />{t("gitDeploy.gitDeploy")}</CardTitle>
+          <CardDescription>{t("gitDeploy.buildFromAGit")}</CardDescription>
         </div>
-        <Button size="sm" onClick={() => setEditing(blankApp(hosts[0]?.id || ""))} disabled={!hosts.length}><Plus className="h-4 w-4" />{tx("添加应用", "Add app")}</Button>
+        <Button size="sm" onClick={() => setEditing(blankApp(hosts[0]?.id || ""))} disabled={!hosts.length}><Plus className="h-4 w-4" />{t("gitDeploy.addApp")}</Button>
       </CardHeader>
       <CardContent className="space-y-2">
         {apps.loading && !apps.data && <p className="text-sm text-muted-foreground"><Loader2 className="mr-1 inline h-4 w-4 animate-spin" />{t("common.loading")}</p>}
         {apps.error && <ErrorNotice error={apps.error} onRetry={apps.reload} compact />}
-        {apps.data?.length === 0 && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{tx("还没有应用。添加仓库地址、部署目录和部署命令即可开始。主机需要能访问仓库（公开仓库，或在主机上配置好 SSH 密钥/凭据）。", "No apps yet. Add a repository, a deploy directory and a deploy command to start. The host must reach the repository (public, or with an SSH key or credentials set up on the host).")}</p>}
+        {apps.data?.length === 0 && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{t("gitDeploy.noAppsYetAdd")}</p>}
         {apps.data?.map((app) => (
           <div key={app.id} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center">
             <div className="min-w-0 flex-1">
@@ -155,19 +156,19 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
                 <span className="font-medium">{app.name}</span>
                 <Badge variant="outline">{hostName(app.hostId)}</Badge>
                 {app.lastRun && <Badge variant="outline" className={runTone(app.lastRun.status)}>{app.lastRun.status === "running" && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}{statusText(app.lastRun.status, tx)}</Badge>}
-                {app.envVersion > 0 && <Badge variant="outline">{tx("变量", "Vars")} v{app.envVersion}</Badge>}
+                {app.envVersion > 0 && <Badge variant="outline">{t("gitDeploy.vars")} v{app.envVersion}</Badge>}
               </div>
               <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={app.repo}>{app.repo} · {app.branch} → {app.dir}</p>
               {app.lastRun && <p className="mt-0.5 truncate text-xs text-muted-foreground">{when(app.lastRun.started)}{app.lastRun.commit ? ` · ${app.lastRun.commit} ${app.lastRun.message || ""}` : ""}{app.lastRun.error ? ` · ${message(app.lastRun.error)}` : ""}</p>}
             </div>
             <div className="flex flex-wrap gap-1">
-              <Button size="sm" onClick={() => void deploy(app)} disabled={app.lastRun?.status === "running"}><Play className="h-4 w-4" />{tx("部署", "Deploy")}</Button>
-              <Button size="sm" variant="outline" onClick={() => setRunsFor(app)}><History className="h-4 w-4" />{tx("记录与回滚", "Runs")}</Button>
-              <Button size="sm" variant="outline" onClick={() => setEnvFor(app)}><KeyRound className="h-4 w-4" />{tx("变量", "Variables")}</Button>
+              <Button size="sm" onClick={() => void deploy(app)} disabled={app.lastRun?.status === "running"}><Play className="h-4 w-4" />{t("gitDeploy.deploy")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setRunsFor(app)}><History className="h-4 w-4" />{t("gitDeploy.runs")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setEnvFor(app)}><KeyRound className="h-4 w-4" />{t("gitDeploy.variables")}</Button>
               {app.previews ? <Button size="sm" variant="outline" onClick={() => setPreviewsFor(app)}><GitPullRequest className="h-4 w-4" />{t("gitDeployPreview.button")}</Button> : <Button size="sm" variant="ghost" onClick={() => setEditing(app)} title={t("gitDeployPreview.enableHint")}><GitPullRequest className="h-4 w-4" />{t("gitDeployPreview.enableButton")}</Button>}
-              <Button size="sm" variant="ghost" onClick={() => setEditing(app)} aria-label={tx("编辑", "Edit")}><Pencil className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(app)} aria-label={t("gitDeploy.edit")}><Pencil className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" onClick={() => void rotate(app)} aria-label="Webhook" title="Webhook"><Webhook className="h-4 w-4" /></Button>
-              <Button size="sm" variant="ghost" onClick={() => void remove(app)} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" onClick={() => void remove(app)} aria-label={t("gitDeploy.delete")}><Trash2 className="h-4 w-4" /></Button>
             </div>
           </div>
         ))}
@@ -195,7 +196,7 @@ function statusText(status: string, tx: (zh: string, en: string) => string) {
 }
 
 function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8Host[]; onClose: () => void; onSaved: (app: DeployApp, secret?: string) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [draft, setDraft] = useState(app);
   const [busy, setBusy] = useState(false);
@@ -212,7 +213,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
         onSaved(response.app, response.secret);
       }
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("gitDeploy.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
@@ -222,27 +223,27 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{app.id ? tx("编辑应用", "Edit app") : tx("添加应用", "Add app")}</DialogTitle>
-          <DialogDescription>{tx("构建和部署命令在主机上以 root 运行，工作目录是本次发布的版本目录，环境变量来自“变量”。", "Build and deploy commands run as root on the host, inside the release directory, with the app's variables set.")}</DialogDescription>
+          <DialogTitle>{app.id ? t("gitDeploy.editApp") : t("gitDeploy.addApp")}</DialogTitle>
+          <DialogDescription>{t("gitDeploy.buildAndDeployCommands")}</DialogDescription>
         </DialogHeader>
         <WizardAssist kind="deploy" hostId={draft.hostId} hint={`Host: ${hosts.find((host) => host.id === draft.hostId)?.name || draft.hostId}. Commands run as root in the release directory.`} onFill={(fields) => setDraft((current) => fillDeploy(current, fields, Boolean(app.id)))} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1">{label(tx("名称", "Name"))}<Input className={`w-auto ${field}`} value={draft.name} disabled={Boolean(app.id)} onChange={(event) => set({ name: event.target.value })} placeholder="web" /></label>
-          <label className="space-y-1">{label(tx("主机", "Host"))}<Select className={`w-auto ${field}`} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</Select></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("仓库地址", "Repository"))}<Input className={`w-auto ${mono}`} value={draft.repo} onChange={(event) => set({ repo: event.target.value })} placeholder="https://github.com/team/web.git" /></label>
-          <label className="space-y-1">{label(tx("分支", "Branch"))}<Input className={`w-auto ${mono}`} value={draft.branch} onChange={(event) => set({ branch: event.target.value })} /></label>
-          <label className="space-y-1">{label(tx("部署目录", "Directory"), tx("留空为 /opt/apps/名称", "blank: /opt/apps/<name>"))}<Input className={`w-auto ${mono}`} value={draft.dir} onChange={(event) => set({ dir: event.target.value })} placeholder="/opt/apps/web" /></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("构建命令", "Build command"), tx("可选", "optional"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
+          <label className="space-y-1">{label(t("gitDeploy.name"))}<Input className={`w-auto ${field}`} value={draft.name} disabled={Boolean(app.id)} onChange={(event) => set({ name: event.target.value })} placeholder="web" /></label>
+          <label className="space-y-1">{label(t("gitDeploy.host"))}<Select className={`w-auto ${field}`} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</Select></label>
+          <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.repository"))}<Input className={`w-auto ${mono}`} value={draft.repo} onChange={(event) => set({ repo: event.target.value })} placeholder="https://github.com/team/web.git" /></label>
+          <label className="space-y-1">{label(t("gitDeploy.branch"))}<Input className={`w-auto ${mono}`} value={draft.branch} onChange={(event) => set({ branch: event.target.value })} /></label>
+          <label className="space-y-1">{label(t("gitDeploy.directory"), t("gitDeploy.blankOptAppsName"))}<Input className={`w-auto ${mono}`} value={draft.dir} onChange={(event) => set({ dir: event.target.value })} placeholder="/opt/apps/web" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.buildCommand"), t("gitDeploy.optional"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
           <label className="space-y-1 sm:col-span-2">{label(t("gitDeployExtra.preDeployLabel"), t("gitDeployExtra.preDeployHint"))}<Textarea className="min-h-14 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.preDeploy || ""} onChange={(event) => set({ preDeploy: event.target.value })} placeholder={t("gitDeployExtra.preDeployPlaceholder")} /></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("部署命令", "Deploy command"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder="docker compose up -d --build   # systemctl restart web" /></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("健康检查地址", "Health check URL"), tx("可选，在主机上访问，返回 2xx 即健康", "optional; fetched on the host, 2xx is healthy"))}<Input className={`w-auto ${mono}`} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
-          <label className="space-y-1">{label(tx("健康检查等待（秒）", "Health check wait (s)"))}<Input className={`w-auto ${field}`} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
-          <label className="space-y-1">{label(tx("保留版本数", "Releases kept"))}<Input className={`w-auto ${field}`} type="number" min={1} max={20} value={draft.keep} onChange={(event) => set({ keep: Number(event.target.value) })} /></label>
+          <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.deployCommand"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder="docker compose up -d --build   # systemctl restart web" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.healthCheckUrl"), t("gitDeploy.optionalFetchedOnThe"))}<Input className={`w-auto ${mono}`} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
+          <label className="space-y-1">{label(t("gitDeploy.healthCheckWaitS"))}<Input className={`w-auto ${field}`} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1">{label(t("gitDeploy.releasesKept"))}<Input className={`w-auto ${field}`} type="number" min={1} max={20} value={draft.keep} onChange={(event) => set({ keep: Number(event.target.value) })} /></label>
           <PreviewSettings draft={draft} set={set} />
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={() => void save()} disabled={busy || !draft.name || !draft.repo || !draft.deploy || !draft.hostId}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+          <Button onClick={() => void save()} disabled={busy || !draft.name || !draft.repo || !draft.deploy || !draft.hostId}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t("gitDeploy.save")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -253,28 +254,28 @@ function SecretDialog({ app, secret, onClose }: { app: DeployApp; secret: string
   const { t, tx } = useI18n();
   const url = webhookUrl(window.location.origin, app.webhookPath);
   const rows: [string, string][] = [
-    ["GitHub / Gitea", tx(`Payload URL 填上面的地址，Content type 选 application/json，Secret 填密钥，事件选 push。`, "Payload URL: the address above; content type application/json; secret: the key; event: push.")],
-    ["GitLab", tx("URL 填上面的地址，Secret token 填密钥，触发器选 Push events。", "URL: the address above; secret token: the key; trigger: push events.")],
-    ["Gitee", tx("URL 填上面的地址，WebHook 密码或签名密钥填密钥，勾选 Push。", "URL: the address above; password or signing key: the key; check Push.")],
-    ["curl / CI", `curl -X POST -H 'X-Deploy-Token: <${tx("密钥", "secret")}>' ${url}`],
+    ["GitHub / Gitea", t("gitDeploy.payloadUrlTheAddress")],
+    ["GitLab", t("gitDeploy.urlTheAddressAbove")],
+    ["Gitee", t("gitDeploy.urlTheAddressAbove2")],
+    ["curl / CI", `curl -X POST -H 'X-Deploy-Token: <${t("gitDeploy.secret")}>' ${url}`],
   ];
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Webhook · {app.name}</DialogTitle>
-          <DialogDescription>{tx("密钥只显示这一次，请现在复制到代码仓库的 Webhook 设置里。之后可以随时更换。", "The secret is shown only now; copy it into the repository's webhook settings. You can replace it any time.")}</DialogDescription>
+          <DialogDescription>{t("gitDeploy.theSecretIsShown")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-2 text-sm">
-          <div><p className="text-xs text-muted-foreground">{tx("地址", "URL")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{url}</code></div>
-          <div><p className="text-xs text-muted-foreground">{tx("密钥", "Secret")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{secret}</code></div>
+          <div><p className="text-xs text-muted-foreground">{t("gitDeploy.url")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{url}</code></div>
+          <div><p className="text-xs text-muted-foreground">{t("gitDeploy.secret2")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{secret}</code></div>
           <p className="text-xs text-muted-foreground">{tx(`只有推送到 ${app.branch} 分支才会部署，其他分支和 ping 事件会被忽略。代码仓库需要能访问到这个面板地址。`, `Only pushes to ${app.branch} deploy; other branches and ping events are ignored. The repository service must be able to reach this panel address.`)}</p>
           {app.previews && <p className="text-xs text-muted-foreground">{t("gitDeployPreview.webhookNote")}</p>}
           <div className="space-y-1">{rows.map(([name, text]) => <p key={name} className="text-xs"><span className="font-medium">{name}：</span><span className="break-all text-muted-foreground">{text}</span></p>)}</div>
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(secret)}>{tx("复制密钥", "Copy secret")}</Button>
-          <Button onClick={onClose}>{tx("完成", "Done")}</Button>
+          <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(secret)}>{t("gitDeploy.copySecret")}</Button>
+          <Button onClick={onClose}>{t("gitDeploy.done")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -301,43 +302,43 @@ function RunsDialog({ app, message, onClose }: { app: DeployApp; message: (text?
   }, [running, releases]);
   const current = runs.data?.find((run) => run.id === selected) ?? runs.data?.[0];
   const rollback = async (release: string) => {
-    if (!await confirm(tx(`把 current 切回版本 ${release} 并重新执行部署命令（使用该版本目录里当时的变量）。`, `Points current back at ${release} and runs the deploy command again (with the variables saved in that release).`), { title: tx("回滚", "Roll back"), confirmLabel: tx("回滚", "Roll back") })) return;
+    if (!await confirm(tx(`把 current 切回版本 ${release} 并重新执行部署命令（使用该版本目录里当时的变量）。`, `Points current back at ${release} and runs the deploy command again (with the variables saved in that release).`), { title: t("gitDeploy.rollBack"), confirmLabel: t("gitDeploy.rollBack") })) return;
     try {
       await v8Api.call("POST", `${API}/apps/${app.id}/deploy`, { release });
       setSelected("");
       runs.reload();
     } catch (error) {
-      toast(tx("回滚失败", "Rollback failed"), errorMessage(error, t));
+      toast(t("gitDeploy.rollbackFailed"), errorMessage(error, t));
     }
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-5xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tx("部署记录", "Runs")} · {app.name}</DialogTitle>
-          <DialogDescription>{tx("最近 30 次部署与回滚。主机上保留的版本可以一键回滚。", "The last 30 deploys and rollbacks. Releases still on the host can be rolled back to.")}</DialogDescription>
+          <DialogTitle>{t("gitDeploy.runs2")} · {app.name}</DialogTitle>
+          <DialogDescription>{t("gitDeploy.theLast30Deploys")}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 md:grid-cols-[260px_1fr]">
           <div className="space-y-3">
             <div className="space-y-1">
-              {runs.data?.length === 0 && <p className="text-sm text-muted-foreground">{tx("还没有部署过。", "Not deployed yet.")}</p>}
+              {runs.data?.length === 0 && <p className="text-sm text-muted-foreground">{t("gitDeploy.notDeployedYet")}</p>}
               {runs.data?.map((run) => (
                 <PlainButton key={run.id} type="button" onClick={() => setSelected(run.id)} className={cn("w-full rounded-md border p-2 text-left text-xs hover:bg-muted/60", current?.id === run.id && "border-primary bg-primary/5")}>
-                  <div className="flex items-center justify-between gap-2"><Badge variant="outline" className={runTone(run.status)}>{statusText(run.status, tx)}</Badge><span className="text-muted-foreground">{run.trigger === "webhook" ? "Webhook" : run.trigger === "rollback" ? tx("回滚", "Rollback") : run.user}</span></div>
+                  <div className="flex items-center justify-between gap-2"><Badge variant="outline" className={runTone(run.status)}>{statusText(run.status, tx)}</Badge><span className="text-muted-foreground">{run.trigger === "webhook" ? "Webhook" : run.trigger === "rollback" ? t("gitDeploy.rollback") : run.user}</span></div>
                   <p className="mt-1 text-muted-foreground">{when(run.started)}{run.finished ? ` · ${run.finished - run.started}s` : ""}</p>
                   {run.commit && <p className="truncate font-mono">{run.commit} {run.message}</p>}
                 </PlainButton>
               ))}
             </div>
             <div className="space-y-1">
-              <p className="text-xs font-medium">{tx("主机上的版本", "Releases on the host")}</p>
+              <p className="text-xs font-medium">{t("gitDeploy.releasesOnTheHost")}</p>
               {releases.loading && !releases.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
               {releases.error && <ErrorNotice error={releases.error} onRetry={releases.reload} compact />}
-              {releases.data?.length === 0 && <p className="text-xs text-muted-foreground">{tx("没有版本目录。", "No releases.")}</p>}
+              {releases.data?.length === 0 && <p className="text-xs text-muted-foreground">{t("gitDeploy.noReleases")}</p>}
               {releases.data?.map((release) => (
                 <div key={release.name} className="flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-xs">
                   <span className="font-mono">{release.name}{release.commit ? ` · ${release.commit}` : ""}</span>
-                  {release.current ? <Badge variant="outline">current</Badge> : <Button size="sm" variant="ghost" className="h-7 px-2" disabled={running} onClick={() => void rollback(release.name)}><Undo2 className="h-3.5 w-3.5" />{tx("回滚", "Roll back")}</Button>}
+                  {release.current ? <Badge variant="outline">current</Badge> : <Button size="sm" variant="ghost" className="h-7 px-2" disabled={running} onClick={() => void rollback(release.name)}><Undo2 className="h-3.5 w-3.5" />{t("gitDeploy.rollBack")}</Button>}
                 </div>
               ))}
             </div>
@@ -346,12 +347,12 @@ function RunsDialog({ app, message, onClose }: { app: DeployApp; message: (text?
             {current ? <>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge variant="outline" className={runTone(current.status)}>{statusText(current.status, tx)}</Badge>
-                {current.release && <span className="font-mono text-xs">{tx("版本", "Release")} {current.release}</span>}
-                {current.rolledTo && <span className="text-xs text-amber-600 dark:text-amber-400">{tx("已回滚到", "Rolled back to")} {current.rolledTo}</span>}
-                {current.envVersion > 0 && <span className="text-xs text-muted-foreground">{tx("变量", "Vars")} v{current.envVersion}</span>}
+                {current.release && <span className="font-mono text-xs">{t("gitDeploy.release")} {current.release}</span>}
+                {current.rolledTo && <span className="text-xs text-amber-600 dark:text-amber-400">{t("gitDeploy.rolledBackTo")} {current.rolledTo}</span>}
+                {current.envVersion > 0 && <span className="text-xs text-muted-foreground">{t("gitDeploy.vars")} v{current.envVersion}</span>}
               </div>
               {current.error && <p className="text-sm text-destructive">{message(current.error)}</p>}
-              <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{current.log || (current.status === "running" ? tx("正在部署…", "Deploying…") : "—")}</pre>
+              <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{current.log || (current.status === "running" ? t("gitDeploy.deploying") : "—")}</pre>
             </> : <p className="text-sm text-muted-foreground">—</p>}
           </div>
         </div>
@@ -376,30 +377,30 @@ function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
     setBusy(true);
     try {
       const response = await v8Api.call<{ version: number }>("PUT", `${API}/apps/${app.id}/env`, { vars: envPayload(rows), note });
-      toast(tx("变量已保存，下次部署生效", "Saved; used from the next deploy"), `v${response.version}`);
+      toast(t("gitDeploy.savedUsedFromThe"), `v${response.version}`);
       setNote("");
       env.reload();
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("gitDeploy.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
   };
   const restore = async (version: number) => {
-    if (!await confirm(tx(`把版本 ${version} 的变量另存为最新版本，下次部署生效。`, `Saves version ${version} again as the newest one; used from the next deploy.`), { title: tx("恢复变量", "Restore variables"), confirmLabel: tx("恢复", "Restore") })) return;
+    if (!await confirm(tx(`把版本 ${version} 的变量另存为最新版本，下次部署生效。`, `Saves version ${version} again as the newest one; used from the next deploy.`), { title: t("gitDeploy.restoreVariables"), confirmLabel: t("gitDeploy.restore") })) return;
     try {
       await v8Api.call("POST", `${API}/apps/${app.id}/env/restore`, { version });
       env.reload();
     } catch (error) {
-      toast(tx("恢复失败", "Restore failed"), errorMessage(error, t));
+      toast(t("gitDeploy.restoreFailed"), errorMessage(error, t));
     }
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-4xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tx("环境变量", "Variables")} · {app.name}</DialogTitle>
-          <DialogDescription>{tx("加密保存在面板里，部署时写入版本目录的 .env（权限 600），构建和部署命令都能读到。每次保存都是一个新版本。", "Stored encrypted in the panel and written to the release's .env (mode 600) on deploy, where the build and deploy commands read them. Every save is a new version.")}</DialogDescription>
+          <DialogTitle>{t("gitDeploy.variables2")} · {app.name}</DialogTitle>
+          <DialogDescription>{t("gitDeploy.storedEncryptedInThe")}</DialogDescription>
         </DialogHeader>
         <p className="text-xs text-muted-foreground">{t("secretStores.envHint")}</p>
         {env.loading && !env.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
@@ -407,20 +408,20 @@ function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
         <div className="space-y-1.5">
           {rows.map((row, index) => (
             <div key={index} className="flex items-center gap-2">
-              <Input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={row.key} onChange={(event) => setRow(index, { key: event.target.value })} placeholder="KEY" aria-label={tx("变量名", "Name")} />
-              {row.keep ? <PlainButton type="button" className="h-8 flex-1 rounded-md border border-dashed px-2 text-left font-mono text-xs text-muted-foreground" onClick={() => setRow(index, { keep: false, value: "" })}>{MASK} <span className="ml-2 font-sans">{tx("（已隐藏，点此修改）", "(hidden; click to change)")}</span></PlainButton>
-                : <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={row.secret ? "password" : "text"} autoComplete="off" value={row.value} onChange={(event) => setRow(index, { value: event.target.value })} placeholder="value" aria-label={tx("值", "Value")} />}
-              <Button size="sm" variant="ghost" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
+              <Input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={row.key} onChange={(event) => setRow(index, { key: event.target.value })} placeholder="KEY" aria-label={t("gitDeploy.name2")} />
+              {row.keep ? <PlainButton type="button" className="h-8 flex-1 rounded-md border border-dashed px-2 text-left font-mono text-xs text-muted-foreground" onClick={() => setRow(index, { keep: false, value: "" })}>{MASK} <span className="ml-2 font-sans">{t("gitDeploy.hiddenClickToChange")}</span></PlainButton>
+                : <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={row.secret ? "password" : "text"} autoComplete="off" value={row.value} onChange={(event) => setRow(index, { value: event.target.value })} placeholder="value" aria-label={t("gitDeploy.value")} />}
+              <Button size="sm" variant="ghost" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} aria-label={t("gitDeploy.delete")}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}
-          <Button size="sm" variant="outline" onClick={() => setRows((current) => [...current, { key: "", value: "", secret: false, keep: false }])}><Plus className="h-4 w-4" />{tx("添加变量", "Add variable")}</Button>
+          <Button size="sm" variant="outline" onClick={() => setRows((current) => [...current, { key: "", value: "", secret: false, keep: false }])}><Plus className="h-4 w-4" />{t("gitDeploy.addVariable")}</Button>
         </div>
         <div className="flex items-center gap-2">
-          <Input className={`w-auto ${field}`} value={note} onChange={(event) => setNote(event.target.value)} placeholder={tx("这次改了什么（可选）", "What changed (optional)")} />
-          <Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存为新版本", "Save as new version")}</Button>
+          <Input className={`w-auto ${field}`} value={note} onChange={(event) => setNote(event.target.value)} placeholder={t("gitDeploy.whatChangedOptional")} />
+          <Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t("gitDeploy.saveAsNewVersion")}</Button>
         </div>
         {(env.data?.versions.length ?? 0) > 0 && <div className="space-y-1">
-          <p className="text-xs font-medium">{tx("版本历史", "History")}</p>
+          <p className="text-xs font-medium">{t("gitDeploy.history")}</p>
           {env.data?.versions.map((version) => (
             <div key={version.version} className="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
               <Badge variant="outline">v{version.version}</Badge>
@@ -429,7 +430,7 @@ function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
               {version.added.length > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{version.added.join(", ")}</span>}
               {version.changed.length > 0 && <span className="text-sky-600 dark:text-sky-400">~{version.changed.join(", ")}</span>}
               {version.removed.length > 0 && <span className="text-destructive">−{version.removed.join(", ")}</span>}
-              {version.version !== env.data?.version && <Button size="sm" variant="ghost" className="ml-auto h-7 px-2" onClick={() => void restore(version.version)}><Undo2 className="h-3.5 w-3.5" />{tx("恢复", "Restore")}</Button>}
+              {version.version !== env.data?.version && <Button size="sm" variant="ghost" className="ml-auto h-7 px-2" onClick={() => void restore(version.version)}><Undo2 className="h-3.5 w-3.5" />{t("gitDeploy.restore")}</Button>}
             </div>
           ))}
         </div>}

@@ -24,6 +24,7 @@ import { arrayValue, HostPicker, type HostReadyProps, type JsonRecord, monitorSt
 import { ReadinessNotice } from "@/pages/host-workspace/adapters";
 import { connectionLabel, readinessLabel } from "@/pages/monitoring-status";
 import { useFiringAlerts } from "@/components/preference-effects";
+import "@/i18n/pages/monitoring-page";
 
 export function MonitoringPage({
   hostId: preferredHostId,
@@ -55,8 +56,8 @@ export function MonitoringPage({
   const prometheus = record(monitoringStatus.data?.prometheus);
   const prometheusState = String(prometheus.state || "NOT_CONFIGURED").toUpperCase();
   const prometheusVariant = prometheusState === "RUNNING" ? "success" : prometheusState === "DEGRADED" || prometheusState === "ERROR" ? "danger" : "warning";
-  const hostName = hostId ? hostDisplayName(hostId, hosts.data?.hosts, t) : tx("未选择", "None");
-  const historyBadge = <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>{monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus · ${monitorStateText(prometheusState, prometheusState, tx)}`}</Badge>;
+  const hostName = hostId ? hostDisplayName(hostId, hosts.data?.hosts, t) : t("monitoringPage.none");
+  const historyBadge = <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>{monitoringStatus.loading ? t("monitoringPage.checking") : monitoringStatus.error ? t("monitoringPage.unavailable") : prometheusState === "NOT_CONFIGURED" ? t("monitoringPage.builtIn") : `Prometheus · ${monitorStateText(prometheusState, prometheusState, tx)}`}</Badge>;
   return (
     <div className="space-y-6">
       {!compact ? <PageHeader
@@ -79,8 +80,8 @@ export function MonitoringPage({
         />
       )}
       <div className="flex flex-wrap items-end gap-2">
-        <ModuleTabs className="flex-1" label={t("nav.monitor.label")} value={view} onValueChange={setView} items={[{ value: "board", label: tx("看板", "Dashboard") }, { value: "realtime", label: t("core.monitoringRealtime") }, ...(isAdmin ? [{ value: "resources" as const, label: tx("资源监视器", "Resource monitor") }] : [])]} />
-        <span className="text-xs text-muted-foreground">{tx("目标：{name}", "Target: {name}", { name: hostName })}</span>
+        <ModuleTabs className="flex-1" label={t("nav.monitor.label")} value={view} onValueChange={setView} items={[{ value: "board", label: t("monitoringPage.dashboard") }, { value: "realtime", label: t("core.monitoringRealtime") }, ...(isAdmin ? [{ value: "resources" as const, label: t("monitoringPage.resourceMonitor") }] : [])]} />
+        <span className="text-xs text-muted-foreground">{t("monitoringPage.target", { name: hostName })}</span>
       </div>
       {view === "resources" ? (
         <ResourceMonitor hostId={hostId || ""} />
@@ -115,24 +116,24 @@ function GlobalMonitoringPage() {
   const hosts = arrayValue(hostState.items);
   const prometheus = record(body.prometheus);
   const metrics = record(body.metrics);
-  const none = tx("暂无", "N/A");
+  const none = t("monitoringPage.nA");
   const monitorFiring = useFiringAlerts();
   const average = (key: string) => {
     const metric = record(metrics[key]);
     return metric.available === false ? none : formatPercent(metric.value, 1);
   };
   const tiles: Array<[string, string]> = [
-    [tx("主机", "Hosts"), stringValue(hostState.total)],
-    [tx("在线", "Online"), stringValue(hostState.online)],
-    [tx("离线 / 降级", "Offline / degraded"), stringValue(hostState.offline)],
+    [t("monitoringPage.hosts"), stringValue(hostState.total)],
+    [t("monitoringPage.online"), stringValue(hostState.online)],
+    [t("monitoringPage.offlineDegraded"), stringValue(hostState.offline)],
     // The server's summary leaves its alert counts empty; count the
     // monitoring alerts that are firing, as the host tree does.
     [t("monitoringStatus.firingTile"), stringValue(monitorFiring?.length ?? 0)],
-    [tx("平均 CPU", "Avg CPU"), average("cpu")],
-    [tx("平均内存", "Avg memory"), average("memory")],
-    [tx("平均磁盘", "Avg disk"), average("disk")],
-    [tx("网络接收", "Network in"), formatRate(record(metrics.networkReceive).value)],
-    [tx("网络发送", "Network out"), formatRate(record(metrics.networkTransmit).value)],
+    [t("monitoringPage.avgCpu"), average("cpu")],
+    [t("monitoringPage.avgMemory"), average("memory")],
+    [t("monitoringPage.avgDisk"), average("disk")],
+    [t("monitoringPage.networkIn"), formatRate(record(metrics.networkReceive).value)],
+    [t("monitoringPage.networkOut"), formatRate(record(metrics.networkTransmit).value)],
   ];
   const [chosen, setChosen] = useState("");
   const firstReady = hosts.find((host) => String(host.readiness || "").toUpperCase() === "READY") || hosts[0];
@@ -145,7 +146,7 @@ function GlobalMonitoringPage() {
     return <div className="flex items-center gap-2"><span className="w-12 text-right tabular-nums">{formatPercent(percent, 1)}</span><span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:block" aria-hidden="true"><span className={`block h-full rounded-full ${percent >= 90 ? "bg-destructive" : percent >= 75 ? "bg-warning" : "bg-primary"}`} style={{ width: `${Math.min(100, percent)}%` }} /></span></div>;
   };
   return <div className="space-y-6">
-    <PageHeader title={tx("全局监控", "Fleet monitoring")} description={tx("所有主机的当前状态，选中一台查看它的看板。", "The state of every host now. Select one to see its dashboard.")} actions={<Button variant="outline" onClick={overview.reload} loading={overview.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button>} />
+    <PageHeader title={t("monitoringPage.fleetMonitoring")} description={t("monitoringPage.theStateOfEvery")} actions={<Button variant="outline" onClick={overview.reload} loading={overview.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button>} />
     {overview.error ? <ErrorNotice error={overview.error} onRetry={overview.reload} /> : null}
     <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))" }}>
       {tiles.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border bg-card px-3 py-2.5 shadow-elev1"><p className="truncate text-xs text-muted-foreground" title={label}>{label}</p><p className="mt-0.5 truncate text-lg font-semibold tabular-nums" title={value}>{value}</p></div>)}
@@ -154,13 +155,13 @@ function GlobalMonitoringPage() {
     <Card><CardContent className="pt-4"><DataTable
       id="fleet-monitoring"
       columns={[
-        { key: "name", header: tx("主机", "Host"), required: true, value: (host: JsonRecord) => stringValue(host.name || host.hostId), cell: (host: JsonRecord) => <span className="block max-w-[220px] truncate font-medium">{stringValue(host.name || host.hostId)}</span> },
-        { key: "status", header: tx("连接", "Connection"), width: 110, value: (host: JsonRecord) => stringValue(host.status), cell: (host: JsonRecord) => { const status = stringValue(host.status); return <span title={status.toLowerCase() === "stale" ? t("monitoringStatus.staleHint") : undefined}>{connectionLabel(status, t)}</span>; } },
-        { key: "readiness", header: tx("监控状态", "Monitoring"), width: 120, value: (host: JsonRecord) => String(host.readiness || ""), cell: (host: JsonRecord) => { const readiness = String(host.readiness || ""); return <Badge variant={readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"}>{readinessLabel(readiness, t)}</Badge>; } },
+        { key: "name", header: t("monitoringPage.host"), required: true, value: (host: JsonRecord) => stringValue(host.name || host.hostId), cell: (host: JsonRecord) => <span className="block max-w-[220px] truncate font-medium">{stringValue(host.name || host.hostId)}</span> },
+        { key: "status", header: t("monitoringPage.connection"), width: 110, value: (host: JsonRecord) => stringValue(host.status), cell: (host: JsonRecord) => { const status = stringValue(host.status); return <span title={status.toLowerCase() === "stale" ? t("monitoringStatus.staleHint") : undefined}>{connectionLabel(status, t)}</span>; } },
+        { key: "readiness", header: t("monitoringPage.monitoring"), width: 120, value: (host: JsonRecord) => String(host.readiness || ""), cell: (host: JsonRecord) => { const readiness = String(host.readiness || ""); return <Badge variant={readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"}>{readinessLabel(readiness, t)}</Badge>; } },
         { key: "cpu", header: "CPU", width: 140, value: (host: JsonRecord) => metricValue(host, "cpu"), cell: (host: JsonRecord) => meter(record(record(host.metrics).cpu).value) },
-        { key: "memory", header: tx("内存", "Memory"), width: 140, value: (host: JsonRecord) => metricValue(host, "memory"), cell: (host: JsonRecord) => meter(record(record(host.metrics).memory).value) },
-        { key: "disk", header: tx("磁盘", "Disk"), width: 140, value: (host: JsonRecord) => metricValue(host, "disk"), cell: (host: JsonRecord) => meter(record(record(host.metrics).disk).value) },
-        { key: "lastSampleAt", header: tx("最后采样", "Last sample"), width: 230, value: (host: JsonRecord) => String(host.lastSampleAt || ""), cell: (host: JsonRecord) => formatTimestamp(host.lastSampleAt) },
+        { key: "memory", header: t("monitoringPage.memory"), width: 140, value: (host: JsonRecord) => metricValue(host, "memory"), cell: (host: JsonRecord) => meter(record(record(host.metrics).memory).value) },
+        { key: "disk", header: t("monitoringPage.disk"), width: 140, value: (host: JsonRecord) => metricValue(host, "disk"), cell: (host: JsonRecord) => meter(record(record(host.metrics).disk).value) },
+        { key: "lastSampleAt", header: t("monitoringPage.lastSample"), width: 230, value: (host: JsonRecord) => String(host.lastSampleAt || ""), cell: (host: JsonRecord) => formatTimestamp(host.lastSampleAt) },
       ]}
       rows={hosts}
       rowKey={(host) => String(host.hostId || host.name)}
@@ -169,9 +170,9 @@ function GlobalMonitoringPage() {
       activeKey={selected}
       searchable
       exportName="fleet-monitoring"
-      emptyTitle={tx("暂无可访问主机", "No accessible hosts")}
+      emptyTitle={t("monitoringPage.noAccessibleHosts")}
     /></CardContent></Card>
-    <MonitoringBoard hostId={selected} status={<Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{tx("历史存储：{state}", "History store: {state}", { state: monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx) })}</Badge>} />
+    <MonitoringBoard hostId={selected} status={<Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{t("monitoringPage.historyStore", { state: monitorStateText(prometheus.state, t("monitoringPage.notConfigured"), tx) })}</Badge>} />
     {selected && <Suspense fallback={null}><BlackboxCard hostId={selected} /></Suspense>}
   </div>;
 }

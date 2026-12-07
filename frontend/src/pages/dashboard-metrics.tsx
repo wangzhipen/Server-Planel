@@ -6,6 +6,7 @@ import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 import "@/i18n/pages/inspection-fixes";
+import "@/i18n/pages/dashboard-metrics";
 
 /* The overview's key numbers (administrators): site availability, backups,
    the certificate that expires first, the security score, and the health
@@ -41,7 +42,7 @@ export function tone(value: "good" | "warn" | "bad" | "none") {
 }
 
 export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate: (path: string) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const query = useV8Query<{ metrics?: Metrics }>((signal) => v8Api.call("GET", "/api/v8/aiops/metrics", undefined, { signal }), [], { passSignal: true, enabled: isAdmin, staleWhileRevalidate: true, dedupKey: "aiops-metrics" });
   const metrics = query.data?.metrics;
   if (!isAdmin || !metrics) return null;
@@ -51,33 +52,33 @@ export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; on
   const security = metrics.security;
   const tiles = [
     {
-      key: "availability", icon: Activity, label: tx("网站可用率（24 小时）", "Site availability (24h)"), path: "/probe",
+      key: "availability", icon: Activity, label: t("dashboardMetrics.siteAvailability24h"), path: "/probe",
       value: availability ? `${availability.percent24h.toFixed(2)}%` : "—",
-      detail: availability ? tx("{n} 个拨测 · 7 天 {p}%", "{n} checks · 7d {p}%", { n: availability.checks, p: availability.percent7d.toFixed(2) }) : tx("还没有拨测", "No probe checks yet"),
+      detail: availability ? t("dashboardMetrics.checks7d", { n: availability.checks, p: availability.percent7d.toFixed(2) }) : t("dashboardMetrics.noProbeChecksYet"),
       tone: !availability ? "none" : availability.percent24h >= 99.9 ? "good" : availability.percent24h >= 99 ? "warn" : "bad",
     },
     {
-      key: "backups", icon: DatabaseBackup, label: tx("备份", "Backups"), path: "/backups",
+      key: "backups", icon: DatabaseBackup, label: t("dashboardMetrics.backups"), path: "/backups",
       value: backups ? (backups.policies ? `${backups.policies - backups.behind.length}/${backups.policies}` : "0") : "—",
-      detail: !backups ? tx("无法读取", "Unavailable") : !backups.policies ? tx("还没有备份策略", "No backup policy yet") : backups.behind.length ? tx("超期或未成功：{names}", "Behind: {names}", { names: backups.behind.slice(0, 3).join(listSep()) }) : backups.unverified?.length ? t("inspectionFixes.backupUnverified", { names: backups.unverified.slice(0, 3).join(listSep()) }) : tx("全部按计划完成", "All on schedule"),
+      detail: !backups ? t("dashboardMetrics.unavailable") : !backups.policies ? t("dashboardMetrics.noBackupPolicyYet") : backups.behind.length ? t("dashboardMetrics.behind", { names: backups.behind.slice(0, 3).join(listSep()) }) : backups.unverified?.length ? t("inspectionFixes.backupUnverified", { names: backups.unverified.slice(0, 3).join(listSep()) }) : t("dashboardMetrics.allOnSchedule"),
       tone: !backups ? "none" : !backups.policies ? "warn" : backups.behind.length ? "bad" : backups.unverified?.length ? "warn" : "good",
     },
     {
-      key: "certificate", icon: LockKeyhole, label: tx("最近到期的证书", "Next certificate expiry"), path: "/websites",
-      value: !cert ? "—" : cert.failed ? tx("签发失败", "Failed") : cert.days < 0 ? tx("已过期", "Expired") : tx("{d} 天", "{d} days", { d: Math.floor(cert.days) }),
-      detail: cert ? cert.domain : metrics.certificates ? "" : tx("还没有证书", "No certificates yet"),
+      key: "certificate", icon: LockKeyhole, label: t("dashboardMetrics.nextCertificateExpiry"), path: "/websites",
+      value: !cert ? "—" : cert.failed ? t("dashboardMetrics.failed") : cert.days < 0 ? t("dashboardMetrics.expired") : t("dashboardMetrics.days", { d: Math.floor(cert.days) }),
+      detail: cert ? cert.domain : metrics.certificates ? "" : t("dashboardMetrics.noCertificatesYet"),
       tone: !cert ? "none" : cert.failed || cert.days < 7 ? "bad" : cert.days < 30 ? "warn" : "good",
     },
     {
-      key: "security", icon: ShieldCheck, label: tx("安全评分", "Security score"), path: "/security",
+      key: "security", icon: ShieldCheck, label: t("dashboardMetrics.securityScore"), path: "/security",
       value: security ? String(security.score) : "—",
-      detail: !security ? tx("无法读取", "Unavailable") : security.open ? tx("待处理 {n} 个，高危 {h} 个", "{n} open, {h} serious", { n: security.open, h: security.serious }) : tx("没有待处理问题", "Nothing open"),
+      detail: !security ? t("dashboardMetrics.unavailable") : security.open ? t("dashboardMetrics.openSerious", { n: security.open, h: security.serious }) : t("dashboardMetrics.nothingOpen"),
       tone: !security ? "none" : security.serious ? "bad" : security.score < 80 ? "warn" : "good",
     },
   ] as const;
   const history = metrics.history || [];
   return (
-    <section aria-label={tx("关键指标", "Key numbers")} className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
+    <section aria-label={t("dashboardMetrics.keyNumbers")} className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
       {tiles.map((tile) => (
         <PlainButton key={tile.key} type="button" onClick={() => onNavigate(tile.path)} className="min-w-0 rounded-xl border bg-card px-3.5 py-2.5 text-left shadow-elev1 transition-colors hover:border-primary/40">
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><tile.icon className="h-3.5 w-3.5" />{tile.label}</span>

@@ -10,6 +10,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { HoverCard, useHoverCard } from "@/components/hover-card";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/host-link";
 
 /* A host named anywhere in the panel: a link to its page, and on hover a
    small card with its state, address and load, plus terminal, files and
@@ -65,19 +66,19 @@ export function HostName({ hostId, name, className, children }: { hostId: string
 }
 
 function HostCard({ hostId, fallbackName, anchor, onEnter, onLeave, onPicked }: { hostId: string; fallbackName?: string; anchor: DOMRect; onEnter: () => void; onLeave: () => void; onPicked: () => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   // The same query (and cache) as the overview page.
   const overview = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", staleWhileRevalidate: true });
   const glance = findGlance(overview.data, hostId);
   const online = glance?.status === "online";
   const go = (page: string) => { onPicked(); openAppPath(`/hosts/${encodeURIComponent(hostId)}/${page}`); };
-  const bars: Array<[string, number | undefined]> = [[tx("CPU", "CPU"), percent(glance?.metrics?.cpu)], [tx("内存", "Memory"), percent(glance?.metrics?.memory)], [tx("磁盘", "Disk"), percent(glance?.metrics?.disk)]];
+  const bars: Array<[string, number | undefined]> = [[t("hostLink.cpu"), percent(glance?.metrics?.cpu)], [t("hostLink.memory"), percent(glance?.metrics?.memory)], [t("hostLink.disk"), percent(glance?.metrics?.disk)]];
   return (
     <HoverCard anchor={anchor} label={glance?.name || fallbackName || hostId} onEnter={onEnter} onLeave={onLeave}>
       <div className="flex items-center gap-2">
         <span className="status-dot" data-status={online ? "online" : glance && (glance.status === "offline" || glance.status === "stale") ? "offline" : "unknown"} />
         <span className="truncate font-medium">{glance?.name || fallbackName || hostId}</span>
-        <span className={cn("ml-auto shrink-0 text-xs", online ? "text-success" : "text-muted-foreground")}>{!glance ? (overview.loading ? "…" : "") : online ? tx("在线", "Online") : tx("离线", "Offline")}</span>
+        <span className={cn("ml-auto shrink-0 text-xs", online ? "text-success" : "text-muted-foreground")}>{!glance ? (overview.loading ? "…" : "") : online ? t("hostLink.online") : t("hostLink.offline")}</span>
       </div>
       {glance?.address ? <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{glance.address}</p> : null}
       {glance ? (
@@ -89,11 +90,11 @@ function HostCard({ hostId, fallbackName, anchor, onEnter, onLeave, onPicked }: 
               <span className="num w-10 text-right">{value === undefined ? "—" : `${Math.round(value)}%`}</span>
             </div>
           ))}
-          {glance.lastSampleAt ? <p className="text-micro text-muted-foreground">{tx("采样于 {t}", "Sampled {t}", { t: formatTimestamp(glance.lastSampleAt) })}</p> : null}
+          {glance.lastSampleAt ? <p className="text-micro text-muted-foreground">{t("hostLink.sampled", { t: formatTimestamp(glance.lastSampleAt) })}</p> : null}
         </div>
-      ) : !overview.loading ? <p className="mt-2 text-xs text-muted-foreground">{tx("没有这台主机的监控数据", "No monitoring data for this host")}</p> : null}
+      ) : !overview.loading ? <p className="mt-2 text-xs text-muted-foreground">{t("hostLink.noMonitoringDataFor")}</p> : null}
       <div className="mt-2 grid grid-cols-4 gap-1 border-t pt-2">
-        {([["overview", Server, tx("详情", "Details")], ["terminal", SquareTerminal, tx("终端", "Terminal")], ["files", FolderOpen, tx("文件", "Files")], ["monitoring", Gauge, tx("监控", "Monitor")]] as const).map(([page, Icon, label]) => (
+        {([["overview", Server, t("hostLink.details")], ["terminal", SquareTerminal, t("hostLink.terminal")], ["files", FolderOpen, t("hostLink.files")], ["monitoring", Gauge, t("hostLink.monitor")]] as const).map(([page, Icon, label]) => (
           <PlainButton key={page} type="button" onClick={() => go(page)} className="flex flex-col items-center gap-0.5 rounded-md py-1 text-micro text-muted-foreground hover:bg-accent hover:text-foreground"><Icon className="h-3.5 w-3.5" />{label}</PlainButton>
         ))}
       </div>

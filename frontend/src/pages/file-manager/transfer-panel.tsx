@@ -9,6 +9,8 @@ import { localize } from "@/i18n";
 import { formatBytes, formatRate } from "@/lib/formatters";
 import type { FileManagerController } from "@/pages/file-manager-page";
 import type { UploadItem } from "@/pages/file-manager/shared";
+import "@/i18n/pages/transfer-panel";
+import { translate } from "@/i18n";
 
 const FINISHED: UploadItem["status"][] = ["success", "cancelled", "failed", "interrupted"];
 
@@ -81,7 +83,7 @@ export function TransferPanel({ fm }: { fm: FileManagerController }) {
                   {item.speed ? ` · ${formatRate(item.speed)}` : ""}
                 </span>
                 <span className="flex flex-wrap gap-2">
-                  {item.taskId && <a className="text-primary underline" href={`/app/tasks?taskId=${encodeURIComponent(item.taskId)}`}>{localize("查看已接受任务", "View the accepted task")}</a>}
+                  {item.taskId && <a className="text-primary underline" href={`/app/tasks?taskId=${encodeURIComponent(item.taskId)}`}>{translate("transferPanel.viewTheAcceptedTask")}</a>}
                   {item.source === "server" && (item.status === "pending" || item.status === "paused" || item.status === "interrupted") && (
                     <Button size="sm" variant="outline" onClick={() => void resumeServerTransfer(item)} disabled={busy}>{t("inspectionFixes.transferContinue")}</Button>
                   )}

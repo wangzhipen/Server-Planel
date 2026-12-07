@@ -22,6 +22,8 @@ import { loadNotificationFeed, requireSuccess } from "@/pages/notifications/feed
 import { bilingualText } from "@/pages/task-format";
 import { openAppPath } from "@/lib/app-navigate";
 import "@/i18n/pages/usability-fixes";
+import "@/i18n/pages/notifications-page";
+import { translate } from "@/i18n";
 
 export function NotificationsPage({
   onNavigate,
@@ -153,8 +155,8 @@ export function NotificationsPage({
         <CardContent>
           {(unreadCount > 0 || readShown.length > 0 || hiddenCount > 0) && (
             <div className="mb-3 flex flex-wrap items-center justify-end gap-1">
-              {hiddenCount > 0 && <Button variant="ghost" size="sm" className="mr-auto text-muted-foreground" onClick={restore}><RotateCcw className="h-3.5 w-3.5" />{localize("恢复已删除的 {count} 条", "Restore {count} removed", { count: hiddenCount })}</Button>}
-              {readShown.length > 0 && <Button variant="ghost" size="sm" onClick={() => dismiss(readShown.map((alert) => alert.id))}><Trash2 className="h-3.5 w-3.5" />{localize("清除已读", "Clear read")}</Button>}
+              {hiddenCount > 0 && <Button variant="ghost" size="sm" className="mr-auto text-muted-foreground" onClick={restore}><RotateCcw className="h-3.5 w-3.5" />{translate("notificationsPage.restoreRemoved", { count: hiddenCount })}</Button>}
+              {readShown.length > 0 && <Button variant="ghost" size="sm" onClick={() => dismiss(readShown.map((alert) => alert.id))}><Trash2 className="h-3.5 w-3.5" />{translate("notificationsPage.clearRead")}</Button>}
               {unreadCount > 0 && <Button variant="ghost" size="sm" disabled={markingAllRead || mutatingNotificationId !== null} onClick={() => void markAllRead()}>
                 {t("notifications.markAllRead")}
               </Button>}
@@ -247,7 +249,7 @@ export function NotificationsPage({
                           : "notifications.markRead",
                       )}</span>
                     </Button>
-                    <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive" aria-label={localize("删除这条通知", "Remove this notification")} title={localize("删除", "Remove")} onClick={() => dismiss([alert.id])}>
+                    <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive" aria-label={translate("notificationsPage.removeThisNotification")} title={translate("notificationsPage.remove")} onClick={() => dismiss([alert.id])}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>

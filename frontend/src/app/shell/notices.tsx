@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useDefaultHost } from "@/lib/use-default-host";
+import "@/i18n/pages/notices";
 
 export function HostContextReconciler({ pathname }: { pathname: string }) {
   const { selectedHostId, setSelectedHostId, invalidateSelectedHost } =
@@ -104,9 +105,9 @@ export function HostAccessNotice() {
 
 export function DesktopTabLimitNotice() {
   const { toast } = useToast();
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   useEffect(() => {
-    const show = () => toast(tx("标签已达上限，请先关闭一个标签", "Tab limit reached. Close a tab first."));
+    const show = () => toast(t("notices.tabLimitReachedClose"));
     window.addEventListener("server-panel:desktop-tab-limit", show);
     return () => window.removeEventListener("server-panel:desktop-tab-limit", show);
   }, [toast, tx]);

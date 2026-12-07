@@ -5,7 +5,18 @@ import { DataTable } from "./data-table";
 import { Wizard, wizardTarget } from "./wizard";
 
 const fill = (text: string, values?: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key] ?? ""));
-vi.mock("@/i18n", () => ({ definePageMessages: () => undefined, localize: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values), useI18n: () => ({ tx: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values), t: (key: string) => key }) }));
+// Page dictionaries register their English; t and translate read it back.
+const pages = vi.hoisted(() => ({} as Record<string, Record<string, string>>));
+const english = (key: string, values?: Record<string, string | number>) => {
+  const [page, name] = key.split(".");
+  return pages[page]?.[name] === undefined ? key : fill(pages[page][name], values);
+};
+vi.mock("@/i18n", () => ({
+  definePageMessages: (page: string, _zh: Record<string, string>, en: Record<string, string>) => { pages[page] = en; },
+  localize: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values),
+  translate: (key: string, values?: Record<string, string | number>) => english(key, values),
+  useI18n: () => ({ tx: (_zh: string, en: string, values?: Record<string, string | number>) => fill(en, values), t: english }),
+}));
 
 describe("confirmation", () => {
   it("is allowed at once unless a name must be typed", () => {

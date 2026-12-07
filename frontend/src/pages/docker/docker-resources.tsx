@@ -16,6 +16,8 @@ import { type DockerImageRow, NetworkCard, Output, sizeBytes } from "@/pages/doc
 import type { DockerController } from "@/pages/docker-page";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/docker-resources";
+import { translate } from "@/i18n";
 
 export function DockerResources({ fm }: { fm: DockerController }) {
   const { acting, activeHostId, canMutateAny, checkImageUpdates, checkingUpdates, cleanupOpen, composeFile, confirm, dockerTools, effectiveHostReady, filesContainer, host, imageWatch, limitsContainer, networkContainer, networkItems, networks, runDockerAction, selectedImage, setCleanupOpen, setComposeFile, setFilesContainer, setLimitsContainer, setNetworkContainer, setPendingAction, setSelectedImage, snapshot, t, updateFor, volumes } = fm;
@@ -46,7 +48,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
                 <Button size="sm" variant="outline" onClick={() => setJob({ kind: "load" })}><Upload className="h-4 w-4" />{tm("dockerJobs.load")}</Button>
               </> : null}
               <Button size="sm" variant="outline" disabled={!activeHostId || !effectiveHostReady || checkingUpdates} onClick={() => void checkImageUpdates()}>
-                {checkingUpdates ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{localize("检查更新", "Check for updates")}
+                {checkingUpdates ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{translate("dockerResources.checkForUpdates")}
               </Button>
             </div>
           </div>
@@ -57,7 +59,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
             id="docker-images"
             aiBatch
             columns={[
-              { key: "repository", header: t("docker.repository"), required: true, value: (image: DockerImageRow) => image.repository, cell: (image: DockerImageRow) => <span className="font-medium">{image.repository}{imageNames(image).some((name) => updateFor(name)?.update) ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}</span> },
+              { key: "repository", header: t("docker.repository"), required: true, value: (image: DockerImageRow) => image.repository, cell: (image: DockerImageRow) => <span className="font-medium">{image.repository}{imageNames(image).some((name) => updateFor(name)?.update) ? <Badge variant="warning" className="ml-1.5">{translate("dockerResources.update")}</Badge> : null}</span> },
               { key: "tag", header: t("docker.tag"), width: 140, value: (image: DockerImageRow) => image.tag, cell: (image: DockerImageRow) => image.tag },
               { key: "id", header: t("docker.id"), width: 150, value: (image: DockerImageRow) => image.imageId, cell: (image: DockerImageRow) => <span className="font-mono text-xs text-muted-foreground">{image.imageId}</span> },
               ...(scanReady ? [{ key: "vulns", header: tm("dockerImageScan.column"), width: 150, value: (image: DockerImageRow) => { const scan = imageScans.byImage(scanName(image)); return scan?.status === "done" ? scan.critical * 1000 + scan.high : -1; }, csv: (image: DockerImageRow) => { const scan = imageScans.byImage(scanName(image)); return scan?.status === "done" ? `${scan.critical}/${scan.high}/${scan.medium}/${scan.low}` : ""; }, cell: (image: DockerImageRow) => <ImageScanBadge scan={imageScans.byImage(scanName(image))} onOpen={setOpenScan} /> }] : []),
@@ -68,7 +70,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
             loading={snapshot.loading}
             searchable
             exportName="docker-images"
-            emptyTitle={localize("没有镜像", "No images")}
+            emptyTitle={translate("dockerResources.noImages")}
           />
         </CardContent>
       </Card>

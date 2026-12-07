@@ -12,6 +12,8 @@ import { formatBytes, type K8sCluster, type K8sObject } from "./k8s-format";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-files";
+import { translate } from "@/i18n";
 
 export type FileEntry = { name: string; type: "dir" | "file" | "link" | "other"; size: number; modified: number; mode: string };
 
@@ -85,18 +87,18 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
     const target = joinPath(path, entry.name);
     const ok = await confirm(
       entry.type === "dir"
-        ? localize("删除目录 {path} 和其中的全部内容，无法恢复。", "Delete the directory {path} and everything in it. This cannot be undone.", { path: target })
-        : localize("删除文件 {path}，无法恢复。", "Delete the file {path}. This cannot be undone.", { path: target }),
-      { title: localize("确认删除？", "Delete?"), confirmLabel: localize("删除", "Delete"), destructive: true, requireText: entry.type === "dir" ? entry.name : undefined },
+        ? translate("k8sFiles.deleteTheDirectoryAnd", { path: target })
+        : translate("k8sFiles.deleteTheFileThis", { path: target }),
+      { title: translate("k8sFiles.delete"), confirmLabel: translate("k8sFiles.delete2"), destructive: true, requireText: entry.type === "dir" ? entry.name : undefined },
     );
     if (!ok) return;
     try {
       const response = await fetch(`${base(cluster.id)}/delete`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ namespace, pod, container, path: target }) });
       if (!response.ok) throw await failure(response);
-      toast(localize("已删除", "Deleted"));
+      toast(translate("k8sFiles.deleted"));
       setTick((value) => value + 1);
     } catch (reason) {
-      toast(localize("删除失败", "Delete failed"), (reason as Error).message);
+      toast(translate("k8sFiles.deleteFailed"), (reason as Error).message);
     }
   };
   // XHR rather than fetch: it reports upload progress.
@@ -109,14 +111,14 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
       if (request.status >= 200 && request.status < 300) return resolve();
       try { reject(new Error((JSON.parse(request.responseText) as { message?: string }).message || `HTTP ${request.status}`)); } catch { reject(new Error(`HTTP ${request.status}`)); }
     };
-    request.onerror = () => reject(new Error(localize("网络错误", "Network error")));
+    request.onerror = () => reject(new Error(translate("k8sFiles.networkError")));
     request.send(file);
   });
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
     const existing = new Set((listing.data || []).map((entry) => entry.name));
     const clashes = [...files].filter((file) => existing.has(file.name)).map((file) => file.name);
-    if (clashes.length && !(await confirm(localize("{names} 已存在，上传会覆盖。", "{names} already exist and will be replaced.", { names: clashes.slice(0, 5).join(listSep()) }), { title: localize("覆盖文件？", "Replace files?"), confirmLabel: localize("覆盖", "Replace") }))) return;
+    if (clashes.length && !(await confirm(translate("k8sFiles.alreadyExistAndWill", { names: clashes.slice(0, 5).join(listSep()) }), { title: translate("k8sFiles.replaceFiles"), confirmLabel: translate("k8sFiles.replace") }))) return;
     let done = 0;
     try {
       for (const file of files) {
@@ -124,9 +126,9 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
         await uploadOne(file);
         done += 1;
       }
-      toast(localize("已上传 {n} 个文件", "{n} files uploaded", { n: done }));
+      toast(translate("k8sFiles.filesUploaded", { n: done }));
     } catch (reason) {
-      toast(localize("上传失败", "Upload failed"), (reason as Error).message);
+      toast(translate("k8sFiles.uploadFailed"), (reason as Error).message);
     } finally {
       setProgress(null);
       if (input.current) input.current.value = "";
@@ -138,32 +140,32 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-2">
         {containers.length > 1 && (
-          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => { setContainer(event.target.value); go("/"); }} aria-label={localize("容器", "Container")}>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => { setContainer(event.target.value); go("/"); }} aria-label={translate("k8sFiles.container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>
         )}
         <form className="flex min-w-0 flex-1 gap-1 max-md:basis-full" onSubmit={(event) => { event.preventDefault(); go(typed); }}>
-          <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring" value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={localize("路径", "Path")} />
-          <Button type="submit" size="sm" variant="outline" className="h-8">{localize("前往", "Go")}</Button>
+          <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring" value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={translate("k8sFiles.path")} />
+          <Button type="submit" size="sm" variant="outline" className="h-8">{translate("k8sFiles.go")}</Button>
         </form>
-        <Button size="sm" variant="ghost" className="h-8" disabled={path === "/"} onClick={() => go(parentPath(path))} aria-label={localize("上一级", "Up")}><ArrowUp className="h-4 w-4" /></Button>
-        <Button size="sm" variant="ghost" className="h-8" onClick={() => setTick((value) => value + 1)} aria-label={localize("刷新", "Refresh")}><RefreshCw className={cn("h-4 w-4", listing.loading && "animate-spin")} /></Button>
-        <Button size="sm" variant="outline" className="h-8" disabled={Boolean(progress)} onClick={() => input.current?.click()}><Upload className="h-4 w-4" />{localize("上传", "Upload")}</Button>
+        <Button size="sm" variant="ghost" className="h-8" disabled={path === "/"} onClick={() => go(parentPath(path))} aria-label={translate("k8sFiles.up")}><ArrowUp className="h-4 w-4" /></Button>
+        <Button size="sm" variant="ghost" className="h-8" onClick={() => setTick((value) => value + 1)} aria-label={translate("k8sFiles.refresh")}><RefreshCw className={cn("h-4 w-4", listing.loading && "animate-spin")} /></Button>
+        <Button size="sm" variant="outline" className="h-8" disabled={Boolean(progress)} onClick={() => input.current?.click()}><Upload className="h-4 w-4" />{translate("k8sFiles.upload")}</Button>
         <Input ref={input} type="file" multiple className="hidden" onChange={(event) => void upload(event.target.files)} />
       </div>
-      <nav className="flex flex-wrap items-center gap-0.5 text-xs" aria-label={localize("当前位置", "Location")}>
+      <nav className="flex flex-wrap items-center gap-0.5 text-xs" aria-label={translate("k8sFiles.location")}>
         {crumbs(path).map(([label, at], index) => (
           <span key={at} className="flex items-center gap-0.5">
             {index > 1 && <span className="text-muted-foreground">/</span>}
             <PlainButton type="button" className={cn("rounded px-1 py-0.5 font-mono hover:bg-muted", at === path && "font-semibold")} onClick={() => go(at)}>{label}</PlainButton>
           </span>
         ))}
-        {mounts.length > 0 && <span className="ml-2 text-muted-foreground">{localize("挂载的卷：", "Volumes: ")}</span>}
+        {mounts.length > 0 && <span className="ml-2 text-muted-foreground">{translate("k8sFiles.volumes")}</span>}
         {mounts.map((mount) => <PlainButton key={mount} type="button" className="rounded bg-muted px-1.5 py-0.5 font-mono hover:bg-accent" onClick={() => go(mount)}>{mount}</PlainButton>)}
       </nav>
       {progress && (
         <div className="space-y-1 rounded-md border p-2 text-xs">
-          <p className="truncate">{localize("正在上传 {name}", "Uploading {name}", { name: progress.name })} · {progress.percent}%</p>
+          <p className="truncate">{translate("k8sFiles.uploading", { name: progress.name })} · {progress.percent}%</p>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-[width]" style={{ width: `${progress.percent}%` }} /></div>
         </div>
       )}
@@ -183,17 +185,17 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
                 <span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{entry.type === "file" ? formatBytes(entry.size) : ""}</span>
                 <span className="w-36 shrink-0 text-right text-xs tabular-nums text-muted-foreground max-sm:hidden">{entry.modified ? new Date(entry.modified * 1000).toLocaleString(uiLocale()) : ""}</span>
                 <span className="flex shrink-0 gap-0.5 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
-                  {(entry.type === "file" || entry.type === "dir") && <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title={entry.type === "dir" ? localize("打包下载（.tar）", "Download as .tar") : localize("下载", "Download")} aria-label={localize("下载", "Download")} onClick={() => download(entry)}><Download className="h-3.5 w-3.5" /></Button>}
-                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-destructive" aria-label={localize("删除", "Delete")} onClick={() => void remove(entry)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  {(entry.type === "file" || entry.type === "dir") && <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title={entry.type === "dir" ? translate("k8sFiles.downloadAsTar") : translate("k8sFiles.download")} aria-label={translate("k8sFiles.download")} onClick={() => download(entry)}><Download className="h-3.5 w-3.5" /></Button>}
+                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-destructive" aria-label={translate("k8sFiles.delete2")} onClick={() => void remove(entry)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </span>
               </li>
             );
           })}
-          {listing.data && listing.data.length === 0 && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{localize("空目录", "Empty directory")}</li>}
-          {!listing.data && listing.loading && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{localize("读取中…", "Loading…")}</li>}
+          {listing.data && listing.data.length === 0 && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{translate("k8sFiles.emptyDirectory")}</li>}
+          {!listing.data && listing.loading && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{translate("k8sFiles.loading")}</li>}
         </ul>
       )}
-      <p className="text-micro text-muted-foreground">{localize("容器重建后，没有挂载存储卷的目录里的改动会丢失。", "Changes outside mounted volumes are lost when the container is recreated.")}</p>
+      <p className="text-micro text-muted-foreground">{translate("k8sFiles.changesOutsideMountedVolumes")}</p>
     </div>
   );
 }

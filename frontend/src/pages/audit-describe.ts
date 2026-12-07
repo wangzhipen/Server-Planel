@@ -1,6 +1,7 @@
 import { localize, translate } from "@/i18n";
 import "@/i18n/pages/audit-messages";
 import { auditActionLabel } from "@/pages/audit-format";
+import "@/i18n/pages/audit-describe";
 
 type Pair = [string, string];
 
@@ -273,12 +274,12 @@ export function outcomeLabel(outcome: string) {
 /** How the action reached the host, from the code and its message. */
 export function auditChannel(event: AuditEvent) {
   const fields = messageFields(event.message || "");
-  if (event.action.startsWith("mcp.")) return localize("外部 AI（MCP）", "External AI (MCP)");
-  if (event.action.startsWith("ai.")) return localize("AI 助手", "AI assistant");
-  if (fields.transport) return fields.transport === "agent-shell" ? localize("Agent 命令通道", "Agent shell") : fields.transport;
-  if (event.action.startsWith("security.")) return localize("安全中心", "Security center");
-  if (event.action.startsWith("api.") || event.action.startsWith("ws.")) return localize("面板接口", "Panel API");
-  return localize("面板操作", "Panel");
+  if (event.action.startsWith("mcp.")) return translate("auditDescribe.externalAiMcp");
+  if (event.action.startsWith("ai.")) return translate("auditDescribe.aiAssistant");
+  if (fields.transport) return fields.transport === "agent-shell" ? translate("auditDescribe.agentShell") : fields.transport;
+  if (event.action.startsWith("security.")) return translate("auditDescribe.securityCenter");
+  if (event.action.startsWith("api.") || event.action.startsWith("ws.")) return translate("auditDescribe.panelApi");
+  return translate("auditDescribe.panel");
 }
 
 /** An action code as words, without a target ("user.delete" → "删除用户"). */

@@ -8,6 +8,8 @@ import { errorMessage } from "@/errors";
 import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
+import "@/i18n/pages/k8s-change";
+import { translate } from "@/i18n";
 
 export type Finding = { index: number; kind: string; namespace?: string; name: string; code: string; zh: string; en: string };
 export type ObjectPlan = { kind: string; namespace?: string; name: string; action: "create" | "update" | "unchanged"; diff?: string; changedSecretKeys?: string[]; conflicts?: string[] };
@@ -16,7 +18,7 @@ export type ApplyResult = { kind: string; namespace?: string; name: string; acti
 
 export type ApplyOptions = { digest: string; confirmed: string[]; takeOver: boolean };
 
-const actionLabel = (action: string) => action === "create" ? localize("新建", "Create") : action === "update" ? localize("修改", "Update") : localize("无变化", "No change");
+const actionLabel = (action: string) => action === "create" ? translate("k8sChange.create") : action === "update" ? translate("k8sChange.update") : translate("k8sChange.noChange");
 
 /** A colored unified diff. */
 export function DiffView({ diff }: { diff: string }) {
@@ -84,10 +86,10 @@ export function ChangeReview({ title, description, preview, initialPlan, apply, 
       <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description || (plan ? localize("集群已按你的权限试运行了这次修改，下面是将要发生的变化。", "The cluster dry-ran this change with your permissions; this is what will change.") : localize("正在按你的权限试运行这次修改…", "Dry-running this change with your permissions…"))}</DialogDescription>
+          <DialogDescription>{description || (plan ? translate("k8sChange.theClusterDryRan") : translate("k8sChange.dryRunningThisChange"))}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
-          {busy && !plan && !error && <p className="text-muted-foreground">{localize("正在试运行…", "Dry-running…")}</p>}
+          {busy && !plan && !error && <p className="text-muted-foreground">{translate("k8sChange.dryRunning")}</p>}
           {results ? (
             <div className="space-y-2">
               {results.map((item) => (
@@ -96,13 +98,13 @@ export function ChangeReview({ title, description, preview, initialPlan, apply, 
                   {item.kind} {item.namespace ? `${item.namespace}/` : ""}{item.name}：{item.error || actionLabel(item.action)}
                 </p>
               ))}
-              <p className="text-xs text-muted-foreground">{localize("变更已提交。列表会实时显示滚动更新的进度。", "Applied. The lists show the rollout live.")}</p>
+              <p className="text-xs text-muted-foreground">{translate("k8sChange.appliedTheListsShow")}</p>
             </div>
           ) : plan && (
             <>
               {denials.length > 0 && (
                 <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 p-3">
-                  <p className="flex items-center gap-1.5 font-medium text-destructive"><ShieldAlert className="h-4 w-4" />{localize("不允许提交", "Not allowed")}</p>
+                  <p className="flex items-center gap-1.5 font-medium text-destructive"><ShieldAlert className="h-4 w-4" />{translate("k8sChange.notAllowed")}</p>
                   {denials.map((item, index) => <p key={index} className="text-xs">{item.kind} {item.name}：{localize(item.zh, item.en)}</p>)}
                 </div>
               )}
@@ -117,7 +119,7 @@ export function ChangeReview({ title, description, preview, initialPlan, apply, 
               )}
               {confirmations.length > 0 && (
                 <div className="space-y-1.5 rounded-md border p-3">
-                  <p className="font-medium">{localize("请逐项确认", "Confirm each item")}</p>
+                  <p className="font-medium">{translate("k8sChange.confirmEachItem")}</p>
                   {confirmations.map((item) => {
                     const key = `${item.index}:${item.code}`;
                     return (
@@ -135,18 +137,18 @@ export function ChangeReview({ title, description, preview, initialPlan, apply, 
                     <Badge variant={item.action === "create" ? "success" : item.action === "update" ? "warning" : "secondary"}>{actionLabel(item.action)}</Badge>
                     <span className="font-medium">{item.kind} {item.namespace ? `${item.namespace}/` : ""}{item.name}</span>
                   </div>
-                  {item.changedSecretKeys?.length ? <p className="text-xs text-muted-foreground">{localize("密钥中这些键的值会改变（不显示值）：", "Secret keys whose values change (values hidden): ")}{item.changedSecretKeys.join(", ")}</p> : null}
-                  {item.conflicts?.length ? <p className="text-xs text-warning">{localize("这些字段由其他工具（如 kubectl）管理：", "Fields managed by another tool (e.g. kubectl): ")}{item.conflicts.join("；")}</p> : null}
+                  {item.changedSecretKeys?.length ? <p className="text-xs text-muted-foreground">{translate("k8sChange.secretKeysWhoseValues")}{item.changedSecretKeys.join(", ")}</p> : null}
+                  {item.conflicts?.length ? <p className="text-xs text-warning">{translate("k8sChange.fieldsManagedByAnother")}{item.conflicts.join("；")}</p> : null}
                   {item.diff ? <DiffView diff={item.diff} /> : null}
                 </div>
               ))}
               {conflicts && (
                 <label className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-xs">
                   <Checkbox className="mt-0.5" checked={takeOver} onChange={(event) => setTakeOver(event.target.checked)} />
-                  <span>{localize("接管这些字段：之后由面板管理，其他工具再改会产生冲突提示", "Take over these fields: the panel manages them from now on")}</span>
+                  <span>{translate("k8sChange.takeOverTheseFields")}</span>
                 </label>
               )}
-              {!changed && <p className="text-muted-foreground">{localize("没有需要修改的内容。", "Nothing to change.")}</p>}
+              {!changed && <p className="text-muted-foreground">{translate("k8sChange.nothingToChange")}</p>}
             </>
           )}
         </DialogBody>
@@ -154,8 +156,8 @@ export function ChangeReview({ title, description, preview, initialPlan, apply, 
             its end was out of view, and a failed apply looked like nothing. */}
         {error && <p role="alert" className="max-h-32 shrink-0 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={busy && Boolean(plan)}>{results ? localize("完成", "Done") : localize("取消", "Cancel")}</Button>
-          {!results && <Button onClick={submit} disabled={!ready || busy}>{busy && plan ? localize("正在提交…", "Applying…") : localize("确认提交", "Apply")}</Button>}
+          <Button variant="outline" onClick={onClose} disabled={busy && Boolean(plan)}>{results ? translate("k8sChange.done") : translate("k8sChange.cancel")}</Button>
+          {!results && <Button onClick={submit} disabled={!ready || busy}>{busy && plan ? translate("k8sChange.applying") : translate("k8sChange.apply")}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

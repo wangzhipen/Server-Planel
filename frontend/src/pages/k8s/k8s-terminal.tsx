@@ -10,6 +10,8 @@ import type { K8sCluster } from "./k8s-format";
 import { readClipboard } from "@/pages/terminal/terminal-shared";
 import { copyText } from "@/lib/clipboard";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-terminal";
+import { translate } from "@/i18n";
 
 function terminalURL(clusterId: string, params: Record<string, string>) {
   const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -39,7 +41,7 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
     const params: Record<string, string> = { namespace, pod, container };
     if (debug) params.debug = "1";
     setStatus({ state: "connecting" });
-    term.writeln(debug ? localize("正在创建临时调试容器（busybox），首次需要拉取镜像…", "Starting a debug container (busybox)…") : localize("正在连接…", "Connecting…"));
+    term.writeln(debug ? translate("k8sTerminal.startingADebugContainer") : translate("k8sTerminal.connecting"));
     const socket = new WebSocket(terminalURL(cluster.id, params));
     socket.binaryType = "arraybuffer";
     const decoder = new TextDecoder();
@@ -70,7 +72,7 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
         term.focus();
       } else if (event.type === "exit" || event.type === "error") {
         const text = event.message || "";
-        term.writeln(`\r\n\x1b[90m${localize("会话已结束", "Session ended")}${text ? `：${text}` : ""}\x1b[0m`);
+        term.writeln(`\r\n\x1b[90m${translate("k8sTerminal.sessionEnded")}${text ? `：${text}` : ""}\x1b[0m`);
         setStatus({ state: "closed", message: text, noShell: NO_SHELL.test(text) });
       }
     };
@@ -111,19 +113,19 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {containers.length > 1 && (
-          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => setContainer(event.target.value)} aria-label={translate("k8sTerminal.container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>
         )}
-        <span className="text-muted-foreground">{debug ? localize("临时调试容器（共享目标容器的进程，可以看到它的文件：/proc/1/root）", "Debug container (shares the target's processes; its files are under /proc/1/root)") : localize("容器内的 shell", "Shell in the container")}</span>
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSession((n) => n + 1)}><RefreshCw className="h-4 w-4" />{localize("重新连接", "Reconnect")}</Button>
-        {canDebug && !debug && <Button size="sm" variant="outline" onClick={() => setDebug(true)}><Bug className="h-4 w-4" />{localize("用调试容器进入", "Debug container")}</Button>}
+        <span className="text-muted-foreground">{debug ? translate("k8sTerminal.debugContainerSharesThe") : translate("k8sTerminal.shellInTheContainer")}</span>
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSession((n) => n + 1)}><RefreshCw className="h-4 w-4" />{translate("k8sTerminal.reconnect")}</Button>
+        {canDebug && !debug && <Button size="sm" variant="outline" onClick={() => setDebug(true)}><Bug className="h-4 w-4" />{translate("k8sTerminal.debugContainer")}</Button>}
       </div>
       <div ref={host} className="h-[55vh] overflow-hidden rounded-lg p-2" style={{ background: palette.background }} />
       {status.state === "closed" && status.noShell && !debug && canDebug && (
         <p className="rounded-md bg-warning/10 px-3 py-2 text-xs">
-          {localize("这个镜像里没有 shell。可以改用临时调试容器：它和目标容器共享进程，用完 Pod 重建时会消失。", "This image has no shell. Use a debug container: it shares the target's processes and disappears when the pod is recreated.")}
-          <Button size="sm" variant="outline" className="ml-2" onClick={() => setDebug(true)}><Bug className="h-4 w-4" />{localize("用调试容器进入", "Debug container")}</Button>
+          {translate("k8sTerminal.thisImageHasNo")}
+          <Button size="sm" variant="outline" className="ml-2" onClick={() => setDebug(true)}><Bug className="h-4 w-4" />{translate("k8sTerminal.debugContainer")}</Button>
         </p>
       )}
     </div>

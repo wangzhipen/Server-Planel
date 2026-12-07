@@ -28,6 +28,7 @@ import { CredentialSection, GroupDialog, LabelForm, NetworksSection } from "@/pa
 import { CreateWizard } from "@/pages/vmlab/server/create-wizard";
 import { ServerVMAutostartCard, ServerVMSnapshotsTab, ServerVMStatsCard } from "@/pages/vmlab/server/p1-panels";
 import { ServerVMAdvancedTab, UserQuotaSection } from "@/pages/vmlab/server/p2-panels";
+import "@/i18n/pages/server-lab-page";
 
 export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [confirm, confirmDialog] = useConfirm();
@@ -75,8 +76,8 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
     if (ended.length) {
       for (const id of ended) {
         const task = tasks.find((item) => item.id === id);
-        if (task?.status === "failed" || task?.status === "interrupted") toast(tx("没有完成", "Did not finish"), task.errorMessage || task.message || task.name || "");
-        else if (task?.status === "success") toast(tx("已完成", "Done"), task.name || "");
+        if (task?.status === "failed" || task?.status === "interrupted") toast(t("serverLabPage.didNotFinish"), task.errorMessage || task.message || task.name || "");
+        else if (task?.status === "success") toast(t("serverLabPage.done"), task.name || "");
       }
       images.reload(); instances.reload(); capacity.reload(); networks.reload();
     }
@@ -107,7 +108,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
     } catch (failure) {
       const message = failure instanceof Error && failure.message === "POWER_RESULT_PENDING" ? t("vmlab.powerResultPending") : errorMessage(failure, t);
       setError(message);
-      toast(tx("操作失败", "Failed"), message);
+      toast(t("serverLabPage.failed"), message);
       return false;
     } finally {
       setActing("");
@@ -142,8 +143,8 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
         <Card><CardContent className="flex items-start gap-3 p-5">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
           <div className="space-y-1 text-sm">
-            <p className="font-medium">{tx("此服务器未启用虚拟机实验室", "The VM lab is not available on this server")}</p>
-            <p className="text-muted-foreground">{tx("虚拟机实验室需要面板所在服务器支持 KVM 硬件虚拟化（/dev/kvm），并运行 VM 执行器服务。多数云服务器不开放嵌套虚拟化，可在物理机或支持嵌套虚拟化的实例上部署面板后使用。", "The VM lab needs KVM hardware virtualization (/dev/kvm) and the VM executor service on the panel server. Most cloud servers do not expose nested virtualization; use a physical host or an instance that supports it.")}</p>
+            <p className="font-medium">{t("serverLabPage.theVmLabIs")}</p>
+            <p className="text-muted-foreground">{t("serverLabPage.theVmLabNeeds")}</p>
           </div>
         </CardContent></Card>
       </div>
@@ -151,7 +152,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
   }
 
   const openConsole = (item: V8VMLabInstance) => {
-    consoles.open({ key: item.id, title: item.name, subtitle: tx("串口", "Serial"), link: binaryLink(v8WebSocketURL(v8VMLabConsoleURL(item.id)), t("vmlab.serialConsoleNote")) });
+    consoles.open({ key: item.id, title: item.name, subtitle: t("serverLabPage.serial"), link: binaryLink(v8WebSocketURL(v8VMLabConsoleURL(item.id)), t("vmlab.serialConsoleNote")) });
     window.setTimeout(() => dockRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 50);
   };
   const power = (item: V8VMLabInstance, operation: "start" | "stop" | "restart") => run(`${item.id}:${operation}`, async () => {
@@ -163,9 +164,9 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
     powerRequests.accepted(actorId, item.id, next.id);
   }, operation === "start" ? t("vmlab.startSubmitted") : operation === "restart" ? t("vmlab.restartSubmitted") : t("vmlab.stopSubmitted"));
   const forceStop = async (item: V8VMLabInstance) => {
-    if (!await confirm(tx("强制断电「{name}」？相当于直接拔掉电源，未保存的数据会丢失，仅建议在正常关机无响应时使用。", "Force power off \"{name}\"? Unsaved data will be lost; use only if graceful shutdown is hung.", { name: item.name }), { destructive: true, confirmLabel: tx("强制断电", "Force power off") })) return;
+    if (!await confirm(t("serverLabPage.forcePowerOffUnsaved", { name: item.name }), { destructive: true, confirmLabel: t("serverLabPage.forcePowerOff") })) return;
     consoles.close(item.id);
-    void run(`${item.id}:force-stop`, async () => { requireSuccess(await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/force-stop`), t("vmlab.operationFailed")); }, tx("已强制断电", "Force powered off"));
+    void run(`${item.id}:force-stop`, async () => { requireSuccess(await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/force-stop`), t("vmlab.operationFailed")); }, t("serverLabPage.forcePoweredOff"));
   };
   const reconcile = (item: V8VMLabInstance) => run(`${item.id}:reconcile`, async () => { requireSuccess(await v8Api.reconcileVMLabInstance(item.id), t("vmlab.operationFailed")); }, t("vmlab.reconciled"));
   const remove = async (item: V8VMLabInstance, mode: "keep-disks" | "purge", asked = false) => {
@@ -184,28 +185,28 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
     const primary: LabAction[] = [];
     const recovery = actorId ? powerRequests.recovery(actorId, item.id) : undefined;
     if (recovery) primary.push({ key: "resume-power", label: t("vmlab.resumePower"), icon: <RefreshCw className="h-4 w-4" />, tone: "primary", disabled: busy, run: () => void power(item, recovery.operation) });
-    if (item.state === "stopped") primary.push({ key: "start", label: tx("开机", "Start"), icon: <Play className="h-4 w-4" />, tone: "primary", disabled: busy, hint: tx("开机并打开串口控制台看启动过程", "Starts it and opens the serial console to watch it boot"), run: () => void power(item, "start").then((ok) => { if (ok) openConsole(item); }) });
-    if (on || item.state === "orphaned") primary.push({ key: "console", label: tx("连接", "Connect"), icon: <TerminalSquare className="h-4 w-4" />, tone: on ? "primary" : undefined, run: () => openConsole(item) });
+    if (item.state === "stopped") primary.push({ key: "start", label: t("serverLabPage.start"), icon: <Play className="h-4 w-4" />, tone: "primary", disabled: busy, hint: t("serverLabPage.startsItAndOpens"), run: () => void power(item, "start").then((ok) => { if (ok) openConsole(item); }) });
+    if (on || item.state === "orphaned") primary.push({ key: "console", label: t("serverLabPage.connect"), icon: <TerminalSquare className="h-4 w-4" />, tone: on ? "primary" : undefined, run: () => openConsole(item) });
     if (item.state === "orphaned" && item.reconcileAvailable) primary.push({ key: "reconcile", label: t("vmlab.reconcile"), icon: <RefreshCw className="h-4 w-4" />, disabled: busy, run: () => void reconcile(item) });
-    if (on) primary.push({ key: "stop", label: tx("关机", "Shut down"), icon: <Square className="h-4 w-4" />, disabled: busy, run: () => void power(item, "stop") });
+    if (on) primary.push({ key: "stop", label: t("serverLabPage.shutDown"), icon: <Square className="h-4 w-4" />, disabled: busy, run: () => void power(item, "stop") });
     const more: LabAction[] = [];
-    if (on) more.push({ key: "restart", label: tx("重启", "Restart"), icon: <RotateCw className="h-4 w-4" />, disabled: busy, run: () => void power(item, "restart") });
-    if (on || item.state === "orphaned") more.push({ key: "force-stop", label: tx("强制断电", "Force power off"), icon: <Power className="h-4 w-4" />, tone: "danger", disabled: busy, run: () => void forceStop(item) });
+    if (on) more.push({ key: "restart", label: t("serverLabPage.restart"), icon: <RotateCw className="h-4 w-4" />, disabled: busy, run: () => void power(item, "restart") });
+    if (on || item.state === "orphaned") more.push({ key: "force-stop", label: t("serverLabPage.forcePowerOff"), icon: <Power className="h-4 w-4" />, tone: "danger", disabled: busy, run: () => void forceStop(item) });
     if (item.state === "ready" && item.hostId) more.push({ key: "workspace", label: t("vmlab.openWorkspace"), icon: <Server className="h-4 w-4" />, run: () => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); } });
     if (item.hostId && !["deleting", "retained"].includes(item.state)) more.push({ key: "host-remove", label: t("vmlab.removeHostRecord"), icon: <Server className="h-4 w-4" />, disabled: busy, run: () => void workspaceHost(item, "remove") });
     if (!item.hostId && on) more.push({ key: "host-restore", label: t("vmlab.restoreHostRecord"), icon: <Server className="h-4 w-4" />, disabled: busy, run: () => void workspaceHost(item, "restore") });
-    more.push({ key: "group", label: tx("设置分组", "Set group"), icon: <FolderInput className="h-4 w-4" />, run: () => setGrouping([item.id]) });
+    more.push({ key: "group", label: t("serverLabPage.setGroup"), icon: <FolderInput className="h-4 w-4" />, run: () => setGrouping([item.id]) });
     if (!["retained", "deleting"].includes(item.state)) more.push({ key: "keep", label: t("vmlab.removeKeepDisks"), icon: <HardDrive className="h-4 w-4" />, tone: "danger", disabled: busy, run: () => void remove(item, "keep-disks") });
     if (item.state !== "deleting") more.push({ key: "purge", label: item.state === "retained" ? t("vmlab.purgeDisks") : t("vmlab.purgeVM"), icon: <Trash2 className="h-4 w-4" />, tone: "danger", disabled: busy, run: () => void remove(item, "purge") });
     return { primary, more };
   };
 
-  const stateText = (item: V8VMLabInstance) => ({ running: tx("运行中", "Running"), ready: tx("运行中", "Running"), stopped: tx("已关机", "Stopped"), reserved: tx("排队中", "Queued"), provisioning: tx("创建中", "Creating"), deleting: tx("删除中", "Deleting"), failed: tx("失败", "Failed"), orphaned: tx("需核对", "Needs a check"), retained: t("vmlab.retainedState") } as Record<string, string>)[item.state] || item.state;
+  const stateText = (item: V8VMLabInstance) => ({ running: t("serverLabPage.running"), ready: t("serverLabPage.running"), stopped: t("serverLabPage.stopped"), reserved: t("serverLabPage.queued"), provisioning: t("serverLabPage.creating"), deleting: t("serverLabPage.deleting"), failed: t("serverLabPage.failed2"), orphaned: t("serverLabPage.needsACheck"), retained: t("vmlab.retainedState") } as Record<string, string>)[item.state] || item.state;
   const rows: WorkspaceRow[] = items.map((item) => ({
     id: item.id, name: item.name, status: statusOf(item), statusText: stateText(item), group: item.group, address: item.ipv4,
     subtitle: `${item.vCpu}C/${gib(item.memoryBytes)} · ${gib(item.diskBytes)}`,
     busy: acting.startsWith(item.id + ":") || statusOf(item) === "busy",
-    attention: item.state === "orphaned" || item.state === "failed" ? item.reason || tx("需要处理", "Needs a look") : undefined,
+    attention: item.state === "orphaned" || item.state === "failed" ? item.reason || t("serverLabPage.needsALook") : undefined,
   }));
 
   const centerTasks: LabTask[] = tasks.map((task) => {
@@ -219,7 +220,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
       actions: [
         ...(!finished.includes(task.status) && task.sourceId?.startsWith("image-download:") ? [{ key: "cancel", label: t("vmlab.cancel"), run: () => void run("task", async () => { requireSuccess(await v8Api.cancelTask(task.id), t("vmlab.operationFailed")); }) }] : []),
         ...(["failed", "interrupted", "cancelled"].includes(task.status) && task.sourceId?.startsWith("image-download:") ? [{ key: "retry", label: t("vmlab.retry"), tone: "primary" as const, run: () => void run("task", async () => { requireSuccess(await v8Api.retryTask(task.id), t("vmlab.operationFailed")); }) }] : []),
-        ...(machine ? [{ key: "open", label: tx("查看虚拟机", "Open the machine"), run: () => { setTab("machines"); select(machine.id); } }] : []),
+        ...(machine ? [{ key: "open", label: t("serverLabPage.openTheMachine"), run: () => { setTab("machines"); select(machine.id); } }] : []),
       ],
     };
   });
@@ -238,28 +239,28 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
       <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
         {cap ? (
           <div className="grid min-w-0 flex-1 grid-cols-3 gap-3 sm:max-w-xl">
-            <Meter label="CPU" value={`${cap.cpuCommitted} / ${cpuUsable}`} percent={cpuUsable ? (cap.cpuCommitted / cpuUsable) * 100 : undefined} title={tx("已分配给虚拟机 / 可分配（已扣除留给服务器的部分）", "Given to machines / available (after the server's reserve)")} />
-            <Meter label={tx("内存", "Memory")} value={`${gib(cap.memoryCommittedBytes)} / ${gib(memUsable)}`} percent={memUsable ? (cap.memoryCommittedBytes / memUsable) * 100 : undefined} />
-            <Meter label={tx("硬盘", "Disk")} value={`${gib(cap.diskCommittedBytes)} / ${gib(diskUsable)}`} percent={diskUsable ? (cap.diskCommittedBytes / diskUsable) * 100 : undefined} />
+            <Meter label="CPU" value={`${cap.cpuCommitted} / ${cpuUsable}`} percent={cpuUsable ? (cap.cpuCommitted / cpuUsable) * 100 : undefined} title={t("serverLabPage.givenToMachinesAvailable")} />
+            <Meter label={t("serverLabPage.memory")} value={`${gib(cap.memoryCommittedBytes)} / ${gib(memUsable)}`} percent={memUsable ? (cap.memoryCommittedBytes / memUsable) * 100 : undefined} />
+            <Meter label={t("serverLabPage.disk")} value={`${gib(cap.diskCommittedBytes)} / ${gib(diskUsable)}`} percent={diskUsable ? (cap.diskCommittedBytes / diskUsable) * 100 : undefined} />
           </div>
         ) : capacity.loading ? (
           <p className="flex flex-1 items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("core.loading")}</p>
         ) : <p className="flex flex-1 items-center gap-2 text-sm text-amber-700"><AlertTriangle className="h-4 w-4 shrink-0" />{t("vmlab.capacityUnavailable")}</p>}
-        <span className="text-xs text-muted-foreground">{tx("运行中 {n} / {all} 台", "{n} of {all} running", { n: items.filter((item) => running(item.state)).length, all: items.length })}</span>
+        <span className="text-xs text-muted-foreground">{t("serverLabPage.ofRunning", { n: items.filter((item) => running(item.state)).length, all: items.length })}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <TaskCenter tasks={centerTasks} scope="server" />
-          <Button size="sm" disabled={!canCreate || !executorReady} title={!executorReady ? capacity.data?.executorReason || t("vmlab.executorUnavailable") : undefined} onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{tx("新建虚拟机", "New machine")}</Button>
+          <Button size="sm" disabled={!canCreate || !executorReady} title={!executorReady ? capacity.data?.executorReason || t("vmlab.executorUnavailable") : undefined} onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{t("serverLabPage.newMachine")}</Button>
         </div>
       </div>
       {capacity.data && !executorReady && <p className="flex gap-2 rounded-lg border border-warning/40 p-3 text-xs text-warning"><AlertTriangle className="h-4 w-4 shrink-0" />{capacity.data.executorReason || t("vmlab.executorUnavailable")}</p>}
-      {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><span className="flex-1">{error}</span><PlainButton type="button" aria-label={tx("关闭", "Dismiss")} onClick={() => setError("")}><X className="h-4 w-4" /></PlainButton></p>}
+      {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><span className="flex-1">{error}</span><PlainButton type="button" aria-label={t("serverLabPage.dismiss")} onClick={() => setError("")}><X className="h-4 w-4" /></PlainButton></p>}
       {instances.error && <ErrorNotice error={instances.error} onRetry={instances.reload} compact />}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="machines">{tx("虚拟机", "Machines")} <span className="num ml-1 text-xs text-muted-foreground">{items.length}</span></TabsTrigger>
-          <TabsTrigger value="images">{tx("镜像", "Images")}</TabsTrigger>
-          <TabsTrigger value="access">{tx("网络与密钥", "Networks and keys")}</TabsTrigger>
+          <TabsTrigger value="machines">{t("serverLabPage.machines")} <span className="num ml-1 text-xs text-muted-foreground">{items.length}</span></TabsTrigger>
+          <TabsTrigger value="images">{t("serverLabPage.images")}</TabsTrigger>
+          <TabsTrigger value="access">{t("serverLabPage.networksAndKeys")}</TabsTrigger>
         </TabsList>
         <TabsContent value="machines" className="mt-3">
           <LabWorkspace rows={rows} selectedId={selected} onSelect={select} storageKey="server-panel-vmlab-server"
@@ -269,16 +270,16 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
               const busy = Boolean(acting);
               const each = async (list: V8VMLabInstance[], work: (item: V8VMLabInstance) => Promise<unknown>) => { for (const item of list) await work(item); };
               return [
-                { key: "start", label: tx("开机", "Start"), icon: <Play className="h-3.5 w-3.5" />, disabled: busy || !chosen.some((item) => item.state === "stopped"), run: () => void each(chosen.filter((item) => item.state === "stopped"), (item) => power(item, "start")) },
-                { key: "stop", label: tx("关机", "Shut down"), icon: <Square className="h-3.5 w-3.5" />, disabled: busy || !chosen.some((item) => running(item.state)), run: () => void each(chosen.filter((item) => running(item.state)), (item) => power(item, "stop")) },
-                { key: "group", label: tx("分组", "Group"), icon: <FolderInput className="h-3.5 w-3.5" />, disabled: busy, run: () => setGrouping(ids) },
-                { key: "purge", label: tx("删除", "Delete"), icon: <Trash2 className="h-3.5 w-3.5" />, tone: "danger", disabled: busy, run: async () => {
-                  if (!await confirm(tx("彻底删除选中的 {n} 台虚拟机和它们的硬盘？无法恢复：{names}", "Delete the {n} selected machines and their disks? This cannot be undone: {names}", { n: chosen.length, names: chosen.map((item) => item.name).join(listSep()) }), { destructive: true, confirmLabel: tx("删除 {n} 台", "Delete {n}", { n: chosen.length }), requireText: String(chosen.length) })) return;
+                { key: "start", label: t("serverLabPage.start"), icon: <Play className="h-3.5 w-3.5" />, disabled: busy || !chosen.some((item) => item.state === "stopped"), run: () => void each(chosen.filter((item) => item.state === "stopped"), (item) => power(item, "start")) },
+                { key: "stop", label: t("serverLabPage.shutDown"), icon: <Square className="h-3.5 w-3.5" />, disabled: busy || !chosen.some((item) => running(item.state)), run: () => void each(chosen.filter((item) => running(item.state)), (item) => power(item, "stop")) },
+                { key: "group", label: t("serverLabPage.group"), icon: <FolderInput className="h-3.5 w-3.5" />, disabled: busy, run: () => setGrouping(ids) },
+                { key: "purge", label: t("serverLabPage.delete"), icon: <Trash2 className="h-3.5 w-3.5" />, tone: "danger", disabled: busy, run: async () => {
+                  if (!await confirm(t("serverLabPage.deleteTheSelectedMachines", { n: chosen.length, names: chosen.map((item) => item.name).join(listSep()) }), { destructive: true, confirmLabel: t("serverLabPage.delete2", { n: chosen.length }), requireText: String(chosen.length) })) return;
                   void each(chosen.filter((item) => item.state !== "deleting"), (item) => remove(item, "purge", true));
                 } },
               ];
             }}
-            empty={<p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">{instances.loading ? t("core.loading") : t("vmlab.noInstances")}{!instances.loading && canCreate && executorReady && <><br /><Button size="sm" className="mt-3" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{tx("新建虚拟机", "New machine")}</Button></>}</p>}
+            empty={<p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">{instances.loading ? t("core.loading") : t("vmlab.noInstances")}{!instances.loading && canCreate && executorReady && <><br /><Button size="sm" className="mt-3" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{t("serverLabPage.newMachine")}</Button></>}</p>}
             renderDetail={(id) => {
               const item = byId.get(id)!;
               const actions = actionsOf(item);
@@ -290,35 +291,35 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
                     subtitle={<>{item.imageId} · {item.vCpu} vCPU · {gib(item.memoryBytes)} · {gib(item.diskBytes)}{item.ipv4 ? ` · ${item.ipv4}` : ""}</>}
                     primary={actions.primary} more={actions.more} />
                   <DetailTabs storageKey="server-panel-vmlab-server-detail" tabs={[
-                    { key: "overview", label: tx("概览", "Overview"), content: (
+                    { key: "overview", label: t("serverLabPage.overview"), content: (
                       <div className="space-y-3">
                         {item.reason && <p className={cn("rounded-lg border p-3 text-sm", statusOf(item) === "error" ? "border-destructive/40 text-destructive" : "text-muted-foreground")}>{item.reason}</p>}
-                        <Section title={tx("配置", "Configuration")}>
+                        <Section title={t("serverLabPage.configuration")}>
                           <Facts items={[
-                            { label: tx("镜像", "Image"), value: item.imageId },
-                            { label: tx("CPU / 内存", "CPUs / memory"), value: `${item.vCpu} vCPU · ${gib(item.memoryBytes)}` },
-                            { label: tx("系统盘", "System disk"), value: gib(item.diskBytes) },
-                            { label: tx("网络", "Network"), value: `${item.networkId}${item.ipv4 ? ` · ${item.ipv4}` : ""}` },
-                            { label: tx("主机工作区", "Host workspace"), value: item.hostId ? <PlainButton type="button" className="text-primary hover:underline" onClick={() => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); }}>{t("vmlab.openWorkspace")}</PlainButton> : tx("没有", "None") },
-                            { label: tx("创建时间", "Created"), value: new Date(item.createdAt).toLocaleString() },
+                            { label: t("serverLabPage.image"), value: item.imageId },
+                            { label: t("serverLabPage.cpusMemory"), value: `${item.vCpu} vCPU · ${gib(item.memoryBytes)}` },
+                            { label: t("serverLabPage.systemDisk"), value: gib(item.diskBytes) },
+                            { label: t("serverLabPage.network"), value: `${item.networkId}${item.ipv4 ? ` · ${item.ipv4}` : ""}` },
+                            { label: t("serverLabPage.hostWorkspace"), value: item.hostId ? <PlainButton type="button" className="text-primary hover:underline" onClick={() => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); }}>{t("vmlab.openWorkspace")}</PlainButton> : t("serverLabPage.none") },
+                            { label: t("serverLabPage.created"), value: new Date(item.createdAt).toLocaleString() },
                           ]} />
                           {item.note && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted/40 p-2 text-sm">{item.note}</p>}
                         </Section>
                         <ServerVMStatsCard instanceId={item.id} running={running(item.state)} />
                       </div>
                     ) },
-                    { key: "console", label: tx("控制台", "Console"), content: (
+                    { key: "console", label: t("serverLabPage.console"), content: (
                       <Section title={t("vmlab.serialConsole")}>
                         <p className="text-sm text-muted-foreground">{t("vmlab.serialConsoleNote")}</p>
                         <Button className="mt-3" disabled={!(running(item.state) || item.state === "orphaned")} onClick={() => openConsole(item)}><TerminalSquare className="h-4 w-4" />{t("vmlab.openConsole")}</Button>
                       </Section>
                     ) },
-                    { key: "snapshots", label: tx("快照", "Snapshots"), content: <ServerVMSnapshotsTab key={item.id} instanceId={item.id} onReverted={() => instances.reload()} /> },
-                    { key: "advanced", label: tx("高级运维", "Advanced"), content: <ServerVMAdvancedTab key={item.id} item={item} onChanged={() => reloadAll()} /> },
-                    { key: "settings", label: tx("设置", "Settings"), content: <div className="space-y-3"><LabelForm key={item.id} item={item} onSaved={() => instances.reload()} /><ServerVMAutostartCard instanceId={item.id} /></div> },
-                    { key: "tasks", label: tx("任务", "Tasks"), content: (
+                    { key: "snapshots", label: t("serverLabPage.snapshots"), content: <ServerVMSnapshotsTab key={item.id} instanceId={item.id} onReverted={() => instances.reload()} /> },
+                    { key: "advanced", label: t("serverLabPage.advanced"), content: <ServerVMAdvancedTab key={item.id} item={item} onChanged={() => reloadAll()} /> },
+                    { key: "settings", label: t("serverLabPage.settings"), content: <div className="space-y-3"><LabelForm key={item.id} item={item} onSaved={() => instances.reload()} /><ServerVMAutostartCard instanceId={item.id} /></div> },
+                    { key: "tasks", label: t("serverLabPage.tasks"), content: (
                       <Section>
-                        {instanceTasks.length === 0 ? <p className="text-sm text-muted-foreground">{tx("最近没有这台虚拟机的任务。", "No recent tasks for this machine.")}</p> : (
+                        {instanceTasks.length === 0 ? <p className="text-sm text-muted-foreground">{t("serverLabPage.noRecentTasksFor")}</p> : (
                           <ol className="space-y-1.5">{instanceTasks.map((task) => (
                             <li key={task.id} className="flex items-start gap-2 text-sm">
                               <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", task.state === "failed" ? "bg-destructive" : task.state === "running" ? "bg-primary" : "bg-success")} />

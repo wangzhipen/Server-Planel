@@ -1,6 +1,8 @@
 import { englishServerMessage } from "@/errors/server-message-lookup";
 import { chineseErrorPhrases } from "@/errors/english-phrases";
 import { localize, pickLanguage } from "@/i18n";
+import "@/i18n/pages/task-format";
+import { translate } from "@/i18n";
 
 const dockerVerbs: Record<string, [string, string]> = {
   create: ["创建容器", "Create container"],
@@ -30,7 +32,7 @@ export function taskTitle(name: string) {
   let match = /^(install|uninstall|upgrade) market:(\S+)(.*)$/.exec(text);
   if (match) {
     const [, verb, app, rest] = match;
-    const label = verb === "install" ? localize("安装", "Install") : verb === "uninstall" ? localize("卸载", "Uninstall") : localize("升级", "Upgrade");
+    const label = verb === "install" ? translate("taskFormat.install") : verb === "uninstall" ? translate("taskFormat.uninstall") : translate("taskFormat.upgrade");
     return `${label} ${app}${rest}`;
   }
   match = /^Docker (\w+)\s*(.*)$/.exec(text);

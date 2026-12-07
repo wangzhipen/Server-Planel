@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n";
 import { loadTerminalPrefs, terminalFonts, terminalThemes } from "@/lib/terminal-prefs";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/console-dock";
 
 // Consoles of the VM lab: embedded in the page, several open at once as
 // tabs, each kept connected while another tab is shown.
@@ -177,7 +178,7 @@ const statusLook: Record<ConsoleStatus, "success" | "secondary" | "default" | "d
 export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, className }: {
   tabs: ConsoleTab[]; active: string; onActive: (key: string) => void; onClose: (key: string) => void; onCloseAll: () => void; className?: string;
 }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [status, setStatus] = useState<Record<string, ConsoleStatus>>({});
   const [generation, setGeneration] = useState<Record<string, number>>({});
@@ -195,7 +196,7 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
     if (!send) return;
     setPasteNotice("");
     let text = "";
-    try { text = await navigator.clipboard.readText(); } catch { setPasteNotice(tx("浏览器拒绝读取剪贴板，请直接在终端内按 Ctrl+Shift+V 或右键粘贴", "Clipboard permission denied; use Ctrl+Shift+V or right-click inside the terminal")); return; }
+    try { text = await navigator.clipboard.readText(); } catch { setPasteNotice(t("consoleDock.clipboardPermissionDeniedUse")); return; }
     text = text.replace(/\r\n?/g, "\n").replace(/\n/g, "\r");
     if (!text) return;
     setPasting(true);
@@ -231,9 +232,9 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
   }, [expanded]);
   if (tabs.length === 0) return null;
   const shown = tabs.find((tab) => tab.key === active) || tabs[0];
-  const label = (value: ConsoleStatus | undefined) => ({ open: tx("已连接", "Connected"), closed: tx("已断开", "Closed"), failed: tx("连接失败", "Failed"), connecting: tx("连接中", "Connecting") })[value || "connecting"];
+  const label = (value: ConsoleStatus | undefined) => ({ open: t("consoleDock.connected"), closed: t("consoleDock.closed"), failed: t("consoleDock.failed"), connecting: t("consoleDock.connecting") })[value || "connecting"];
   return (
-    <section aria-label={tx("控制台", "Consoles")} className={cn("flex flex-col rounded-xl border bg-card p-2", expanded ? "fixed inset-x-2 bottom-2 z-50 bg-background shadow-elev3" : "h-[min(70vh,560px)]", className)}
+    <section aria-label={t("consoleDock.consoles")} className={cn("flex flex-col rounded-xl border bg-card p-2", expanded ? "fixed inset-x-2 bottom-2 z-50 bg-background shadow-elev3" : "h-[min(70vh,560px)]", className)}
       // Below the client's title bar, which stays usable while expanded.
       style={expanded ? { top: "calc(var(--panel-viewport-top, 0px) + 0.5rem)" } : undefined}>
       <div className="flex items-center gap-1 overflow-x-auto pb-2">
@@ -243,26 +244,26 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
               <span className="status-dot" data-status={({ open: "online", connecting: "busy", failed: "offline", closed: "idle" } as const)[status[tab.key] || "connecting"]} />
               <span className="font-medium">{tab.title}</span>{tab.subtitle && <span className="text-muted-foreground">{tab.subtitle}</span>}
             </PlainButton>
-            <PlainButton type="button" aria-label={tx("关闭", "Close")} className="text-muted-foreground hover:text-foreground" onClick={() => onClose(tab.key)}><X className="h-3 w-3" /></PlainButton>
+            <PlainButton type="button" aria-label={t("consoleDock.close")} className="text-muted-foreground hover:text-foreground" onClick={() => onClose(tab.key)}><X className="h-3 w-3" /></PlainButton>
           </div>
         ))}
         <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
           <Badge variant={statusLook[status[shown.key] || "connecting"]}>{label(status[shown.key])}</Badge>
           {(status[shown.key] === "closed" || status[shown.key] === "failed") && (
-            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => { setAutoRetries((c) => ({ ...c, [shown.key]: 0 })); setGeneration((current) => ({ ...current, [shown.key]: (current[shown.key] || 0) + 1 })); }}>{tx("重新连接", "Reconnect")}</Button>
+            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => { setAutoRetries((c) => ({ ...c, [shown.key]: 0 })); setGeneration((current) => ({ ...current, [shown.key]: (current[shown.key] || 0) + 1 })); }}>{t("consoleDock.reconnect")}</Button>
           )}
-          <Button size="sm" variant="ghost" className="h-7 px-1.5 font-mono text-xs" title={tx("发送 Ctrl+C 中断当前命令", "Send Ctrl+C")} disabled={status[shown.key] !== "open"} onClick={() => sendSpecial(shown.key, "\x03")}>^C</Button>
-          <Button size="sm" variant="ghost" className="h-7 px-1.5 font-mono text-xs" title={tx("发送 Ctrl+D 退出当前会话", "Send Ctrl+D")} disabled={status[shown.key] !== "open"} onClick={() => sendSpecial(shown.key, "\x04")}>^D</Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("缩小字号", "Smaller text")} aria-label={tx("缩小字号", "Smaller text")} disabled={fontSize <= 10} onClick={() => zoom(-1)}>A-</Button>
+          <Button size="sm" variant="ghost" className="h-7 px-1.5 font-mono text-xs" title={t("consoleDock.sendCtrlC")} disabled={status[shown.key] !== "open"} onClick={() => sendSpecial(shown.key, "\x03")}>^C</Button>
+          <Button size="sm" variant="ghost" className="h-7 px-1.5 font-mono text-xs" title={t("consoleDock.sendCtrlD")} disabled={status[shown.key] !== "open"} onClick={() => sendSpecial(shown.key, "\x04")}>^D</Button>
+          <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={t("consoleDock.smallerText")} aria-label={t("consoleDock.smallerText")} disabled={fontSize <= 10} onClick={() => zoom(-1)}>A-</Button>
           <span className="num w-5 text-center text-micro text-muted-foreground">{fontSize}</span>
-          <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("放大字号", "Larger text")} aria-label={tx("放大字号", "Larger text")} disabled={fontSize >= 22} onClick={() => zoom(1)}>A+</Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7" title={tx("粘贴剪贴板（大段文本分批发送，不丢字）", "Paste the clipboard (long text is sent in pieces so nothing is lost)")} aria-label={tx("粘贴", "Paste")} disabled={pasting || status[shown.key] !== "open"} onClick={() => void paste(shown.key)}>
+          <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={t("consoleDock.largerText")} aria-label={t("consoleDock.largerText")} disabled={fontSize >= 22} onClick={() => zoom(1)}>A+</Button>
+          <Button size="icon" variant="ghost" className="h-7 w-7" title={t("consoleDock.pasteTheClipboardLong")} aria-label={t("consoleDock.paste")} disabled={pasting || status[shown.key] !== "open"} onClick={() => void paste(shown.key)}>
             {pasting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7" title={expanded ? tx("还原（Shift+Esc）", "Restore (Shift+Esc)") : tx("铺满窗口", "Fill the window")} aria-label={expanded ? tx("还原", "Restore") : tx("铺满窗口", "Fill the window")} onClick={() => setExpanded((value) => !value)}>
+          <Button size="icon" variant="ghost" className="h-7 w-7" title={expanded ? t("consoleDock.restoreShiftEsc") : t("consoleDock.fillTheWindow")} aria-label={expanded ? t("consoleDock.restore") : t("consoleDock.fillTheWindow")} onClick={() => setExpanded((value) => !value)}>
             {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7" title={tx("关闭全部控制台", "Close all consoles")} aria-label={tx("关闭全部控制台", "Close all consoles")} onClick={() => { setExpanded(false); onCloseAll(); }}><X className="h-4 w-4" /></Button>
+          <Button size="icon" variant="ghost" className="h-7 w-7" title={t("consoleDock.closeAllConsoles")} aria-label={t("consoleDock.closeAllConsoles")} onClick={() => { setExpanded(false); onCloseAll(); }}><X className="h-4 w-4" /></Button>
         </span>
       </div>
       {pasteNotice && <p className="mb-1.5 rounded-md bg-muted/60 px-2.5 py-1 text-xs text-muted-foreground">{pasteNotice}</p>}

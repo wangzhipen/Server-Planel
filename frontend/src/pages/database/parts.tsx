@@ -2,6 +2,7 @@
 import { Database, Loader2 } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import "@/i18n/pages/parts";
 
 type Row = Record<string, unknown>;
 
@@ -82,15 +83,15 @@ export function readSaved(hostId: string, engine: Engine = "mysql"): { credentia
 }
 
 export function EngineCard({ name, engine, loading }: { name: string; engine?: EngineState; loading: boolean }) {
-  const { tx } = useI18n();
-  const label = !engine ? "—" : engine.state === "running" ? tx("运行中", "Running") : engine.state === "stopped" ? tx("已停止", "Stopped") : engine.state === "unknown" ? tx("未检测到运行服务", "No running service detected") : tx("未安装", "Not installed");
+  const { t } = useI18n();
+  const label = !engine ? "—" : engine.state === "running" ? t("parts.running") : engine.state === "stopped" ? t("parts.stopped") : engine.state === "unknown" ? t("parts.noRunningServiceDetected") : t("parts.notInstalled");
   const dot = engine?.state === "running" ? "bg-success" : engine?.state === "stopped" ? "bg-warning" : "bg-muted-foreground/40";
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-elev1">
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Database className="h-5 w-5" /></span>
       <div className="min-w-0">
         <p className="text-sm font-semibold">{name}</p>
-        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className={`h-2 w-2 rounded-full ${dot}`} />}{loading ? tx("检测中", "Checking") : label}{engine?.version ? ` · ${engine.version}` : ""}</p>
+        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className={`h-2 w-2 rounded-full ${dot}`} />}{loading ? t("parts.checking") : label}{engine?.version ? ` · ${engine.version}` : ""}</p>
       </div>
     </div>
   );

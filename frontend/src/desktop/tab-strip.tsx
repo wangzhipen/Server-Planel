@@ -13,6 +13,7 @@ import { dragHandlers } from "@/desktop/window-controls";
 import { moveTabToWindow } from "@/desktop/tab-transfer";
 import { WorkspaceButton } from "@/desktop/workspace-menu";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/tab-strip";
 
 export type StripTab = { path: string; title: string; host?: string; offline?: boolean };
 
@@ -38,7 +39,7 @@ export function canPopOut(path: string, tabCount: number) {
 }
 
 export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; active: string; split: string; actions: DesktopActions }) {
-  const { tx, t } = useI18n();
+  const { t } = useI18n();
   const { canAdopt, adoptTo } = useNativeState();
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
@@ -129,16 +130,16 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
     const last = tabs[tabs.length - 1]?.path === path;
     const alone = tabs.length < 2;
     return [
-      { label: tx("移到独立窗口", "Move to its own window"), hint: "Ctrl+Shift+D", disabled: !canPopOut(path, tabs.length), onSelect: () => popOutTab(path, actions) },
-      ...(isDetachedWindow() && canAdopt ? [{ label: tx("移回主窗口", "Move back to main window"), onSelect: () => returnTab(path, alone, actions, adoptTo) }] : []),
-      { label: split === path ? tx("取消并排显示", "Stop showing side by side") : tx("与当前页并排显示", "Show side by side"), disabled: path === active && !split, onSelect: () => actions.splitWith(path) },
-      { label: tx("复制页面链接", "Copy page link"), onSelect: () => actions.copyLink(path) },
+      { label: t("tabStrip.moveToItsOwn"), hint: "Ctrl+Shift+D", disabled: !canPopOut(path, tabs.length), onSelect: () => popOutTab(path, actions) },
+      ...(isDetachedWindow() && canAdopt ? [{ label: t("tabStrip.moveBackToMain"), onSelect: () => returnTab(path, alone, actions, adoptTo) }] : []),
+      { label: split === path ? t("tabStrip.stopShowingSideBy") : t("tabStrip.showSideBySide"), disabled: path === active && !split, onSelect: () => actions.splitWith(path) },
+      { label: t("tabStrip.copyPageLink"), onSelect: () => actions.copyLink(path) },
       { separator: true },
-      { label: tx("关闭", "Close"), hint: "Ctrl+W", disabled: alone, onSelect: () => actions.close(path) },
-      { label: tx("关闭其他标签", "Close other tabs"), disabled: alone, onSelect: () => actions.closeOthers(path) },
-      { label: tx("关闭右侧标签", "Close tabs to the right"), disabled: last, onSelect: () => actions.closeRight(path) },
+      { label: t("tabStrip.close"), hint: "Ctrl+W", disabled: alone, onSelect: () => actions.close(path) },
+      { label: t("tabStrip.closeOtherTabs"), disabled: alone, onSelect: () => actions.closeOthers(path) },
+      { label: t("tabStrip.closeTabsToThe"), disabled: last, onSelect: () => actions.closeRight(path) },
       { separator: true },
-      { label: tx("重新打开关闭的标签", "Reopen closed tab"), hint: "Ctrl+Shift+T", onSelect: () => actions.reopenClosed() },
+      { label: t("tabStrip.reopenClosedTab"), hint: "Ctrl+Shift+T", onSelect: () => actions.reopenClosed() },
     ];
   };
 
@@ -147,7 +148,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
       <div
         ref={box}
         role="tablist"
-        aria-label={tx("打开的页面", "Open pages")}
+        aria-label={t("tabStrip.openPages")}
         className="dt-tabs"
         style={{ flexBasis: tabs.length * TAB_WIDTH }}
         onWheel={(event) => { if (box.current) box.current.scrollLeft += event.deltaY; }}
@@ -176,7 +177,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
             role="tab"
             tabIndex={tab.path === active ? 0 : -1}
             aria-selected={tab.path === active}
-            title={tab.host ? `${tab.title} · ${tab.host}${tab.offline ? tx("（离线）", " (offline)") : ""}` : tab.title}
+            title={tab.host ? `${tab.title} · ${tab.host}${tab.offline ? t("tabStrip.offline") : ""}` : tab.title}
             className={cn("dt-tab", tab.path === active && "dt-tab-active", tab.path === split && "dt-tab-split")}
             onPointerDown={(event) => {
               if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
@@ -190,7 +191,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
             {tab.offline ? <span className="dt-tab-dot" aria-hidden="true" /> : isStickyPath(tab.path) && <span className="dt-tab-dot dt-tab-dot-live" aria-hidden="true" />}
             <span className="dt-tab-label">{tab.title}{tab.host && <span className="dt-tab-host">{tab.host}</span>}</span>
             {tabs.length > 1 && (
-              <PlainButton type="button" tabIndex={-1} className="dt-tab-close" title={tx("关闭（Ctrl+W）", "Close (Ctrl+W)")} aria-label={tx("关闭 {title}", "Close {title}", { title: tab.title })} onClick={() => actions.close(tab.path)}>
+              <PlainButton type="button" tabIndex={-1} className="dt-tab-close" title={t("tabStrip.closeCtrlW")} aria-label={t("tabStrip.close2", { title: tab.title })} onClick={() => actions.close(tab.path)}>
                 <X className="h-3 w-3" />
               </PlainButton>
             )}
@@ -214,8 +215,8 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
         </PlainButton>
       )}
       {!isDetachedWindow() && <WorkspaceButton tabs={tabs.map(({ path, title }) => ({ path, title }))} active={active} actions={actions} />}
-      <PlainButton type="button" className="dt-bar-button" title={tx("打开页面（Ctrl+T）", "Open a page (Ctrl+T)")} aria-label={tx("打开页面", "Open a page")} onClick={() => actions.newTab()}><Plus className="h-4 w-4" /></PlainButton>
-      {tabs.length > 1 && <PlainButton type="button" className={cn("dt-bar-button", split && "dt-bar-button-on")} aria-pressed={Boolean(split)} title={split ? tx("取消并排显示", "Stop side by side") : tx("并排显示两个标签", "Show two tabs side by side")} aria-label={tx("并排显示", "Side by side")} onClick={() => actions.toggleSplit()}><Columns2 className="h-4 w-4" /></PlainButton>}
+      <PlainButton type="button" className="dt-bar-button" title={t("tabStrip.openAPageCtrl")} aria-label={t("tabStrip.openAPage")} onClick={() => actions.newTab()}><Plus className="h-4 w-4" /></PlainButton>
+      {tabs.length > 1 && <PlainButton type="button" className={cn("dt-bar-button", split && "dt-bar-button-on")} aria-pressed={Boolean(split)} title={split ? t("tabStrip.stopSideBySide") : t("tabStrip.showTwoTabsSide")} aria-label={t("tabStrip.sideBySide")} onClick={() => actions.toggleSplit()}><Columns2 className="h-4 w-4" /></PlainButton>}
       {menu && <Menu x={menu.x} y={menu.y} entries={menuEntries(menu.path)} onClose={() => setMenu(null)} />}
       {overflowMenu && (
         <Menu

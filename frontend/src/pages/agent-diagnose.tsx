@@ -8,6 +8,7 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import "@/i18n/pages/agent-repair";
+import "@/i18n/pages/agent-diagnose";
 
 type Check = { key: string; status: "ok" | "warn" | "fail" | "info"; title: string; detail?: string };
 type Diagnosis = { verdict: string; checks: Check[]; commands: { title: string; command: string }[]; panelUrl?: string };
@@ -28,7 +29,7 @@ const icons = {
 
 /** Explains why a host's Agent is not connected and what to run on the host. */
 export function AgentDiagnosePanel({ hostId, canRepair }: { hostId: string; canRepair?: boolean }) {
-  const { tx, t, language } = useI18n();
+  const { t, language } = useI18n();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Diagnosis>();
@@ -49,9 +50,9 @@ export function AgentDiagnosePanel({ hostId, canRepair }: { hostId: string; canR
   async function copy(command: string) {
     try {
       await navigator.clipboard.writeText(command);
-      toast(tx("已复制", "Copied"));
+      toast(t("agentDiagnose.copied"));
     } catch {
-      toast(tx("复制失败", "Copy failed"));
+      toast(t("agentDiagnose.copyFailed"));
     }
   }
 
@@ -60,11 +61,11 @@ export function AgentDiagnosePanel({ hostId, canRepair }: { hostId: string; canR
     <section className="mb-4 rounded-xl border border-warning/40 bg-warning/5 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <AlertTriangle className="h-4 w-4 text-warning" />
-        <span className="text-sm font-medium">{tx("Agent 未连接", "Agent not connected")}</span>
-        <span className="text-xs text-muted-foreground">{tx("检查注册、心跳、主机连通性和面板地址", "Checks registration, heartbeat, host reachability and the panel address")}</span>
+        <span className="text-sm font-medium">{t("agentDiagnose.agentNotConnected")}</span>
+        <span className="text-xs text-muted-foreground">{t("agentDiagnose.checksRegistrationHeartbeatHost")}</span>
         <Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => void run()}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Stethoscope className="h-4 w-4" />}
-          {result ? tx("重新诊断", "Diagnose again") : tx("诊断离线原因", "Diagnose")}
+          {result ? t("agentDiagnose.diagnoseAgain") : t("agentDiagnose.diagnose")}
         </Button>
       </div>
       {canRepair && <AgentSSHRepair hostId={hostId} />}
@@ -84,12 +85,12 @@ export function AgentDiagnosePanel({ hostId, canRepair }: { hostId: string; canR
           </ul>
           {result.commands.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-xs text-muted-foreground">{tx("在主机上执行以下命令排查：", "Run these on the host:")}</div>
+              <div className="text-xs text-muted-foreground">{t("agentDiagnose.runTheseOnThe")}</div>
               {result.commands.map((item) => (
                 <div key={item.command} className="rounded-md border bg-card p-2">
                   <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
                     {text(item.title)}
-                    <Button size="sm" variant="ghost" className="ml-auto h-6 px-2" onClick={() => void copy(item.command)} aria-label={tx("复制命令", "Copy command")}><Copy className="h-3 w-3" /></Button>
+                    <Button size="sm" variant="ghost" className="ml-auto h-6 px-2" onClick={() => void copy(item.command)} aria-label={t("agentDiagnose.copyCommand")}><Copy className="h-3 w-3" /></Button>
                   </div>
                   <code className="block overflow-x-auto whitespace-pre font-mono text-xs">{item.command}</code>
                 </div>

@@ -12,6 +12,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { VirtualList } from "@/components/ui/virtual-list";
+import "@/i18n/pages/k8s-logs";
+import { translate } from "@/i18n";
 
 const MAX_LINES = 5000;
 const control = "h-8 rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
@@ -66,7 +68,7 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
     source.onerror = () => {
       // A refused request (no permission, no previous container) closes
       // the source; a dropped connection retries by itself.
-      if (source.readyState === EventSource.CLOSED) setState((s) => ({ ...s, status: s.status === "live" ? "ended" : "error", message: s.status === "live" ? undefined : localize("无法读取日志（容器还没启动、没有上次崩溃的日志，或你没有权限）", "Cannot read the log (not started, no previous run, or no permission)") }));
+      if (source.readyState === EventSource.CLOSED) setState((s) => ({ ...s, status: s.status === "live" ? "ended" : "error", message: s.status === "live" ? undefined : translate("k8sLogs.cannotReadTheLog") }));
     };
     return () => {
       source.close();
@@ -86,20 +88,20 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {containers.length > 1 && (
-          <Select className={`w-auto ${control}`} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+          <Select className={`w-auto ${control}`} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={translate("k8sLogs.container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>
         )}
-        <Select className={`w-auto ${control}`} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={localize("行数", "Lines")}>
-          {["100", "500", "2000", "10000"].map((value) => <option key={value} value={value}>{localize("最近 {n} 行", "last {n}", { n: value })}</option>)}
+        <Select className={`w-auto ${control}`} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={translate("k8sLogs.lines")}>
+          {["100", "500", "2000", "10000"].map((value) => <option key={value} value={value}>{translate("k8sLogs.last", { n: value })}</option>)}
         </Select>
-        <label className="flex items-center gap-1"><Checkbox checked={previous} onChange={(event) => setPrevious(event.target.checked)} />{localize("上次崩溃时", "Previous run")}</label>
-        <label className="flex items-center gap-1"><Checkbox checked={follow && !previous} disabled={previous} onChange={(event) => setFollow(event.target.checked)} />{localize("实时跟随", "Follow")}</label>
-        <label className="flex items-center gap-1"><Checkbox checked={timestamps} onChange={(event) => setTimestamps(event.target.checked)} />{localize("时间", "Timestamps")}</label>
-        <Input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("过滤关键词", "Filter")} />
-        <Button size="sm" variant="ghost" onClick={() => setPaused(!paused)} aria-label={paused ? localize("继续", "Resume") : localize("暂停", "Pause")}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</Button>
-        <Button size="sm" variant="ghost" onClick={() => { buffer.current = []; setLines([]); }} aria-label={localize("清屏", "Clear")}><Trash2 className="h-4 w-4" /></Button>
-        <a href={download} className="inline-flex h-8 items-center gap-1 rounded-md px-2 hover:bg-muted" download><Download className="h-4 w-4" />{localize("下载", "Download")}</a>
+        <label className="flex items-center gap-1"><Checkbox checked={previous} onChange={(event) => setPrevious(event.target.checked)} />{translate("k8sLogs.previousRun")}</label>
+        <label className="flex items-center gap-1"><Checkbox checked={follow && !previous} disabled={previous} onChange={(event) => setFollow(event.target.checked)} />{translate("k8sLogs.follow")}</label>
+        <label className="flex items-center gap-1"><Checkbox checked={timestamps} onChange={(event) => setTimestamps(event.target.checked)} />{translate("k8sLogs.timestamps")}</label>
+        <Input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={translate("k8sLogs.filter")} />
+        <Button size="sm" variant="ghost" onClick={() => setPaused(!paused)} aria-label={paused ? translate("k8sLogs.resume") : translate("k8sLogs.pause")}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</Button>
+        <Button size="sm" variant="ghost" onClick={() => { buffer.current = []; setLines([]); }} aria-label={translate("k8sLogs.clear")}><Trash2 className="h-4 w-4" /></Button>
+        <a href={download} className="inline-flex h-8 items-center gap-1 rounded-md px-2 hover:bg-muted" download><Download className="h-4 w-4" />{translate("k8sLogs.download")}</a>
         <Button size="sm" variant="ghost" title={t("k8sHistory.podLogsHint")} onClick={() => openAppPath(appPath(storedLogsPath(namespace, pod, container)))}><History className="h-4 w-4" />{t("k8sHistory.podLogs")}</Button>
       </div>
       <VirtualList
@@ -110,17 +112,17 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
         renderItem={(line, index) => <div key={index} className="whitespace-pre-wrap break-all">{line || " "}</div>}
         footer={
           <>
-            {state.status === "loading" && <p className="text-code-muted">{localize("正在连接…", "Connecting…")}</p>}
-            {state.status === "live" && shown.length === 0 && <p className="text-code-muted">{follow && !previous ? localize("已连接，容器暂时没有输出日志，有新内容会自动显示。", "Connected; the container has not logged anything yet. New lines appear here.") : localize("没有日志", "No log lines")}</p>}
+            {state.status === "loading" && <p className="text-code-muted">{translate("k8sLogs.connecting")}</p>}
+            {state.status === "live" && shown.length === 0 && <p className="text-code-muted">{follow && !previous ? translate("k8sLogs.connectedTheContainerHas") : translate("k8sLogs.noLogLines")}</p>}
             {state.status === "error" && <p className="text-code-error">{state.message}</p>}
-            {state.status === "ended" && <p className="text-code-muted">{localize("—— 日志结束 ——", "— end of log —")}</p>}
+            {state.status === "ended" && <p className="text-code-muted">{translate("k8sLogs.endOfLog")}</p>}
           </>
         }
       />
       <p className="text-xs text-muted-foreground">
-        {paused ? localize("已暂停显示（仍在接收）", "Display paused (still receiving)") : ""}
-        {state.skipped > 0 ? localize(" 输出太快，已跳过 {n} 行以免占满连接；可以下载完整日志。", " Output too fast: {n} lines skipped; download the full log.", { n: state.skipped }) : ""}
-        {lines.length >= MAX_LINES ? localize(" 只保留最近 {n} 行。", " Keeping the last {n} lines.", { n: MAX_LINES }) : ""}
+        {paused ? translate("k8sLogs.displayPausedStillReceiving") : ""}
+        {state.skipped > 0 ? translate("k8sLogs.outputTooFastLines", { n: state.skipped }) : ""}
+        {lines.length >= MAX_LINES ? translate("k8sLogs.keepingTheLastLines", { n: MAX_LINES }) : ""}
       </p>
     </div>
   );
@@ -237,16 +239,16 @@ export function K8sMergedLogs({ cluster, namespace, pods, containers }: { cluste
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {containers.length > 1 && (
-          <Select className={`w-auto ${control}`} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+          <Select className={`w-auto ${control}`} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={translate("k8sLogs.container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>
         )}
-        <Select className={`w-auto ${control}`} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={localize("行数", "Lines")}>
-          {["100", "200", "1000"].map((value) => <option key={value} value={value}>{localize("每个 Pod 最近 {n} 行", "last {n} per pod", { n: value })}</option>)}
+        <Select className={`w-auto ${control}`} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={translate("k8sLogs.lines")}>
+          {["100", "200", "1000"].map((value) => <option key={value} value={value}>{translate("k8sLogs.lastPerPod", { n: value })}</option>)}
         </Select>
-        <label className="flex items-center gap-1"><Checkbox checked={auto} onChange={(event) => setAuto(event.target.checked)} />{localize("每 15 秒刷新", "Refresh every 15 s")}</label>
-        <Input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("在所有 Pod 里搜索", "Search all pods")} />
-        <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRound((value) => value + 1)}>{localize("刷新", "Refresh")}</Button>
+        <label className="flex items-center gap-1"><Checkbox checked={auto} onChange={(event) => setAuto(event.target.checked)} />{translate("k8sLogs.refreshEvery15S")}</label>
+        <Input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={translate("k8sLogs.searchAllPods")} />
+        <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRound((value) => value + 1)}>{translate("k8sLogs.refresh")}</Button>
       </div>
       <VirtualList
         items={shown}
@@ -261,15 +263,15 @@ export function K8sMergedLogs({ cluster, namespace, pods, containers }: { cluste
         )}
         footer={
           <>
-            {loading && <p className="text-code-muted">{localize("正在读取各 Pod 的日志…", "Reading each pod's log…")}</p>}
-            {!loading && !shown.length && <p className="text-code-muted">{filter ? localize("没有匹配的行", "No matching lines") : localize("没有日志", "No log lines")}</p>}
+            {loading && <p className="text-code-muted">{translate("k8sLogs.readingEachPodS")}</p>}
+            {!loading && !shown.length && <p className="text-code-muted">{filter ? translate("k8sLogs.noMatchingLines") : translate("k8sLogs.noLogLines")}</p>}
           </>
         }
       />
       <p className="text-xs text-muted-foreground">
-        {localize("按时间合并了 {n} 个 Pod 的日志。", "Merged by time from {n} pods.", { n: shownPods.length - failed.length })}
-        {pods.length > MERGED_POD_LIMIT ? localize(" 只读取前 {n} 个 Pod。", " Only the first {n} pods are read.", { n: MERGED_POD_LIMIT }) : ""}
-        {failed.length ? localize(" 读不到：{list}。", " Could not read: {list}.", { list: failed.join(listSep()) }) : ""}
+        {translate("k8sLogs.mergedByTimeFrom", { n: shownPods.length - failed.length })}
+        {pods.length > MERGED_POD_LIMIT ? translate("k8sLogs.onlyTheFirstPods", { n: MERGED_POD_LIMIT }) : ""}
+        {failed.length ? translate("k8sLogs.couldNotRead", { list: failed.join(listSep()) }) : ""}
       </p>
     </div>
   );

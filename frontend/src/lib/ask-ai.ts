@@ -1,4 +1,6 @@
 import { localize } from "@/i18n";
+import "@/i18n/pages/ask-ai";
+import { translate } from "@/i18n";
 
 // "Ask AI" from anywhere: an alert, a failed task, a log line, the terminal
 // or the file editor hands its context to the floating assistant, which
@@ -74,7 +76,7 @@ export function onAskAI(listener: () => void) {
 /** Keeps pasted context bounded so a long log does not swamp the prompt. */
 export function clip(text: string, limit = 4000) {
   const value = text.trim();
-  return value.length > limit ? `${value.slice(0, limit)}\n${localize("…（已截断）", "… (truncated)")}` : value;
+  return value.length > limit ? `${value.slice(0, limit)}\n${translate("askAi.truncated")}` : value;
 }
 
 function block(text: string, limit?: number) {

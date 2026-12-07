@@ -1,5 +1,7 @@
 import { localize } from "@/i18n";
 import { noteOfflineAnswer } from "@/lib/offline-data";
+import "@/i18n/pages/slow-requests";
+import { translate } from "@/i18n";
 
 // Tracks panel API requests in flight so a slow one (usually a command
 // travelling through a host's Agent) can be shown after a moment instead of
@@ -51,7 +53,7 @@ function requestPath(input: RequestInfo | URL) {
 // A cancel the reader asked for is an error the page shows (with its retry),
 // not a silent abort that leaves it loading.
 function cancelled() {
-  const error = new Error(localize("已取消等待", "Cancelled"));
+  const error = new Error(translate("slowRequests.cancelled"));
   error.name = "CancelledError";
   return error;
 }
@@ -139,7 +141,7 @@ export function installSlowRequestTracking() {
 
 /** A short name for a change: its kind and the API path without ids' noise. */
 export function describeUnsent(request: Pick<UnsentRequest, "method" | "path">) {
-  const verb = request.method === "DELETE" ? localize("删除", "Delete") : request.method === "POST" ? localize("提交", "Submit") : localize("修改", "Change");
+  const verb = request.method === "DELETE" ? translate("slowRequests.delete") : request.method === "POST" ? translate("slowRequests.submit") : translate("slowRequests.change");
   const path = request.path.split("?")[0].replace(/^\/api\/v\d+\//, "").split("/").map((part) => {
     if (part.length > 24) return part.slice(0, 10) + "…" + part.slice(-6);
     try { return decodeURIComponent(part); } catch { return part; }

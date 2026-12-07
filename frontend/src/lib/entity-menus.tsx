@@ -4,6 +4,8 @@ import { localize } from "@/i18n";
 import { openAppPath } from "@/lib/app-navigate";
 import { copyText } from "@/lib/clipboard";
 import type { ContextMenuItem } from "@/lib/context-menu";
+import "@/i18n/pages/entity-menus";
+import { translate } from "@/i18n";
 
 // Menu items and drag data shared by every place an entity appears, so a
 // host offers the same right-click actions in a table, a link or a card.
@@ -17,14 +19,14 @@ export function copyItem(label: string, value: string | undefined): ContextMenuI
 export function hostMenuItems(hostId: string, name?: string, address?: string): Array<ContextMenuItem | null> {
   const go = (page: string) => () => openAppPath(`/hosts/${encodeURIComponent(hostId)}/${page}`);
   return [
-    { label: localize("打开详情", "Open details"), icon: <Server className={icon} />, onSelect: go("overview") },
-    { label: localize("打开终端", "Open terminal"), icon: <SquareTerminal className={icon} />, onSelect: go("terminal") },
-    { label: localize("文件管理", "Files"), icon: <FolderOpen className={icon} />, onSelect: go("files") },
-    { label: localize("监控", "Monitoring"), icon: <Gauge className={icon} />, onSelect: go("monitoring") },
+    { label: translate("entityMenus.openDetails"), icon: <Server className={icon} />, onSelect: go("overview") },
+    { label: translate("entityMenus.openTerminal"), icon: <SquareTerminal className={icon} />, onSelect: go("terminal") },
+    { label: translate("entityMenus.files"), icon: <FolderOpen className={icon} />, onSelect: go("files") },
+    { label: translate("entityMenus.monitoring"), icon: <Gauge className={icon} />, onSelect: go("monitoring") },
     "separator",
-    copyItem(localize("复制名称", "Copy name"), name),
-    copyItem(localize("复制地址", "Copy address"), address),
-    copyItem(localize("复制 ID", "Copy ID"), hostId),
+    copyItem(translate("entityMenus.copyName"), name),
+    copyItem(translate("entityMenus.copyAddress"), address),
+    copyItem(translate("entityMenus.copyId"), hostId),
   ];
 }
 

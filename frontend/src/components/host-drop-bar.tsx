@@ -4,13 +4,14 @@ import { useI18n } from "@/i18n";
 import { openAppPath } from "@/lib/app-navigate";
 import { draggedHost, isHostDrag } from "@/lib/entity-menus";
 import { cn } from "@/lib/utils";
+import "@/i18n/pages/host-drop-bar";
 
 /**
  * While a host is being dragged (from a list, a link or a card), a bar at
  * the bottom offers where to drop it: its terminal, files or monitoring.
  */
 export function HostDropBar() {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [dragging, setDragging] = useState(false);
   const [over, setOver] = useState("");
   useEffect(() => {
@@ -27,9 +28,9 @@ export function HostDropBar() {
   }, []);
   if (!dragging) return null;
   const targets = [
-    ["terminal", SquareTerminal, tx("打开终端", "Open terminal")],
-    ["files", FolderOpen, tx("文件管理", "Files")],
-    ["monitoring", Gauge, tx("监控", "Monitoring")],
+    ["terminal", SquareTerminal, t("hostDropBar.openTerminal")],
+    ["files", FolderOpen, t("hostDropBar.files")],
+    ["monitoring", Gauge, t("hostDropBar.monitoring")],
   ] as const;
   const accept = (event: DragEvent, page: string) => {
     if (!isHostDrag(event.dataTransfer)) return;
@@ -45,7 +46,7 @@ export function HostDropBar() {
     if (host) openAppPath(`/hosts/${encodeURIComponent(host.hostId)}/${page}`);
   };
   return (
-    <div role="region" aria-label={tx("拖到这里打开", "Drop to open")} className="fixed bottom-6 left-1/2 z-[270] flex -translate-x-1/2 gap-2 rounded-2xl border bg-background/95 p-2 shadow-elev3 backdrop-blur">
+    <div role="region" aria-label={t("hostDropBar.dropToOpen")} className="fixed bottom-6 left-1/2 z-[270] flex -translate-x-1/2 gap-2 rounded-2xl border bg-background/95 p-2 shadow-elev3 backdrop-blur">
       {targets.map(([page, Icon, label]) => (
         <div
           key={page}

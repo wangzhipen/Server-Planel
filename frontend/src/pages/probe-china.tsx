@@ -14,6 +14,7 @@ import { NodePicker, fmtMs, kindLabel, type Kind, type ProbeNode, type ProbeResu
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/probe-china";
 
 type GeoPoint = { lat: number; lon: number; place?: string };
 type MapNode = { id: string; name: string; kind: string; online: boolean; geo?: GeoPoint };
@@ -134,7 +135,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
   const abort = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => { if (!china) void loadChina().then(setChina).catch(() => setError(tx("中国地图数据加载失败", "Could not load the map of China"))); }, [china, tx]);
+  useEffect(() => { if (!china) void loadChina().then(setChina).catch(() => setError(t("probeChina.couldNotLoadThe"))); }, [china, tx]);
   useEffect(() => () => abort.current?.abort(), []);
   const load = async () => {
     setLoading(true);
@@ -227,7 +228,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
     const spec: ProbeSpec = again?.spec || { kind, target: cleanTarget(kind, input), ...(kind === "tcp" ? { port } : {}) };
     if (!spec.target) { inputRef.current?.focus(); return; }
     const ids = again?.nodeIds || nodeIds;
-    if (!ids.length) { toast(tx("没有可用的节点", "No node to probe from"), tx("至少选一个在线节点", "Pick at least one online node")); return; }
+    if (!ids.length) { toast(t("probeChina.noNodeToProbe"), t("probeChina.pickAtLeastOne")); return; }
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
@@ -284,7 +285,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
       await load();
       onRefresh();
     } catch (err) {
-      toast(tx("检测失败", "Probe failed"), errorMessage(err, t));
+      toast(t("probeChina.probeFailed"), errorMessage(err, t));
     } finally {
       setRerunning(false);
     }
@@ -295,10 +296,10 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
   const subject = showingTest && test ? `${kindLabel(test.spec.kind, tx)} · ${test.spec.target}${test.spec.port ? `:${test.spec.port}` : ""}` : check ? `${kindLabel(check.kind as ProbeSpec["kind"], tx)} · ${check.target}` : "";
   const state = !answers.length ? "idle" : pending.length ? "running" : done.length && ok.length === done.length ? "ok" : done.length ? "failed" : "idle";
   const stats: Array<{ label: string; value: string; unit?: string; note: string; icon: typeof Gauge; tone?: string }> = [
-    { label: tx("平均响应时间", "Average response"), value: average === undefined ? "—" : String(Math.round(average)), unit: average === undefined ? undefined : "ms", note: tx("多节点均值", "All nodes"), icon: Gauge },
-    { label: tx("最快节点", "Fastest node"), value: fastest ? String(Math.round(fastest.ms)) : "—", unit: fastest ? "ms" : undefined, note: fastest?.name || tx("暂无", "None yet"), icon: Zap },
-    { label: tx("成功率", "Success rate"), value: successRate === undefined ? "—" : successRate.toFixed(successRate === 100 || successRate === 0 ? 0 : 1), unit: successRate === undefined ? undefined : "%", note: done.length ? tx("{ok}/{n} 个节点成功", "{ok} of {n} nodes OK", { ok: ok.length, n: done.length }) : tx("暂无结果", "No results"), icon: CheckCircle2, tone: successRate !== undefined && successRate < 100 ? "text-destructive" : undefined },
-    { label: tx("在线节点", "Nodes online"), value: String(online), note: answers.length ? tx("参与 {n} 个", "{n} took part", { n: answers.length }) : tx("我的节点", "Your nodes"), icon: Server },
+    { label: t("probeChina.averageResponse"), value: average === undefined ? "—" : String(Math.round(average)), unit: average === undefined ? undefined : "ms", note: t("probeChina.allNodes"), icon: Gauge },
+    { label: t("probeChina.fastestNode"), value: fastest ? String(Math.round(fastest.ms)) : "—", unit: fastest ? "ms" : undefined, note: fastest?.name || t("probeChina.noneYet"), icon: Zap },
+    { label: t("probeChina.successRate"), value: successRate === undefined ? "—" : successRate.toFixed(successRate === 100 || successRate === 0 ? 0 : 1), unit: successRate === undefined ? undefined : "%", note: done.length ? t("probeChina.ofNodesOk", { ok: ok.length, n: done.length }) : t("probeChina.noResults"), icon: CheckCircle2, tone: successRate !== undefined && successRate < 100 ? "text-destructive" : undefined },
+    { label: t("probeChina.nodesOnline"), value: String(online), note: answers.length ? t("probeChina.tookPart", { n: answers.length }) : t("probeChina.yourNodes"), icon: Server },
   ];
   const progress = test && showingTest && test.nodeIds.length ? (test.nodeIds.length - test.pending.length) / test.nodeIds.length : 1;
   const current = KINDS.find((item) => item.kind === kind) || KINDS[0];
@@ -309,40 +310,40 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
       <form onSubmit={(event) => void run(event)} className="space-y-3 border-b bg-gradient-to-br from-success/[0.08] via-success/[0.02] to-transparent px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold">{tx("网站访问质量", "Site reachability")}</h2>
-            <p className="truncate text-xs text-muted-foreground">{subject || tx("输入网址或域名，从你的所有节点同时检测一次", "Enter a site or a domain to probe it from all your nodes at once")}</p>
+            <h2 className="text-lg font-semibold">{t("probeChina.siteReachability")}</h2>
+            <p className="truncate text-xs text-muted-foreground">{subject || t("probeChina.enterASiteOr")}</p>
           </div>
           {state !== "idle" && (
             <span role="status" className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs", state === "ok" ? "bg-success/10 text-success" : state === "failed" ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary")}>
               {state === "running" ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-              {state === "running" ? tx("检测中 {d}/{n}", "Probing {d}/{n}", { d: answers.length - pending.length, n: answers.length }) : state === "ok" ? tx("检测完成", "All good") : tx("部分失败", "Some failed")}
+              {state === "running" ? t("probeChina.probing", { d: answers.length - pending.length, n: answers.length }) : state === "ok" ? t("probeChina.allGood") : t("probeChina.someFailed")}
             </span>
           )}
         </div>
-        <TabBar aria-label={tx("检测类型", "Probe type")}>
+        <TabBar aria-label={t("probeChina.probeType")}>
           {KINDS.map((item) => (
             <TabBarItem key={item.kind} active={kind === item.kind} onClick={() => { setKind(item.kind); if (item.kind === "tcp" && !port) setPort(443); inputRef.current?.focus(); }}>{tx(item.zh, item.en)}</TabBarItem>
           ))}
         </TabBar>
         <div className="flex flex-wrap gap-2">
           <label className="relative min-w-[12rem] flex-1">
-            <span className="sr-only">{tx("检测目标", "Target")}</span>
+            <span className="sr-only">{t("probeChina.target")}</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} placeholder={current.placeholder} inputMode="url" autoComplete="off" spellCheck={false} className="h-10 w-full rounded-lg border bg-background pl-9 pr-8 text-sm outline-none ring-success/30 focus:border-success focus:ring-2" />
-            {input && <PlainButton type="button" aria-label={tx("清空", "Clear")} onClick={() => { setInput(""); inputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></PlainButton>}
+            {input && <PlainButton type="button" aria-label={t("probeChina.clear")} onClick={() => { setInput(""); inputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></PlainButton>}
           </label>
-          {kind === "tcp" && <Input aria-label={tx("端口", "Port")} type="number" min={1} max={65535} value={port} onChange={(event) => setPort(Number(event.target.value) || 0)} className="h-10 w-24 rounded-lg border bg-background px-3 text-sm tabular-nums" />}
+          {kind === "tcp" && <Input aria-label={t("probeChina.port")} type="number" min={1} max={65535} value={port} onChange={(event) => setPort(Number(event.target.value) || 0)} className="h-10 w-24 rounded-lg border bg-background px-3 text-sm tabular-nums" />}
           <PlainButton type="button" onClick={() => setPicking((value) => !value)} aria-expanded={picking} className="inline-flex h-10 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm text-muted-foreground hover:text-foreground">
-            <Server className="h-4 w-4" />{tx("{n} 个节点", "{n} nodes", { n: nodeIds.length })}<ChevronDown className={cn("h-3.5 w-3.5 transition-transform", picking && "rotate-180")} />
+            <Server className="h-4 w-4" />{t("probeChina.nodes", { n: nodeIds.length })}<ChevronDown className={cn("h-3.5 w-3.5 transition-transform", picking && "rotate-180")} />
           </PlainButton>
           {running
-            ? <Button type="button" variant="outline" className="h-10" onClick={stop}><Square className="h-3.5 w-3.5" />{tx("停止", "Stop")}</Button>
-            : <Button type="submit" className="h-10 bg-success px-5 text-white hover:bg-success/90" disabled={!input.trim()}><Play className="h-4 w-4" />{tx("检测", "Probe")}</Button>}
+            ? <Button type="button" variant="outline" className="h-10" onClick={stop}><Square className="h-3.5 w-3.5" />{t("probeChina.stop")}</Button>
+            : <Button type="submit" className="h-10 bg-success px-5 text-white hover:bg-success/90" disabled={!input.trim()}><Play className="h-4 w-4" />{t("probeChina.probe")}</Button>}
         </div>
         {picking && (
           <div className="rounded-lg border bg-background p-3">
             <NodePicker nodes={pickerNodes} value={nodeIds} onChange={pickNodes} kind={kind} />
-            {!pickerNodes.some((node) => node.kind === "public") && <p className="mt-2 text-xs text-muted-foreground">{tx("想看全国各地的访问情况？在「拨测设置」里开启公共节点，全国各省的电信、联通、移动线路都能参与检测。", "Want to see the whole country? Turn on public nodes under Probe settings to add carriers across China.")}</p>}
+            {!pickerNodes.some((node) => node.kind === "public") && <p className="mt-2 text-xs text-muted-foreground">{t("probeChina.wantToSeeThe")}</p>}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -352,10 +353,10 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
           ))}
           {checks.length > 0 && (
             <label className="ml-auto inline-flex items-center gap-1.5 text-muted-foreground">
-              {tx("查看", "Show")}
-              <Select aria-label={tx("查看哪次结果", "Which result to show")} className="h-7 max-w-[12rem] rounded-md border bg-background px-1.5 text-xs text-foreground" value={showingTest ? "test" : check?.id || ""} onChange={(event) => setSource(event.target.value)}>
-                {test && <option value="test">{tx("本次检测", "This test")}</option>}
-                <optgroup label={tx("定时拨测", "Scheduled probes")}>{checks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>
+              {t("probeChina.show")}
+              <Select aria-label={t("probeChina.whichResultToShow")} className="h-7 max-w-[12rem] rounded-md border bg-background px-1.5 text-xs text-foreground" value={showingTest ? "test" : check?.id || ""} onChange={(event) => setSource(event.target.value)}>
+                {test && <option value="test">{t("probeChina.thisTest")}</option>}
+                <optgroup label={t("probeChina.scheduledProbes")}>{checks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>
               </Select>
             </label>
           )}
@@ -377,21 +378,21 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
       <div className="grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="relative border-b p-4 lg:border-b-0 lg:border-r">
           <div className="mb-1 flex items-center justify-between gap-2">
-            <p className="text-sm font-medium">{tx("中国地区", "China")}</p>
+            <p className="text-sm font-medium">{t("probeChina.china")}</p>
             <div className="flex items-center gap-1">
-              {!showingTest && check && <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={rerunning} onClick={() => void rerunCheck()}>{rerunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}{tx("重新检测", "Run again")}</Button>}
-              {showingTest && test && !running && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => void run(undefined, test)}><RefreshCw className="h-3.5 w-3.5" />{tx("再测一次", "Again")}</Button>}
-              {showingTest && test && !running && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => onSave(test.spec, test.nodeIds)}><Save className="h-3.5 w-3.5" />{tx("设为定时拨测", "Make it scheduled")}</Button>}
+              {!showingTest && check && <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={rerunning} onClick={() => void rerunCheck()}>{rerunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}{t("probeChina.runAgain")}</Button>}
+              {showingTest && test && !running && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => void run(undefined, test)}><RefreshCw className="h-3.5 w-3.5" />{t("probeChina.again")}</Button>}
+              {showingTest && test && !running && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => onSave(test.spec, test.nodeIds)}><Save className="h-3.5 w-3.5" />{t("probeChina.makeItScheduled")}</Button>}
               <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("common.refresh")} onClick={() => { void load(); onRefresh(); }}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /></Button>
             </div>
           </div>
           {!china ? <div className="flex aspect-[4/3] items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
-            <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full" role="img" aria-label={tx("中国地区访问质量", "Reachability across China")} onPointerLeave={() => setHover(null)}>
+            <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full" role="img" aria-label={t("probeChina.reachabilityAcrossChina")} onPointerLeave={() => setHover(null)}>
               <style>{"@keyframes cqpulse{0%,100%{opacity:1}50%{opacity:.45}}.cq-pending{animation:cqpulse 1.1s ease-in-out infinite}@keyframes cqping{0%{r:4;opacity:.8}100%{r:14;opacity:0}}.cq-ping{animation:cqping 1.4s ease-out infinite}"}</style>
               <g aria-hidden>
                 <rect x={INSET.x} y={INSET.y} width={INSET.width} height={INSET.height} rx={4} fill="hsl(var(--card))" stroke="hsl(var(--border))" />
                 {china.map((province) => <path key={`inset-${province.properties.name || "jd"}`} d={insetPath(province) || ""} fill={province.geometry.type === "MultiLineString" ? "none" : fill(province)} stroke={province.geometry.type === "MultiLineString" ? "hsl(var(--muted-foreground))" : "hsl(var(--card))"} strokeWidth={province.geometry.type === "MultiLineString" ? 0.8 : 0.5} />)}
-                <text x={INSET.x + INSET.width - 6} y={INSET.y + INSET.height - 6} textAnchor="end" fontSize={9} fill="hsl(var(--muted-foreground))">{tx("南海诸岛", "South China Sea")}</text>
+                <text x={INSET.x + INSET.width - 6} y={INSET.y + INSET.height - 6} textAnchor="end" fontSize={9} fill="hsl(var(--muted-foreground))">{t("probeChina.southChinaSea")}</text>
               </g>
               {china.map((province) => province.geometry.type === "MultiLineString"
                 ? null
@@ -407,7 +408,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
                 return (
                   <g key={answer.key}>
                     {answer.pending && <circle cx={point[0]} cy={point[1]} r={4} fill="none" stroke={color} strokeWidth={2} className="cq-ping" />}
-                    <circle cx={point[0]} cy={point[1]} r={4} fill="hsl(var(--card))" stroke={color} strokeWidth={2}><title>{`${answer.name}: ${answer.pending ? tx("检测中", "probing") : answer.ok ? fmtMs(answer.ms) : tx("失败", "failed")}`}</title></circle>
+                    <circle cx={point[0]} cy={point[1]} r={4} fill="hsl(var(--card))" stroke={color} strokeWidth={2}><title>{`${answer.name}: ${answer.pending ? t("probeChina.probing2") : answer.ok ? fmtMs(answer.ms) : t("probeChina.failed")}`}</title></circle>
                   </g>
                 );
               })}
@@ -418,35 +419,35 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
             return (
               <div className="pointer-events-none absolute z-10 min-w-[9rem] rounded-lg border bg-card px-3 py-2 text-xs shadow-lg" style={{ left: hover.x + 24, top: hover.y + 28 }}>
                 <p className="font-medium">{hover.province.properties.name}</p>
-                {list.length ? list.map((answer) => <p key={answer.key} className="flex justify-between gap-3"><span className="truncate">{answer.name}</span><span className={cn("tabular-nums", !answer.ok && !answer.pending && "text-destructive")}>{answer.pending ? tx("检测中", "probing") : answer.ok ? fmtMs(answer.ms) : tx("失败", "failed")}</span></p>) : <p className="text-muted-foreground">{tx("这里没有拨测节点", "No probe node here")}</p>}
+                {list.length ? list.map((answer) => <p key={answer.key} className="flex justify-between gap-3"><span className="truncate">{answer.name}</span><span className={cn("tabular-nums", !answer.ok && !answer.pending && "text-destructive")}>{answer.pending ? t("probeChina.probing2") : answer.ok ? fmtMs(answer.ms) : t("probeChina.failed")}</span></p>) : <p className="text-muted-foreground">{t("probeChina.noProbeNodeHere")}</p>}
               </div>
             );
           })()}
           <div className="mt-2 flex flex-wrap items-center gap-3 text-micro text-muted-foreground">
-            {[[shade(50), "< 60 ms"], [shade(120), "< 150 ms"], [shade(300), "< 400 ms"], [shade(800), tx("较慢", "Slow")], [FAIL, tx("失败", "Failed")], ["hsl(var(--muted))", tx("无节点", "No node")]].map(([color, label]) => <span key={label} className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{label}</span>)}
+            {[[shade(50), "< 60 ms"], [shade(120), "< 150 ms"], [shade(300), "< 400 ms"], [shade(800), t("probeChina.slow")], [FAIL, t("probeChina.failed2")], ["hsl(var(--muted))", t("probeChina.noNode")]].map(([color, label]) => <span key={label} className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{label}</span>)}
           </div>
         </div>
 
         <div className="p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-sm font-medium">{tx("地区响应", "By region")}</p>
+            <p className="text-sm font-medium">{t("probeChina.byRegion")}</p>
             <TabBar>
-              {([["regions", tx("中国地区", "China")], ["nodes", tx("全部节点", "All nodes")], ["abroad", tx("海外 / 未定位", "Abroad")]] as const).map(([value, label]) => <TabBarItem key={value} active={table === value} onClick={() => setTable(value)}>{label}{value === "abroad" && abroad.length ? ` ${abroad.length}` : ""}</TabBarItem>)}
+              {([["regions", t("probeChina.china")], ["nodes", t("probeChina.allNodes2")], ["abroad", t("probeChina.abroad")]] as const).map(([value, label]) => <TabBarItem key={value} active={table === value} onClick={() => setTable(value)}>{label}{value === "abroad" && abroad.length ? ` ${abroad.length}` : ""}</TabBarItem>)}
             </TabBar>
           </div>
           {!answers.length ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
               <Search className="h-6 w-6 opacity-40" />
-              <p>{tx("在上方输入网址开始检测，结果会按地区显示在这里。", "Enter a site above; the results show here by region.")}</p>
+              <p>{t("probeChina.enterASiteAbove")}</p>
             </div>
           ) : table === "regions" ? (
             <Table>
-              <TableHeader><TableRow><TableHead>{tx("区域", "Region")}</TableHead><TableHead className="text-right">{tx("最快响应", "Fastest")}</TableHead><TableHead className="text-right">{tx("平均响应", "Average")}</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>{t("probeChina.region")}</TableHead><TableHead className="text-right">{t("probeChina.fastest")}</TableHead><TableHead className="text-right">{t("probeChina.average")}</TableHead></TableRow></TableHeader>
               <TableBody>
                 {regionRows.map((row) => (
                   <TableRow key={row.region.id} className={cn(!row.count && !row.waiting && "text-muted-foreground/60")}>
-                    <TableCell>{tx(row.region.zh, row.region.en)}{row.count > 0 && <span className="ml-1.5 text-micro text-muted-foreground">{tx("{n} 个节点", "{n} nodes", { n: row.count })}</span>}</TableCell>
-                    <TableCell className={cn("text-right tabular-nums", row.fastest !== undefined && "text-success")}>{row.waiting && row.fastest === undefined ? <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-primary" /> : row.failed && row.fastest === undefined ? <span className="text-destructive">{tx("失败", "failed")}</span> : seconds(row.fastest)}</TableCell>
+                    <TableCell>{tx(row.region.zh, row.region.en)}{row.count > 0 && <span className="ml-1.5 text-micro text-muted-foreground">{t("probeChina.nodes", { n: row.count })}</span>}</TableCell>
+                    <TableCell className={cn("text-right tabular-nums", row.fastest !== undefined && "text-success")}>{row.waiting && row.fastest === undefined ? <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-primary" /> : row.failed && row.fastest === undefined ? <span className="text-destructive">{t("probeChina.failed")}</span> : seconds(row.fastest)}</TableCell>
                     <TableCell className={cn("text-right tabular-nums", row.average !== undefined && "text-success")}>{seconds(row.average)}</TableCell>
                   </TableRow>
                 ))}
@@ -458,16 +459,16 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
               {(table === "nodes" ? [...answers].sort((a, b) => Number(Boolean(a.pending)) - Number(Boolean(b.pending)) || Number(!a.ok) - Number(!b.ok) || a.ms - b.ms) : abroad).map((answer) => (
                 <li key={answer.key} className="flex items-start gap-2 py-2">
                   {answer.pending ? <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" /> : <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", answer.skipped ? "bg-muted-foreground/40" : answer.ok ? "bg-success" : "bg-destructive")} />}
-                  <span className="min-w-0 flex-1"><span className="block truncate">{answer.name}</span><span className="block truncate text-xs text-muted-foreground">{answer.province?.properties.name || answer.geo?.place || tx("未定位", "Unplaced")}{!answer.ok && !answer.pending && answer.error ? ` · ${answer.error}` : ""}</span></span>
-                  <span className={cn("shrink-0 tabular-nums", answer.ok ? "text-success" : answer.pending || answer.skipped ? "text-muted-foreground" : "text-destructive")}>{answer.pending ? "…" : answer.skipped ? tx("未执行", "n/a") : answer.ok ? seconds(answer.ms) : tx("失败", "failed")}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate">{answer.name}</span><span className="block truncate text-xs text-muted-foreground">{answer.province?.properties.name || answer.geo?.place || t("probeChina.unplaced")}{!answer.ok && !answer.pending && answer.error ? ` · ${answer.error}` : ""}</span></span>
+                  <span className={cn("shrink-0 tabular-nums", answer.ok ? "text-success" : answer.pending || answer.skipped ? "text-muted-foreground" : "text-destructive")}>{answer.pending ? "…" : answer.skipped ? t("probeChina.nA") : answer.ok ? seconds(answer.ms) : t("probeChina.failed")}</span>
                 </li>
               ))}
-                {table === "abroad" && !abroad.length && <li className="py-6 text-center text-xs text-muted-foreground">{tx("所有参与的节点都在国内", "Every node that took part is in China")}</li>}
+                {table === "abroad" && !abroad.length && <li className="py-6 text-center text-xs text-muted-foreground">{t("probeChina.everyNodeThatTook")}</li>}
               </ul>
               {table === "abroad" && abroad.some((answer) => !answer.geo) && (
                 <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">
-                  {tx("内网里的主机没有公网地址，面板没法自动知道它们在哪。标注一次位置，它们就会出现在地图上。", "Hosts on a private network have no public address to locate. Place them once and they appear on the map.")}
-                  {onPlaceNodes && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onPlaceNodes}><Crosshair className="h-3.5 w-3.5" />{tx("去标注位置", "Place them")}</Button>}
+                  {t("probeChina.hostsOnAPrivate")}
+                  {onPlaceNodes && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onPlaceNodes}><Crosshair className="h-3.5 w-3.5" />{t("probeChina.placeThem")}</Button>}
                 </p>
               )}
             </>

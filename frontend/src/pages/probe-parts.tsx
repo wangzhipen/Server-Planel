@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/pages-probe-parts";
 
 export type Tx = ReturnType<typeof useI18n>["tx"];
 export type Kind = "http" | "ping" | "tcp" | "udp" | "ws" | "grpc" | "dns" | "ssl" | "domain" | "heartbeat" | "trace" | "pollution" | "icp" | "ip";
@@ -78,8 +79,8 @@ export function resultFacts(kind: string, result: ProbeResult, tx: Tx): string[]
 }
 
 export function NodePicker({ nodes, value, onChange, kind }: { nodes: ProbeNode[]; value: string[]; onChange: (value: string[]) => void; kind?: Kind }) {
-  const { tx } = useI18n();
-  if (kind && PANEL_ONLY.includes(kind)) return <p className="text-xs text-muted-foreground">{tx("这项查询只从面板服务器发起。", "This lookup runs from the panel only.")}</p>;
+  const { t } = useI18n();
+  if (kind && PANEL_ONLY.includes(kind)) return <p className="text-xs text-muted-foreground">{t("pagesProbeParts.thisLookupRunsFrom")}</p>;
   const own = nodes.filter((node) => node.kind !== "public");
   const shared = kind && PUBLIC_UNSUPPORTED.includes(kind) ? [] : nodes.filter((node) => node.kind === "public");
   const chip = (node: ProbeNode) => {
@@ -95,11 +96,11 @@ export function NodePicker({ nodes, value, onChange, kind }: { nodes: ProbeNode[
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         {own.map(chip)}
-        <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => onChange(allOwn ? ["panel"] : [...new Set([...value, ...own.map((node) => node.id)])])}>{allOwn ? tx("只用面板", "Panel only") : tx("全选我的节点", "All my nodes")}</PlainButton>
+        <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => onChange(allOwn ? ["panel"] : [...new Set([...value, ...own.map((node) => node.id)])])}>{allOwn ? t("pagesProbeParts.panelOnly") : t("pagesProbeParts.allMyNodes")}</PlainButton>
       </div>
       {shared.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">{tx("公共节点", "Public")}</span>
+          <span className="text-xs text-muted-foreground">{t("pagesProbeParts.public")}</span>
           {shared.map(chip)}
         </div>
       )}
@@ -108,12 +109,12 @@ export function NodePicker({ nodes, value, onChange, kind }: { nodes: ProbeNode[
 }
 
 export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setSpec: (spec: ProbeSpec) => void; scheduled?: boolean }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [advanced, setAdvanced] = useState(Boolean(spec.headers?.length || spec.body || spec.noRedirect || spec.insecureSkipVerify || spec.resolveIp));
   const [checks, setChecks] = useState(Boolean(spec.assertions?.length || spec.steps?.length));
   const kinds: Kind[] = scheduled ? ["http", "ws", "ping", "tcp", "udp", "grpc", "dns", "ssl", "domain", "heartbeat", "pollution"] : ["http", "ws", "ping", "tcp", "udp", "grpc", "dns", "ssl", "domain", "trace", "pollution", "icp", "ip"];
-  const placeholder = { http: "https://www.example.com/", ws: "wss://ws.example.com/socket", ping: tx("域名或 IP", "Domain or IP"), tcp: tx("主机，例如 db.example.com", "Host, e.g. db.example.com"), udp: translate("probe-parts.hostEGDns"), grpc: "https://api.example.com:443", dns: "example.com", ssl: "www.example.com", domain: "example.com", heartbeat: translate("probe-parts.jobLabelEG"), trace: tx("域名或 IP", "Domain or IP"), pollution: "www.example.com", icp: "www.example.com", ip: tx("IP 或域名", "IP or domain") }[spec.kind];
-  const hint = { pollution: tx("向境外地址发 DNS 查询，识别被伪造的解析结果。需要从中国大陆的节点检测才有意义。", "Queries resolvers abroad to spot forged DNS answers; meaningful from nodes in mainland China."), icp: tx("读取网站首页声明的备案号，可到工信部核实。", "Reads the filing number the home page declares; verify it at MIIT."), ip: tx("查询 IP 的国家、地区、城市和运营商（数据来自 ip-api.com）。", "Country, region, city and network of an IP (data from ip-api.com)."), domain: translate("probe-parts.queriesRdapForDomain"), heartbeat: translate("probe-parts.issuesAUniquePush") } as Partial<Record<Kind, string>>;
+  const placeholder = { http: "https://www.example.com/", ws: "wss://ws.example.com/socket", ping: t("pagesProbeParts.domainOrIp"), tcp: t("pagesProbeParts.hostEGDb"), udp: translate("probe-parts.hostEGDns"), grpc: "https://api.example.com:443", dns: "example.com", ssl: "www.example.com", domain: "example.com", heartbeat: translate("probe-parts.jobLabelEG"), trace: t("pagesProbeParts.domainOrIp"), pollution: "www.example.com", icp: "www.example.com", ip: t("pagesProbeParts.ipOrDomain") }[spec.kind];
+  const hint = { pollution: t("pagesProbeParts.queriesResolversAbroadTo"), icp: t("pagesProbeParts.readsTheFilingNumber"), ip: t("pagesProbeParts.countryRegionCityAnd"), domain: translate("probe-parts.queriesRdapForDomain"), heartbeat: translate("probe-parts.issuesAUniquePush") } as Partial<Record<Kind, string>>;
   return (
     <div className="space-y-3">
       <TabBar className="flex-wrap">
@@ -124,12 +125,12 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
       {hint[spec.kind] && <p className="text-xs text-muted-foreground">{hint[spec.kind]}</p>}
       <div className="flex flex-wrap gap-2">
         <Input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={spec.target} placeholder={placeholder} onChange={(event) => setSpec({ ...spec, target: event.target.value.trim() })} />
-        {(spec.kind === "tcp" || spec.kind === "udp" || spec.kind === "ssl" || spec.kind === "grpc") && <Input className={`w-auto ${cn(inputClass, "w-24")}`} inputMode="numeric" value={spec.port || ""} placeholder={tx("端口", "Port")} onChange={(event) => setSpec({ ...spec, port: Number(event.target.value) || undefined })} />}
+        {(spec.kind === "tcp" || spec.kind === "udp" || spec.kind === "ssl" || spec.kind === "grpc") && <Input className={`w-auto ${cn(inputClass, "w-24")}`} inputMode="numeric" value={spec.port || ""} placeholder={t("pagesProbeParts.port")} onChange={(event) => setSpec({ ...spec, port: Number(event.target.value) || undefined })} />}
         {spec.kind === "heartbeat" && <Input className={`w-auto ${cn(inputClass, "w-36")}`} inputMode="numeric" value={spec.graceSec || ""} placeholder={translate("probe-parts.graceSec60")} onChange={(event) => setSpec({ ...spec, graceSec: Number(event.target.value) || undefined })} />}
         {spec.kind === "dns" && (
           <>
             <Select className={`w-auto ${cn(inputClass, "w-24")}`} value={spec.recordType || "A"} onChange={(event) => setSpec({ ...spec, recordType: event.target.value })}>{["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((type) => <option key={type}>{type}</option>)}</Select>
-            <Input className={`w-auto ${cn(inputClass, "w-40 font-mono")}`} value={spec.dnsServer || ""} placeholder={tx("DNS 服务器（可选）", "DNS server (optional)")} onChange={(event) => setSpec({ ...spec, dnsServer: event.target.value.trim() })} />
+            <Input className={`w-auto ${cn(inputClass, "w-40 font-mono")}`} value={spec.dnsServer || ""} placeholder={t("pagesProbeParts.dnsServerOptional")} onChange={(event) => setSpec({ ...spec, dnsServer: event.target.value.trim() })} />
           </>
         )}
       </div>
@@ -146,31 +147,31 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
         <div className="space-y-2">
           <div className="grid gap-2 sm:grid-cols-3">
             <Select className={`w-auto ${inputClass}`} value={spec.method || "GET"} onChange={(event) => setSpec({ ...spec, method: event.target.value })}><option value="GET">GET</option><option value="HEAD">HEAD</option><option value="POST">POST</option><option value="PUT">PUT</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option><option value="OPTIONS">OPTIONS</option></Select>
-            <Input className={`w-auto ${inputClass}`} value={spec.expectStatus || ""} placeholder={tx("预期状态码，默认 2xx,3xx", "Expected status, default 2xx,3xx")} onChange={(event) => setSpec({ ...spec, expectStatus: event.target.value })} />
-            <Input className={`w-auto ${inputClass}`} value={spec.keyword || ""} placeholder={tx("页面关键字（可选）", "Page keyword (optional)")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
+            <Input className={`w-auto ${inputClass}`} value={spec.expectStatus || ""} placeholder={t("pagesProbeParts.expectedStatusDefault2xx")} onChange={(event) => setSpec({ ...spec, expectStatus: event.target.value })} />
+            <Input className={`w-auto ${inputClass}`} value={spec.keyword || ""} placeholder={t("pagesProbeParts.pageKeywordOptional")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
           </div>
-          {spec.keyword ? <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.keywordAbsent)} onChange={(event) => setSpec({ ...spec, keywordAbsent: event.target.checked })} />{tx("出现该关键字视为异常（用于检测挂马、错误页）", "Fail when the keyword appears (defacement, error pages)")}</label> : null}
-          <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setAdvanced(!advanced)}>{advanced ? tx("收起高级选项", "Hide advanced") : translate("probe-parts.advancedHeadersBodyOrigin")}</PlainButton>
+          {spec.keyword ? <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.keywordAbsent)} onChange={(event) => setSpec({ ...spec, keywordAbsent: event.target.checked })} />{t("pagesProbeParts.failWhenTheKeyword")}</label> : null}
+          <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setAdvanced(!advanced)}>{advanced ? t("pagesProbeParts.hideAdvanced") : translate("probe-parts.advancedHeadersBodyOrigin")}</PlainButton>
           {advanced && (
             <div className="space-y-2 rounded-lg border p-3">
               <Input className={`w-auto ${inputClass} font-mono`} value={spec.resolveIp || ""} placeholder={translate("probe-parts.pinOriginIpOptional")} onChange={(event) => setSpec({ ...spec, resolveIp: event.target.value.trim() })} />
-              <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(spec.headers || []).join("\n")} placeholder={tx("请求头，每行一个，例如\nAuthorization: Bearer xxx\nHost: www.example.com", "Headers, one per line, e.g.\nAuthorization: Bearer xxx\nHost: www.example.com")} onChange={(event) => setSpec({ ...spec, headers: event.target.value.split("\n") })} />
+              <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(spec.headers || []).join("\n")} placeholder={t("pagesProbeParts.headersOnePerLine")} onChange={(event) => setSpec({ ...spec, headers: event.target.value.split("\n") })} />
               {(spec.method === "POST" || spec.method === "PUT" || spec.method === "PATCH" || spec.method === "DELETE") && <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={spec.body || ""} placeholder={translate("probe-parts.requestBodySentAs")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />}
-              <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.noRedirect)} onChange={(event) => setSpec({ ...spec, noRedirect: event.target.checked })} />{tx("不跟随跳转（检查第一个响应，例如确认 301 跳转是否正确）", "Do not follow redirects (judge the first response, e.g. a 301)")}</label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.noRedirect)} onChange={(event) => setSpec({ ...spec, noRedirect: event.target.checked })} />{t("pagesProbeParts.doNotFollowRedirects")}</label>
               <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.insecureSkipVerify)} onChange={(event) => setSpec({ ...spec, insecureSkipVerify: event.target.checked })} />{translate("probe-parts.skipSelfSignedTls2")}</label>
             </div>
           )}
-          <PlainButton type="button" className="ml-3 text-xs text-primary hover:underline" onClick={() => setChecks(!checks)}>{checks ? tx("收起 API 检查", "Hide API checks") : tx("API 检查：JSON 断言、多步骤（登录→取 token→调用）", "API checks: JSON assertions, multi-step (log in → token → call)")}{spec.assertions?.length || spec.steps?.length ? ` (${(spec.assertions?.length || 0) + (spec.steps?.length || 0)})` : ""}</PlainButton>
+          <PlainButton type="button" className="ml-3 text-xs text-primary hover:underline" onClick={() => setChecks(!checks)}>{checks ? t("pagesProbeParts.hideApiChecks") : t("pagesProbeParts.apiChecksJsonAssertions")}{spec.assertions?.length || spec.steps?.length ? ` (${(spec.assertions?.length || 0) + (spec.steps?.length || 0)})` : ""}</PlainButton>
           {checks && (
             <div className="space-y-3 rounded-lg border p-3">
-              <div className="space-y-1.5"><p className="text-xs font-medium">{tx("断言（对主请求的响应）", "Assertions on the main response")}</p><AssertionEditor value={spec.assertions || []} onChange={(assertions) => setSpec({ ...spec, assertions })} /></div>
-              <div className="space-y-1.5"><p className="text-xs font-medium">{tx("前置步骤", "Steps before")}</p><StepsEditor value={spec.steps || []} onChange={(steps) => setSpec({ ...spec, steps })} /></div>
+              <div className="space-y-1.5"><p className="text-xs font-medium">{t("pagesProbeParts.assertionsOnTheMain")}</p><AssertionEditor value={spec.assertions || []} onChange={(assertions) => setSpec({ ...spec, assertions })} /></div>
+              <div className="space-y-1.5"><p className="text-xs font-medium">{t("pagesProbeParts.stepsBefore")}</p><StepsEditor value={spec.steps || []} onChange={(steps) => setSpec({ ...spec, steps })} /></div>
             </div>
           )}
         </div>
       )}
-      {spec.kind === "dns" && <Input className={`w-auto ${inputClass}`} value={(spec.expect || []).join(", ")} placeholder={tx("预期解析值（可选，逗号分隔；不一致视为异常，可发现劫持或解析未生效）", "Expected answers (optional, comma separated; a mismatch reveals hijacking or stale records)")} onChange={(event) => setSpec({ ...spec, expect: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} />}
-      {!PANEL_ONLY.includes(spec.kind) && spec.kind !== "pollution" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.allowPrivate)} onChange={(event) => setSpec({ ...spec, allowPrivate: event.target.checked })} />{tx("允许面板访问内网 / 本机地址（默认禁止，防止被用来探测内网）", "Let the panel reach private / loopback addresses (off by default)")}</label>}
+      {spec.kind === "dns" && <Input className={`w-auto ${inputClass}`} value={(spec.expect || []).join(", ")} placeholder={t("pagesProbeParts.expectedAnswersOptionalComma")} onChange={(event) => setSpec({ ...spec, expect: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} />}
+      {!PANEL_ONLY.includes(spec.kind) && spec.kind !== "pollution" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.allowPrivate)} onChange={(event) => setSpec({ ...spec, allowPrivate: event.target.checked })} />{t("pagesProbeParts.letThePanelReach")}</label>}
     </div>
   );
 }
@@ -178,22 +179,22 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
 const HOP_FILTERS = ["all", "ok", "loss", "timeout"] as const;
 
 function HopTable({ hops }: { hops: Hop[] }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [filter, setFilter] = useState<(typeof HOP_FILTERS)[number]>("all");
   const shown = hops.filter((hop) => filter === "all" || (filter === "timeout" ? hop.address === "*" : filter === "loss" ? hop.address !== "*" && (hop.lossPercent || 0) > 0 : hop.address !== "*" && !(hop.lossPercent || 0)));
-  const labels = { all: tx("全部", "All"), ok: tx("正常", "OK"), loss: tx("丢包", "Loss"), timeout: tx("超时", "Timeout") };
+  const labels = { all: t("pagesProbeParts.all"), ok: t("pagesProbeParts.ok"), loss: t("pagesProbeParts.loss"), timeout: t("pagesProbeParts.timeout") };
   return (
     <div className="mt-2 space-y-2">
       <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">{HOP_FILTERS.map((value) => <PlainButton key={value} type="button" onClick={() => setFilter(value)} className={cn("h-6 rounded-md px-2 text-xs", filter === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{labels[value]}</PlainButton>)}</div>
       <div className="overflow-x-auto">
         <Table dense className="min-w-[560px]">
-          <TableHeader><TableRow><TableHead>#</TableHead><TableHead>IP</TableHead><TableHead>{tx("归属", "Location")}</TableHead><TableHead className="text-right">{tx("丢包", "Loss")}</TableHead><TableHead className="text-right">{tx("发/收", "Sent/recv")}</TableHead><TableHead className="text-right">{tx("最快", "Min")}</TableHead><TableHead className="text-right">{tx("平均", "Avg")}</TableHead><TableHead className="text-right">{tx("最慢", "Max")}</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>#</TableHead><TableHead>IP</TableHead><TableHead>{t("pagesProbeParts.location")}</TableHead><TableHead className="text-right">{t("pagesProbeParts.loss")}</TableHead><TableHead className="text-right">{t("pagesProbeParts.sentRecv")}</TableHead><TableHead className="text-right">{t("pagesProbeParts.min")}</TableHead><TableHead className="text-right">{t("pagesProbeParts.avg")}</TableHead><TableHead className="text-right">{t("pagesProbeParts.max")}</TableHead></TableRow></TableHeader>
           <TableBody className="font-mono">
             {shown.map((hop) => (
               <TableRow key={hop.hop}>
                 <TableCell className="text-muted-foreground">{hop.hop}</TableCell>
                 <TableCell>{hop.address}</TableCell>
-                <TableCell className="max-w-[16rem] truncate font-sans text-muted-foreground" title={[hop.location, hop.network].filter(Boolean).join(" · ")}>{[hop.location, hop.network].filter(Boolean).join(" · ") || (hop.address === "*" ? tx("无响应", "no reply") : "")}</TableCell>
+                <TableCell className="max-w-[16rem] truncate font-sans text-muted-foreground" title={[hop.location, hop.network].filter(Boolean).join(" · ")}>{[hop.location, hop.network].filter(Boolean).join(" · ") || (hop.address === "*" ? t("pagesProbeParts.noReply") : "")}</TableCell>
                 <TableCell className={cn("text-right", (hop.lossPercent || 0) > 0 && hop.address !== "*" && "text-warning")}>{hop.lossPercent !== undefined ? `${hop.lossPercent}%` : ""}</TableCell>
                 <TableCell className="text-right text-muted-foreground">{hop.sent ? `${hop.sent}/${hop.received ?? 0}` : ""}</TableCell>
                 <TableCell className="text-right">{hop.minMs ? fmtMs(hop.minMs) : ""}</TableCell>
@@ -209,9 +210,9 @@ function HopTable({ hops }: { hops: Hop[] }) {
 }
 
 function PollutionDetail({ detail }: { detail: Record<string, unknown> }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const probes = Array.isArray(detail.probes) ? (detail.probes as Array<{ server: string; name: string; kind: string; forged?: boolean; error?: string; replies?: Array<{ ms: number; answers: string[]; rcode: string }> }>) : [];
-  const kinds: Record<string, string> = { silent: tx("境外无 DNS 地址", "Silent address abroad"), foreign: tx("境外 DNS", "DNS abroad"), domestic: tx("国内 DNS", "Domestic DNS") };
+  const kinds: Record<string, string> = { silent: t("pagesProbeParts.silentAddressAbroad"), foreign: t("pagesProbeParts.dnsAbroad"), domestic: t("pagesProbeParts.domesticDns") };
   return (
     <div className="mt-2 space-y-1 text-xs">
       {probes.map((probe) => (
@@ -219,8 +220,8 @@ function PollutionDetail({ detail }: { detail: Record<string, unknown> }) {
           <span className="w-28 text-muted-foreground">{kinds[probe.kind] || probe.kind}</span>
           <span className="w-32 font-mono">{probe.server}</span>
           <span className={cn("min-w-0 flex-1", probe.forged && "text-destructive")}>
-            {probe.replies?.length ? probe.replies.map((reply) => `${fmtMs(reply.ms)} → ${reply.answers.length ? reply.answers.join(", ") : reply.rcode}`).join("；") : probe.kind === "silent" ? tx("无回复（正常）", "no reply (expected)") : probe.error || tx("无回复", "no reply")}
-            {probe.forged ? tx("（伪造）", " (forged)") : ""}
+            {probe.replies?.length ? probe.replies.map((reply) => `${fmtMs(reply.ms)} → ${reply.answers.length ? reply.answers.join(", ") : reply.rcode}`).join("；") : probe.kind === "silent" ? t("pagesProbeParts.noReplyExpected") : probe.error || t("pagesProbeParts.noReply2")}
+            {probe.forged ? t("pagesProbeParts.forged") : ""}
           </span>
         </div>
       ))}
@@ -229,7 +230,7 @@ function PollutionDetail({ detail }: { detail: Record<string, unknown> }) {
 }
 
 export function ResultTable({ kind, results }: { kind: string; results: ProbeResult[] }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [open, setOpen] = useState<string>("");
   return (
     <div className="divide-y rounded-lg border text-sm">
@@ -246,10 +247,10 @@ export function ResultTable({ kind, results }: { kind: string; results: ProbeRes
               <span className="w-40 truncate font-medium" title={result.nodeName}>{result.nodeName}</span>
               <span className="w-20 tabular-nums">{kind === "trace" || kind === "icp" || kind === "ip" || result.skipped ? "" : result.ok || result.latencyMs ? fmtMs(result.latencyMs) : "—"}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={facts}>{facts}</span>
-              {kind === "icp" && typeof result.detail?.verifyUrl === "string" && /^https?:\/\//i.test(result.detail.verifyUrl.trim()) && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={result.detail.verifyUrl.trim()} target="_blank" rel="noreferrer noopener">{tx("工信部核实", "Verify at MIIT")}<ExternalLink className="h-3 w-3" /></a>}
-              {expandable && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? tx("收起", "Hide") : kind === "trace" ? tx("查看路由", "Hops") : snippet ? translate("probe-parts.snapshot") : tx("查看详情", "Details")}</PlainButton>}
+              {kind === "icp" && typeof result.detail?.verifyUrl === "string" && /^https?:\/\//i.test(result.detail.verifyUrl.trim()) && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={result.detail.verifyUrl.trim()} target="_blank" rel="noreferrer noopener">{t("pagesProbeParts.verifyAtMiit")}<ExternalLink className="h-3 w-3" /></a>}
+              {expandable && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? t("pagesProbeParts.hide") : kind === "trace" ? t("pagesProbeParts.hops") : snippet ? translate("probe-parts.snapshot") : t("pagesProbeParts.details")}</PlainButton>}
             </div>
-            {result.error ? <p className={cn("mt-1 pl-5 text-xs", result.skipped ? "text-muted-foreground" : "text-destructive")}>{result.skipped ? tx("未执行：", "Not run: ") : ""}{result.error}</p> : null}
+            {result.error ? <p className={cn("mt-1 pl-5 text-xs", result.skipped ? "text-muted-foreground" : "text-destructive")}>{result.skipped ? t("pagesProbeParts.notRun") : ""}{result.error}</p> : null}
             {open === key && snippet && <pre className="mt-1.5 ml-5 overflow-x-auto rounded-lg border bg-muted/40 p-2 font-mono text-micro text-muted-foreground whitespace-pre-wrap">{snippet}</pre>}
             {kind === "http" && Array.isArray(result.detail?.steps) && <div className="mt-1 pl-5"><StepResults steps={result.detail.steps as Array<{ name: string; code?: number; latencyMs: number; error?: string }>} /></div>}
             {open === key && kind === "trace" && <HopTable hops={hops} />}
@@ -263,7 +264,7 @@ export function ResultTable({ kind, results }: { kind: string; results: ProbeRes
 }
 
 export function QuickTest({ nodes, onSave }: { nodes: ProbeNode[]; onSave: (spec: ProbeSpec, nodeIds: string[]) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [spec, setSpec] = useState<ProbeSpec>({ kind: "http", target: "" });
   const [selected, setSelected] = useState<string[]>(["panel"]);
@@ -277,7 +278,7 @@ export function QuickTest({ nodes, onSave }: { nodes: ProbeNode[]; onSave: (spec
       if (!response.success) throw responseError(response, t);
       setOutcome({ kind: spec.kind, results: response.results as ProbeResult[], summary: response.summary as Summary });
     } catch (error) {
-      toast(tx("检测失败", "Probe failed"), errorMessage(error, t));
+      toast(t("pagesProbeParts.probeFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
@@ -286,25 +287,25 @@ export function QuickTest({ nodes, onSave }: { nodes: ProbeNode[]; onSave: (spec
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Zap className="h-4 w-4 text-primary" />{tx("立即检测", "Probe now")}</CardTitle>
-        <CardDescription>{tx("从面板、你的主机和（开启后的）公共节点同时检测一次，比较不同地区和线路看到的结果。", "Probe once from the panel, your hosts and (when enabled) public nodes, and compare what each region and network sees.")}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Zap className="h-4 w-4 text-primary" />{t("pagesProbeParts.probeNow")}</CardTitle>
+        <CardDescription>{t("pagesProbeParts.probeOnceFromThe")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <SpecFields spec={spec} setSpec={setSpec} />
           <NodePicker nodes={nodes} value={selected} onChange={setSelected} kind={spec.kind} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || !spec.target || !selected.length}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}{busy ? tx("检测中…", "Probing…") : tx("开始检测", "Probe")}</Button>
-            {outcome && !ONE_OFF.includes(spec.kind) && <Button type="button" variant="outline" onClick={() => onSave(spec, selected)}>{tx("设为定时拨测", "Schedule it")}</Button>}
+            <Button type="submit" disabled={busy || !spec.target || !selected.length}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}{busy ? t("pagesProbeParts.probing") : t("pagesProbeParts.probe")}</Button>
+            {outcome && !ONE_OFF.includes(spec.kind) && <Button type="button" variant="outline" onClick={() => onSave(spec, selected)}>{t("pagesProbeParts.scheduleIt")}</Button>}
           </div>
         </form>
         {outcome && (
           <div className="space-y-2">
             {outcome.kind !== "trace" && !lookup && (
               <p className="text-sm">
-                <span className={outcome.summary.failed ? "font-medium text-destructive" : "font-medium text-success"}>{tx("{ok}/{n} 个节点正常", "{ok}/{n} nodes OK", { ok: outcome.summary.ok, n: outcome.summary.nodes })}</span>
-                {outcome.summary.ok > 0 && <span className="text-muted-foreground"> · {tx("最快 {a}（{fa}）· 最慢 {b}（{fb}）· 平均 {c}", "fastest {a} ({fa}) · slowest {b} ({fb}) · average {c}", { a: fmtMs(outcome.summary.minMs), fa: outcome.summary.fastest || "", b: fmtMs(outcome.summary.maxMs), fb: outcome.summary.slowest || "", c: fmtMs(outcome.summary.avgMs) })}</span>}
-                {outcome.summary.skipped ? <span className="text-muted-foreground"> · {tx("{n} 个节点未执行", "{n} nodes did not run", { n: outcome.summary.skipped })}</span> : null}
+                <span className={outcome.summary.failed ? "font-medium text-destructive" : "font-medium text-success"}>{t("pagesProbeParts.nodesOk", { ok: outcome.summary.ok, n: outcome.summary.nodes })}</span>
+                {outcome.summary.ok > 0 && <span className="text-muted-foreground"> · {t("pagesProbeParts.fastestSlowestAverage", { a: fmtMs(outcome.summary.minMs), fa: outcome.summary.fastest || "", b: fmtMs(outcome.summary.maxMs), fb: outcome.summary.slowest || "", c: fmtMs(outcome.summary.avgMs) })}</span>}
+                {outcome.summary.skipped ? <span className="text-muted-foreground"> · {t("pagesProbeParts.nodesDidNotRun", { n: outcome.summary.skipped })}</span> : null}
               </p>
             )}
             <ResultTable kind={outcome.kind} results={outcome.results} />
@@ -331,7 +332,7 @@ export function blockReport(raw: unknown): BlockReport {
 
 /** 域名检测: block / poisoning check plus the declared ICP filing. */
 export function DomainCheck() {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
@@ -349,7 +350,7 @@ export function DomainCheck() {
       setReport(blockReport(block.report));
       if (filing?.success) setIcp((filing.results as ProbeResult[])[0] || null);
     } catch (error) {
-      toast(tx("检测失败", "Check failed"), errorMessage(error, t));
+      toast(t("pagesProbeParts.checkFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
@@ -357,13 +358,13 @@ export function DomainCheck() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-primary" />{tx("域名检测", "Domain check")}</CardTitle>
-        <CardDescription>{tx("一次查看域名是否被 DNS 污染、境内外能否打开（判断是否被拦截），以及网站声明的 ICP 备案号。", "See at once whether a domain's DNS is forged, whether it opens inside and outside mainland China (blocked or not) and the ICP filing it declares.")}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-primary" />{t("pagesProbeParts.domainCheck")}</CardTitle>
+        <CardDescription>{t("pagesProbeParts.seeAtOnceWhether")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <Input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={target} placeholder="www.example.com" onChange={(event) => setTarget(event.target.value.trim())} />
-          <Button type="submit" disabled={busy || !target}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Globe2 className="h-4 w-4" />}{busy ? tx("检测中…", "Checking…") : tx("开始检测", "Check")}</Button>
+          <Button type="submit" disabled={busy || !target}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Globe2 className="h-4 w-4" />}{busy ? t("pagesProbeParts.checking") : t("pagesProbeParts.check")}</Button>
         </form>
         {report && (
           <div className="space-y-4">
@@ -371,12 +372,12 @@ export function DomainCheck() {
               <p className={cn("font-medium", report.level === "ok" ? "text-success" : report.level === "warning" ? "text-warning" : "text-destructive")}>{report.verdict}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">{report.findings.map((finding) => <li key={finding}>{finding}</li>)}</ul>
             </div>
-            <div className="space-y-2"><p className="text-sm font-medium">{tx("DNS 污染", "DNS poisoning")}</p><ResultTable kind="pollution" results={[report.pollution]} /></div>
-            <div className="space-y-2"><p className="text-sm font-medium">{tx("境内访问", "From mainland China")} <span className="font-normal text-muted-foreground">{report.url}</span></p><ResultTable kind="http" results={report.domestic} /></div>
-            {report.overseas.length > 0 ? <div className="space-y-2"><p className="text-sm font-medium">{tx("境外访问", "From abroad")}</p><ResultTable kind="http" results={report.overseas} /></div> : <p className="text-xs text-muted-foreground">{tx("开启公共节点（右上角「拨测设置」）后，会同时从境内外多个网络访问做对比。", "Enable public nodes (Probe settings, top right) to compare networks inside and outside mainland China.")}</p>}
-            {icp && <div className="space-y-2"><p className="text-sm font-medium">{tx("ICP 备案", "ICP filing")}</p><ResultTable kind="icp" results={[icp]} /></div>}
+            <div className="space-y-2"><p className="text-sm font-medium">{t("pagesProbeParts.dnsPoisoning")}</p><ResultTable kind="pollution" results={[report.pollution]} /></div>
+            <div className="space-y-2"><p className="text-sm font-medium">{t("pagesProbeParts.fromMainlandChina")} <span className="font-normal text-muted-foreground">{report.url}</span></p><ResultTable kind="http" results={report.domestic} /></div>
+            {report.overseas.length > 0 ? <div className="space-y-2"><p className="text-sm font-medium">{t("pagesProbeParts.fromAbroad")}</p><ResultTable kind="http" results={report.overseas} /></div> : <p className="text-xs text-muted-foreground">{t("pagesProbeParts.enablePublicNodesProbe")}</p>}
+            {icp && <div className="space-y-2"><p className="text-sm font-medium">{t("pagesProbeParts.icpFiling")}</p><ResultTable kind="icp" results={[icp]} /></div>}
             <div className="flex flex-wrap gap-3 text-xs">{report.links.filter((link) => /^https?:\/\//i.test(link.url.trim())).map((link) => <a key={link.url} href={link.url.trim()} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-primary hover:underline">{link.name}<ExternalLink className="h-3 w-3" /></a>)}</div>
-            <p className="text-xs text-muted-foreground">{tx("QQ、微信内的链接拦截由腾讯判定，只能在腾讯的页面查询（需要验证码），所以这里提供入口而不自动查询。", "QQ and WeChat link blocks are decided by Tencent and can only be queried on Tencent's page (with a captcha), so it is linked instead of queried.")}</p>
+            <p className="text-xs text-muted-foreground">{t("pagesProbeParts.qqAndWechatLink")}</p>
           </div>
         )}
       </CardContent>
@@ -392,8 +393,8 @@ export function alertKindLabel(kind: string, tx: Tx) {
 
 export function AlertList({ alerts }: { alerts: AlertRecord[] }) {
   const { t, tx } = useI18n();
-  const status: Record<string, [string, "success" | "warning" | "danger" | "secondary"]> = { sent: [tx("已送达", "Delivered"), "success"], partial: [tx("部分失败", "Partly failed"), "warning"], failed: [tx("发送失败", "Failed"), "danger"], sending: [tx("发送中", "Sending"), "secondary"], muted: [tx("已静默", "Muted"), "secondary"], maintenance: [tx("维护窗口内未发送", "Not sent (maintenance)"), "secondary"], "no-channel": [tx("没有可用渠道", "No channel"), "warning"], flapping: [t("inspectionFixes.probeFlapping"), "secondary"] };
-  if (!alerts.length) return <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("还没有告警记录", "No alerts yet")}</p>;
+  const status: Record<string, [string, "success" | "warning" | "danger" | "secondary"]> = { sent: [t("pagesProbeParts.delivered"), "success"], partial: [t("pagesProbeParts.partlyFailed"), "warning"], failed: [t("pagesProbeParts.failed"), "danger"], sending: [t("pagesProbeParts.sending"), "secondary"], muted: [t("pagesProbeParts.muted"), "secondary"], maintenance: [t("pagesProbeParts.notSentMaintenance"), "secondary"], "no-channel": [t("pagesProbeParts.noChannel"), "warning"], flapping: [t("inspectionFixes.probeFlapping"), "secondary"] };
+  if (!alerts.length) return <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{t("pagesProbeParts.noAlertsYet")}</p>;
   return (
     <div className="divide-y rounded-xl border bg-card text-sm">
       {alerts.map((alert) => {
@@ -427,7 +428,7 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    v8Api.getProbeSettings().then((response) => setSettings(response.settings as Settings)).catch((error) => toast(tx("读取失败", "Load failed"), errorMessage(error, t)));
+    v8Api.getProbeSettings().then((response) => setSettings(response.settings as Settings)).catch((error) => toast(t("pagesProbeParts.loadFailed"), errorMessage(error, t)));
   }, [t, toast, tx]);
   useEffect(() => {
     if (!settings?.publicNodes) return;
@@ -439,10 +440,10 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
       const response = await v8Api.updateProbeSettings(patch);
       setSettings(response.settings as Settings);
       setToken("");
-      toast(tx("已保存", "Saved"));
+      toast(t("pagesProbeParts.saved"));
       onSaved();
     } catch (error) {
-      toast(tx("保存失败", "Could not save"), errorMessage(error, t));
+      toast(t("pagesProbeParts.couldNotSave"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
@@ -451,24 +452,24 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)]">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Settings2 className="h-4 w-4" />{tx("拨测设置", "Probe settings")}</DialogTitle>
-          <DialogDescription>{tx("公共节点由 Globalping（globalping.io）提供：全球和中国大陆多个地区、多家运营商的免费探针，用来查看其他地区用户的访问情况。", "Public nodes come from Globalping (globalping.io): free probes in many countries and networks, including mainland China, to see what users elsewhere see.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><Settings2 className="h-4 w-4" />{t("pagesProbeParts.probeSettings")}</DialogTitle>
+          <DialogDescription>{t("pagesProbeParts.publicNodesComeFrom")}</DialogDescription>
         </DialogHeader>
         {!settings ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : (
           <div className="space-y-4 text-sm">
             <label className="flex items-start gap-3">
               <Checkbox className="mt-1" checked={settings.publicNodes} disabled={busy} onChange={(event) => void save({ publicNodes: event.target.checked })} />
-              <span><span className="font-medium">{tx("使用公共节点", "Use public nodes")}</span><span className="block text-xs text-muted-foreground">{tx("开启后，选中公共节点的检测会把目标地址发送给 Globalping。不需要账号；匿名每小时 250 次检测（每个探针算一次）。", "When on, probes that use public nodes send the target to Globalping. No account needed; 250 probe results an hour anonymously.")}</span></span>
+              <span><span className="font-medium">{t("pagesProbeParts.usePublicNodes")}</span><span className="block text-xs text-muted-foreground">{t("pagesProbeParts.whenOnProbesThat")}</span></span>
             </label>
-            {settings.publicNodes && quotaUnknown && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{tx("公共节点服务暂时无法访问，读不到剩余额度；使用公共节点的检测会显示未执行。", "The public probe service cannot be reached, so the quota is unknown; checks using public nodes show as not run.")}</p>}
-            {settings.publicNodes && quota && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{tx("本小时剩余 {r}/{l} 次，{m} 分钟后重置", "{r}/{l} left this hour, resets in {m} min", { r: quota.remaining, l: quota.limit, m: Math.ceil(quota.resetSeconds / 60) })}{quota.type === "user" ? tx("（使用 Token 额度）", " (token quota)") : ""}</p>}
+            {settings.publicNodes && quotaUnknown && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{t("pagesProbeParts.thePublicProbeService")}</p>}
+            {settings.publicNodes && quota && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{t("pagesProbeParts.leftThisHourResets", { r: quota.remaining, l: quota.limit, m: Math.ceil(quota.resetSeconds / 60) })}{quota.type === "user" ? t("pagesProbeParts.tokenQuota") : ""}</p>}
             <div className="space-y-1.5">
-              <p className="font-medium">{tx("Globalping Token（可选）", "Globalping token (optional)")}</p>
-              <p className="text-xs text-muted-foreground">{tx("在 globalping.io 免费注册后创建 Token，可提高每小时额度。Token 加密保存，不会显示出来。", "Create a free token at globalping.io for a higher hourly quota. It is stored encrypted and never shown.")} {settings.tokenConfigured ? tx("当前已配置。", "A token is set.") : ""}</p>
+              <p className="font-medium">{t("pagesProbeParts.globalpingTokenOptional")}</p>
+              <p className="text-xs text-muted-foreground">{t("pagesProbeParts.createAFreeToken")} {settings.tokenConfigured ? t("pagesProbeParts.aTokenIsSet") : ""}</p>
               <div className="flex gap-2">
-                <Input type="password" autoComplete="off" className={`w-auto ${inputClass}`} value={token} placeholder={settings.tokenConfigured ? tx("输入新 Token 以替换", "Enter a new token to replace it") : tx("粘贴 Token", "Paste the token")} onChange={(event) => setToken(event.target.value.trim())} />
-                <Button disabled={busy || !token} onClick={() => void save({ token })}>{tx("保存", "Save")}</Button>
-                {settings.tokenConfigured && <Button variant="outline" disabled={busy} onClick={() => void save({ token: "" })}>{tx("清除", "Clear")}</Button>}
+                <Input type="password" autoComplete="off" className={`w-auto ${inputClass}`} value={token} placeholder={settings.tokenConfigured ? t("pagesProbeParts.enterANewToken") : t("pagesProbeParts.pasteTheToken")} onChange={(event) => setToken(event.target.value.trim())} />
+                <Button disabled={busy || !token} onClick={() => void save({ token })}>{t("pagesProbeParts.save")}</Button>
+                {settings.tokenConfigured && <Button variant="outline" disabled={busy} onClick={() => void save({ token: "" })}>{t("pagesProbeParts.clear")}</Button>}
               </div>
             </div>
           </div>
