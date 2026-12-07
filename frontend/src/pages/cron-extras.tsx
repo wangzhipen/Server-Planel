@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { operationResponseSucceeded } from "./operations-pages";
 import { TIMEOUT_EXIT, runStats, type CronRun, type CronTask, type Scope } from "./cron-schedule";
 import { Checkbox } from "@/components/ui/checkbox";
+import "@/i18n/pages/cron-extras";
 
 /* Run history of one cron task, and copying a task to other hosts. */
 
@@ -42,28 +43,28 @@ export function CronHistory({ hostId, scope, name }: { hostId: string; scope: Sc
   }, [hostId, scope, name]);
   if (error) return <p className="text-sm text-destructive">{errorMessage(error, t)}</p>;
   if (!runs) return <LoadingState className="py-8" />;
-  if (!runs.length) return <EmptyState title={tx("还没有执行记录", "No runs yet")} className="py-6" />;
+  if (!runs.length) return <EmptyState title={t("cronExtras.noRunsYet")} className="py-6" />;
   const stats = runStats(runs);
   const recent = runs.slice(-80);
   const top = Math.max(1, ...recent.map((run) => run.seconds ?? 0));
   const figures: Array<[string, string, string?]> = [
-    [tx("成功率", "Success rate"), stats.total ? `${Math.round(stats.rate * 100)}%` : "—", stats.failed ? "text-destructive" : "text-success"],
-    [tx("执行 / 失败", "Runs / failed"), `${stats.total} / ${stats.failed}`],
-    [tx("耗时中位数", "Median time"), durationText(stats.median, tx)],
-    [tx("P95 耗时", "P95 time"), durationText(stats.p95, tx)],
-    [tx("最长", "Longest"), durationText(stats.longest, tx)],
-    [tx("超时 / 跳过", "Timed out / skipped"), `${stats.timedOut} / ${stats.skipped}`],
+    [t("cronExtras.successRate"), stats.total ? `${Math.round(stats.rate * 100)}%` : "—", stats.failed ? "text-destructive" : "text-success"],
+    [t("cronExtras.runsFailed"), `${stats.total} / ${stats.failed}`],
+    [t("cronExtras.medianTime"), durationText(stats.median, tx)],
+    [t("cronExtras.p95Time"), durationText(stats.p95, tx)],
+    [t("cronExtras.longest"), durationText(stats.longest, tx)],
+    [t("cronExtras.timedOutSkipped"), `${stats.timedOut} / ${stats.skipped}`],
   ];
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {figures.map(([label, value, tone]) => <div key={label} className="rounded-lg border p-2"><p className="text-micro text-muted-foreground">{label}</p><p className={cn("text-sm font-semibold tabular-nums", tone)}>{value}</p></div>)}
       </div>
-      <div className="flex h-28 items-end gap-px rounded-lg border bg-muted/20 p-2" role="img" aria-label={tx("最近执行的耗时", "Duration of recent runs")}>
+      <div className="flex h-28 items-end gap-px rounded-lg border bg-muted/20 p-2" role="img" aria-label={t("cronExtras.durationOfRecentRuns")}>
         {recent.map((run, index) => {
           const tone = run.skipped ? "bg-muted-foreground/40" : run.exitCode === undefined ? "bg-primary/50" : run.exitCode === 0 ? "bg-success" : "bg-destructive";
           const height = run.skipped || run.exitCode === undefined ? 8 : Math.max(4, ((run.seconds ?? 0) / top) * 100);
-          const label = run.skipped ? tx("跳过：上一次还没结束", "Skipped: the previous run was still going") : run.exitCode === undefined ? tx("运行中或被中断", "Running or interrupted") : run.exitCode === TIMEOUT_EXIT ? tx("超时被停止", "Stopped by the time limit") : tx("退出码 {c}", "Exit {c}", { c: run.exitCode });
+          const label = run.skipped ? t("cronExtras.skippedThePreviousRun") : run.exitCode === undefined ? t("cronExtras.runningOrInterrupted") : run.exitCode === TIMEOUT_EXIT ? t("cronExtras.stoppedByTheTime") : t("cronExtras.exit", { c: run.exitCode });
           return <div key={index} className={cn("min-w-[3px] flex-1 rounded-t-sm", tone)} style={{ height: `${height}%` }} title={`${short(run.started)} · ${label}${run.seconds !== undefined ? ` · ${durationText(run.seconds, tx)}` : ""}`} />;
         })}
       </div>
@@ -73,11 +74,11 @@ export function CronHistory({ hostId, scope, name }: { hostId: string; scope: Sc
             {run.skipped ? <span className="w-4 text-muted-foreground">–</span> : run.exitCode === undefined ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> : run.exitCode === 0 ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <XCircle className="h-3.5 w-3.5 text-destructive" />}
             <span className="w-28 tabular-nums">{short(run.started)}</span>
             <span className="w-24 tabular-nums text-muted-foreground">{run.seconds !== undefined ? durationText(run.seconds, tx) : ""}</span>
-            <span className={cn("min-w-0 flex-1 truncate", run.exitCode && "text-destructive")}>{run.skipped ? tx("跳过（上一次还没结束）", "Skipped (previous run still going)") : run.exitCode === undefined ? tx("运行中或被中断", "Running or interrupted") : run.exitCode === 0 ? tx("成功", "OK") : run.exitCode === TIMEOUT_EXIT ? tx("超时被停止（退出码 124）", "Stopped by the time limit (exit 124)") : tx("失败，退出码 {c}", "Failed, exit {c}", { c: run.exitCode })}</span>
+            <span className={cn("min-w-0 flex-1 truncate", run.exitCode && "text-destructive")}>{run.skipped ? t("cronExtras.skippedPreviousRunStill") : run.exitCode === undefined ? t("cronExtras.runningOrInterrupted") : run.exitCode === 0 ? t("cronExtras.ok") : run.exitCode === TIMEOUT_EXIT ? t("cronExtras.stoppedByTheTime2") : t("cronExtras.failedExit", { c: run.exitCode })}</span>
           </div>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">{tx("时间为主机时间。失败的执行会进入告警中心，下一次成功后自动恢复。", "Times are host time. Failed runs raise an alert in the alert center, cleared by the next successful run.")}</p>
+      <p className="text-xs text-muted-foreground">{t("cronExtras.timesAreHostTime")}</p>
     </div>
   );
 }
@@ -87,7 +88,7 @@ type CopyState = Record<string, { status: "running" | "ok" | "failed"; message?:
 
 /** Writes the same task (name, schedule, command with its wrapper) to other Linux hosts. */
 export function CopyTaskDialog({ hosts, currentHostId, task, scope, onClose }: { hosts: HostRow[]; currentHostId: string; task: CronTask; scope: Scope; onClose: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const targets = hosts.filter((host) => host.id !== currentHostId && !/windows/i.test(host.os || ""));
   const [chosen, setChosen] = useState<string[]>([]);
   const [state, setState] = useState<CopyState>({});
@@ -121,13 +122,13 @@ export function CopyTaskDialog({ hosts, currentHostId, task, scope, onClose }: {
     <Dialog open onOpenChange={(open) => !open && !running && onClose()}>
       <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tx("下发「{n}」到其他主机", "Copy \"{n}\" to other hosts", { n: task.name })}</DialogTitle>
-          <DialogDescription>{tx("在选中的主机上写入同名任务（{s}），执行周期、命令、日志和运行限制都相同；已有同名任务会被覆盖。", "Writes a task of the same name ({s}) on the chosen hosts with the same schedule, command, log and limits; a task of that name is replaced.", { s: scope === "system" ? tx("系统 root", "system root") : tx("面板连接账号", "the panel's account") })}</DialogDescription>
+          <DialogTitle>{t("cronExtras.copyToOtherHosts", { n: task.name })}</DialogTitle>
+          <DialogDescription>{t("cronExtras.writesATaskOf", { s: scope === "system" ? t("cronExtras.systemRoot") : t("cronExtras.thePanelSAccount") })}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm">
           {targets.length ? (
             <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border p-2">
-              <label className="flex items-center gap-2 border-b pb-1 text-xs text-muted-foreground"><Checkbox disabled={running} checked={chosen.length === targets.length} onChange={(event) => setChosen(event.target.checked ? targets.map((host) => host.id) : [])} />{tx("全选（其他 Linux 主机）", "All other Linux hosts")}</label>
+              <label className="flex items-center gap-2 border-b pb-1 text-xs text-muted-foreground"><Checkbox disabled={running} checked={chosen.length === targets.length} onChange={(event) => setChosen(event.target.checked ? targets.map((host) => host.id) : [])} />{t("cronExtras.allOtherLinuxHosts")}</label>
               {targets.map((host) => {
                 const item = state[host.id];
                 return (
@@ -141,11 +142,11 @@ export function CopyTaskDialog({ hosts, currentHostId, task, scope, onClose }: {
                 );
               })}
             </div>
-          ) : <p className="text-muted-foreground">{tx("没有其他 Linux 主机", "No other Linux hosts")}</p>}
-          <label className="flex items-center gap-2 text-xs"><Checkbox checked={disabled} disabled={running} onChange={(event) => setDisabled(event.target.checked)} />{tx("下发后先停用，确认无误再启用", "Copy it disabled, enable it after checking")}</label>
+          ) : <p className="text-muted-foreground">{t("cronExtras.noOtherLinuxHosts")}</p>}
+          <label className="flex items-center gap-2 text-xs"><Checkbox checked={disabled} disabled={running} onChange={(event) => setDisabled(event.target.checked)} />{t("cronExtras.copyItDisabledEnable")}</label>
           <div className="flex justify-end gap-2">
             <Button variant="outline" disabled={running} onClick={onClose}>{t("common.close")}</Button>
-            <Button disabled={running || !chosen.length} onClick={() => void run()}>{running && <Loader2 className="h-4 w-4 animate-spin" />}{tx("下发到 {n} 台主机", "Copy to {n} hosts", { n: chosen.length })}</Button>
+            <Button disabled={running || !chosen.length} onClick={() => void run()}>{running && <Loader2 className="h-4 w-4 animate-spin" />}{t("cronExtras.copyToHosts", { n: chosen.length })}</Button>
           </div>
         </div>
       </DialogContent>

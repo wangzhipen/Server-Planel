@@ -6,6 +6,7 @@ import { useI18n, listSep } from "@/i18n";
 import { desktopPost, isDesktop } from "@/lib/desktop";
 import { inQuietHours, loadPreferences, usePreferences } from "@/lib/preferences";
 import { useNativeEvent } from "@/desktop/native";
+import "@/i18n/pages/preference-effects";
 
 /** A firing alert across all Alert Center sources (monitor, probe, k8s, security, etc.). */
 export type FiringAlert = { ID: string; RuleID?: string; HostID?: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string; Text?: string };
@@ -64,7 +65,7 @@ function beep() {
  * alerts. Mounted once in the workbench header.
  */
 export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert[]; onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [preferences] = usePreferences();
 
@@ -105,7 +106,7 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
         void fetch("/logout", { method: "POST", credentials: "same-origin" }).finally(() => window.location.assign("/login"));
       } else if (!warned.current && limit > 1 && idle >= (limit - 1) * 60_000) {
         warned.current = true;
-        toast(tx("即将自动退出", "Signing out soon"), tx("你已经较长时间没有操作，1 分钟后将自动退出登录。移动鼠标或按任意键可继续使用。", "You have been inactive for a while; you will be signed out in a minute. Move the mouse or press a key to stay."));
+        toast(t("preferenceEffects.signingOutSoon"), t("preferenceEffects.youHaveBeenInactive"));
       }
     }, 15_000);
     return () => {
@@ -140,11 +141,11 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
     if (isDesktop() && fresh.length > 1) {
       const names = fresh.slice(0, 3).map((item) => [item.HostName, item.RuleName || item.Metric].filter(Boolean).join(" ")).join(listSep());
       const worst = fresh.some((item) => item.Severity === "critical") ? "critical" : "warning";
-      desktopPost({ t: "notify", title: tx("{n} 条新告警", "{n} new alerts", { n: fresh.length }), body: names, severity: worst, path: "/alerts", tag: "alerts:many" });
+      desktopPost({ t: "notify", title: t("preferenceEffects.newAlerts", { n: fresh.length }), body: names, severity: worst, path: "/alerts", tag: "alerts:many" });
       return;
     }
     for (const item of fresh.slice(0, 3)) {
-      const title = tx("告警：", "Alert: ") + (item.RuleName || item.Metric || "");
+      const title = t("preferenceEffects.alert") + (item.RuleName || item.Metric || "");
       const body = (item.Text || item.HostName || "").slice(0, 140);
       const path = `/alerts?event=${encodeURIComponent(item.ID)}`;
       if (isDesktop()) {
@@ -163,8 +164,8 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
     const key = typeof event.key === "string" ? event.key : "";
     if (!key) return;
     void acknowledgeMonitorAlert(key).then(
-      (done) => toast(done ? tx("告警已确认，不再重复提醒", "Alert acknowledged; no more reminders") : tx("这条告警已经恢复或被处理", "This alert has already resolved or been handled")),
-      () => toast(tx("确认告警失败", "Could not acknowledge the alert")),
+      (done) => toast(done ? t("preferenceEffects.alertAcknowledgedNoMore") : t("preferenceEffects.thisAlertHasAlready")),
+      () => toast(t("preferenceEffects.couldNotAcknowledgeThe")),
     );
   });
 

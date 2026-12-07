@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
+import "@/i18n/pages/database-ops";
 
 type Advice = { level: "good" | "warn" | "info"; title: string; detail: string };
 export type TableRowInfo = { schema: string; name: string; engine: string; rows: number; data: number; index: number; free: number };
@@ -118,23 +119,23 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
       if (pending.kind === "kill") {
         const response = await v8Api.runDatabaseOps(hostId, "kill", { ...base, target: pending.id, confirm: true });
         if (!response.success) throw responseError(response, t);
-        toast(tx("已终止连接 {id}", "Killed connection {id}", { id: pending.id }));
+        toast(t("databaseOps.killedConnection", { id: pending.id }));
         processes.reload();
       } else {
         const table = pending.table;
         if (pending.kind === "optimize" && backupFirst) {
           const backup = await v8Api.createDatabaseBackup(hostId, { ...base, database: table.schema, confirm: true });
-          if (!backup.success) throw new Error(tx("变更前备份失败，已取消优化", "The pre-change backup failed; optimize cancelled"));
+          if (!backup.success) throw new Error(t("databaseOps.thePreChangeBackup"));
         }
         const response = await v8Api.runDatabaseOps(hostId, pending.kind, { ...base, database: table.schema, target: table.name, confirm: true });
         if (!response.success) throw responseError(response, t);
         const result = rowsOf(response).map((row) => row.slice(2).join(" ")).filter(Boolean).join("；");
-        toast(pending.kind === "check" ? tx("检查完成", "Check finished") : pending.kind === "optimize" ? tx("优化完成", "Optimized") : tx("统计信息已更新", "Statistics updated"), `${table.schema}.${table.name} ${result}`);
+        toast(pending.kind === "check" ? t("databaseOps.checkFinished") : pending.kind === "optimize" ? t("databaseOps.optimized") : t("databaseOps.statisticsUpdated"), `${table.schema}.${table.name} ${result}`);
         tables.reload();
       }
       setPending(null);
     } catch (error) {
-      toast(tx("操作失败", "Action failed"), opsError(error, t, tx));
+      toast(t("databaseOps.actionFailed"), opsError(error, t, tx));
     } finally {
       setActing(false);
     }
@@ -146,7 +147,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <TabBar>
-          {([["overview", tx("性能与建议", "Performance")], ["processes", tx("连接与进程", "Processes")], ["tables", tx("表空间", "Tables")]] as const).map(([value, label]) => (
+          {([["overview", t("databaseOps.performance")], ["processes", t("databaseOps.processes")], ["tables", t("databaseOps.tables")]] as const).map(([value, label]) => (
             <TabBarItem key={value} active={view === value} onClick={() => setView(value)}>{label}</TabBarItem>
           ))}
         </TabBar>
@@ -157,12 +158,12 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
           <div className="space-y-4">
             <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
               {[
-                [Activity, tx("运行时间", "Uptime"), uptime ? duration(uptime, tx) : "—"],
+                [Activity, t("databaseOps.uptime"), uptime ? duration(uptime, tx) : "—"],
                 [Gauge, "QPS", uptime ? (n("Questions") / uptime).toFixed(1) : "—"],
-                [Activity, tx("当前连接", "Connections"), `${n("Threads_connected")} / ${n("max_connections") || "—"}`],
-                [Activity, tx("活跃线程", "Running"), String(n("Threads_running"))],
-                [HardDrive, tx("缓冲池", "Buffer pool"), formatBytes(n("innodb_buffer_pool_size"))],
-                [HardDrive, tx("业务数据", "Data size"), formatBytes(tableRows.reduce((sum, item) => sum + item.data + item.index, 0))],
+                [Activity, t("databaseOps.connections"), `${n("Threads_connected")} / ${n("max_connections") || "—"}`],
+                [Activity, t("databaseOps.running"), String(n("Threads_running"))],
+                [HardDrive, t("databaseOps.bufferPool"), formatBytes(n("innodb_buffer_pool_size"))],
+                [HardDrive, t("databaseOps.dataSize"), formatBytes(tableRows.reduce((sum, item) => sum + item.data + item.index, 0))],
               ].map(([Icon, label, value]) => {
                 const I = Icon as typeof Activity;
                 return <div key={String(label)} className="rounded-xl border border-border/70 p-3"><p className="flex items-center gap-1.5 text-xs text-muted-foreground"><I className="h-3.5 w-3.5" />{String(label)}</p><p className="mt-1 text-lg font-semibold tabular-nums">{String(value)}</p></div>;
@@ -182,11 +183,11 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
       ) : view === "processes" ? (
         processes.loading && !processes.data ? <LoadingState className="py-6" /> : processes.error ? <p className="text-sm text-destructive">{opsError(processes.error, t, tx)}</p> : (
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showSleep} onChange={(event) => setShowSleep(event.target.checked)} />{tx("显示空闲连接（Sleep）", "Show idle (Sleep) connections")}</label>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showSleep} onChange={(event) => setShowSleep(event.target.checked)} />{t("databaseOps.showIdleSleepConnections")}</label>
             <Table>
-              <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>{tx("用户", "User")}</TableHead><TableHead>{tx("来源", "Host")}</TableHead><TableHead>{tx("库", "DB")}</TableHead><TableHead>{tx("状态", "State")}</TableHead><TableHead>{tx("耗时", "Time")}</TableHead><TableHead>SQL</TableHead><TableHead /></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>{t("databaseOps.user")}</TableHead><TableHead>{t("databaseOps.host")}</TableHead><TableHead>{t("databaseOps.db")}</TableHead><TableHead>{t("databaseOps.state")}</TableHead><TableHead>{t("databaseOps.time")}</TableHead><TableHead>SQL</TableHead><TableHead /></TableRow></TableHeader>
               <TableBody>
-                {processRows.length === 0 && <TableStateRow colSpan={8} title={tx("没有正在执行的语句", "Nothing running")} />}
+                {processRows.length === 0 && <TableStateRow colSpan={8} title={t("databaseOps.nothingRunning")} />}
                 {processRows.map((row) => (
                   <TableRow key={row[0]}>
                     <TableCell className="font-mono text-xs">{row[0]}</TableCell>
@@ -196,7 +197,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
                     <TableCell className="text-xs">{[row[4], row[6]].filter(Boolean).join(" · ")}</TableCell>
                     <TableCell className={`text-xs tabular-nums ${Number(row[5]) > 30 && row[4] !== "Sleep" ? "font-semibold text-warning" : ""}`}>{row[5]}s</TableCell>
                     <TableCell className="max-w-[320px] truncate font-mono text-xs" title={row[7]}>{row[7] || "—"}</TableCell>
-                    <TableCell className="text-right"><Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ kind: "kill", id: row[0], info: `${row[1]}@${row[2]} ${row[7] || row[4]}` })}><XCircle className="h-3.5 w-3.5" />{tx("终止", "Kill")}</Button></TableCell>
+                    <TableCell className="text-right"><Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ kind: "kill", id: row[0], info: `${row[1]}@${row[2]} ${row[7] || row[4]}` })}><XCircle className="h-3.5 w-3.5" />{t("databaseOps.kill")}</Button></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -205,9 +206,9 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
         )
       ) : tables.loading && !tables.data ? <LoadingState className="py-6" /> : (
         <Table>
-          <TableHeader><TableRow><TableHead>{tx("表", "Table")}</TableHead><TableHead>{tx("引擎", "Engine")}</TableHead><TableHead className="text-right">{tx("行数(估)", "Rows (est.)")}</TableHead><TableHead className="text-right">{tx("数据", "Data")}</TableHead><TableHead className="text-right">{tx("索引", "Index")}</TableHead><TableHead className="text-right">{tx("碎片", "Free")}</TableHead><TableHead className="text-right">{tx("维护", "Maintain")}</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{t("databaseOps.table")}</TableHead><TableHead>{t("databaseOps.engine")}</TableHead><TableHead className="text-right">{t("databaseOps.rowsEst")}</TableHead><TableHead className="text-right">{t("databaseOps.data")}</TableHead><TableHead className="text-right">{t("databaseOps.index")}</TableHead><TableHead className="text-right">{t("databaseOps.free")}</TableHead><TableHead className="text-right">{t("databaseOps.maintain")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {tableRows.length === 0 && <TableStateRow colSpan={7} title={tx("还没有业务表", "No user tables yet")} />}
+            {tableRows.length === 0 && <TableStateRow colSpan={7} title={t("databaseOps.noUserTablesYet")} />}
             {tableRows.map((table) => (
               <TableRow key={`${table.schema}.${table.name}`}>
                 <TableCell className="font-mono text-xs"><span className="text-muted-foreground">{table.schema}.</span>{table.name}</TableCell>
@@ -218,9 +219,9 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
                 <TableCell className={`text-right text-xs tabular-nums ${fragmented(table) ? "font-semibold text-warning" : "text-muted-foreground"}`}>{formatBytes(table.free)}</TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => setPending({ kind: "check", table })}>{tx("检查", "Check")}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setPending({ kind: "analyze", table })}>{tx("分析", "Analyze")}</Button>
-                    <Button size="sm" variant={fragmented(table) ? "outline" : "ghost"} onClick={() => { setBackupFirst(true); setPending({ kind: "optimize", table }); }}><Wrench className="h-3.5 w-3.5" />{tx("优化", "Optimize")}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setPending({ kind: "check", table })}>{t("databaseOps.check")}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setPending({ kind: "analyze", table })}>{t("databaseOps.analyze")}</Button>
+                    <Button size="sm" variant={fragmented(table) ? "outline" : "ghost"} onClick={() => { setBackupFirst(true); setPending({ kind: "optimize", table }); }}><Wrench className="h-3.5 w-3.5" />{t("databaseOps.optimize")}</Button>
                   </div>
                 </TableCell>
               </TableRow>
@@ -234,16 +235,16 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
           {pending && (
             <>
               <DialogHeader>
-                <DialogTitle>{pending.kind === "kill" ? tx("终止连接 {id}", "Kill connection {id}", { id: pending.id }) : pending.kind === "optimize" ? tx("优化表", "Optimize table") : pending.kind === "analyze" ? tx("分析表", "Analyze table") : tx("检查表", "Check table")}</DialogTitle>
+                <DialogTitle>{pending.kind === "kill" ? t("databaseOps.killConnection", { id: pending.id }) : pending.kind === "optimize" ? t("databaseOps.optimizeTable") : pending.kind === "analyze" ? t("databaseOps.analyzeTable") : t("databaseOps.checkTable")}</DialogTitle>
                 <DialogDescription>
-                  {pending.kind === "kill" ? tx("正在执行的语句会被中断并回滚，应用会收到连接断开。", "The running statement is aborted and rolled back; the app sees a dropped connection.")
-                    : pending.kind === "optimize" ? tx("重建表并回收碎片空间。InnoDB 大表重建期间会占用额外磁盘并可能短暂锁表，建议在低峰执行。", "Rebuilds the table and reclaims free space. Large InnoDB tables need extra disk and may lock briefly; run off-peak.")
-                    : pending.kind === "analyze" ? tx("重新统计索引分布，帮助优化器选对索引。只读锁，通常很快。", "Refreshes index statistics so the optimizer picks the right index. Quick, read lock only.")
-                    : tx("只读检查表结构和数据是否损坏。", "Read-only check for corruption.")}
+                  {pending.kind === "kill" ? t("databaseOps.theRunningStatementIs")
+                    : pending.kind === "optimize" ? t("databaseOps.rebuildsTheTableAnd")
+                    : pending.kind === "analyze" ? t("databaseOps.refreshesIndexStatisticsSo")
+                    : t("databaseOps.readOnlyCheckFor")}
                 </DialogDescription>
               </DialogHeader>
               <p className="rounded-lg bg-muted/40 p-3 font-mono text-xs break-all">{pending.kind === "kill" ? pending.info : `${pending.table.schema}.${pending.table.name} · ${formatBytes(pending.table.data + pending.table.index)}`}</p>
-              {pending.kind === "optimize" && <label className="flex items-center gap-2 text-sm"><Checkbox checked={backupFirst} onChange={(event) => setBackupFirst(event.target.checked)} />{tx("先备份数据库 {db}（推荐，备份失败则不执行）", "Back up {db} first (recommended; cancels on failure)", { db: pending.table.schema })}</label>}
+              {pending.kind === "optimize" && <label className="flex items-center gap-2 text-sm"><Checkbox checked={backupFirst} onChange={(event) => setBackupFirst(event.target.checked)} />{t("databaseOps.backUpFirstRecommended", { db: pending.table.schema })}</label>}
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button>
                 <Button variant={pending.kind === "kill" ? "destructive" : "default"} onClick={() => void confirm()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{t("common.confirm")}</Button>

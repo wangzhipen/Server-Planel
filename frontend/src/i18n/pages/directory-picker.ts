@@ -1,0 +1,40 @@
+// Copy for components/directory-picker.tsx, moved out of inline tx() calls (scripts/i18n-move.mjs).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "directoryPicker",
+  {
+    directoryRequestTimedOut: "读取目录超时，请重新打开选择器",
+    thisDirectoryIsOutside: "该目录不在主机允许访问的范围内",
+    cannotReadThisDirectory: "无法读取该目录",
+    fileChannelClosedReopen: "文件通道已断开，请重新打开选择器",
+    fileChannelFailedIs: "文件通道连接失败，请确认主机在线",
+    chooseADirectory: "选择目录",
+    openFoldersToBrowse: "点进文件夹浏览，确认后使用当前所在目录。",
+    enterAnAbsolutePath: "请输入允许范围内的绝对路径",
+    go: "前往",
+    allLocations: "全部位置",
+    up: "上一级",
+    noSubdirectories: "没有子目录",
+    pickALocation: "请选择一个位置",
+    cancel: "取消",
+    useThisDirectory: "使用此目录",
+  },
+  {
+    directoryRequestTimedOut: "Directory request timed out. Reopen the picker.",
+    thisDirectoryIsOutside: "This directory is outside the host's allowed roots",
+    cannotReadThisDirectory: "Cannot read this directory",
+    fileChannelClosedReopen: "File channel closed. Reopen the picker.",
+    fileChannelFailedIs: "File channel failed; is the host online?",
+    chooseADirectory: "Choose a directory",
+    openFoldersToBrowse: "Open folders to browse; confirm to use the current one.",
+    enterAnAbsolutePath: "Enter an absolute path within an allowed root",
+    go: "Go",
+    allLocations: "All locations",
+    up: "Up",
+    noSubdirectories: "No subdirectories",
+    pickALocation: "Pick a location",
+    cancel: "Cancel",
+    useThisDirectory: "Use this directory",
+  },
+);

@@ -18,6 +18,7 @@ import { TaskProgress } from "@/pages/security-fleet";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/agent-upgrade";
 
 export type AgentRow = { hostId: string; name: string; mode: string; version: string; status: string; upgradable: boolean; reason?: string; job?: { id: string; status: string }; lastFailure?: UpgradeFailure; clockSkewSeconds?: number };
 
@@ -25,11 +26,11 @@ export type AgentRow = { hostId: string; name: string; mode: string; version: st
 type UpgradeFailure = { at: string; error: string; unchanged: boolean };
 
 function UpgradeFailureNote({ failure }: { failure?: UpgradeFailure }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   if (!failure) return null;
   return (
     <p className="w-full text-xs text-destructive" title={bilingualText(failure.error)}>
-      {failure.unchanged ? tx("上次升级没能开始，主机仍是原版本，可以直接重试：", "The last upgrade did not start; the host still runs its old version and can be retried: ") : tx("上次升级中途失败（新版本没连上时会自动换回原版本）；重试前请在任务中心查看原因：", "The last upgrade failed midway (a new version that does not reconnect is rolled back); check the Task Center before retrying: ")}
+      {failure.unchanged ? t("agentUpgrade.theLastUpgradeDid") : t("agentUpgrade.theLastUpgradeFailed")}
       <span className="break-all">{bilingualText(failure.error)}</span>
     </p>
   );
@@ -56,7 +57,7 @@ function useAgentVersions(enabled: boolean) {
 
 /** What the Agent gains going from the oldest of these versions to the panel's. */
 export function AgentReleaseNotes({ from, to, compact }: { from: string[]; to: string; compact?: boolean }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const changelog = useChangelog(Boolean(to));
   const oldest = Math.min(...from.map(releaseOf).filter((value) => value > 0));
   const target = releaseOf(to);
@@ -64,12 +65,12 @@ export function AgentReleaseNotes({ from, to, compact }: { from: string[]; to: s
   const notes = notesBetween(changelog.data, oldest, target, "agent");
   return (
     <div className={compact ? "text-xs" : "rounded-lg border p-3 text-xs"}>
-      <p className="font-medium">{tx("Agent 更新内容（r{from} → r{to}）", "What changes in the Agent (r{from} → r{to})", { from: oldest, to: target })}</p>
+      <p className="font-medium">{t("agentUpgrade.whatChangesInThe", { from: oldest, to: target })}</p>
       {notes.length ? (
         <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-muted-foreground">
           {notes.flatMap((note) => note.items.map((item, index) => <li key={`${note.release}-${index}`}><span className="font-mono">r{note.release}</span> {localize(item.zh, item.en)}</li>))}
         </ul>
-      ) : <p className="mt-1 text-muted-foreground">{tx("这几个版本 Agent 本身没有功能变化，升级只是让它与面板版本一致。", "The Agent itself has no changes in these versions; upgrading only brings it level with the panel.")}</p>}
+      ) : <p className="mt-1 text-muted-foreground">{t("agentUpgrade.theAgentItselfHas")}</p>}
     </div>
   );
 }
@@ -144,7 +145,7 @@ function RolloutOptions({ hosts, value, onChange, disabled }: { hosts: { id: str
 }
 
 function ConfirmUpgrade({ open, hosts, version, from, busy, onCancel, onConfirm }: { open: boolean; hosts: { id: string; name: string }[]; version: string; from: string[]; busy: boolean; onCancel: () => void; onConfirm: (request: { hostIds: string[]; param?: string }) => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const names = hosts.map((host) => host.name);
   const ids = hosts.map((host) => host.id).join(",");
   const [rollout, setRollout] = useState<RolloutChoice>(() => defaultRollout(hosts.map((host) => host.id)));
@@ -154,15 +155,15 @@ function ConfirmUpgrade({ open, hosts, version, from, busy, onCancel, onConfirm 
     <Dialog open={open} onOpenChange={(value) => !value && !busy && onCancel()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{tx("升级 Agent 到 {v}", "Upgrade the Agent to {v}", { v: version })}</DialogTitle>
-          <DialogDescription>{tx("从本面板下载同版本 Agent 并校验 SHA-256，替换后重启该主机上所有使用它的服务。新版本 150 秒内没有连上面板会自动换回旧版本。升级期间该主机的终端、文件等连接会中断约 10–30 秒，网站和业务服务不受影响。", "Downloads the matching Agent from this panel, verifies its SHA-256, swaps it and restarts every service running it. If the new version does not reconnect within 150 seconds the previous one is restored. Terminal and file sessions on the host drop for 10–30 seconds; websites and other services are not affected.")}</DialogDescription>
+          <DialogTitle>{t("agentUpgrade.upgradeTheAgentTo", { v: version })}</DialogTitle>
+          <DialogDescription>{t("agentUpgrade.downloadsTheMatchingAgent")}</DialogDescription>
         </DialogHeader>
         <p className="rounded-lg bg-muted/40 p-3 text-sm">{names.join(listSep())}</p>
         <AgentReleaseNotes from={from} to={version} />
         {hosts.length > 1 && <RolloutOptions hosts={hosts} value={rollout} onChange={setRollout} disabled={busy} />}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onCancel} disabled={busy}>{tx("取消", "Cancel")}</Button>
-          <Button onClick={() => onConfirm(rolloutRequest(hosts.map((host) => host.id), rollout))} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始升级", "Upgrade")}</Button>
+          <Button variant="outline" onClick={onCancel} disabled={busy}>{t("agentUpgrade.cancel")}</Button>
+          <Button onClick={() => onConfirm(rolloutRequest(hosts.map((host) => host.id), rollout))} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("agentUpgrade.upgrade")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -170,7 +171,7 @@ function ConfirmUpgrade({ open, hosts, version, from, busy, onCancel, onConfirm 
 }
 
 function useStartUpgrade(onStarted: (taskId: string) => void) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const start = async ({ hostIds, param }: { hostIds: string[]; param?: string }) => {
@@ -182,7 +183,7 @@ function useStartUpgrade(onStarted: (taskId: string) => void) {
       onStarted(String(task.id));
       return true;
     } catch (error) {
-      toast(tx("无法开始升级", "Could not start the upgrade"), errorMessage(error, t));
+      toast(t("agentUpgrade.couldNotStartThe"), errorMessage(error, t));
       return false;
     } finally {
       setBusy(false);
@@ -239,7 +240,7 @@ export function AgentUpgradePanel() {
   const running = following || agentRows.some((row) => row.job);
   const latest = release.version;
   if (!upgradable.length && !running && !open) {
-    return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{tx("所有在线 Agent 都是面板版本 {v}", "Every online Agent runs the panel version {v}", { v: friendlyVersion(release.version) })}</p>;
+    return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{t("agentUpgrade.everyOnlineAgentRuns", { v: friendlyVersion(release.version) })}</p>;
   }
   return (
     <>
@@ -249,9 +250,9 @@ export function AgentUpgradePanel() {
           {running ? t("inspectionFixes.upgrading") : !upgradable.length ? t("inspectionFixes.upgradeEnded") : t(upgradable.length === 1 ? "inspectionFixes.upgradableOne" : "inspectionFixes.upgradable", { v: friendlyVersion(latest), n: upgradable.length })}
           {failed.length > 0 && <span className="text-destructive"> {t(failed.length === 1 ? "inspectionFixes.upgradeFailedOne" : "inspectionFixes.upgradeFailed", { n: failed.length })}</span>}
         </p>
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{tx("查看更新内容并升级", "Review and upgrade")}</Button>
+        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{t("agentUpgrade.reviewAndUpgrade")}</Button>
       </div>
-      <DetailDrawer open={open} onClose={() => setOpen(false)} title={tx("Agent 版本", "Agent versions")}>
+      <DetailDrawer open={open} onClose={() => setOpen(false)} title={t("agentUpgrade.agentVersions")}>
         <div className="space-y-3">
         {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={finish} /> : null}
         <AgentReleaseNotes from={upgradable.map((row) => row.version)} to={release.version} />
@@ -262,15 +263,15 @@ export function AgentUpgradePanel() {
               <span className="w-32 truncate font-medium">{row.name || row.hostId}</span>
               <span className="font-mono text-xs text-muted-foreground" title={row.version}>{friendlyVersion(row.version)}</span>
               {clockSkewText(row.clockSkewSeconds, tx) && <span className="text-xs text-warning">{clockSkewText(row.clockSkewSeconds, tx)}</span>}
-              <span className="ml-auto text-xs">{row.job ? <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{tx("升级中", "Upgrading")}</Badge> : row.lastFailure ? <Badge variant="danger">{tx("升级失败", "Upgrade failed")}</Badge> : row.upgradable ? <Badge variant="warning">{tx("可升级", "Upgrade available")}</Badge> : <span className="text-muted-foreground">{bilingualText(row.reason || "")}</span>}</span>
+              <span className="ml-auto text-xs">{row.job ? <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{t("agentUpgrade.upgrading")}</Badge> : row.lastFailure ? <Badge variant="danger">{t("agentUpgrade.upgradeFailed")}</Badge> : row.upgradable ? <Badge variant="warning">{t("agentUpgrade.upgradeAvailable")}</Badge> : <span className="text-muted-foreground">{bilingualText(row.reason || "")}</span>}</span>
               {!row.job && <UpgradeFailureNote failure={row.lastFailure} />}
             </label>
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => setSelected(upgradable.filter((row) => !row.job).map((row) => row.hostId))}>{tx("全选可升级", "Select all")}</Button>
-          {failed.length > 0 && <Button size="sm" variant="outline" onClick={() => { setSelected(failed.map((row) => row.hostId)); setConfirming(true); }}><RotateCcw className="h-4 w-4" />{tx("重试失败的 {n} 台", "Retry {n} failed", { n: failed.length })}</Button>}
-          <Button size="sm" disabled={!chosen.length || busy} onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级选中的 {n} 台", "Upgrade {n} selected", { n: chosen.length })}</Button>
+          <Button size="sm" variant="outline" onClick={() => setSelected(upgradable.filter((row) => !row.job).map((row) => row.hostId))}>{t("agentUpgrade.selectAll")}</Button>
+          {failed.length > 0 && <Button size="sm" variant="outline" onClick={() => { setSelected(failed.map((row) => row.hostId)); setConfirming(true); }}><RotateCcw className="h-4 w-4" />{t("agentUpgrade.retryFailed", { n: failed.length })}</Button>}
+          <Button size="sm" disabled={!chosen.length || busy} onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{t("agentUpgrade.upgradeSelected", { n: chosen.length })}</Button>
         </div>
         </div>
       </DetailDrawer>
@@ -293,12 +294,12 @@ export function AgentVersionDetail({ hostId, version, isAdmin }: { hostId: strin
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{t("common.agent")}</span>
         <span className="font-mono text-sm" title={row?.version || version}>{friendlyVersion(row?.version || version)}</span>
-        {row?.upgradable && !taskId && !row.job && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级到 {v}", "Upgrade to {v}", { v: friendlyVersion(release?.version) })}</Button>}
+        {row?.upgradable && !taskId && !row.job && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{t("agentUpgrade.upgradeTo", { v: friendlyVersion(release?.version) })}</Button>}
         {row && !row.upgradable && row.reason && <span className="ml-auto text-xs text-muted-foreground">{bilingualText(row.reason)}</span>}
       </div>
       {row?.upgradable && !taskId && !row.job && <div className="mt-2"><AgentReleaseNotes compact from={[row.version]} to={release?.version || ""} /></div>}
       {!taskId && !row?.job && <div className="mt-2"><UpgradeFailureNote failure={row?.lastFailure} /></div>}
-      {clockSkewText(row?.clockSkewSeconds, tx) && <p className="mt-2 text-xs text-warning" title={tx("时间不准会让监控、证书校验和计划任务出错。在主机上执行 chronyc makestep 校准，并确认时间同步服务正常。", "A wrong clock breaks monitoring, certificate checks and scheduled jobs. Run chronyc makestep on the host and check the time service.")}>{clockSkewText(row?.clockSkewSeconds, tx)}{tx("，请在主机上同步时间（如 chronyc makestep）", "; sync the host's time (e.g. chronyc makestep)")}</p>}
+      {clockSkewText(row?.clockSkewSeconds, tx) && <p className="mt-2 text-xs text-warning" title={t("agentUpgrade.aWrongClockBreaks")}>{clockSkewText(row?.clockSkewSeconds, tx)}{t("agentUpgrade.syncTheHostS")}</p>}
       {taskId ? <div className="mt-3"><TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /></div> : null}
       <ConfirmUpgrade open={confirming} hosts={[{ id: hostId, name: row?.name || hostId }]} version={release?.version || ""} from={[row?.version || version || ""]} busy={busy} onCancel={() => setConfirming(false)} onConfirm={(request) => void start(request).then((ok) => ok && setConfirming(false))} />
     </div>

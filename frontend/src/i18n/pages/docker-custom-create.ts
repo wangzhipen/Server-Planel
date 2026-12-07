@@ -1,0 +1,42 @@
+// Copy for pages/docker-custom-create.tsx, moved out of inline tx() calls (scripts/i18n-move.mjs).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "dockerCustomCreate",
+  {
+    name: "容器名称",
+    image: "镜像",
+    restart: "自动重启",
+    unlessStopped: "除非手动停止",
+    always: "总是",
+    onFailure: "出错时",
+    never: "不重启",
+    memoryMbOptional: "内存上限 MB（可空）",
+    noLimit: "不限制",
+    portsOnePerLine: "端口映射（每行一个）",
+    environmentNameValuePer: "环境变量（每行 名称=值）",
+    mountsHostContainerRo: "目录挂载（每行 宿主:容器[:ro]）",
+    commandOptionalEmptyUses: "启动命令（可空，留空用镜像默认命令）",
+    missingImagesArePulled: "镜像不在本机时会先自动拉取。为了服务器安全，不支持特权模式，也不能挂载 /etc、/root、/usr 等系统目录和 Docker 自身。环境变量的值不会写入任务记录。",
+    running: "正在执行…",
+    createAndStart: "创建并启动",
+  },
+  {
+    name: "Name",
+    image: "Image",
+    restart: "Restart",
+    unlessStopped: "Unless stopped",
+    always: "Always",
+    onFailure: "On failure",
+    never: "Never",
+    memoryMbOptional: "Memory MB (optional)",
+    noLimit: "No limit",
+    portsOnePerLine: "Ports (one per line)",
+    environmentNameValuePer: "Environment (NAME=value per line)",
+    mountsHostContainerRo: "Mounts (host:container[:ro] per line)",
+    commandOptionalEmptyUses: "Command (optional; empty uses the image default)",
+    missingImagesArePulled: "Missing images are pulled first. For the server's safety, privileged mode is not offered and system directories (/etc, /root, /usr…) and Docker itself cannot be mounted. Environment values are not stored in task records.",
+    running: "Running…",
+    createAndStart: "Create and start",
+  },
+);

@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/redis-manager";
 
 // password is only set for read-only accounts, which cannot store
 // credentials; it stays in this page's memory and is never saved.
@@ -119,7 +120,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
       setCursor(page.cursor);
     } catch (failure) {
       if (!active()) return;
-      toast(tx("读取失败", "Load failed"), errorMessage(failure, t));
+      toast(t("redisManager.loadFailed"), errorMessage(failure, t));
     } finally {
       if (active()) setScanning(false);
     }
@@ -136,7 +137,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
       valueTarget.current = { scope: identity, key: name };
       setValue(result);
     } catch (failure) {
-      if (current() && sequence === readSequence.current) toast(tx("读取失败", "Load failed"), errorMessage(failure, t));
+      if (current() && sequence === readSequence.current) toast(t("redisManager.loadFailed"), errorMessage(failure, t));
     }
   }
 
@@ -154,7 +155,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
         setSelected(""); setValue(null); setDraft(null);
       } else { await open(target.key); }
     } catch (failure) {
-      if (current() && sequence === readSequence.current) toast(tx("操作失败", "Action failed"), errorMessage(failure, t));
+      if (current() && sequence === readSequence.current) toast(t("redisManager.actionFailed"), errorMessage(failure, t));
     }
   }
 
@@ -171,13 +172,13 @@ export function RedisManager({ hostId }: { hostId: string }) {
   async function loadSlow() {
     const current = capture();
     try { const result = await call<SlowEntry[]>("slowlog"); if (current()) setSlow(result); }
-    catch (failure) { if (current()) toast(tx("读取失败", "Load failed"), errorMessage(failure, t)); }
+    catch (failure) { if (current()) toast(t("redisManager.loadFailed"), errorMessage(failure, t)); }
   }
 
   async function connect() {
     const port = Number(form.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      toast(tx("端口无效", "Invalid port"));
+      toast(t("redisManager.invalidPort"));
       return;
     }
     const current = capture();
@@ -210,7 +211,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
       setConn(next);
     } catch (failure) {
       if (!current()) return;
-      toast(tx("连接失败", "Connection failed"), errorMessage(failure, t));
+      toast(t("redisManager.connectionFailed"), errorMessage(failure, t));
     } finally {
       if (current()) setConnecting(false);
     }
@@ -231,9 +232,9 @@ export function RedisManager({ hostId }: { hostId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <CardTitle className="flex items-center gap-2"><Database className="h-4 w-4 text-primary" />Redis</CardTitle>
-          <CardDescription>{readOnly ? tx("通过主机上的 redis-cli 查看（Redis 在容器里时填容器名）。只读账号只能查看；密码只保留在本页，不会保存。", "Viewed with redis-cli on the host (give the container name when Redis runs in Docker). Read-only accounts can only look; the password stays on this page and is never saved.") : tx("通过主机上的 redis-cli 管理（Redis 在容器里时填容器名）。密码作为面板凭据加密保存。", "Managed with redis-cli on the host (give the container name when Redis runs in Docker). The password is kept as an encrypted panel credential.")}</CardDescription>
+          <CardDescription>{readOnly ? t("redisManager.viewedWithRedisCli") : t("redisManager.managedWithRedisCli")}</CardDescription>
         </div>
-        {conn && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => { void loadInfo(); void scan(true); }}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button><Button size="sm" variant="ghost" onClick={disconnect}>{tx("断开", "Disconnect")}</Button></div>}
+        {conn && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => { void loadInfo(); void scan(true); }}><RefreshCw className="h-3.5 w-3.5" />{t("redisManager.refresh")}</Button><Button size="sm" variant="ghost" onClick={disconnect}>{t("redisManager.disconnect")}</Button></div>}
       </div>
     </CardHeader>
   );
@@ -244,11 +245,11 @@ export function RedisManager({ hostId }: { hostId: string }) {
         {header}
         <CardContent>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            <Input className={`w-auto ${field}`} value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} placeholder="127.0.0.1" aria-label={tx("地址", "Address")} />
-            <Input className={`w-auto ${field}`} value={form.port} onChange={(event) => setForm({ ...form, port: event.target.value })} placeholder="6379" aria-label={tx("端口", "Port")} />
-            <Input className={`w-auto ${field}`} value={form.container} onChange={(event) => setForm({ ...form, container: event.target.value })} placeholder={tx("容器名（可选）", "Container (optional)")} />
-            <Input className={`w-auto ${field}`} type="password" autoComplete="off" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} placeholder={tx("密码（没有可留空）", "Password (if any)")} />
-            <Button disabled={connecting} onClick={() => void connect()}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("连接", "Connect")}</Button>
+            <Input className={`w-auto ${field}`} value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} placeholder="127.0.0.1" aria-label={t("redisManager.address")} />
+            <Input className={`w-auto ${field}`} value={form.port} onChange={(event) => setForm({ ...form, port: event.target.value })} placeholder="6379" aria-label={t("redisManager.port")} />
+            <Input className={`w-auto ${field}`} value={form.container} onChange={(event) => setForm({ ...form, container: event.target.value })} placeholder={t("redisManager.containerOptional")} />
+            <Input className={`w-auto ${field}`} type="password" autoComplete="off" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} placeholder={t("redisManager.passwordIfAny")} />
+            <Button disabled={connecting} onClick={() => void connect()}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{t("redisManager.connect")}</Button>
           </div>
         </CardContent>
       </Card>
@@ -265,25 +266,25 @@ export function RedisManager({ hostId }: { hostId: string }) {
         {info && (
           <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
             {[
-              [tx("版本", "Version"), `${info.version} · ${info.role}`],
-              [tx("内存", "Memory"), `${formatBytes(info.usedMemory)}${info.maxMemory ? ` / ${formatBytes(info.maxMemory)}` : ""}`],
-              [tx("客户端", "Clients"), String(info.clients)],
-              [tx("每秒操作", "Ops/s"), String(info.opsPerSecond)],
-              [tx("命中率", "Hit rate"), info.hitRate < 0 ? "—" : `${info.hitRate}%`],
-              [tx("持久化", "Persistence"), `${info.aof ? "AOF" : "RDB"}${info.lastSave ? ` · ${formatTimestamp(new Date(info.lastSave * 1000).toISOString())}` : ""}${info.lastSaveOk ? "" : " ⚠"}`],
+              [t("redisManager.version"), `${info.version} · ${info.role}`],
+              [t("redisManager.memory"), `${formatBytes(info.usedMemory)}${info.maxMemory ? ` / ${formatBytes(info.maxMemory)}` : ""}`],
+              [t("redisManager.clients"), String(info.clients)],
+              [t("redisManager.opsS"), String(info.opsPerSecond)],
+              [t("redisManager.hitRate"), info.hitRate < 0 ? "—" : `${info.hitRate}%`],
+              [t("redisManager.persistence"), `${info.aof ? "AOF" : "RDB"}${info.lastSave ? ` · ${formatTimestamp(new Date(info.lastSave * 1000).toISOString())}` : ""}${info.lastSaveOk ? "" : " ⚠"}`],
             ].map(([label, text]) => <div key={label} className="rounded-md border bg-muted/20 px-3 py-2"><p className="text-xs text-muted-foreground">{label}</p><p className="truncate font-medium" title={text}>{text}</p></div>)}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
           <TabBar>
-            {(["keys", "big", "slow"] as const).map((value) => <TabBarItem key={value} active={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }}>{value === "keys" ? tx("键", "Keys") : value === "big" ? tx("大键分析", "Big keys") : tx("慢查询", "Slow log")}</TabBarItem>)}
+            {(["keys", "big", "slow"] as const).map((value) => <TabBarItem key={value} active={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }}>{value === "keys" ? t("redisManager.keys") : value === "big" ? t("redisManager.bigKeys") : t("redisManager.slowLog")}</TabBarItem>)}
           </TabBar>
           {tab === "keys" && <>
-            <Select className={`w-auto ${field}`} value={conn.db} onChange={(event) => { const next = { ...conn, db: Number(event.target.value) }; scope.current = { hostId, conn: next }; readSequence.current++; valueTarget.current = null; setSelected(""); setValue(null); setDraft(null); setConn(next); }} aria-label={tx("数据库", "Database")}>
+            <Select className={`w-auto ${field}`} value={conn.db} onChange={(event) => { const next = { ...conn, db: Number(event.target.value) }; scope.current = { hostId, conn: next }; readSequence.current++; valueTarget.current = null; setSelected(""); setValue(null); setDraft(null); setConn(next); }} aria-label={t("redisManager.database")}>
               {Array.from(new Set([0, conn.db, ...databases.map((name) => Number(name.slice(2)))])).sort((a, b) => a - b).map((db) => <option key={db} value={db}>db{db}{info?.keyspace[`db${db}`] !== undefined ? ` (${info.keyspace[`db${db}`]})` : ""}</option>)}
             </Select>
-            <Input className={`${field} min-w-0 flex-1 font-mono`} value={pattern} onChange={(event) => setPattern(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void scan(true); }} placeholder="user:*" aria-label={tx("匹配模式", "Pattern")} />
-            <Button size="sm" variant="outline" disabled={scanning} onClick={() => void scan(true)}><Search className="h-3.5 w-3.5" />{tx("查找", "Find")}</Button>
+            <Input className={`${field} min-w-0 flex-1 font-mono`} value={pattern} onChange={(event) => setPattern(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void scan(true); }} placeholder="user:*" aria-label={t("redisManager.pattern")} />
+            <Button size="sm" variant="outline" disabled={scanning} onClick={() => void scan(true)}><Search className="h-3.5 w-3.5" />{t("redisManager.find")}</Button>
           </>}
         </div>
         {tab === "keys" ? (
@@ -299,33 +300,33 @@ export function RedisManager({ hostId }: { hostId: string }) {
                     </PlainButton>
                   </li>
                 ))}
-                {!keys.length && !scanning && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{tx("没有匹配的键", "No matching keys")}</li>}
+                {!keys.length && !scanning && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{t("redisManager.noMatchingKeys")}</li>}
               </ul>
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>{tx("已列出 {n} 个", "{n} listed", { n: keys.length })}</span>
-                {cursor !== "0" && <Button size="sm" variant="ghost" disabled={scanning} onClick={() => void scan(false)}>{scanning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("继续扫描", "Scan more")}</Button>}
+                <span>{t("redisManager.listed", { n: keys.length })}</span>
+                {cursor !== "0" && <Button size="sm" variant="ghost" disabled={scanning} onClick={() => void scan(false)}>{scanning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{t("redisManager.scanMore")}</Button>}
               </div>
             </div>
             <div className="min-w-0 rounded-md border p-3">
-              {!selected ? <EmptyState title={tx("选择一个键查看内容", "Pick a key to see its value")} /> : !value ? <LoadingState /> : (
+              {!selected ? <EmptyState title={t("redisManager.pickAKeyTo")} /> : !value ? <LoadingState /> : (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="min-w-0 flex-1 break-all font-mono text-sm font-medium">{selected}</p>
                     <Badge variant="secondary">{value.type}</Badge>
-                    <span className="text-xs text-muted-foreground">{tx("长度 {n}", "length {n}", { n: value.length })} · {ttlText(value.ttlMs, tx)}</span>
+                    <span className="text-xs text-muted-foreground">{t("redisManager.length", { n: value.length })} · {ttlText(value.ttlMs, tx)}</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {!readOnly && value.type === "string" && draft === null && value.length <= 4096 && <Button size="sm" variant="outline" onClick={() => setDraft(value.value || "")}>{tx("编辑", "Edit")}</Button>}
-                    {!readOnly && <Button size="sm" variant="outline" onClick={() => { const input = window.prompt(tx("过期时间（秒），0 表示永不过期", "Expiry in seconds; 0 for none"), value.ttlMs > 0 ? String(Math.round(value.ttlMs / 1000)) : "0"); if (input !== null && /^\d+$/.test(input.trim())) void edit("expire", { seconds: Number(input.trim()) }, tx("已更新过期时间", "Expiry updated")); }}>{tx("过期时间", "Expiry")}</Button>}
-                    {!readOnly && <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (await confirm(tx("删除键「{key}」？此操作无法撤销。", "Delete the key \"{key}\"? This cannot be undone.", { key: selected }), { destructive: true, confirmLabel: tx("删除", "Delete") })) void edit("delete", {}, tx("已删除", "Deleted")); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}
+                    {!readOnly && value.type === "string" && draft === null && value.length <= 4096 && <Button size="sm" variant="outline" onClick={() => setDraft(value.value || "")}>{t("redisManager.edit")}</Button>}
+                    {!readOnly && <Button size="sm" variant="outline" onClick={() => { const input = window.prompt(t("redisManager.expiryInSeconds0"), value.ttlMs > 0 ? String(Math.round(value.ttlMs / 1000)) : "0"); if (input !== null && /^\d+$/.test(input.trim())) void edit("expire", { seconds: Number(input.trim()) }, t("redisManager.expiryUpdated")); }}>{t("redisManager.expiry")}</Button>}
+                    {!readOnly && <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (await confirm(t("redisManager.deleteTheKeyThis", { key: selected }), { destructive: true, confirmLabel: t("redisManager.delete") })) void edit("delete", {}, t("redisManager.deleted")); }}><Trash2 className="h-3.5 w-3.5" />{t("redisManager.delete")}</Button>}
                   </div>
                   {draft !== null ? (
                     <div className="space-y-2">
                       <Textarea className="min-h-40 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft} maxLength={4096} onChange={(event) => setDraft(event.target.value)} />
-                      <div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button><Button size="sm" onClick={() => void edit("set", { value: draft }, tx("已保存", "Saved"))}>{tx("保存", "Save")}</Button></div>
+                      <div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setDraft(null)}>{t("redisManager.cancel")}</Button><Button size="sm" onClick={() => void edit("set", { value: draft }, t("redisManager.saved"))}>{t("redisManager.save")}</Button></div>
                     </div>
                   ) : value.type === "string" ? (
-                    <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 font-mono text-xs">{value.value}{value.length > 65536 ? `\n… ${tx("只显示前 64 KB", "first 64 KB shown")}` : ""}</pre>
+                    <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 font-mono text-xs">{value.value}{value.length > 65536 ? `\n… ${t("redisManager.first64KbShown")}` : ""}</pre>
                   ) : value.type === "hash" || value.type === "zset" ? (
                     <Table dense><TableBody>{pairs(value.items).map(([left, right], index) => <TableRow key={index} className="align-top"><TableCell className="break-all font-mono font-medium">{value.type === "zset" ? right : left}</TableCell><TableCell className="break-all font-mono">{value.type === "zset" ? left : right}</TableCell></TableRow>)}</TableBody></Table>
                   ) : value.type === "list" || value.type === "set" ? (
@@ -333,7 +334,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
                   ) : (
                     <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 font-mono text-xs">{JSON.stringify(value.items, null, 2)}</pre>
                   )}
-                  {value.type !== "string" && value.length > (value.items?.length || 0) / (value.type === "hash" || value.type === "zset" ? 2 : 1) && <p className="text-xs text-muted-foreground">{tx("只显示前一部分成员", "Only the first members are shown")}</p>}
+                  {value.type !== "string" && value.length > (value.items?.length || 0) / (value.type === "hash" || value.type === "zset" ? 2 : 1) && <p className="text-xs text-muted-foreground">{t("redisManager.onlyTheFirstMembers")}</p>}
                 </div>
               )}
             </div>
@@ -342,8 +343,8 @@ export function RedisManager({ hostId }: { hostId: string }) {
           <RedisBigKeys call={(action, extra) => call(action, extra)} scopeKey={`${hostId}:${conn.host}:${conn.port}:${conn.container || ""}:${conn.db}`} onOpen={(name) => { setTab("keys"); void open(name); }} />
         ) : (
           <div className="overflow-x-auto rounded-md border">
-            {!slow ? <LoadingState className="py-6" /> : !slow.length ? <EmptyState title={tx("没有慢查询记录", "No slow queries recorded")} className="py-6" /> : (
-              <Table dense><TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead className="text-right">{tx("耗时", "Duration")}</TableHead><TableHead>{tx("命令", "Command")}</TableHead></TableRow></TableHeader>
+            {!slow ? <LoadingState className="py-6" /> : !slow.length ? <EmptyState title={t("redisManager.noSlowQueriesRecorded")} className="py-6" /> : (
+              <Table dense><TableHeader><TableRow><TableHead>{t("redisManager.time")}</TableHead><TableHead className="text-right">{t("redisManager.duration")}</TableHead><TableHead>{t("redisManager.command")}</TableHead></TableRow></TableHeader>
                 <TableBody>{slow.map((entry) => <TableRow key={entry.id}><TableCell className="whitespace-nowrap">{formatTimestamp(new Date(entry.time * 1000).toISOString())}</TableCell><TableCell className="text-right font-mono">{(entry.durationUs / 1000).toFixed(1)} ms</TableCell><TableCell className="break-all font-mono">{(entry.command || []).join(" ").slice(0, 300)}</TableCell></TableRow>)}</TableBody></Table>
             )}
           </div>

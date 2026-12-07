@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/website-backup";
 
 /** The backup-center source for one site's root folder. */
 function siteSource(hostId: string, domain: string, root: string, label: string): V8BackupSource {
@@ -80,7 +81,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
       }
     } catch (error) {
       setArtifacts([]);
-      toast(tx("读取备份失败", "Loading backups failed"), errorMessage(error, t));
+      toast(t("websiteBackup.loadingBackupsFailed"), errorMessage(error, t));
     }
   }, [hostId, root, domain, t, toast, tx]);
 
@@ -95,19 +96,19 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
   async function backupNow() {
     setBusy("now");
     try {
-      const source = siteSource(hostId, domain, root, tx("网站 {d}", "Site {d}", { d: domain }));
+      const source = siteSource(hostId, domain, root, t("websiteBackup.site", { d: domain }));
       const check = await v8Api.preflightBackup({ source, storageId: "local" });
       if (check.status === "BLOCKED") {
         const reasons = ((check.checks || []) as Array<Record<string, string>>).filter((item) => String(item.status).toUpperCase() === "BLOCKED").map((item) => item.detail || item.key).join("；");
-        throw new Error(reasons || tx("预检未通过", "Preflight blocked"));
+        throw new Error(reasons || t("websiteBackup.preflightBlocked"));
       }
       const planned = await v8Api.planBackup({ source, storageId: "local" });
-      if (planned.plan.canExecute !== true) throw new Error((Array.isArray(planned.plan.warnings) ? planned.plan.warnings.map(String).join("；") : "") || tx("暂时不能备份", "Cannot back up yet"));
+      if (planned.plan.canExecute !== true) throw new Error((Array.isArray(planned.plan.warnings) ? planned.plan.warnings.map(String).join("；") : "") || t("websiteBackup.cannotBackUpYet"));
       await v8Api.createBackupArtifact({ source, planId: String(planned.plan.id || ""), storageId: "local", policyId: "", confirm: true, idempotencyKey: createRequestId() });
-      toast(tx("备份已开始", "Backup started"), tx("完成后显示在下方列表", "It appears in the list below when done"));
+      toast(t("websiteBackup.backupStarted"), t("websiteBackup.itAppearsInThe"));
       await load();
     } catch (error) {
-      toast(tx("备份失败", "Backup failed"), errorMessage(error, t));
+      toast(t("websiteBackup.backupFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -118,7 +119,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
     try {
       if (policy) {
         if (!enabled) {
-          if (!await confirm(tx("停止定时备份？已有的备份文件会保留。", "Stop scheduled backups? Existing archives are kept."), { title: tx("停止定时备份", "Stop scheduled backups"), confirmLabel: tx("停止", "Stop"), destructive: true })) return;
+          if (!await confirm(t("websiteBackup.stopScheduledBackupsExisting"), { title: t("websiteBackup.stopScheduledBackups"), confirmLabel: t("websiteBackup.stop"), destructive: true })) return;
           await v8Api.deleteBackupPolicy(policy.id, { confirm: true });
         } else {
           // Preserve the policy ID and existing schedule if validation/storage
@@ -126,12 +127,12 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
           await v8Api.updateBackupPolicy(policy.id, { ...policy, schedule, retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
         }
       } else if (enabled) {
-        await v8Api.createBackupPolicy({ id: "", name: tx("网站 {d} 定时备份", "Site {d} backup", { d: domain }), source: siteSource(hostId, domain, root, tx("网站 {d}", "Site {d}", { d: domain })), storageId: "local", schedule, cron: "", retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
+        await v8Api.createBackupPolicy({ id: "", name: t("websiteBackup.siteBackup", { d: domain }), source: siteSource(hostId, domain, root, t("websiteBackup.site", { d: domain })), storageId: "local", schedule, cron: "", retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
       }
-      toast(enabled ? tx("定时备份已保存", "Schedule saved") : tx("已停止定时备份", "Scheduled backups stopped"), domain);
+      toast(enabled ? t("websiteBackup.scheduleSaved") : t("websiteBackup.scheduledBackupsStopped"), domain);
       await load();
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("websiteBackup.saveFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -148,68 +149,68 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      toast(tx("下载失败", "Download failed"), errorMessage(error, t));
+      toast(t("websiteBackup.downloadFailed"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
   }
 
-  const stateBadge = (item: V8BackupArtifact) => item.state === "succeeded" ? <Badge variant={item.verification === "verified" ? "success" : "secondary"}>{item.verification === "verified" ? tx("已校验", "Verified") : tx("完成", "Done")}</Badge> : item.state === "failed" ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : ["cancelled", "expired", "interrupted"].includes(item.state) ? <Badge variant="secondary">{statusText(item.state, t)}</Badge> : <Badge variant="outline"><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</Badge>;
+  const stateBadge = (item: V8BackupArtifact) => item.state === "succeeded" ? <Badge variant={item.verification === "verified" ? "success" : "secondary"}>{item.verification === "verified" ? t("websiteBackup.verified") : t("websiteBackup.done")}</Badge> : item.state === "failed" ? <Badge variant="danger">{t("websiteBackup.failed")}</Badge> : ["cancelled", "expired", "interrupted"].includes(item.state) ? <Badge variant="secondary">{statusText(item.state, t)}</Badge> : <Badge variant="outline"><Loader2 className="h-3 w-3 animate-spin" />{t("websiteBackup.running")}</Badge>;
 
   return (
     <Dialog open={open} onOpenChange={(value) => !busy && onOpenChange(value)}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Archive className="h-5 w-5" />{tx("网站备份", "Site backup")} · {domain}</DialogTitle>
-          <DialogDescription>{tx("备份网站目录 {root} 到备份中心，可下载或在备份中心一键恢复（恢复前会自动做一次安全备份）。", "Backs up {root} to the backup center; download it or restore from the backup center (a safety backup is taken first).", { root })}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><Archive className="h-5 w-5" />{t("websiteBackup.siteBackup2")} · {domain}</DialogTitle>
+          <DialogDescription>{t("websiteBackup.backsUpToThe", { root })}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div>
-              <p className="font-medium">{tx("立即备份", "Back up now")}</p>
-              <p className="text-xs text-muted-foreground">{tx("打包整个网站目录，通常几秒到几分钟。", "Packs the whole site folder; seconds to minutes.")}</p>
+              <p className="font-medium">{t("websiteBackup.backUpNow")}</p>
+              <p className="text-xs text-muted-foreground">{t("websiteBackup.packsTheWholeSite")}</p>
             </div>
-            <Button onClick={() => void backupNow()} disabled={Boolean(busy)}>{busy === "now" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}{tx("开始备份", "Start backup")}</Button>
+            <Button onClick={() => void backupNow()} disabled={Boolean(busy)}>{busy === "now" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}{t("websiteBackup.startBackup")}</Button>
           </div>
 
           <div className="space-y-3 rounded-xl border p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex items-center gap-2 font-medium"><CalendarClock className="h-4 w-4" />{tx("定时备份", "Scheduled backups")}</p>
-              {policy ? <Badge variant={policy.enabled ? "success" : "secondary"}>{policy.enabled ? tx("已开启", "On") : tx("已停用", "Off")}</Badge> : <Badge variant="secondary">{tx("未开启", "Off")}</Badge>}
+              <p className="flex items-center gap-2 font-medium"><CalendarClock className="h-4 w-4" />{t("websiteBackup.scheduledBackups")}</p>
+              {policy ? <Badge variant={policy.enabled ? "success" : "secondary"}>{policy.enabled ? t("websiteBackup.on") : t("websiteBackup.off")}</Badge> : <Badge variant="secondary">{t("websiteBackup.off2")}</Badge>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Select value={schedule} onChange={(event) => setSchedule(event.target.value as "daily" | "weekly")} className="w-auto h-9 rounded-lg border bg-background px-3">
-                <option value="daily">{tx("每天", "Daily")}</option>
-                <option value="weekly">{tx("每周", "Weekly")}</option>
+                <option value="daily">{t("websiteBackup.daily")}</option>
+                <option value="weekly">{t("websiteBackup.weekly")}</option>
               </Select>
-              <span>{tx("保留最近", "Keep the last")}</span>
+              <span>{t("websiteBackup.keepTheLast")}</span>
               <Input type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Math.max(1, Math.min(365, Number(event.target.value) || 1)))} className="h-9 w-20 rounded-lg border bg-background px-3" />
-              <span>{tx("份", "copies")}</span>
+              <span>{t("websiteBackup.copies")}</span>
               <div className="ml-auto flex gap-2">
-                {policy && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void saveSchedule(false)} disabled={Boolean(busy)}>{tx("停止", "Stop")}</Button>}
-                <Button size="sm" variant="outline" onClick={() => void saveSchedule(true)} disabled={Boolean(busy)}>{busy === "policy" && <Loader2 className="h-4 w-4 animate-spin" />}{policy ? tx("更新", "Update") : tx("开启", "Turn on")}</Button>
+                {policy && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void saveSchedule(false)} disabled={Boolean(busy)}>{t("websiteBackup.stop")}</Button>}
+                <Button size="sm" variant="outline" onClick={() => void saveSchedule(true)} disabled={Boolean(busy)}>{busy === "policy" && <Loader2 className="h-4 w-4 animate-spin" />}{policy ? t("websiteBackup.update") : t("websiteBackup.turnOn")}</Button>
               </div>
             </div>
-            {policy?.lastRunAt && <p className="text-xs text-muted-foreground">{tx("上次执行：{t}（{r}）", "Last run: {t} ({r})", { t: new Date(policy.lastRunAt).toLocaleString(uiLocale()), r: policy.lastResult || "—" })}{policy.nextRunAt ? tx("；下次：{n}", "; next: {n}", { n: new Date(policy.nextRunAt).toLocaleString(uiLocale()) }) : ""}</p>}
+            {policy?.lastRunAt && <p className="text-xs text-muted-foreground">{t("websiteBackup.lastRun", { t: new Date(policy.lastRunAt).toLocaleString(uiLocale()), r: policy.lastResult || "—" })}{policy.nextRunAt ? t("websiteBackup.next", { n: new Date(policy.nextRunAt).toLocaleString(uiLocale()) }) : ""}</p>}
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <p className="font-medium">{tx("备份记录", "Backups")}</p>
+              <p className="font-medium">{t("websiteBackup.backups")}</p>
               <div className="flex gap-1">
                 <Button size="sm" variant="ghost" onClick={() => void load()}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button>
-                <Button size="sm" variant="ghost" onClick={() => { onOpenChange(false); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: "/backups" } })); }}><ExternalLink className="h-4 w-4" />{tx("去备份中心恢复", "Restore in backup center")}</Button>
+                <Button size="sm" variant="ghost" onClick={() => { onOpenChange(false); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: "/backups" } })); }}><ExternalLink className="h-4 w-4" />{t("websiteBackup.restoreInBackupCenter")}</Button>
               </div>
             </div>
-            {artifacts === null ? <LoadingState className="py-6" /> : artifacts.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-center text-muted-foreground">{tx("还没有这个网站的备份", "No backups of this site yet")}</p> : (
+            {artifacts === null ? <LoadingState className="py-6" /> : artifacts.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-center text-muted-foreground">{t("websiteBackup.noBackupsOfThis")}</p> : (
               <ul className="max-h-64 divide-y overflow-auto rounded-xl border">
                 {artifacts.slice(0, 30).map((item) => (
                   <li key={item.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                     <span className="num min-w-36 text-xs">{new Date(item.createdAt).toLocaleString(uiLocale())}</span>
                     {stateBadge(item)}
                     <span className="num text-xs text-muted-foreground">{item.size ? formatBytes(item.size) : "—"}</span>
-                    {item.policyId && <span className="text-xs text-muted-foreground">{tx("定时", "Scheduled")}</span>}
-                    <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void download(item)} disabled={item.state !== "succeeded" || Boolean(busy)}>{busy === item.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("下载", "Download")}</Button>
+                    {item.policyId && <span className="text-xs text-muted-foreground">{t("websiteBackup.scheduled")}</span>}
+                    <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void download(item)} disabled={item.state !== "succeeded" || Boolean(busy)}>{busy === item.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{t("websiteBackup.download")}</Button>
                   </li>
                 ))}
               </ul>

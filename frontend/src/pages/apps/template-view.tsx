@@ -15,6 +15,8 @@ import { ErrorState, Info, list, LoadingState, record, type RecordValue, text } 
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/template-view";
+import { translate } from "@/i18n";
 
 export function TemplateView({
   id,
@@ -119,7 +121,7 @@ export function TemplateView({
     if (!item || !hostId || operationLock.current || !preflightReady || !instanceName.trim() || instanceName.trim().length > 64) return;
     const missing = fields.find((field) => field.required === true && !text(field.default) && !values[text(field.key)]);
     if (missing) {
-      setOperationError(localize("请先在第 2 步填写：{name}", "Fill this in on step 2 first: {name}", { name: text(missing.label, text(missing.key)) }));
+      setOperationError(translate("templateView.fillThisInOn", { name: text(missing.label, text(missing.key)) }));
       return;
     }
     operationLock.current = true;
@@ -230,7 +232,7 @@ export function TemplateView({
             <CardDescription>{t("apps.installDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <label className="block space-y-1.5"><span className="text-sm font-medium">{localize("实例名称", "Instance name")}</span><Input aria-label={localize("实例名称", "Instance name")} value={instanceName} maxLength={64} disabled={busy} onChange={event => setInstanceName(event.target.value)} placeholder={item.slug ? `my-${item.slug}` : ""} className="h-10 w-full rounded-md border bg-background px-3 text-sm" /><span className="text-xs text-muted-foreground">{localize("为本次实例使用独立名称；模板名称不是实例身份。", "Use a distinct name for this instance; the template name is not its identity.")}</span></label>
+            <label className="block space-y-1.5"><span className="text-sm font-medium">{translate("templateView.instanceName")}</span><Input aria-label={translate("templateView.instanceName")} value={instanceName} maxLength={64} disabled={busy} onChange={event => setInstanceName(event.target.value)} placeholder={item.slug ? `my-${item.slug}` : ""} className="h-10 w-full rounded-md border bg-background px-3 text-sm" /><span className="text-xs text-muted-foreground">{translate("templateView.useADistinctName")}</span></label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium">{t("apps.host")}</span>
               <Select
@@ -267,7 +269,7 @@ export function TemplateView({
               {t("apps.preflight")}
             </Button>
             {preflight && preflightInputs === inputIdentity && <PreflightPanel value={preflight} checks={checks} />}
-            {operationError && <p role="alert" className="text-sm text-destructive">{operationError}{localize("；输入已保留，请核对原因后重新预检。", "; your input is kept. Check the reason and run the preflight again.")}</p>}
+            {operationError && <p role="alert" className="text-sm text-destructive">{operationError}{translate("templateView.yourInputIsKept")}</p>}
             <details open={fields.some((field) => field.required === true && !text(field.default))} className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-medium">{t("apps.advancedSettings")}</summary>
               <div className="mt-4 space-y-5">
@@ -293,7 +295,7 @@ export function TemplateView({
                           type={["password", "secret", "token"].includes(text(field.type)) ? "password" : "text"}
                           value={values[text(field.key)] || ""}
                           onChange={(event) => setValues((current) => ({ ...current, [text(field.key)]: event.target.value }))}
-                          placeholder={["password", "secret", "token"].includes(text(field.type)) ? localize("设置一个密码", "Set a password") : text(field.default)}
+                          placeholder={["password", "secret", "token"].includes(text(field.type)) ? translate("templateView.setAPassword") : text(field.default)}
                           className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                         />
                       )}
@@ -364,7 +366,7 @@ export function TemplateView({
               value={
                 Object.entries(volumePayload)
                   .map(([key, value]) => `${key}: ${value}`)
-                  .join(", ") || localize("面板管理的独立目录", "A separate directory managed by the panel")
+                  .join(", ") || translate("templateView.aSeparateDirectoryManaged")
               }
             />
             <p className="text-xs text-muted-foreground">
@@ -430,7 +432,7 @@ export function TemplateView({
               label={t("apps.volumes")}
               value={Object.entries(volumePayload)
                 .map(([key, value]) => `${key}: ${value}`)
-                .join(", ") || localize("面板管理的独立目录", "A separate directory managed by the panel")}
+                .join(", ") || translate("templateView.aSeparateDirectoryManaged")}
             />
             <p className="pt-2 text-xs text-muted-foreground">
               {t("apps.secretNeverShown")}

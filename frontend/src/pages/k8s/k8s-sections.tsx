@@ -4,6 +4,8 @@ import { Activity, Archive, Boxes, ChevronDown, FolderKanban, Globe, HardDrive, 
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/k8s-sections";
+import { translate } from "@/i18n";
 
 export type Section = { id: string; zh: string; en: string };
 
@@ -35,7 +37,7 @@ export function SectionPicker({ sections, current, onSelect }: { sections: Secti
         className="flex h-11 w-full items-center gap-2 rounded-lg border bg-card px-3 text-sm shadow-elev1">
         <ActiveIcon className="h-4 w-4 text-primary" />
         <span className="font-medium">{localize(active.zh, active.en)}</span>
-        <span className="ml-auto text-xs text-muted-foreground">{localize("切换", "Switch")}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{translate("k8sSections.switch")}</span>
         <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} />
       </PlainButton>
       {open && (

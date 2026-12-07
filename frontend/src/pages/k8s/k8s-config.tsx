@@ -18,6 +18,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-config";
+import { translate } from "@/i18n";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -58,7 +60,7 @@ export function ConfigEditor({ cluster, kind, object, namespace: initialNamespac
       if (!response.success) throw new Error(response.message || "failed");
       update(index, { value: response.value || "", original: response.value || "", known: true, shown: true, multiline: (response.value || "").includes("\n") });
     } catch (reason) {
-      toast(localize("无法显示", "Cannot reveal"), errorMessage(reason, t));
+      toast(translate("k8sConfig.cannotReveal"), errorMessage(reason, t));
     }
   };
   const set: Record<string, string> = {};
@@ -69,8 +71,8 @@ export function ConfigEditor({ cluster, kind, object, namespace: initialNamespac
   const nothing = Object.keys(set).length === 0 && remove.length === 0;
   const payload = { kind, namespace, name, type: secret && !object ? type : "", set, remove, redeploy };
   if (review) return (
-    <ChangeReview title={object ? localize("保存 {name}", "Save {name}", { name }) : localize("创建 {name}", "Create {name}", { name })}
-      description={remove.length ? localize("将删除这些键：{keys}", "These keys will be deleted: {keys}", { keys: remove.join(", ") }) : undefined}
+    <ChangeReview title={object ? translate("k8sConfig.save", { name }) : translate("k8sConfig.create", { name })}
+      description={remove.length ? translate("k8sConfig.theseKeysWillBe", { keys: remove.join(", ") }) : undefined}
       preview={async (): Promise<Plan> => {
         const response = await v8Api.planK8sConfig(cluster.id, payload);
         if (!response.success || !response.plan) throw new Error(response.message || "preview failed");
@@ -87,26 +89,26 @@ export function ConfigEditor({ cluster, kind, object, namespace: initialNamespac
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
-          <DialogTitle>{object ? localize("编辑 {name}", "Edit {name}", { name }) : secret ? localize("新建密钥", "New secret") : localize("新建配置", "New ConfigMap")}</DialogTitle>
-          <DialogDescription>{secret ? localize("密钥的值默认隐藏。没有改动的键保持原值；管理员和项目允许的运维成员可以逐个显示原值（会记入审计）。", "Values stay hidden; untouched keys keep their value. Administrators, and operators the project allows, can reveal one at a time (audited).") : localize("修改后可以让使用它的负载重新部署，以读取新值。", "Workloads using it can be redeployed to read the new values.")}</DialogDescription>
+          <DialogTitle>{object ? translate("k8sConfig.edit", { name }) : secret ? translate("k8sConfig.newSecret") : translate("k8sConfig.newConfigmap")}</DialogTitle>
+          <DialogDescription>{secret ? translate("k8sConfig.valuesStayHiddenUntouched") : translate("k8sConfig.workloadsUsingItCan")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(object)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+            <label className="block space-y-1"><span className="font-medium">{translate("k8sConfig.name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(object)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
             {!object && (
-              <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
+              <label className="block space-y-1"><span className="font-medium">{translate("k8sConfig.namespace")}</span>
                 <Select className={`w-auto ${field}`} value={namespace} onChange={(event) => setNamespace(event.target.value)}>
-                  {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? localize("（系统）", " (system)") : ""}</option>)}
+                  {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? translate("k8sConfig.system") : ""}</option>)}
                   {!namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
                 </Select>
               </label>
             )}
             {secret && !object && (
-              <label className="block space-y-1"><span className="font-medium">{localize("类型", "Type")}</span>
+              <label className="block space-y-1"><span className="font-medium">{translate("k8sConfig.type")}</span>
                 <Select className={`w-auto ${field}`} value={type} onChange={(event) => setType(event.target.value)}>
-                  <option value="Opaque">{localize("普通（Opaque）", "Opaque")}</option>
-                  <option value="kubernetes.io/tls">{localize("证书（TLS）", "TLS")}</option>
-                  <option value="kubernetes.io/dockerconfigjson">{localize("镜像仓库凭据", "Registry credentials")}</option>
+                  <option value="Opaque">{translate("k8sConfig.opaque")}</option>
+                  <option value="kubernetes.io/tls">{translate("k8sConfig.tls")}</option>
+                  <option value="kubernetes.io/dockerconfigjson">{translate("k8sConfig.registryCredentials")}</option>
                 </Select>
               </label>
             )}
@@ -116,30 +118,30 @@ export function ConfigEditor({ cluster, kind, object, namespace: initialNamespac
               <div key={index} className={cn("space-y-1.5 rounded-lg border p-2", row.removed && "opacity-50")}>
                 <div className="flex gap-2">
                   <Input className={`w-auto ${cn(field, "font-mono")}`} value={row.key} disabled={!row.isNew} onChange={(event) => update(index, { key: event.target.value })} placeholder="KEY" />
-                  {secret && !row.known && !row.isNew && canReveal && <Button size="sm" variant="ghost" onClick={() => reveal(index)} aria-label={localize("显示原值", "Reveal")}><Eye className="h-4 w-4" /></Button>}
-                  <Button size="sm" variant="ghost" onClick={() => row.isNew ? setRows(rows.filter((_, i) => i !== index)) : update(index, { removed: !row.removed })} aria-label={row.removed ? localize("撤销删除", "Undo") : localize("删除", "Delete")}>{row.removed ? <Undo2 className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}</Button>
+                  {secret && !row.known && !row.isNew && canReveal && <Button size="sm" variant="ghost" onClick={() => reveal(index)} aria-label={translate("k8sConfig.reveal")}><Eye className="h-4 w-4" /></Button>}
+                  <Button size="sm" variant="ghost" onClick={() => row.isNew ? setRows(rows.filter((_, i) => i !== index)) : update(index, { removed: !row.removed })} aria-label={row.removed ? translate("k8sConfig.undo") : translate("k8sConfig.delete")}>{row.removed ? <Undo2 className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}</Button>
                 </div>
                 {!row.removed && (row.multiline
-                  ? <Textarea rows={5} className="font-mono text-xs" value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: event.target.value !== row.original || row.isNew })} />
+                  ? <Textarea rows={5} className="font-mono text-xs" value={row.value} placeholder={secret && !row.known && !row.isNew ? translate("k8sConfig.leaveEmptyToKeep") : ""} onChange={(event) => update(index, { value: event.target.value, changed: event.target.value !== row.original || row.isNew })} />
                   : <div className="flex gap-2">
-                      <Input className={`w-auto ${cn(field, "font-mono")}`} type={secret && !row.shown ? "password" : "text"} autoComplete="off" value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: secret && !row.known ? event.target.value !== "" : event.target.value !== row.original })} />
-                      {secret && row.known && <PlainButton type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { shown: !row.shown })}>{row.shown ? localize("隐藏", "Hide") : localize("显示", "Show")}</PlainButton>}
-                      <PlainButton type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { multiline: true })}>{localize("多行", "Multiline")}</PlainButton>
+                      <Input className={`w-auto ${cn(field, "font-mono")}`} type={secret && !row.shown ? "password" : "text"} autoComplete="off" value={row.value} placeholder={secret && !row.known && !row.isNew ? translate("k8sConfig.leaveEmptyToKeep") : ""} onChange={(event) => update(index, { value: event.target.value, changed: secret && !row.known ? event.target.value !== "" : event.target.value !== row.original })} />
+                      {secret && row.known && <PlainButton type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { shown: !row.shown })}>{row.shown ? translate("k8sConfig.hide") : translate("k8sConfig.show")}</PlainButton>}
+                      <PlainButton type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { multiline: true })}>{translate("k8sConfig.multiline")}</PlainButton>
                     </div>)}
               </div>
             ))}
-            <Button size="sm" variant="outline" onClick={() => setRows([...rows, { key: "", value: "", original: "", known: true, changed: true, removed: false, isNew: true, multiline: false }])}><Plus className="h-4 w-4" />{localize("添加键", "Add key")}</Button>
+            <Button size="sm" variant="outline" onClick={() => setRows([...rows, { key: "", value: "", original: "", known: true, changed: true, removed: false, isNew: true, multiline: false }])}><Plus className="h-4 w-4" />{translate("k8sConfig.addKey")}</Button>
           </div>
           {object && (
             <div className="space-y-1 rounded-md bg-muted px-3 py-2 text-xs">
-              <p>{users.data?.length ? localize("使用它的负载：{list}", "Used by: {list}", { list: users.data.map((item) => `${item.kind}/${item.name}`).join(", ") }) : localize("没有负载在使用它", "No workload uses it")}</p>
-              {users.data?.length ? <label className="flex items-center gap-2"><Checkbox checked={redeploy} onChange={(event) => setRedeploy(event.target.checked)} />{localize("保存后让这些负载滚动重启，读取新值", "Restart them after saving to read the new values")}</label> : null}
+              <p>{users.data?.length ? translate("k8sConfig.usedBy", { list: users.data.map((item) => `${item.kind}/${item.name}`).join(", ") }) : translate("k8sConfig.noWorkloadUsesIt")}</p>
+              {users.data?.length ? <label className="flex items-center gap-2"><Checkbox checked={redeploy} onChange={(event) => setRedeploy(event.target.checked)} />{translate("k8sConfig.restartThemAfterSaving")}</label> : null}
             </div>
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button disabled={invalid || (Boolean(object) && nothing)} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
+          <Button variant="outline" onClick={onClose}>{translate("k8sConfig.cancel")}</Button>
+          <Button disabled={invalid || (Boolean(object) && nothing)} onClick={() => setReview(true)}>{translate("k8sConfig.preview")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

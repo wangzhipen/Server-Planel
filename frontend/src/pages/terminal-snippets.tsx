@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import { missingParams, placeholders, renderCommand, scriptsForHost } from "@/lib/batch-jobs";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/terminal-snippets";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type Snippet = { name: string; command: string };
@@ -33,7 +34,7 @@ const defaultSnippets = (tx: Tx): Snippet[] => [
  * filled in before the command is typed.
  */
 export function SnippetSidebar({ hostId, isAdmin, connected, onSend }: { hostId?: string; isAdmin: boolean; connected: boolean; onSend: (text: string) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [snippets, setSnippets] = useState<Snippet[]>(() => {
     try {
       const stored = JSON.parse(window.localStorage.getItem(snippetsKey) || "null") as Snippet[] | null;
@@ -98,10 +99,10 @@ export function SnippetSidebar({ hostId, isAdmin, connected, onSend }: { hostId?
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-l bg-muted/20">
-      <p className="border-b px-3 py-2 text-xs font-medium">{tx("快捷命令", "Snippets")}<span className="ml-1 font-normal text-muted-foreground">{tx("（点击插入，Shift+点击直接执行；{{名称}} 为参数）", "(click inserts, Shift+click runs; {{name}} is a parameter)")}</span></p>
+      <p className="border-b px-3 py-2 text-xs font-medium">{t("terminalSnippets.snippets")}<span className="ml-1 font-normal text-muted-foreground">{t("terminalSnippets.clickInsertsShiftClick")}</span></p>
       {filling && (
         <form className="space-y-1.5 border-b bg-background p-2" onSubmit={(event) => { event.preventDefault(); finish(filling.run); }}>
-          <div className="flex items-center gap-1 text-xs font-medium"><span className="min-w-0 flex-1 truncate">{filling.name}</span><PlainButton type="button" className="rounded p-0.5 hover:bg-muted" aria-label={tx("取消", "Cancel")} onClick={() => setFilling(null)}><X className="h-3 w-3" /></PlainButton></div>
+          <div className="flex items-center gap-1 text-xs font-medium"><span className="min-w-0 flex-1 truncate">{filling.name}</span><PlainButton type="button" className="rounded p-0.5 hover:bg-muted" aria-label={t("terminalSnippets.cancel")} onClick={() => setFilling(null)}><X className="h-3 w-3" /></PlainButton></div>
           {Object.keys(filling.values).map((name, index) => (
             <label key={name} className="block space-y-0.5">
               <span className="text-micro text-muted-foreground">{filling.labels[name] || name}</span>
@@ -110,8 +111,8 @@ export function SnippetSidebar({ hostId, isAdmin, connected, onSend }: { hostId?
           ))}
           <code className="block max-h-16 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 px-1.5 py-1 font-mono text-micro">{renderCommand(filling.command, filling.values)}</code>
           <div className="flex gap-1">
-            <Button type="button" size="sm" variant="outline" className="h-7 flex-1 text-xs" disabled={!connected || missingParams(filling.command, filling.values).length > 0} onClick={() => finish(false)}>{tx("插入", "Insert")}</Button>
-            <Button type="button" size="sm" className="h-7 flex-1 text-xs" disabled={!connected || missingParams(filling.command, filling.values).length > 0} onClick={() => finish(true)}><Play className="h-3 w-3" />{tx("执行", "Run")}</Button>
+            <Button type="button" size="sm" variant="outline" className="h-7 flex-1 text-xs" disabled={!connected || missingParams(filling.command, filling.values).length > 0} onClick={() => finish(false)}>{t("terminalSnippets.insert")}</Button>
+            <Button type="button" size="sm" className="h-7 flex-1 text-xs" disabled={!connected || missingParams(filling.command, filling.values).length > 0} onClick={() => finish(true)}><Play className="h-3 w-3" />{t("terminalSnippets.run")}</Button>
           </div>
         </form>
       )}
@@ -122,13 +123,13 @@ export function SnippetSidebar({ hostId, isAdmin, connected, onSend }: { hostId?
               <span className="block truncate text-xs font-medium">{item.name}</span>
               <code className="block truncate text-micro text-muted-foreground">{item.command}</code>
             </PlainButton>
-            <PlainButton type="button" className="rounded p-0.5 text-destructive opacity-0 group-hover:opacity-100 focus:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => setSnippets((items) => items.filter((_, position) => position !== index))}><Trash2 className="h-3 w-3" /></PlainButton>
+            <PlainButton type="button" className="rounded p-0.5 text-destructive opacity-0 group-hover:opacity-100 focus:opacity-100" aria-label={t("terminalSnippets.delete")} onClick={() => setSnippets((items) => items.filter((_, position) => position !== index))}><Trash2 className="h-3 w-3" /></PlainButton>
           </div>
         ))}
         {isAdmin && (
           <div className="pt-2">
-            <p className="flex items-center gap-1 px-2 pb-1 text-micro font-medium text-muted-foreground"><BookMarked className="h-3 w-3" />{tx("脚本库", "Script library")}</p>
-            {library === null ? <p className="px-2 text-micro text-muted-foreground">{tx("读取中…", "Loading…")}</p> : !offered.length ? <p className="px-2 text-micro text-muted-foreground">{library.length ? tx("没有适用于这台主机标签的脚本", "No scripts for this host's tags") : tx("还没有脚本，可在“多主机执行”里保存", "No scripts yet; save some from Run on several hosts")}</p> : offered.map((script) => (
+            <p className="flex items-center gap-1 px-2 pb-1 text-micro font-medium text-muted-foreground"><BookMarked className="h-3 w-3" />{t("terminalSnippets.scriptLibrary")}</p>
+            {library === null ? <p className="px-2 text-micro text-muted-foreground">{t("terminalSnippets.loading")}</p> : !offered.length ? <p className="px-2 text-micro text-muted-foreground">{library.length ? t("terminalSnippets.noScriptsForThis") : t("terminalSnippets.noScriptsYetSave")}</p> : offered.map((script) => (
               <PlainButton key={script.id} type="button" disabled={!connected} title={script.description || script.body} className="block w-full rounded-md px-2 py-1.5 text-left hover:bg-background disabled:opacity-50" onClick={(event) => use(script.name, script.body, event.shiftKey, script.params)}>
                 <span className="block truncate text-xs font-medium">{script.name}</span>
                 <code className="block truncate text-micro text-muted-foreground">{script.body.split("\n")[0]}</code>
@@ -138,9 +139,9 @@ export function SnippetSidebar({ hostId, isAdmin, connected, onSend }: { hostId?
         )}
       </div>
       <div className="space-y-1.5 border-t p-2">
-        <Input value={draft.name} onChange={(event) => setDraft((value) => ({ ...value, name: event.target.value }))} placeholder={tx("名称", "Name")} className="h-7 w-full rounded border bg-background px-2 text-xs" />
-        <Input value={draft.command} onChange={(event) => setDraft((value) => ({ ...value, command: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") add(); }} placeholder={tx("命令，可含 {{参数}}", "Command, may use {{name}}")} className="h-7 w-full rounded border bg-background px-2 font-mono text-xs" />
-        <div className="flex gap-1"><Button size="sm" className="h-7 flex-1 text-xs" onClick={add} disabled={!draft.command.trim()}><Plus className="h-3 w-3" />{tx("添加", "Add")}</Button><Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setSnippets(defaultSnippets(tx))} title={tx("恢复默认", "Reset")}><RefreshCw className="h-3 w-3" /></Button></div>
+        <Input value={draft.name} onChange={(event) => setDraft((value) => ({ ...value, name: event.target.value }))} placeholder={t("terminalSnippets.name")} className="h-7 w-full rounded border bg-background px-2 text-xs" />
+        <Input value={draft.command} onChange={(event) => setDraft((value) => ({ ...value, command: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") add(); }} placeholder={t("terminalSnippets.commandMayUse")} className="h-7 w-full rounded border bg-background px-2 font-mono text-xs" />
+        <div className="flex gap-1"><Button size="sm" className="h-7 flex-1 text-xs" onClick={add} disabled={!draft.command.trim()}><Plus className="h-3 w-3" />{t("terminalSnippets.add")}</Button><Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setSnippets(defaultSnippets(tx))} title={t("terminalSnippets.reset")}><RefreshCw className="h-3 w-3" /></Button></div>
       </div>
     </aside>
   );

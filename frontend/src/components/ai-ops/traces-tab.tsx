@@ -13,6 +13,7 @@ import { LoadFailed } from "@/components/load-failed";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { field } from "@/components/ai-ops/shared";
+import "@/i18n/pages/traces-tab";
 
 type TraceStage = { stage: string; elapsedMs: number; detail?: string; requestBytes?: number; toolSchemaBytes?: number };
 
@@ -45,7 +46,7 @@ function seconds(ms: number) {
 
 /** Where an AI request's time went, and why it failed, by its request ID. */
 export function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [query, setQuery] = useState(initialQuery);
   const [search, setSearch] = useState(initialQuery);
   const [selected, setSelected] = useState<string>("");
@@ -61,36 +62,36 @@ export function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
     setSearch(query.trim());
     traces.reload();
   }
-  const outcomeBadge = (outcome: string) => <Badge variant={outcome === "success" ? "success" : outcome === "failed" ? "danger" : "secondary"}>{outcome === "success" ? tx("成功", "OK") : outcome === "failed" ? tx("失败", "Failed") : outcome === "canceled" ? tx("已取消", "Canceled") : tx("进行中", "Running")}</Badge>;
+  const outcomeBadge = (outcome: string) => <Badge variant={outcome === "success" ? "success" : outcome === "failed" ? "danger" : "secondary"}>{outcome === "success" ? t("tracesTab.ok") : outcome === "failed" ? t("tracesTab.failed") : outcome === "canceled" ? t("tracesTab.canceled") : t("tracesTab.running")}</Badge>;
   const bar = (item: Trace) => {
     const total = Math.max(1, item.totalMs);
-    const parts: Array<[number, string, string]> = [[item.thinkingMs, "bg-violet-500/70", tx("思考", "Thinking")], [item.toolMs, "bg-amber-500/70", tx("工具", "Tools")], [item.providerWaitMs, "bg-sky-500/70", tx("等待模型", "Waiting")]];
+    const parts: Array<[number, string, string]> = [[item.thinkingMs, "bg-violet-500/70", t("tracesTab.thinking")], [item.toolMs, "bg-amber-500/70", t("tracesTab.tools")], [item.providerWaitMs, "bg-sky-500/70", t("tracesTab.waiting")]];
     return (
       <span className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-muted" title={parts.map(([ms, , label]) => `${label} ${seconds(ms)}`).join(" · ")}>
         {parts.map(([ms, color, label]) => <span key={label} className={color} style={{ width: `${Math.min(100, (ms / total) * 100)}%` }} />)}
       </span>
     );
   };
-  const figures: Array<[string, string]> = trace ? [[tx("总耗时", "Total"), seconds(trace.totalMs)], [tx("思考", "Thinking"), seconds(trace.thinkingMs)], [tx("执行工具", "Tools"), seconds(trace.toolMs)], [tx("等待模型", "Waiting"), seconds(trace.providerWaitMs)], [tx("模型轮次", "Model rounds"), String(trace.rounds)], [tx("工具调用", "Tool calls"), String(trace.tools)], [tx("自动重试", "Retries"), String(trace.retries)]] : [];
+  const figures: Array<[string, string]> = trace ? [[t("tracesTab.total"), seconds(trace.totalMs)], [t("tracesTab.thinking"), seconds(trace.thinkingMs)], [t("tracesTab.tools2"), seconds(trace.toolMs)], [t("tracesTab.waiting"), seconds(trace.providerWaitMs)], [t("tracesTab.modelRounds"), String(trace.rounds)], [t("tracesTab.toolCalls"), String(trace.tools)], [t("tracesTab.retries"), String(trace.retries)]] : [];
   return (
     <div className="grid min-h-[420px] gap-3 md:grid-cols-[300px_1fr]">
       <div className="flex min-h-0 flex-col gap-2">
         <div className="flex gap-1">
           <label className="relative flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input className={`w-auto ${cn(field, "w-full pl-8 font-mono text-xs")}`} placeholder={tx("请求编号（报错里的 8 位即可）", "Request ID (the 8 characters an error shows)")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") run(); }} />
+            <Input className={`w-auto ${cn(field, "w-full pl-8 font-mono text-xs")}`} placeholder={t("tracesTab.requestIdThe8")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") run(); }} />
           </label>
-          <Button size="icon" variant="ghost" className="h-9 w-9" onClick={run} aria-label={tx("查询", "Search")}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <Button size="icon" variant="ghost" className="h-9 w-9" onClick={run} aria-label={t("tracesTab.search")}><RefreshCw className="h-3.5 w-3.5" /></Button>
         </div>
-        <p className="text-micro text-muted-foreground"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-500/70" />{tx("思考", "Thinking")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-amber-500/70" />{tx("工具", "Tools")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-sky-500/70" />{tx("等待模型", "Waiting for the model")}</p>
+        <p className="text-micro text-muted-foreground"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-500/70" />{t("tracesTab.thinking")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-amber-500/70" />{t("tracesTab.tools")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-sky-500/70" />{t("tracesTab.waitingForTheModel")}</p>
         <div className="max-h-[480px] space-y-1 overflow-y-auto">
           {traces.loading && !rows.length ? <LoadingState className="py-4" /> : null}
           {traces.error && !rows.length ? <LoadFailed error={traces.error} onRetry={traces.reload} /> : null}
-          {!traces.loading && !traces.error && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{search ? tx("没有找到这个请求（只保留最近 300 个）", "Not found (the last 300 are kept)") : tx("还没有请求记录", "No requests yet")}</p> : null}
+          {!traces.loading && !traces.error && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{search ? t("tracesTab.notFoundTheLast") : t("tracesTab.noRequestsYet")}</p> : null}
           {rows.map((item) => (
             <PlainButton key={item.requestId} type="button" onClick={() => setSelected(item.requestId)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected === item.requestId ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
               <span className="flex items-center gap-1.5">{outcomeBadge(item.outcome)}<code className="font-mono">{item.requestId.slice(0, 8)}</code><span className="ml-auto tabular-nums text-muted-foreground">{seconds(item.totalMs)}</span></span>
-              <span className="mt-1 block truncate text-muted-foreground">{formatTimestamp(item.startedAt)}{item.model ? ` · ${item.model}` : ""}{item.tools ? ` · ${tx("{n} 次工具", "{n} tools", { n: item.tools }).replace(/^1 tools$/, "1 tool")}` : ""}</span>
+              <span className="mt-1 block truncate text-muted-foreground">{formatTimestamp(item.startedAt)}{item.model ? ` · ${item.model}` : ""}{item.tools ? ` · ${t("tracesTab.tools3", { n: item.tools }).replace(/^1 tools$/, "1 tool")}` : ""}</span>
               {item.detail && <span className="mt-0.5 block truncate text-destructive">{item.detail}</span>}
               {bar(item)}
             </PlainButton>
@@ -98,20 +99,20 @@ export function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
         </div>
       </div>
       <div className="min-w-0 rounded-xl border p-4">
-        {!trace && detail.error ? <LoadFailed error={detail.error} onRetry={detail.reload} /> : !trace ? <p className="text-sm text-muted-foreground">{detail.loading ? tx("读取中…", "Loading…") : tx("选择一个请求查看", "Pick a request")}</p> : (
+        {!trace && detail.error ? <LoadFailed error={detail.error} onRetry={detail.reload} /> : !trace ? <p className="text-sm text-muted-foreground">{detail.loading ? t("tracesTab.loading") : t("tracesTab.pickARequest")}</p> : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               {outcomeBadge(trace.outcome)}
               <code className="font-mono text-xs">{trace.requestId}</code>
               <span className="text-xs text-muted-foreground">{formatTimestamp(trace.startedAt)}{trace.model ? ` · ${trace.model}` : ""}{trace.mode ? ` · ${trace.mode}` : ""}</span>
             </div>
-            {trace.detail && <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">{tx("失败原因：", "Reason: ")}{trace.detail}</p>}
+            {trace.detail && <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">{t("tracesTab.reason")}{trace.detail}</p>}
             <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
               {figures.map(([label, value]) => (
                 <div key={label} className="rounded-lg border px-2.5 py-1.5"><p className="text-muted-foreground">{label}</p><p className="font-medium tabular-nums">{value}</p></div>
               ))}
             </div>
-            {trace.thinkingMs > trace.toolMs * 3 && trace.thinkingMs > 15000 && <p className="text-xs text-muted-foreground">{tx("这次大部分时间花在模型思考上。排查类任务可尝试「快速」模式；实际响应还取决于所用模型和服务。", "Most of this request was the model thinking. For troubleshooting, try Fast mode; response time also depends on the model and service.")}</p>}
+            {trace.thinkingMs > trace.toolMs * 3 && trace.thinkingMs > 15000 && <p className="text-xs text-muted-foreground">{t("tracesTab.mostOfThisRequest")}</p>}
             <ol className="max-h-[360px] space-y-0.5 overflow-y-auto border-l pl-3 text-xs">
               {(trace.stages || []).map((stage, index) => {
                 const name = stageLabel(stage.stage);
@@ -120,7 +121,7 @@ export function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
                   <li key={index} className="relative flex gap-2">
                     <span className={cn("absolute -left-[17px] top-1.5 h-2 w-2 rounded-full", bad ? "bg-destructive" : "bg-primary/60")} />
                     <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{seconds(stage.elapsedMs)}</span>
-                    <span className={cn("min-w-0", bad && "text-destructive")}>{name ? tx(name[0], name[1]) : stage.stage}{stage.detail ? ` — ${stage.detail}` : ""}{stage.requestBytes ? ` · ${tx("请求 {n} KB", "Request {n} KB", { n: (stage.requestBytes / 1024).toFixed(1) })}` : ""}{stage.toolSchemaBytes ? ` · ${tx("工具定义 {n} KB", "Tool schemas {n} KB", { n: (stage.toolSchemaBytes / 1024).toFixed(1) })}` : ""}</span>
+                    <span className={cn("min-w-0", bad && "text-destructive")}>{name ? tx(name[0], name[1]) : stage.stage}{stage.detail ? ` — ${stage.detail}` : ""}{stage.requestBytes ? ` · ${t("tracesTab.requestKb", { n: (stage.requestBytes / 1024).toFixed(1) })}` : ""}{stage.toolSchemaBytes ? ` · ${t("tracesTab.toolSchemasKb", { n: (stage.toolSchemaBytes / 1024).toFixed(1) })}` : ""}</span>
                   </li>
                 );
               })}

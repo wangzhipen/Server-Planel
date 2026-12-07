@@ -28,6 +28,8 @@ import { useAlertCenterFiring } from "@/components/alert-center-count";
 import "@/i18n/pages/dashboard-header";
 import { RecoveryCodesLowNote } from "@/pages/recovery-codes";
 import "@/i18n/pages/inspection-fixes";
+import "@/i18n/pages/dashboard-page";
+import { translate } from "@/i18n";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -98,7 +100,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const total = num(hostCounts.total) ?? hostItems.length;
   const online = num(hostCounts.online) ?? onlineHosts.length;
   const offline = Math.max(0, total - online);
-  const username = String(record(session.data?.user).username || localize("管理员", "Admin"));
+  const username = String(record(session.data?.user).username || translate("dashboardPage.admin"));
   const refresh = () => { operations.reload(); overview.reload(); if (canReadProbes) hostLines.reload(); };
   // The panel's own server probes as the "panel" node, or as a host if chosen so.
   const linesOf = (host: HostItem): LinesState => {
@@ -112,10 +114,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       const response = await v8Api.setupProbeHostLines(isPanelHost(host) ? "panel" : host.hostId);
       const choices = (response.choices || []) as unknown as Array<{ carrier: string; reachable: boolean }>;
       const blocked = choices.filter((choice) => !choice.reachable).map((choice) => carrierLabel(choice.carrier));
-      toast(localize("{name} 的三网监测已开启", "Carrier lines are on for {name}", { name: host.name || host.address }), blocked.length ? localize("{carriers} 这次全部测不通，已先保留一个节点继续观察，可稍后重新选点", "{carriers} could not be reached this time; one target stays on watch and you can pick again later", { carriers: blocked.join(localize("、", ", ")) }) : localize("首次结果几分钟内显示", "First results appear within a few minutes"));
+      toast(translate("dashboardPage.carrierLinesAreOn", { name: host.name || host.address }), blocked.length ? translate("dashboardPage.couldNotBeReached", { carriers: blocked.join(translate("dashboardPage.text")) }) : translate("dashboardPage.firstResultsAppearWithin"));
       return true;
     } catch (error) {
-      toast(localize("{name} 没能开启三网监测", "Could not turn on carrier lines for {name}", { name: host.name || host.address }), errorMessage(error, t));
+      toast(translate("dashboardPage.couldNotTurnOn", { name: host.name || host.address }), errorMessage(error, t));
       return false;
     } finally {
       setMeasuring((current) => current.filter((id) => id !== host.hostId));
@@ -132,18 +134,18 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     <div className="flex min-h-full w-full flex-col gap-4">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-          <h1 className="!text-lg font-semibold tracking-tight">{t(`greeting.${greetingPart()}`)}{localize("，", ", ")}{username}</h1>
+          <h1 className="!text-lg font-semibold tracking-tight">{t(`greeting.${greetingPart()}`)}{translate("dashboardPage.text2")}{username}</h1>
           <p className="text-body-sm text-muted-foreground">
             {/* No numbers before the first answer: "0 online, all clear" would be a false report. */}
-            {!overview.data ? (overview.error ? <span className="text-warning">{localize("暂时没有拿到服务器状态", "Server status is not in yet")}</span> : <span className="inline-block h-4 w-40 animate-pulse rounded bg-muted align-middle" />) : <>
-            {localize("{online} 台在线", "{online} online", { online })}
-            {offline > 0 && <> · <span className="text-destructive">{localize("{count} 台离线", "{count} offline", { count: offline })}</span></>}
+            {!overview.data ? (overview.error ? <span className="text-warning">{translate("dashboardPage.serverStatusIsNot")}</span> : <span className="inline-block h-4 w-40 animate-pulse rounded bg-muted align-middle" />) : <>
+            {translate("dashboardPage.online", { online })}
+            {offline > 0 && <> · <span className="text-destructive">{translate("dashboardPage.offline", { count: offline })}</span></>}
             {" · "}
             {firing ? <span className="text-warning" title={t("inspectionFixes.scopeFiring")}>{t("dashboardHeader.alerts", { count: firing })}</span> : risks.length ? <span className="text-warning">{t("dashboardHeader.risks", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{t("dashboardHeader.attention", { count: attention.count })}</span> : t("dashboardHeader.allClear")}
             </>}
           </p>
         </div>
-        <PageActions className="ml-auto"><Button variant="outline" size="icon" className="h-8 w-8" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button></PageActions>
+        <PageActions className="ml-auto"><Button variant="outline" size="icon" className="h-8 w-8" aria-label={translate("dashboardPage.refresh")} title={translate("dashboardPage.refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button></PageActions>
       </header>
 
       {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}
@@ -159,55 +161,55 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         {!attention ? <span className="h-4 w-48 animate-pulse rounded bg-muted" />
           : attention.worst ? <PlainButton type="button" onClick={() => onNavigate(attention.worst?.path || "/")} className="group flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className={cn("h-2 w-2 shrink-0 rounded-full", attention.worst.tone === "danger" ? "bg-destructive" : "bg-warning")} />
-            <span className="shrink-0 font-medium" title={t("inspectionFixes.scopeAttention")}>{localize("需要关注 {n} 项", "{n} need attention", { n: attention.count })}</span>
+            <span className="shrink-0 font-medium" title={t("inspectionFixes.scopeAttention")}>{translate("dashboardPage.needAttention", { n: attention.count })}</span>
             <span className={cn("min-w-0 truncate group-hover:underline", attention.worst.tone === "danger" ? "text-destructive" : "text-muted-foreground")}>{attention.worst.title}</span>
           </PlainButton>
-          : <span className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" /><span className="truncate">{localize("没有需要处理的事项", "Nothing needs attention")}</span></span>}
-        <PlainButton type="button" onClick={showDetails} className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline">{localize("详情", "Details")}<ChevronDown className="h-3.5 w-3.5" /></PlainButton>
+          : <span className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" /><span className="truncate">{translate("dashboardPage.nothingNeedsAttention")}</span></span>}
+        <PlainButton type="button" onClick={showDetails} className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline">{translate("dashboardPage.details")}<ChevronDown className="h-3.5 w-3.5" /></PlainButton>
       </div>
 
       {operations.error && <ErrorNotice error={operations.error} onRetry={operations.reload} compact />}
 
       <div className="grid min-h-0 flex-1 gap-4 min-[1800px]:grid-cols-[minmax(0,1.65fr)_minmax(360px,1fr)] min-[1800px]:items-start min-[1800px]:gap-5">
         <div className="min-w-0 space-y-4">
-          <section aria-label={localize("服务器", "Servers")}>
-            <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <PlainButton type="button" disabled={measuring.length > 0} className="text-body-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</PlainButton>}<PlainButton type="button" className="text-body-sm text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</PlainButton></div></div>
+          <section aria-label={translate("dashboardPage.servers")}>
+            <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{translate("dashboardPage.servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <PlainButton type="button" disabled={measuring.length > 0} className="text-body-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? translate("dashboardPage.measuringLeft", { n: withoutLines.length }) : translate("dashboardPage.turnOnCarrierLines")}</PlainButton>}<PlainButton type="button" className="text-body-sm text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{translate("dashboardPage.manage")}</PlainButton></div></div>
             <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
               {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-xl bg-muted/60" />)}
               {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} linesBusy={measuring.includes(host.hostId)} canEdit={canReadProbes} onSetupLines={() => void setupLines(host)} onEditPlan={() => setPlanHostId(host.hostId)} onNavigate={onNavigate} />)}
               {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-xl border bg-muted/40" />)}
               {!overview.data && !overview.loading && overview.error && (
                 <PlainButton type="button" onClick={refresh} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
-                  <span className="flex flex-col items-center gap-2"><RefreshCw className="h-5 w-5" />{localize("服务器状态加载失败，点此重试", "Could not load server status; click to retry")}</span>
+                  <span className="flex flex-col items-center gap-2"><RefreshCw className="h-5 w-5" />{translate("dashboardPage.couldNotLoadServer")}</span>
                 </PlainButton>
               )}
               {overview.data && (
                 <PlainButton type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
-                  <span className="flex flex-col items-center gap-2">{hostItems.length ? <Plus className="h-5 w-5" /> : <Server className="h-6 w-6" />}{hostItems.length ? localize("添加服务器", "Add server") : localize("添加第一台服务器", "Add your first server")}</span>
+                  <span className="flex flex-col items-center gap-2">{hostItems.length ? <Plus className="h-5 w-5" /> : <Server className="h-6 w-6" />}{hostItems.length ? translate("dashboardPage.addServer") : translate("dashboardPage.addYourFirstServer")}</span>
                 </PlainButton>
               )}
             </div>
           </section>
 
-          <section aria-label={localize("资源趋势", "Resource trends")}>
+          <section aria-label={translate("dashboardPage.resourceTrends")}>
             <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h2 className="!text-base font-semibold">{localize("资源趋势", "Resource trends")}</h2>
+              <h2 className="!text-base font-semibold">{translate("dashboardPage.resourceTrends")}</h2>
               {/* Host, range and the board link stay one row beside the title. */}
               <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-                {onlineHosts.length > 1 && <Select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 w-auto min-w-28 max-w-44 truncate rounded-lg border bg-card px-2 text-body-sm">
+                {onlineHosts.length > 1 && <Select aria-label={translate("dashboardPage.trendHost")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 w-auto min-w-28 max-w-44 truncate rounded-lg border bg-card px-2 text-body-sm">
                   {onlineHosts.map((host) => <option key={host.hostId} value={host.hostId}>{host.name || host.address}</option>)}
                 </Select>}
-                <div role="group" aria-label={localize("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+                <div role="group" aria-label={translate("dashboardPage.timeRange")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
                   {RANGES.map((item) => <PlainButton key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</PlainButton>)}
                 </div>
-                {selectedTrendHost && <PlainButton type="button" className="whitespace-nowrap text-body-sm text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</PlainButton>}
+                {selectedTrendHost && <PlainButton type="button" className="whitespace-nowrap text-body-sm text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{translate("dashboardPage.fullBoard")}</PlainButton>}
               </div>
             </div>
-            {!overview.data ? <div className="h-[260px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-24 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : <TrendPanels hostId={selectedTrendHost} seconds={RANGES.find((item) => item.value === range)?.seconds ?? 86400} />}
+            {!overview.data ? <div className="h-[260px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-24 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{translate("dashboardPage.noServerOnline")}</div> : <TrendPanels hostId={selectedTrendHost} seconds={RANGES.find((item) => item.value === range)?.seconds ?? 86400} />}
           </section>
         </div>
 
-        <section ref={details} aria-label={localize("详情", "Details")} className="grid scroll-mt-3 items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))] min-[1800px]:grid-cols-1">
+        <section ref={details} aria-label={translate("dashboardPage.details")} className="grid scroll-mt-3 items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))] min-[1800px]:grid-cols-1">
           <DashboardAttention onNavigate={onNavigate} onSummary={setAttention} />
           <BriefCard onNavigate={onNavigate} />
         </section>

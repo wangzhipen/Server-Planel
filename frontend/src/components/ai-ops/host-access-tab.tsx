@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/host-access-tab";
 
 export type HostRow = { id: string; name?: string; address?: string; connectionMode?: string };
 
@@ -29,7 +30,7 @@ export function HostAccessTab() {
         setHosts(hostList.hosts || []);
         setPolicies(policy.policies || {});
       })
-      .catch((error) => toast(tx("读取失败", "Load failed"), errorMessage(error, t)));
+      .catch((error) => toast(t("hostAccessTab.loadFailed"), errorMessage(error, t)));
   }, [t, toast, tx]);
   async function change(hostId: string, value: string) {
     const next = { ...policies, [hostId]: value };
@@ -39,7 +40,7 @@ export function HostAccessTab() {
       const response = await v8Api.call<{ policies: Record<string, string> }>("PUT", "/api/v8/ai/host-policy", { policies: next });
       setPolicies(response.policies || {});
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("hostAccessTab.saveFailed"), errorMessage(error, t));
     } finally {
       setSaving("");
     }
@@ -47,8 +48,8 @@ export function HostAccessTab() {
   if (!hosts) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">{tx("按主机限制 AI：生产机建议设为「只读」或「关闭」。限制对 AI 助手、诊断、自动化和外部 MCP 客户端同样生效。", "Limit the AI per host; production hosts are best read-only or off. The limit applies to the assistant, diagnostics, automation and external MCP clients.")}</p>
-      {!hosts.length && <p className="text-sm text-muted-foreground">{tx("还没有主机", "No hosts yet")}</p>}
+      <p className="text-xs text-muted-foreground">{t("hostAccessTab.limitTheAiPer")}</p>
+      {!hosts.length && <p className="text-sm text-muted-foreground">{t("hostAccessTab.noHostsYet")}</p>}
       <div className="divide-y rounded-xl border">
         {hosts.map((host) => {
           const current = policies[host.id] || "full";
@@ -58,7 +59,7 @@ export function HostAccessTab() {
                 <p className="truncate text-sm font-medium">{host.name || host.address || host.id}</p>
                 <p className="truncate text-xs text-muted-foreground">{host.address}{host.connectionMode ? ` · ${host.connectionMode}` : ""}</p>
               </div>
-              <div role="radiogroup" aria-label={tx("AI 权限", "AI access")} className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+              <div role="radiogroup" aria-label={t("hostAccessTab.aiAccess")} className="inline-flex rounded-lg border bg-muted/40 p-0.5">
                 {accessLevels.map((level) => (
                   <PlainButton key={level.value} type="button" role="radio" aria-checked={current === level.value} disabled={saving === host.id} title={tx(level.hint[0], level.hint[1])} onClick={() => current !== level.value && void change(host.id, level.value)} className={cn("h-7 rounded-md px-2.5 text-xs transition-colors", current === level.value ? (level.value === "off" ? "bg-destructive text-destructive-foreground" : level.value === "readonly" ? "bg-warning/90 text-background" : "bg-card text-foreground shadow-elev1") : "text-muted-foreground hover:text-foreground")}>
                     {tx(level.zh, level.en)}

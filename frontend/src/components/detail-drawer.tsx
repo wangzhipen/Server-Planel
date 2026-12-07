@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import { LazyDrawerAIPanel } from "@/components/ai-entry/lazy";
 import { usePageObject } from "@/lib/page-context";
 import { cn } from "@/lib/utils";
+import "@/i18n/pages/detail-drawer";
 
 export type DetailTab = { key: string; label: ReactNode; content: ReactNode; badge?: ReactNode };
 
@@ -44,7 +45,7 @@ export function DetailDrawer({
    * then means this object. A plain-text title is used when it is left out. */
   context?: { type?: string; id?: string; name?: string };
 }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const objectName = context?.name || (typeof title === "string" ? title : undefined);
   // Every drawer has the assistant (plan I4): an AI tab, or a row of quick asks.
   const allTabs: DetailTab[] | undefined = tabs && tabs.length > 0 && !tabs.some((item) => item.key === "ai") ? [...tabs, { key: "ai", label: "AI", content: <LazyDrawerAIPanel name={objectName} /> }] : tabs;
@@ -63,7 +64,7 @@ export function DetailDrawer({
               </DialogPrimitive.Title>
               {subtitle && <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>}
             </div>
-            <DialogPrimitive.Close className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={tx("关闭", "Close")}>
+            <DialogPrimitive.Close className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={t("detailDrawer.close")}>
               <X className="h-4 w-4" />
             </DialogPrimitive.Close>
           </div>

@@ -31,6 +31,7 @@ import type { AIAssistantPageProps } from "@/pages/ai/page-props";
 import { usePageChips } from "@/components/ai-page-context";
 import type { ContextUsage } from "@/components/ai-context-meter";
 import type { QueuedInterjection } from "@/lib/ai-interject";
+import "@/i18n/pages/use-ai-state";
 
 export function useAIState(props: AIAssistantPageProps) {
   const { mode = "page", initialContext = "ai", initialSource = "", onClose } = props;
@@ -261,11 +262,11 @@ export function useAIState(props: AIAssistantPageProps) {
     return groupByDate(rows.filter((row) => !needle || String(row.title || "").toLowerCase().includes(needle)));
   }, [conversations.data, search]);
   const bucketTitle: Record<DateBucket, string> = {
-    today: tx("今天", "Today"),
-    yesterday: tx("昨天", "Yesterday"),
-    week: tx("最近 7 天", "Previous 7 days"),
-    month: tx("最近 30 天", "Previous 30 days"),
-    older: tx("更早", "Older"),
+    today: t("useAiState.today"),
+    yesterday: t("useAiState.yesterday"),
+    week: t("useAiState.previous7Days"),
+    month: t("useAiState.previous30Days"),
+    older: t("useAiState.older"),
   };
   function pickModel(nextProvider: string, nextModel: string) {
     const owner = providerOptions.find((item) => providerID(item) === nextProvider);
@@ -280,14 +281,14 @@ export function useAIState(props: AIAssistantPageProps) {
     const chat = itemsRef.current.filter((item) => item.role === "user" || item.role === "assistant");
     if (!changed || !conversationId || !chat.length || !target) return;
     const providerName = String(owner?.name || nextProvider);
-    setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已切换到 {model}（{provider}），之后的回答由它生成。不同模型的计费和速度不同，请留意用量。", "Switched to {model} ({provider}); it writes the answers from here. Models differ in price and speed, so keep an eye on usage.", { model: target, provider: providerName }) }]);
+    setItems((current) => [...current, { key: nextKey(), role: "note", content: t("useAiState.switchedToItWrites", { model: target, provider: providerName }) }]);
     if (chat.length < 8) return;
     const id = conversationId;
     void v8Api
       .call<{ compression: { coveredMessages: number; lastBeforeTokens: number; lastAfterTokens: number } }>("POST", `/api/v8/ai/conversations/${encodeURIComponent(id)}/compression`, { providerId: nextProvider, model: target })
       .then((response) => {
         const stats = response.compression;
-        setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已用 {model} 压缩上下文：前 {n} 条消息改用摘要，≈{before} → ≈{after} tokens", "Context compressed with {model}: the first {n} messages now go as a summary, ≈{before} → ≈{after} tokens", { model: target, n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }]);
+        setItems((current) => [...current, { key: nextKey(), role: "note", content: t("useAiState.contextCompressedWithThe", { model: target, n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }]);
         setCompressionVersion((value) => value + 1);
       })
       .catch(() => undefined);
@@ -386,10 +387,10 @@ export function useAIState(props: AIAssistantPageProps) {
       // remain pinned to their original targets and are not offered again.
       setScopeHost(hostId);
       setCaseState(null);
-      setItems((current) => [...current.map((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution ? { ...item, tool: { ...item.tool, resolution: "expired" as const } } : item), { key: nextKey(), role: "note", content: tx("已切换到 {name}", "Switched to {name}", { name: hostId ? hostName(hostId) : tx("全部主机", "All hosts") }) }]);
+      setItems((current) => [...current.map((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution ? { ...item, tool: { ...item.tool, resolution: "expired" as const } } : item), { key: nextKey(), role: "note", content: t("useAiState.switchedTo", { name: hostId ? hostName(hostId) : t("useAiState.allHosts") }) }]);
       conversations.reload();
     } catch (error) {
-      if (opening === openRef.current) toast(tx("切换主机失败", "Could not switch host"), errorMessage(error, t));
+      if (opening === openRef.current) toast(t("useAiState.couldNotSwitchHost"), errorMessage(error, t));
     } finally {
       scopeChangeRef.current = false;
       setScopeChanging(false);

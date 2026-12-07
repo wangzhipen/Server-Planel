@@ -10,6 +10,7 @@ import { CertificatePrompt } from "@/desktop/panel-address";
 import { connectFailure } from "@/desktop/connect-messages";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/connect-view";
 
 /** The bar of a window that has no workspace yet: sign-in and connect. */
 export function PlainTitleBar({ title }: { title: string }) {
@@ -25,7 +26,7 @@ export function PlainTitleBar({ title }: { title: string }) {
 
 /** The panels this client knows, to switch to or remove. */
 export function PanelList({ children }: { children?: ReactNode }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const { panels } = useNativeState();
   const [removing, setRemoving] = useState("");
   const [editing, setEditing] = useState("");
@@ -36,14 +37,14 @@ export function PanelList({ children }: { children?: ReactNode }) {
         <li key={panel.id} className="flex items-center gap-3 px-3 py-2">
           <PanelMark icon={panel.icon} size={28} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-body-sm font-medium">{panelTitle(panel)}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-micro font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
+            <p className="truncate text-body-sm font-medium">{panelTitle(panel)}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-micro font-normal text-accent-foreground">{t("connectView.current")}</span>}</p>
             {panel.name && <p className="truncate text-xs text-muted-foreground">{panel.url}</p>}
           </div>
-          {!panel.current && <Button type="button" size="sm" variant="ghost" onClick={() => desktopPost({ t: "switchPanel", id: panel.id })}>{tx("切换", "Switch")}</Button>}
-          <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("名称和图标", "Name and picture")} title={tx("名称和图标", "Name and picture")} onClick={() => setEditing(panel.id)}><Pencil className="h-3.5 w-3.5" /></Button>
+          {!panel.current && <Button type="button" size="sm" variant="ghost" onClick={() => desktopPost({ t: "switchPanel", id: panel.id })}>{t("connectView.switch")}</Button>}
+          <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={t("connectView.nameAndPicture")} title={t("connectView.nameAndPicture")} onClick={() => setEditing(panel.id)}><Pencil className="h-3.5 w-3.5" /></Button>
           {removing === panel.id
-            ? <Button type="button" size="sm" variant="destructive" onClick={() => { desktopPost({ t: "removePanel", id: panel.id }); setRemoving(""); }}>{tx("确认移除并退出登录", "Remove and sign out")}</Button>
-            : <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("移除", "Remove")} title={tx("移除", "Remove")} onClick={() => setRemoving(panel.id)}><Trash2 className="h-4 w-4" /></Button>}
+            ? <Button type="button" size="sm" variant="destructive" onClick={() => { desktopPost({ t: "removePanel", id: panel.id }); setRemoving(""); }}>{t("connectView.removeAndSignOut")}</Button>
+            : <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={t("connectView.remove")} title={t("connectView.remove")} onClick={() => setRemoving(panel.id)}><Trash2 className="h-4 w-4" /></Button>}
         </li>
       ))}
       {children}
@@ -54,7 +55,7 @@ export function PanelList({ children }: { children?: ReactNode }) {
 type Result = { ok: boolean; code?: string; url?: string; fingerprint?: string; plain?: string; why?: string };
 
 export function ConnectView() {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { panels } = useNativeState();
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
@@ -76,33 +77,33 @@ export function ConnectView() {
     if (address.trim()) connect();
   };
   const message = result && !result.ok
-    ? connectFailure(result, t) || (result.code === "invalid" ? tx("这个地址不正确，请输入例如 1.2.3.4:8080 或 https://panel.example.com。", "That address is not valid. Enter something like 1.2.3.4:8080 or https://panel.example.com.")
-    : result.code === "unreachable" ? tx("连不上 {url}。请确认地址和端口，以及这台电脑能访问它。", "Cannot reach {url}. Check the address and port, and that this computer can reach it.", { url: result.url || "" })
-    : result.code === "notPanel" ? tx("{url} 有响应，但看起来不是服务器面板。", "{url} answered, but does not look like a Server Panel.", { url: result.url || "" })
+    ? connectFailure(result, t) || (result.code === "invalid" ? t("connectView.thatAddressIsNot")
+    : result.code === "unreachable" ? t("connectView.cannotReachCheckThe", { url: result.url || "" })
+    : result.code === "notPanel" ? t("connectView.answeredButDoesNot", { url: result.url || "" })
     : "") : "";
   return (
     <div className="dt-shell">
       <PlainTitleBar title="Server Panel" />
       <AuthLayout>
         <form className="dt-card" onSubmit={submit}>
-          <h1 className="text-lg font-semibold tracking-tight">{tx("连接面板", "Connect to a panel")}</h1>
-          <p className="mt-1 text-body-sm text-muted-foreground">{tx("输入服务器面板的地址，之后在这里登录和管理你的服务器。", "Enter your Server Panel's address. You sign in and manage your servers from here.")}</p>
+          <h1 className="text-lg font-semibold tracking-tight">{t("connectView.connectToAPanel")}</h1>
+          <p className="mt-1 text-body-sm text-muted-foreground">{t("connectView.enterYourServerPanel")}</p>
           {panels.length > 0 && <div className="mt-4 max-h-44 overflow-y-auto"><PanelList /></div>}
           <label className="dt-field mt-5">
-            <span>{tx("面板地址", "Panel address")}</span>
+            <span>{t("connectView.panelAddress")}</span>
             <Input className="w-auto" ref={input} value={address} spellCheck={false} autoCapitalize="none" placeholder="1.2.3.4:8080" onChange={(event) => { setAddress(event.target.value); setResult(null); }} />
           </label>
           <label className="dt-field mt-3">
-            <span>{tx("名称（可选）", "Name (optional)")}</span>
-            <Input className="w-auto" value={name} placeholder={tx("例如：家里的服务器", "For example: home servers")} onChange={(event) => setName(event.target.value)} />
+            <span>{t("connectView.nameOptional")}</span>
+            <Input className="w-auto" value={name} placeholder={t("connectView.forExampleHomeServers")} onChange={(event) => setName(event.target.value)} />
           </label>
           {message && <p role="alert" className="dt-form-error mt-3">{message}</p>}
-          {result && !result.ok && result.code === "notPanel" && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ force: true })}>{tx("仍然连接", "Connect anyway")}</PlainButton>}
+          {result && !result.ok && result.code === "notPanel" && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ force: true })}>{t("connectView.connectAnyway")}</PlainButton>}
           {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} url={result.url} onTrust={(pin) => connect({ url: result.url, pin })} />}
-          {result?.plain && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</PlainButton>}
+          {result?.plain && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ url: result.plain })}>{t("connectView.useUnencryptedInstead", { url: result.plain })}</PlainButton>}
           <div className="mt-5 flex justify-end gap-2">
-            {panels.length > 0 && <Button type="button" variant="ghost" onClick={() => desktopPost({ t: "cancelConnect" })}>{tx("返回", "Back")}</Button>}
-            <Button type="submit" disabled={busy || !address.trim()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("正在连接…", "Connecting…") : tx("连接", "Connect")}</Button>
+            {panels.length > 0 && <Button type="button" variant="ghost" onClick={() => desktopPost({ t: "cancelConnect" })}>{t("connectView.back")}</Button>}
+            <Button type="submit" disabled={busy || !address.trim()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? t("connectView.connecting") : t("connectView.connect")}</Button>
           </div>
         </form>
       </AuthLayout>

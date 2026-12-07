@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { localize } from "@/i18n";
+import "@/i18n/pages/confirm-dialog";
+import { translate } from "@/i18n";
 
 export type ConfirmOptions = {
   title?: string;
@@ -53,7 +55,7 @@ export function useConfirm(): [(message: string, options?: ConfirmOptions) => Pr
       <DialogContent>
         <form onSubmit={(event) => { event.preventDefault(); if (allowed) settle(true); }} className="grid gap-4">
           <DialogHeader>
-            <DialogTitle>{options.title || localize("确认操作", "Confirm")}</DialogTitle>
+            <DialogTitle>{options.title || translate("confirmDialog.confirm")}</DialogTitle>
             <DialogDescription className="whitespace-pre-line">{state?.message}</DialogDescription>
           </DialogHeader>
           {options.consequences && options.consequences.length > 0 && (
@@ -63,13 +65,13 @@ export function useConfirm(): [(message: string, options?: ConfirmOptions) => Pr
           )}
           {options.requireText && (
             <label className="block space-y-1.5 text-sm">
-              <span>{localize("这个操作不能撤销。输入 {text} 确认：", "This cannot be undone. Type {text} to confirm:", { text: options.requireText })}</span>
+              <span>{translate("confirmDialog.thisCannotBeUndone", { text: options.requireText })}</span>
               <Input value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus autoComplete="off" spellCheck={false} className="font-mono" aria-invalid={typed !== "" && !allowed ? true : undefined} />
             </label>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => settle(false)}>{localize("取消", "Cancel")}</Button>
-            <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={!allowed} autoFocus={!options.requireText}>{options.confirmLabel || localize("确认", "Confirm")}</Button>
+            <Button type="button" variant="outline" onClick={() => settle(false)}>{translate("confirmDialog.cancel")}</Button>
+            <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={!allowed} autoFocus={!options.requireText}>{options.confirmLabel || translate("confirmDialog.confirm2")}</Button>
           </div>
         </form>
       </DialogContent>

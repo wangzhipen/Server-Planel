@@ -15,6 +15,8 @@ import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { type AgentEnrollmentDisplay, requireSuccess } from "@/pages/hosts/shared";
 import { isHostKeyError } from "@/pages/hosts/ssh-host-key";
 import type { HostsPageProps } from "@/pages/hosts-page";
+import "@/i18n/pages/use-hosts-state";
+import { translate } from "@/i18n";
 
 export function useHostsState(props: HostsPageProps) {
   const {
@@ -165,7 +167,7 @@ export function useHostsState(props: HostsPageProps) {
       );
       acceptedCreation.current = response.host.id;
       const persisted = requireSuccess(await v8Api.getHost(response.host.id), t("core.operationFailed"));
-      if (persisted.host.enabled !== draft.enabled) throw new Error(localize("已保存状态不一致，请刷新核对", "The saved state does not match; refresh and check"));
+      if (persisted.host.enabled !== draft.enabled) throw new Error(translate("useHostsState.theSavedStateDoes"));
       const createdHostId = response.host.id;
       acceptedCreation.current = null;
       const wantsBackup = backupConfig;
@@ -292,7 +294,7 @@ export function useHostsState(props: HostsPageProps) {
         t("core.operationFailed"),
       );
       const persisted = requireSuccess(await v8Api.getHost(editing), t("core.operationFailed"));
-      if (persisted.host.enabled !== draft.enabled) throw new Error(localize("已保存状态不一致，请刷新核对", "The saved state does not match; refresh and check"));
+      if (persisted.host.enabled !== draft.enabled) throw new Error(translate("useHostsState.theSavedStateDoes"));
       toast(t("core.saveSuccess"));
       setEditing(null);
       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
@@ -312,9 +314,9 @@ export function useHostsState(props: HostsPageProps) {
     try {
       requireSuccess(await v8Api.updateHost(host.id, { ...host, credentialId: "", enabled: pendingState.enabled }), t("core.operationFailed"));
       const persisted = requireSuccess(await v8Api.getHost(host.id), t("core.operationFailed"));
-      if (persisted.host.enabled !== pendingState.enabled) throw new Error(localize("状态未确认，请刷新后重试", "State not confirmed; refresh and retry"));
+      if (persisted.host.enabled !== pendingState.enabled) throw new Error(translate("useHostsState.stateNotConfirmedRefresh"));
       refreshHosts(); setPendingState(null);
-      toast(persisted.host.enabled ? localize("主机已启用", "Host enabled") : localize("主机已停用", "Host disabled"), localize("管理状态已保存，不代表连接检测成功或远程服务器启停。", "The management state is saved; it does not mean the connection check passed or the server was started or stopped."));
+      toast(persisted.host.enabled ? translate("useHostsState.hostEnabled") : translate("useHostsState.hostDisabled"), translate("useHostsState.theManagementStateIs"));
     } catch (error) { setStateError(errorMessage(error, t)); }
     finally { mutationLock.current = false; setHostActionBusy(null); }
   }
@@ -330,7 +332,7 @@ export function useHostsState(props: HostsPageProps) {
         result.agent?.status === "online"
           ? t("hosts.testPassed")
           : t("hosts.testUnavailable"),
-        localize("{status} · 检查的是已保存配置，测试不会保存编辑内容。", "{status} · this checks the saved settings; testing does not save your edits.", { status: String(result.agent?.status || t("common.unknown")) }),
+        translate("useHostsState.thisChecksTheSaved", { status: String(result.agent?.status || t("common.unknown")) }),
       );
       if (hostId === selectedHostId) capabilities.reload();
       refreshHosts();
@@ -347,7 +349,7 @@ export function useHostsState(props: HostsPageProps) {
     try {
       await v8Api.createBackupPolicy(hostConfigPolicy(hostId, name, enabled, localize));
     } catch (error) {
-      toast(localize("主机已添加，但系统配置备份没有保存", "Host added, but the configuration backup was not saved"), errorMessage(error, t));
+      toast(translate("useHostsState.hostAddedButThe"), errorMessage(error, t));
     }
   }
   // Issues a one-time token and shows the install command for hostId.

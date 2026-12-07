@@ -11,6 +11,7 @@ import { AppAvatar } from "@/pages/market-avatar";
 import type { TaskRow } from "@/pages/market-types";
 import { PlainButton } from "@/components/ui/plain-button";
 import { NextSteps } from "@/pages/market-next-steps";
+import "@/i18n/pages/market-task-view";
 
 const STAGES = ["preflight", "resolving_dependencies", "downloading", "verifying_artifact", "installing", "configuring", "starting", "health_check", "verifying_runtime"] as const;
 
@@ -121,7 +122,7 @@ function StepIcon({ state }: { state: StepState }) {
 }
 
 function TaskSteps({ steps, intro, operation }: { steps: TaskStep[]; intro: TaskRow[]; operation: string }) {
-  const { tx, language } = useI18n();
+  const { t, language } = useI18n();
   const en = language === "en-US";
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const text = operation === "uninstall" ? UNINSTALL_STEP_TEXT : STEP_TEXT;
@@ -142,10 +143,10 @@ function TaskSteps({ steps, intro, operation }: { steps: TaskStep[]; intro: Task
               <div className="min-w-0 flex-1 pb-4">
                 <PlainButton type="button" disabled={!step.lines.length} onClick={() => setOpen((value) => ({ ...value, [step.id]: !expanded }))} className="flex w-full items-start justify-between gap-3 text-left disabled:cursor-default">
                   <span className="min-w-0">
-                    <span className={cn("block text-sm font-medium", quiet && "text-muted-foreground")}>{en ? title[1] : title[0]}{step.state === "skipped" && <span className="ml-2 text-xs font-normal">{tx("（无需此步骤）", "(not needed)")}</span>}</span>
+                    <span className={cn("block text-sm font-medium", quiet && "text-muted-foreground")}>{en ? title[1] : title[0]}{step.state === "skipped" && <span className="ml-2 text-xs font-normal">{t("marketTaskView.notNeeded")}</span>}</span>
                     <span className="block text-xs text-muted-foreground">{en ? detail[1] : detail[0]}</span>
                   </span>
-                  {step.lines.length > 0 && <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{expanded ? tx("收起", "Hide") : tx("{count} 行输出", "{count} lines", { count: step.lines.length })}</span>}
+                  {step.lines.length > 0 && <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{expanded ? t("marketTaskView.hide") : t("marketTaskView.lines", { count: step.lines.length })}</span>}
                 </PlainButton>
                 {expanded && step.lines.length > 0 && (
                   <div ref={(node) => { if (node && step.state === "current") node.scrollTop = node.scrollHeight; }} className="mt-2 max-h-56 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs leading-5">
@@ -162,7 +163,7 @@ function TaskSteps({ steps, intro, operation }: { steps: TaskStep[]; intro: Task
 }
 
 export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: () => void }) {
-  const { t, tx, language } = useI18n();
+  const { t, language } = useI18n();
   const [logs, setLogs] = useState<TaskRow[]>([]);
   const cursor = useRef(0);
   const consoleRef = useRef<HTMLDivElement>(null);
@@ -209,26 +210,26 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
         <div className="flex flex-wrap items-center gap-2">
           <AppAvatar id={String(value.softwareId || "").slice(7)} name={String(value.softwareId || "").slice(7) || "?"} small />
           <p className="font-medium">{String(value.softwareId || "").slice(7)} {String(value.version || "")}</p>
-          <Badge variant={value.status === "success" ? "success" : value.status === "failed" ? "danger" : "default"}>{value.status === "success" ? tx("完成", "Done") : value.status === "failed" ? tx("失败", "Failed") : value.status === "cancelled" ? tx("已取消", "Cancelled") : tx("进行中", "Running")}</Badge>
+          <Badge variant={value.status === "success" ? "success" : value.status === "failed" ? "danger" : "default"}>{value.status === "success" ? t("marketTaskView.done") : value.status === "failed" ? t("marketTaskView.failed") : value.status === "cancelled" ? t("marketTaskView.cancelled") : t("marketTaskView.running")}</Badge>
           <span className="text-xs text-muted-foreground">{String(value.hostName || "")}</span>
-          {active && Boolean(value.status) && <Button size="sm" variant="outline" className="ml-auto" onClick={() => void v8Api.cancelSoftwareTask(taskId).then(() => task.reload())}>{tx("取消", "Cancel")}</Button>}
+          {active && Boolean(value.status) && <Button size="sm" variant="outline" className="ml-auto" onClick={() => void v8Api.cancelSoftwareTask(taskId).then(() => task.reload())}>{t("marketTaskView.cancel")}</Button>}
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className={cn("h-full transition-all duration-500", value.status === "failed" ? "bg-destructive" : "bg-primary")} style={{ width: `${Math.max(3, progress)}%` }} /></div>
         <TaskSteps steps={steps} intro={intro} operation={String(value.operation || "install")} />
         {(value.status === "failed" || value.status === "cancelled") && <p role="alert" className="break-words rounded-md border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{String(value.errorMessage || value.message || "")}</p>}
         {visibleResults.length > 0 && <div className="rounded-lg border border-success/30 bg-success/5 p-3">
-          <p className="mb-2 flex items-center gap-2 text-sm font-medium text-success"><CheckCircle2 className="h-4 w-4" />{value.operation === "uninstall" ? tx("卸载结果", "Uninstall result") : tx("安装结果", "Install result")}</p>
+          <p className="mb-2 flex items-center gap-2 text-sm font-medium text-success"><CheckCircle2 className="h-4 w-4" />{value.operation === "uninstall" ? t("marketTaskView.uninstallResult") : t("marketTaskView.installResult")}</p>
           <dl className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2">
             {visibleResults.map((item) => <div key={item.key} className="min-w-0"><dt className="text-muted-foreground">{resultLabel(item.key, en)}</dt>
               <dd className="break-all font-mono">{(item.key === "url" || item.key.endsWith(".url")) && /^https?:\/\//i.test(item.value.trim()) ? <a className="text-primary underline" href={item.value.trim()} target="_blank" rel="noreferrer noopener">{item.value}</a> : item.key === "checksum" ? item.value.slice(0, 24) + "…" : item.value}</dd></div>)}
           </dl>
           {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
-          {value.status === "success" && mainUrl && /^https?:\/\//i.test(mainUrl.trim()) && <a href={mainUrl.trim()} target="_blank" rel="noreferrer noopener" className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{tx("打开应用", "Open the app")}</a>}
+          {value.status === "success" && mainUrl && /^https?:\/\//i.test(mainUrl.trim()) && <a href={mainUrl.trim()} target="_blank" rel="noreferrer noopener" className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{t("marketTaskView.openTheApp")}</a>}
           {value.status === "success" && value.operation !== "uninstall" && <div className="mt-3"><NextSteps app={String(value.softwareId || "").slice(7)} results={visibleResults.filter((item) => item.key !== "url")} hostId={String(value.hostId || "")} /></div>}
         </div>}
         <div>
-          <PlainButton type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起完整输出", "Hide full output") : tx("查看完整输出", "Show full output")}</PlainButton>
-          {showAll && <div ref={consoleRef} tabIndex={0} aria-label={tx("完整输出", "Full output")} className="mt-2 max-h-[420px] overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5">
+          <PlainButton type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? t("marketTaskView.hideFullOutput") : t("marketTaskView.showFullOutput")}</PlainButton>
+          {showAll && <div ref={consoleRef} tabIndex={0} aria-label={t("marketTaskView.fullOutput")} className="mt-2 max-h-[420px] overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5">
             {logs.filter((entry) => entry.stream !== "result" && entry.stream !== "progress" && entry.stream !== "stage").map((entry, index) => <LogLine key={index} entry={entry} />)}
           </div>}
         </div>

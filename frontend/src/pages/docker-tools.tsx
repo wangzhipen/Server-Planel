@@ -18,6 +18,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/docker-tools";
+import { translate } from "@/i18n";
 
 const base = (hostId: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}/docker`;
 
@@ -51,13 +53,13 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
   useEffect(() => { setVolumes(null); if (ready) void load(); }, [load, ready]);
   async function create() {
     const value = name.trim();
-    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value)) { setError(localize("卷名只能用字母、数字、_ . -，且以字母或数字开头", "Use letters, digits, _ . - and start with a letter or digit")); return; }
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value)) { setError(translate("dockerTools.useLettersDigitsAnd")); return; }
     setWorking("create");
     setError("");
     try {
       await v8Api.call("POST", `${base(hostId)}/volumes`, { name: value });
       setName("");
-      toast(localize("已创建卷 {name}", "Volume {name} created", { name: value }));
+      toast(translate("dockerTools.volumeCreated", { name: value }));
       await load();
     } catch (value) {
       setError(errorMessage(value, t));
@@ -66,12 +68,12 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
     }
   }
   async function remove(volume: Volume) {
-    if (!(await confirm(localize("删除卷 {name} 会永久删除其中的数据，不能恢复。", "Deleting volume {name} removes its data for good.", { name: volume.name }), { title: localize("删除卷？", "Delete the volume?"), confirmLabel: localize("删除", "Delete") }))) return;
+    if (!(await confirm(translate("dockerTools.deletingVolumeRemovesIts", { name: volume.name }), { title: translate("dockerTools.deleteTheVolume"), confirmLabel: translate("dockerTools.delete") }))) return;
     setWorking(volume.name);
     setError("");
     try {
       await v8Api.call("DELETE", `${base(hostId)}/volumes/${encodeURIComponent(volume.name)}`);
-      toast(localize("已删除卷 {name}", "Volume {name} deleted", { name: volume.name }));
+      toast(translate("dockerTools.volumeDeleted", { name: volume.name }));
       await load();
     } catch (value) {
       setError(errorMessage(value, t));
@@ -80,11 +82,11 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
     }
   }
   const columns: DataColumn<Volume>[] = [
-    { key: "name", header: localize("名称", "Name"), value: (volume) => volume.name, className: "max-w-56 truncate font-mono text-xs", required: true, cell: (volume) => <span title={volume.name}>{volume.name}{volume.driver !== "local" && <Badge variant="secondary" className="ml-1">{volume.driver}</Badge>}</span> },
-    { key: "size", header: localize("大小", "Size"), value: (volume) => sizeBytes(volume.size), className: "text-muted-foreground", cell: (volume) => <span title={volume.size || ""}>{volume.size || "—"}</span> },
-    { key: "usedBy", header: localize("使用它的容器", "Used by"), value: (volume) => volume.usedBy.join(", "), cell: (volume) => <span title={volume.usedBy.join(", ")}>{volume.usedBy.length ? volume.usedBy.join(", ") : <span className="text-muted-foreground">{localize("未使用", "Unused")}</span>}</span> },
-    { key: "path", header: localize("位置", "Location"), value: (volume) => volume.mountpoint || "", className: "max-w-64 truncate font-mono text-xs text-muted-foreground", cell: (volume) => <span title={volume.mountpoint || ""}>{volume.mountpoint ? <PlainButton type="button" className="hover:text-foreground hover:underline" onClick={() => openHostFolder(hostId, volume.mountpoint)}>{volume.mountpoint}</PlainButton> : "—"}</span> },
-    { key: "actions", header: t("core.actions"), required: true, align: "right", cell: (volume) => <><Button size="sm" variant="ghost" disabled={Boolean(working) || volume.usedBy.length > 0} title={volume.usedBy.length ? localize("先删除使用它的容器", "Remove the containers using it first") : undefined} loading={working === volume.name} onClick={() => void remove(volume)}><Trash2 className="h-4 w-4" /></Button></> },
+    { key: "name", header: translate("dockerTools.name"), value: (volume) => volume.name, className: "max-w-56 truncate font-mono text-xs", required: true, cell: (volume) => <span title={volume.name}>{volume.name}{volume.driver !== "local" && <Badge variant="secondary" className="ml-1">{volume.driver}</Badge>}</span> },
+    { key: "size", header: translate("dockerTools.size"), value: (volume) => sizeBytes(volume.size), className: "text-muted-foreground", cell: (volume) => <span title={volume.size || ""}>{volume.size || "—"}</span> },
+    { key: "usedBy", header: translate("dockerTools.usedBy"), value: (volume) => volume.usedBy.join(", "), cell: (volume) => <span title={volume.usedBy.join(", ")}>{volume.usedBy.length ? volume.usedBy.join(", ") : <span className="text-muted-foreground">{translate("dockerTools.unused")}</span>}</span> },
+    { key: "path", header: translate("dockerTools.location"), value: (volume) => volume.mountpoint || "", className: "max-w-64 truncate font-mono text-xs text-muted-foreground", cell: (volume) => <span title={volume.mountpoint || ""}>{volume.mountpoint ? <PlainButton type="button" className="hover:text-foreground hover:underline" onClick={() => openHostFolder(hostId, volume.mountpoint)}>{volume.mountpoint}</PlainButton> : "—"}</span> },
+    { key: "actions", header: t("core.actions"), required: true, align: "right", cell: (volume) => <><Button size="sm" variant="ghost" disabled={Boolean(working) || volume.usedBy.length > 0} title={volume.usedBy.length ? translate("dockerTools.removeTheContainersUsing") : undefined} loading={working === volume.name} onClick={() => void remove(volume)}><Trash2 className="h-4 w-4" /></Button></> },
   ];
   return (
     <Card>
@@ -92,15 +94,15 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle>{t("docker.volumes")}</CardTitle>
-            <CardDescription>{localize("卷保存容器的持久数据。正在被容器使用的卷不能删除。", "Volumes keep containers' data. A volume in use cannot be deleted.")}</CardDescription>
+            <CardDescription>{translate("dockerTools.volumesKeepContainersData")}</CardDescription>
           </div>
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={!ready || loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />{t("common.refresh")}</Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
         <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-          <Input aria-label={localize("新卷名称", "New volume name")} value={name} onChange={(event) => setName(event.target.value)} placeholder="app-data" className="h-9 w-56 rounded-md border bg-background px-3 text-sm" />
-          <Button type="submit" size="sm" variant="outline" loading={working === "create"} disabled={!ready || !name.trim() || Boolean(working)}><Plus className="h-4 w-4" />{localize("新建卷", "New volume")}</Button>
+          <Input aria-label={translate("dockerTools.newVolumeName")} value={name} onChange={(event) => setName(event.target.value)} placeholder="app-data" className="h-9 w-56 rounded-md border bg-background px-3 text-sm" />
+          <Button type="submit" size="sm" variant="outline" loading={working === "create"} disabled={!ready || !name.trim() || Boolean(working)}><Plus className="h-4 w-4" />{translate("dockerTools.newVolume")}</Button>
         </form>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {volumes === null ? (loading ? <LoadingState className="py-4" /> : null) : volumes.length === 0 ? <p className="text-sm text-muted-foreground">{t("docker.noVolumes")}</p> : (
@@ -119,10 +121,10 @@ type Cleanup = {
 };
 
 const KINDS = [
-  { id: "containers", label: () => localize("已停止的容器", "Stopped containers"), usage: "Containers" },
-  { id: "images", label: () => localize("悬空镜像（无标签）", "Dangling images (no tag)"), usage: "Images" },
-  { id: "volumes", label: () => localize("未被使用的卷（数据会丢失）", "Unused volumes (their data is lost)"), usage: "Local Volumes" },
-  { id: "cache", label: () => localize("构建缓存", "Build cache"), usage: "Build Cache" },
+  { id: "containers", label: () => translate("dockerTools.stoppedContainers"), usage: "Containers" },
+  { id: "images", label: () => translate("dockerTools.danglingImagesNoTag"), usage: "Images" },
+  { id: "volumes", label: () => translate("dockerTools.unusedVolumesTheirData"), usage: "Local Volumes" },
+  { id: "cache", label: () => translate("dockerTools.buildCache"), usage: "Build Cache" },
 ] as const;
 
 export function DockerCleanupDialog({ hostId, open, onOpenChange, onDone }: { hostId: string; open: boolean; onOpenChange: (open: boolean) => void; onDone: () => void }) {
@@ -146,7 +148,7 @@ export function DockerCleanupDialog({ hostId, open, onOpenChange, onDone }: { ho
     try {
       const response = await v8Api.call<{ reclaimed: string[]; output: string }>("POST", `${base(hostId)}/cleanup`, { kinds, allImages: kinds.includes("images") && allImages });
       setResult(response);
-      toast(localize("清理完成", "Cleanup finished"), (response.reclaimed || []).length ? localize("释放 {n}", "Freed {n}", { n: response.reclaimed.join(" + ") }) : undefined);
+      toast(translate("dockerTools.cleanupFinished"), (response.reclaimed || []).length ? translate("dockerTools.freed", { n: response.reclaimed.join(" + ") }) : undefined);
       onDone();
     } catch (value) {
       setError(errorMessage(value, t));
@@ -158,15 +160,15 @@ export function DockerCleanupDialog({ hostId, open, onOpenChange, onDone }: { ho
     <Dialog open={open} onOpenChange={(value) => { if (!running) onOpenChange(value); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{localize("Docker 清理向导", "Docker cleanup")}</DialogTitle>
-          <DialogDescription>{localize("先看可释放多少空间，再选择要清理的内容。运行中的容器和它们用到的镜像、卷不会被删除。", "See how much can be freed, then pick what to clean. Running containers and the images and volumes they use are never removed.")}</DialogDescription>
+          <DialogTitle>{translate("dockerTools.dockerCleanup")}</DialogTitle>
+          <DialogDescription>{translate("dockerTools.seeHowMuchCan")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
           {error && <p role="alert" className="text-destructive">{error}</p>}
           {!preview && !error ? <LoadingState className="py-4" /> : preview && (
             <>
               <Table dense>
-                <TableHeader><TableRow><TableHead>{localize("类型", "Type")}</TableHead><TableHead>{localize("总数 / 使用中", "Total / active")}</TableHead><TableHead>{localize("占用", "Size")}</TableHead><TableHead>{localize("可释放", "Reclaimable")}</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>{translate("dockerTools.type")}</TableHead><TableHead>{translate("dockerTools.totalActive")}</TableHead><TableHead>{translate("dockerTools.size2")}</TableHead><TableHead>{translate("dockerTools.reclaimable")}</TableHead></TableRow></TableHeader>
                 <TableBody>{preview.usage.map((row) => <TableRow key={row.type}><TableCell>{row.type}</TableCell><TableCell>{row.total} / {row.active}</TableCell><TableCell>{row.size}</TableCell><TableCell className="font-medium">{row.reclaimable}</TableCell></TableRow>)}</TableBody>
               </Table>
               <div className="space-y-2">
@@ -176,17 +178,17 @@ export function DockerCleanupDialog({ hostId, open, onOpenChange, onDone }: { ho
                     <span>{kind.label()}{kind.id in counts && <span className="text-muted-foreground"> · {counts[kind.id]}</span>}</span>
                   </label>
                 ))}
-                {kinds.includes("images") && <label className="ml-6 flex items-center gap-2 text-xs"><Checkbox checked={allImages} onChange={(event) => setAllImages(event.target.checked)} />{localize("同时删除所有没有容器使用的镜像（下次创建要重新拉取）", "Also delete every image no container uses (they are pulled again when needed)")}</label>}
+                {kinds.includes("images") && <label className="ml-6 flex items-center gap-2 text-xs"><Checkbox checked={allImages} onChange={(event) => setAllImages(event.target.checked)} />{translate("dockerTools.alsoDeleteEveryImage")}</label>}
               </div>
-              {kinds.includes("containers") && preview.containers.length > 0 && <details><summary className="cursor-pointer text-xs text-muted-foreground">{localize("将删除的容器", "Containers to delete")}</summary><ul className="mt-1 space-y-0.5 text-xs">{preview.containers.map((item) => <li key={item.id} className="font-mono">{item.name} <span className="text-muted-foreground">· {item.status}</span></li>)}</ul></details>}
-              {kinds.includes("volumes") && preview.volumes.length > 0 && <details open><summary className="cursor-pointer text-xs text-destructive">{localize("将删除的卷（其中数据不能恢复）", "Volumes to delete (their data cannot be recovered)")}</summary><ul className="mt-1 space-y-0.5 font-mono text-xs">{preview.volumes.map((item) => <li key={item.id} className="truncate">{item.name}</li>)}</ul></details>}
+              {kinds.includes("containers") && preview.containers.length > 0 && <details><summary className="cursor-pointer text-xs text-muted-foreground">{translate("dockerTools.containersToDelete")}</summary><ul className="mt-1 space-y-0.5 text-xs">{preview.containers.map((item) => <li key={item.id} className="font-mono">{item.name} <span className="text-muted-foreground">· {item.status}</span></li>)}</ul></details>}
+              {kinds.includes("volumes") && preview.volumes.length > 0 && <details open><summary className="cursor-pointer text-xs text-destructive">{translate("dockerTools.volumesToDeleteTheir")}</summary><ul className="mt-1 space-y-0.5 font-mono text-xs">{preview.volumes.map((item) => <li key={item.id} className="truncate">{item.name}</li>)}</ul></details>}
             </>
           )}
-          {result && <div className="rounded-md border bg-muted/40 p-2"><p className="font-medium">{(result.reclaimed || []).length ? localize("共释放：{n}", "Freed: {n}", { n: result.reclaimed.join(" + ") }) : localize("没有可释放的空间", "Nothing was freed")}</p><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">{result.output}</pre></div>}
+          {result && <div className="rounded-md border bg-muted/40 p-2"><p className="font-medium">{(result.reclaimed || []).length ? translate("dockerTools.freed2", { n: result.reclaimed.join(" + ") }) : translate("dockerTools.nothingWasFreed")}</p><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">{result.output}</pre></div>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{localize("关闭", "Close")}</Button>
-          <Button variant={kinds.includes("volumes") ? "destructive" : "default"} loading={running} disabled={!preview || kinds.length === 0} onClick={() => void run()}><Brush className="h-4 w-4" />{localize("开始清理", "Clean up")}</Button>
+          <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{translate("dockerTools.close")}</Button>
+          <Button variant={kinds.includes("volumes") ? "destructive" : "default"} loading={running} disabled={!preview || kinds.length === 0} onClick={() => void run()}><Brush className="h-4 w-4" />{translate("dockerTools.cleanUp")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -231,19 +233,19 @@ export function DockerEventsCard({ hostId, ready }: { hostId: string; ready: boo
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle>{localize("事件流", "Events")}</CardTitle>
-            <CardDescription>{localize("最近 24 小时 Docker 引擎发生的事：容器启停、退出码、OOM、镜像拉取、网络连接等。", "What the Docker engine did in the last 24 hours: starts, stops, exit codes, OOM kills, pulls, network changes.")}</CardDescription>
+            <CardTitle>{translate("dockerTools.events")}</CardTitle>
+            <CardDescription>{translate("dockerTools.whatTheDockerEngine")}</CardDescription>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <Select aria-label={localize("事件类型", "Event type")} value={filter} onChange={(event) => setFilter(event.target.value)} className="w-auto h-8 rounded-md border bg-background px-2"><option value="all">{localize("全部", "All")}</option>{types.map((type) => <option key={type} value={type}>{type}</option>)}</Select>
-            <label className="flex items-center gap-1"><Checkbox checked={live} onChange={(event) => setLive(event.target.checked)} />{localize("自动刷新", "Live")}</label>
+            <Select aria-label={translate("dockerTools.eventType")} value={filter} onChange={(event) => setFilter(event.target.value)} className="w-auto h-8 rounded-md border bg-background px-2"><option value="all">{translate("dockerTools.all")}</option>{types.map((type) => <option key={type} value={type}>{type}</option>)}</Select>
+            <label className="flex items-center gap-1"><Checkbox checked={live} onChange={(event) => setLive(event.target.checked)} />{translate("dockerTools.live")}</label>
             <Button size="sm" variant="outline" disabled={!ready} onClick={() => void load(false)}><RefreshCw className="h-4 w-4" /></Button>
           </div>
         </div>
       </CardHeader>
       <CardContent>
         {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
-        {events === null ? (ready ? <LoadingState className="py-4" /> : null) : shown.length === 0 ? <p className="text-sm text-muted-foreground">{localize("没有事件", "No events")}</p> : (
+        {events === null ? (ready ? <LoadingState className="py-4" /> : null) : shown.length === 0 ? <p className="text-sm text-muted-foreground">{translate("dockerTools.noEvents")}</p> : (
           <div className="max-h-80 overflow-auto font-mono text-xs">
             {shown.map((event, index) => (
               <p key={`${event.time}-${event.id}-${event.action}-${index}`} className="flex gap-2 py-0.5">
@@ -289,9 +291,9 @@ export function ContainerLimitsDialog({ hostId, container, onClose }: { hostId: 
     if (!container || !current) return;
     const cpuValue = cpus.trim() === "" ? (current.cpus ? -1 : 0) : Number(cpus);
     const memoryValue = memory.trim() === "" ? 0 : Number(memory);
-    if (!Number.isFinite(cpuValue) || (cpuValue !== -1 && (cpuValue < 0 || cpuValue > 256))) { setError(localize("CPU 填 0.1–256 的核数，留空表示不限制", "CPU is 0.1–256 cores; leave empty for no limit")); return; }
-    if (!Number.isInteger(memoryValue) || (memoryValue !== 0 && memoryValue < 6)) { setError(localize("内存至少 6 MiB", "Memory must be at least 6 MiB")); return; }
-    if (memory.trim() === "" && current.memoryMiB) { setError(localize("Docker 不能在运行中取消内存限制，可以改成更大的值", "Docker cannot drop a memory limit on a container; set a larger one instead")); return; }
+    if (!Number.isFinite(cpuValue) || (cpuValue !== -1 && (cpuValue < 0 || cpuValue > 256))) { setError(translate("dockerTools.cpuIs01")); return; }
+    if (!Number.isInteger(memoryValue) || (memoryValue !== 0 && memoryValue < 6)) { setError(translate("dockerTools.memoryMustBeAt")); return; }
+    if (memory.trim() === "" && current.memoryMiB) { setError(translate("dockerTools.dockerCannotDropA")); return; }
     const restartPolicy = policy === "on-failure" ? `on-failure:${Math.max(0, Math.min(999, Number(retries) || 0))}` : policy;
     const body = { cpus: cpuValue === current.cpus ? 0 : cpuValue, memoryMiB: memoryValue === current.memoryMiB ? 0 : memoryValue, restartPolicy: restartPolicy === current.restartPolicy ? "" : restartPolicy };
     if (!body.cpus && !body.memoryMiB && !body.restartPolicy) { onClose(); return; }
@@ -299,7 +301,7 @@ export function ContainerLimitsDialog({ hostId, container, onClose }: { hostId: 
     setError("");
     try {
       await v8Api.call("PUT", `${base(hostId)}/containers/${encodeURIComponent(container.id)}/limits`, body);
-      toast(localize("已更新 {name}，立即生效、无需重启", "{name} updated; in effect now, no restart needed", { name: container.name }));
+      toast(translate("dockerTools.updatedInEffectNow", { name: container.name }));
       onClose();
     } catch (value) {
       setError(errorMessage(value, t));
@@ -311,33 +313,33 @@ export function ContainerLimitsDialog({ hostId, container, onClose }: { hostId: 
     <Dialog open={Boolean(container)} onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{localize("资源限制与重启策略 · {name}", "Limits and restart · {name}", { name: container?.name || "" })}</DialogTitle>
-          <DialogDescription>{localize("通过 docker update 在线修改，容器不会重启。", "Changed in place with docker update; the container keeps running.")}</DialogDescription>
+          <DialogTitle>{translate("dockerTools.limitsAndRestart", { name: container?.name || "" })}</DialogTitle>
+          <DialogDescription>{translate("dockerTools.changedInPlaceWith")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           {!current && !error ? <LoadingState className="py-4" /> : (
             <>
               <div className="grid grid-cols-2 gap-2">
-                <label className="space-y-1"><span className="text-muted-foreground">{localize("CPU（核）", "CPU (cores)")}</span><Input inputMode="decimal" value={cpus} onChange={(event) => setCpus(event.target.value)} placeholder={localize("不限制", "No limit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
-                <label className="space-y-1"><span className="text-muted-foreground">{localize("内存（MiB）", "Memory (MiB)")}</span><Input inputMode="numeric" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder={localize("不限制", "No limit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
+                <label className="space-y-1"><span className="text-muted-foreground">{translate("dockerTools.cpuCores")}</span><Input inputMode="decimal" value={cpus} onChange={(event) => setCpus(event.target.value)} placeholder={translate("dockerTools.noLimit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
+                <label className="space-y-1"><span className="text-muted-foreground">{translate("dockerTools.memoryMib")}</span><Input inputMode="numeric" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder={translate("dockerTools.noLimit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
               </div>
-              <label className="block space-y-1"><span className="text-muted-foreground">{localize("重启策略", "Restart policy")}</span>
+              <label className="block space-y-1"><span className="text-muted-foreground">{translate("dockerTools.restartPolicy")}</span>
                 <Select value={policy} onChange={(event) => setPolicy(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">
-                  <option value="no">{localize("不自动重启（no）", "Never (no)")}</option>
-                  <option value="always">{localize("总是重启（always）", "Always")}</option>
-                  <option value="unless-stopped">{localize("除非手动停止（unless-stopped）", "Unless stopped")}</option>
-                  <option value="on-failure">{localize("出错时重启（on-failure）", "On failure")}</option>
+                  <option value="no">{translate("dockerTools.neverNo")}</option>
+                  <option value="always">{translate("dockerTools.always")}</option>
+                  <option value="unless-stopped">{translate("dockerTools.unlessStopped")}</option>
+                  <option value="on-failure">{translate("dockerTools.onFailure")}</option>
                 </Select>
               </label>
-              {policy === "on-failure" && <label className="block space-y-1"><span className="text-muted-foreground">{localize("最多重试次数（0 为不限）", "Max retries (0 = unlimited)")}</span><Input inputMode="numeric" value={retries} onChange={(event) => setRetries(event.target.value)} className="h-9 w-32 rounded-md border bg-background px-3" /></label>}
-              <p className="text-xs text-muted-foreground">{localize("内存会同时把 swap 上限设为两倍。", "Memory also sets the swap limit to twice the value.")}</p>
+              {policy === "on-failure" && <label className="block space-y-1"><span className="text-muted-foreground">{translate("dockerTools.maxRetries0Unlimited")}</span><Input inputMode="numeric" value={retries} onChange={(event) => setRetries(event.target.value)} className="h-9 w-32 rounded-md border bg-background px-3" /></label>}
+              <p className="text-xs text-muted-foreground">{translate("dockerTools.memoryAlsoSetsThe")}</p>
             </>
           )}
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button loading={saving} disabled={!current} onClick={() => void save()}><Gauge className="h-4 w-4" />{localize("应用", "Apply")}</Button>
+          <Button variant="outline" disabled={saving} onClick={onClose}>{translate("dockerTools.cancel")}</Button>
+          <Button loading={saving} disabled={!current} onClick={() => void save()}><Gauge className="h-4 w-4" />{translate("dockerTools.apply")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -387,7 +389,7 @@ export function ContainerFilesDialog({ hostId, container, onClose }: { hostId: s
     setBusy(path); setError("");
     try {
       const response = await v8Api.call<{ hostPath: string }>("POST", `${base(hostId)}/containers/${encodeURIComponent(container.id)}/files/copy-out`, { path });
-      toast(localize("已复制到主机 {path}", "Copied to {path} on the host", { path: response.hostPath }));
+      toast(translate("dockerTools.copiedToOnThe", { path: response.hostPath }));
       onClose();
       openHostFolder(hostId, response.hostPath);
     } catch (value) {
@@ -401,23 +403,23 @@ export function ContainerFilesDialog({ hostId, container, onClose }: { hostId: s
     <Dialog open={Boolean(container)} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="flex h-[min(42rem,calc(100dvh-2rem))] max-w-3xl flex-col">
         <DialogHeader>
-          <DialogTitle>{localize("容器文件 · {name}", "Container files · {name}", { name: container?.name || "" })}</DialogTitle>
-          <DialogDescription>{localize("浏览容器内的文件（需要容器在运行，且镜像里有 ls）。要下载或编辑，可复制到主机后在文件管理里操作。", "Browse files inside the running container (the image needs ls). To download or edit, copy to the host and use the file manager.")}</DialogDescription>
+          <DialogTitle>{translate("dockerTools.containerFiles", { name: container?.name || "" })}</DialogTitle>
+          <DialogDescription>{translate("dockerTools.browseFilesInsideThe")}</DialogDescription>
         </DialogHeader>
         <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void list(draft); }}>
           <Button type="button" size="sm" variant="outline" disabled={dir === "/"} onClick={() => void list(parent)}><ArrowLeft className="h-4 w-4" /></Button>
-          <Input aria-label={localize("容器内路径", "Path in the container")} value={draft} onChange={(event) => setDraft(event.target.value)} className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-sm" />
-          <Button type="submit" size="sm" variant="outline">{localize("前往", "Go")}</Button>
-          <Button type="button" size="sm" variant="outline" disabled={Boolean(busy) || dir === "/"} loading={busy === dir} onClick={() => void copyOut(dir)} title={localize("把当前文件夹复制到主机", "Copy this folder to the host")}><Copy className="h-4 w-4" />{localize("复制到主机", "Copy to host")}</Button>
+          <Input aria-label={translate("dockerTools.pathInTheContainer")} value={draft} onChange={(event) => setDraft(event.target.value)} className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-sm" />
+          <Button type="submit" size="sm" variant="outline">{translate("dockerTools.go")}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={Boolean(busy) || dir === "/"} loading={busy === dir} onClick={() => void copyOut(dir)} title={translate("dockerTools.copyThisFolderTo")}><Copy className="h-4 w-4" />{translate("dockerTools.copyToHost")}</Button>
         </form>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="min-h-0 flex-1 overflow-auto rounded-md border">
           {viewing ? (
             <div className="flex h-full flex-col">
-              <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"><span className="truncate font-mono">{viewing.path}{viewing.truncated && localize("（只显示前 256 KiB）", " (first 256 KiB)")}</span><span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => void copyOut(viewing.path)} loading={busy === viewing.path}><Copy className="h-4 w-4" />{localize("复制到主机", "Copy to host")}</Button><Button size="sm" variant="ghost" onClick={() => setViewing(null)}>{localize("返回列表", "Back")}</Button></span></div>
+              <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"><span className="truncate font-mono">{viewing.path}{viewing.truncated && translate("dockerTools.first256Kib")}</span><span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => void copyOut(viewing.path)} loading={busy === viewing.path}><Copy className="h-4 w-4" />{translate("dockerTools.copyToHost")}</Button><Button size="sm" variant="ghost" onClick={() => setViewing(null)}>{translate("dockerTools.back")}</Button></span></div>
               <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-xs">{viewing.content}</pre>
             </div>
-          ) : entries === null ? <LoadingState className="py-4" /> : entries.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{localize("空文件夹", "Empty folder")}</p> : (
+          ) : entries === null ? <LoadingState className="py-4" /> : entries.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{translate("dockerTools.emptyFolder")}</p> : (
             <Table>
               <TableBody>
                 {entries.map((entry) => (
@@ -457,7 +459,7 @@ export function ContainerNetworkDialog({ hostId, container, networks, onClose }:
     setError("");
     try {
       await v8Api.call("POST", `${base(hostId)}/network-attach`, { network, container: container.id, connect });
-      toast(connect ? localize("{c} 已连接到 {n}", "{c} joined {n}", { c: container.name, n: network }) : localize("{c} 已从 {n} 断开", "{c} left {n}", { c: container.name, n: network }));
+      toast(connect ? translate("dockerTools.joined", { c: container.name, n: network }) : translate("dockerTools.left", { c: container.name, n: network }));
       onClose();
     } catch (value) {
       setError(errorMessage(value, t));
@@ -469,17 +471,17 @@ export function ContainerNetworkDialog({ hostId, container, networks, onClose }:
     <Dialog open={Boolean(container)} onOpenChange={(open) => { if (!open && !working) onClose(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{localize("网络 · {name}", "Networks · {name}", { name: container?.name || "" })}</DialogTitle>
-          <DialogDescription>{localize("把容器接入或移出一个网络，同一网络里的容器可以用名字互相访问。", "Join or leave a network; containers on the same network reach each other by name.")}</DialogDescription>
+          <DialogTitle>{translate("dockerTools.networks", { name: container?.name || "" })}</DialogTitle>
+          <DialogDescription>{translate("dockerTools.joinOrLeaveA")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-2 text-sm">
-          <Select aria-label={localize("网络", "Network")} value={network} onChange={(event) => setNetwork(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">{networks.map((item) => <option key={item.id || item.name} value={item.name}>{item.name}</option>)}</Select>
+          <Select aria-label={translate("dockerTools.network")} value={network} onChange={(event) => setNetwork(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">{networks.map((item) => <option key={item.id || item.name} value={item.name}>{item.name}</option>)}</Select>
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" disabled={Boolean(working)} onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button variant="outline" loading={working === "disconnect"} disabled={!network || Boolean(working)} onClick={() => void run(false)}>{localize("断开", "Disconnect")}</Button>
-          <Button loading={working === "connect"} disabled={!network || Boolean(working)} onClick={() => void run(true)}><Network className="h-4 w-4" />{localize("连接", "Connect")}</Button>
+          <Button variant="outline" disabled={Boolean(working)} onClick={onClose}>{translate("dockerTools.cancel")}</Button>
+          <Button variant="outline" loading={working === "disconnect"} disabled={!network || Boolean(working)} onClick={() => void run(false)}>{translate("dockerTools.disconnect")}</Button>
+          <Button loading={working === "connect"} disabled={!network || Boolean(working)} onClick={() => void run(true)}><Network className="h-4 w-4" />{translate("dockerTools.connect")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

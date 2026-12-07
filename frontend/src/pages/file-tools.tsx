@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { RecycleBinDialog } from "@/components/recycle-bin-dialog";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/file-tools";
+import { translate } from "@/i18n";
 
 const hostPath = (hostId: string, rest: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}${rest}`;
 
@@ -79,26 +81,26 @@ export function ContentSearchDialog({ hostId, dir, open, onOpenChange, onOpenFil
     <Dialog open={open} onOpenChange={(value) => { if (!running) onOpenChange(value); }}>
       <DialogContent className="flex max-h-[min(44rem,calc(100dvh-2rem))] max-w-3xl flex-col">
         <DialogHeader>
-          <DialogTitle>{localize("搜索文件内容", "Search file contents")}</DialogTitle>
-          <DialogDescription>{localize("在文件夹及子文件夹的文本文件里查找固定文字（跳过二进制文件、.git 和 node_modules；每个文件最多 3 处，共 300 处）。", "Finds the exact text in files under the folder (binary files, .git and node_modules are skipped; up to 3 matches per file, 300 in all).")}</DialogDescription>
+          <DialogTitle>{translate("fileTools.searchFileContents")}</DialogTitle>
+          <DialogDescription>{translate("fileTools.findsTheExactText")}</DialogDescription>
         </DialogHeader>
         <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); void run(); }}>
-          <Input aria-label={localize("搜索的文件夹", "Folder to search")} value={folder} onChange={(event) => setFolder(event.target.value)} className="w-auto h-9 rounded-md border bg-background px-3 font-mono text-sm" />
-          <Input aria-label={localize("要找的文字", "Text to find")} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("例如 listen 443", "e.g. listen 443")} className="w-auto h-9 rounded-md border bg-background px-3 text-sm" />
-          <Button type="submit" size="sm" loading={running} disabled={!query.trim() || !folder.trim()}><Search className="h-4 w-4" />{localize("搜索", "Search")}</Button>
+          <Input aria-label={translate("fileTools.folderToSearch")} value={folder} onChange={(event) => setFolder(event.target.value)} className="w-auto h-9 rounded-md border bg-background px-3 font-mono text-sm" />
+          <Input aria-label={translate("fileTools.textToFind")} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={translate("fileTools.eGListen443")} className="w-auto h-9 rounded-md border bg-background px-3 text-sm" />
+          <Button type="submit" size="sm" loading={running} disabled={!query.trim() || !folder.trim()}><Search className="h-4 w-4" />{translate("fileTools.search")}</Button>
         </form>
-        <label className="flex items-center gap-2 text-sm"><Checkbox checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{localize("不区分大小写", "Ignore case")}</label>
+        <label className="flex items-center gap-2 text-sm"><Checkbox checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{translate("fileTools.ignoreCase")}</label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="min-h-0 flex-1 space-y-3 overflow-auto">
-          {result && (result.hits.length === 0 ? <EmptyState title={localize("没有找到", "No matches")} className="py-6" /> : <p className="text-xs text-muted-foreground">{localize("{n} 处匹配，{f} 个文件{more}", "{n} matches in {f} files{more}", { n: result.hits.length, f: grouped.length, more: result.truncated ? localize("（结果已截断，请缩小范围）", " (truncated; narrow the search)") : "" })}</p>)}
+          {result && (result.hits.length === 0 ? <EmptyState title={translate("fileTools.noMatches")} className="py-6" /> : <p className="text-xs text-muted-foreground">{translate("fileTools.matchesInFiles", { n: result.hits.length, f: grouped.length, more: result.truncated ? translate("fileTools.truncatedNarrowTheSearch") : "" })}</p>)}
           {grouped.map(([file, hits]) => (
             <div key={file} className="rounded-lg border">
-              <PlainButton type="button" className="flex w-full items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 text-left font-mono text-xs hover:bg-muted" onClick={() => onOpenFile(file)} title={localize("打开编辑", "Open in the editor")}>
+              <PlainButton type="button" className="flex w-full items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 text-left font-mono text-xs hover:bg-muted" onClick={() => onOpenFile(file)} title={translate("fileTools.openInTheEditor")}>
                 <span className="truncate">{file}</span><Badge variant="secondary">{hits.length}</Badge>
               </PlainButton>
               <div className="divide-y">
                 {hits.slice(0, 20).map((hit) => <p key={hit.line} className="flex gap-3 px-3 py-1 font-mono text-xs"><span className="w-10 shrink-0 text-right text-muted-foreground">{hit.line}</span><span className="min-w-0 break-all">{hit.text}</span></p>)}
-                {hits.length > 20 && <p className="px-3 py-1 text-xs text-muted-foreground">{localize("还有 {n} 处", "{n} more", { n: hits.length - 20 })}</p>}
+                {hits.length > 20 && <p className="px-3 py-1 text-xs text-muted-foreground">{translate("fileTools.more", { n: hits.length - 20 })}</p>}
               </div>
             </div>
           ))}
@@ -119,10 +121,10 @@ export function BulkPermissionsDialog({ hostId, paths, open, onOpenChange, onDon
   const [error, setError] = useState("");
   useEffect(() => { if (open) { setMode(""); setOwner(""); setGroup(""); setRecursive(false); setError(""); } }, [open]);
   const problems: Record<string, string> = {
-    empty: localize("请填写权限、所有者或用户组中的至少一项", "Enter a mode, owner or group"),
-    mode: localize("权限格式不对：用 644、0755 或 u+x,g-w 这样的写法", "Use a mode like 644, 0755 or u+x,g-w"),
-    owner: localize("所有者名称不合法", "The owner name is not valid"),
-    group: localize("用户组名称不合法", "The group name is not valid"),
+    empty: translate("fileTools.enterAModeOwner"),
+    mode: translate("fileTools.useAModeLike"),
+    owner: translate("fileTools.theOwnerNameIs"),
+    group: translate("fileTools.theGroupNameIs"),
   };
   async function run() {
     const problem = permissionsError(mode, owner, group);
@@ -131,7 +133,7 @@ export function BulkPermissionsDialog({ hostId, paths, open, onOpenChange, onDon
     setError("");
     try {
       await v8Api.call("POST", hostPath(hostId, "/files/permissions"), { paths, mode: mode.trim(), owner: owner.trim(), group: group.trim(), recursive });
-      toast(localize("已修改 {n} 项的权限", "Permissions changed on {n} items", { n: paths.length }));
+      toast(translate("fileTools.permissionsChangedOnItems", { n: paths.length }));
       onDone();
       onOpenChange(false);
     } catch (value) {
@@ -144,22 +146,22 @@ export function BulkPermissionsDialog({ hostId, paths, open, onOpenChange, onDon
     <Dialog open={open} onOpenChange={(value) => { if (!running) onOpenChange(value); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{localize("批量修改权限和所有者", "Change permissions and owner")}</DialogTitle>
-          <DialogDescription>{localize("对所选 {n} 项执行 chmod / chown，留空的项不改。系统目录会被拒绝。", "Runs chmod / chown on the {n} selected items; empty fields are left alone. System folders are refused.", { n: paths.length })}</DialogDescription>
+          <DialogTitle>{translate("fileTools.changePermissionsAndOwner")}</DialogTitle>
+          <DialogDescription>{translate("fileTools.runsChmodChownOn", { n: paths.length })}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           <div className="max-h-24 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs">{paths.map((item) => <p key={item} className="truncate">{item}</p>)}</div>
-          <label className="block space-y-1"><span className="text-muted-foreground">{localize("权限", "Mode")}</span><Input value={mode} onChange={(event) => setMode(event.target.value)} placeholder="755 / u+x" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+          <label className="block space-y-1"><span className="text-muted-foreground">{translate("fileTools.mode")}</span><Input value={mode} onChange={(event) => setMode(event.target.value)} placeholder="755 / u+x" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
           <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1"><span className="text-muted-foreground">{localize("所有者", "Owner")}</span><Input value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
-            <label className="block space-y-1"><span className="text-muted-foreground">{localize("用户组", "Group")}</span><Input value={group} onChange={(event) => setGroup(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+            <label className="block space-y-1"><span className="text-muted-foreground">{translate("fileTools.owner")}</span><Input value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+            <label className="block space-y-1"><span className="text-muted-foreground">{translate("fileTools.group")}</span><Input value={group} onChange={(event) => setGroup(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
           </div>
-          <label className="flex items-center gap-2"><Checkbox checked={recursive} onChange={(event) => setRecursive(event.target.checked)} />{localize("包含文件夹里的全部内容（-R）", "Include everything inside folders (-R)")}</label>
+          <label className="flex items-center gap-2"><Checkbox checked={recursive} onChange={(event) => setRecursive(event.target.checked)} />{translate("fileTools.includeEverythingInsideFolders")}</label>
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{localize("取消", "Cancel")}</Button>
-          <Button loading={running} onClick={() => void run()}>{localize("应用", "Apply")}</Button>
+          <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{translate("fileTools.cancel")}</Button>
+          <Button loading={running} onClick={() => void run()}>{translate("fileTools.apply")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -200,13 +202,13 @@ export function VersionsDialog({ hostId, path, current, open, onOpenChange, onRe
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[min(44rem,calc(100dvh-2rem))] max-w-5xl flex-col">
         <DialogHeader>
-          <DialogTitle>{localize("历史版本 · {name}", "History · {name}", { name: folderLabel(path) })}</DialogTitle>
-          <DialogDescription>{localize("每次在面板里保存前的内容都会留下一份（每个文件最多 20 份、90 天，256 KiB 以内）。选一个版本查看与当前编辑内容的差异。", "Each save from the panel keeps what the file held before (up to 20 per file, 90 days, 256 KiB). Pick one to compare with what is in the editor.")}</DialogDescription>
+          <DialogTitle>{translate("fileTools.history", { name: folderLabel(path) })}</DialogTitle>
+          <DialogDescription>{translate("fileTools.eachSaveFromThe")}</DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[14rem_1fr]">
           <div className="min-h-0 space-y-1 overflow-auto">
-            {versions === null ? <LoadingState className="py-4" /> : versions.length === 0 ? <p className="text-sm text-muted-foreground">{localize("还没有历史版本", "No history yet")}</p> : versions.map((version) => (
+            {versions === null ? <LoadingState className="py-4" /> : versions.length === 0 ? <p className="text-sm text-muted-foreground">{translate("fileTools.noHistoryYet")}</p> : versions.map((version) => (
               <PlainButton key={version.id} type="button" onClick={() => void pick(version)} className={cn("w-full rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted", picked?.id === version.id && "border-primary bg-primary/10")}>
                 <p className="font-medium">{formatTimestamp(version.createdAt)}</p>
                 <p className="text-muted-foreground">{formatBytes(version.size)}{version.username ? " · " + version.username : ""}</p>
@@ -214,7 +216,7 @@ export function VersionsDialog({ hostId, path, current, open, onOpenChange, onRe
             ))}
           </div>
           <div className="min-h-0 overflow-auto rounded-md border font-mono text-xs">
-            {loading ? <LoadingState className="py-4" /> : !picked ? <p className="p-4 text-muted-foreground">{localize("选择左侧的版本", "Pick a version on the left")}</p> : stats.added + stats.removed === 0 ? <p className="p-4 text-muted-foreground">{localize("与当前内容相同", "Same as the current content")}</p> : folded.map((line, index) => line === null
+            {loading ? <LoadingState className="py-4" /> : !picked ? <p className="p-4 text-muted-foreground">{translate("fileTools.pickAVersionOn")}</p> : stats.added + stats.removed === 0 ? <p className="p-4 text-muted-foreground">{translate("fileTools.sameAsTheCurrent")}</p> : folded.map((line, index) => line === null
               ? <p key={index} className="bg-muted/50 px-2 text-center text-muted-foreground">⋯</p>
               : <p key={index} className={cn("flex whitespace-pre-wrap break-all px-2", line.kind === "add" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300", line.kind === "remove" && "bg-red-500/10 text-red-700 dark:text-red-300")}>
                   <span className="w-10 shrink-0 select-none text-right text-muted-foreground">{line.oldLine ?? ""}</span>
@@ -225,9 +227,9 @@ export function VersionsDialog({ hostId, path, current, open, onOpenChange, onRe
           </div>
         </div>
         <DialogFooter>
-          {picked && <span className="mr-auto text-xs text-muted-foreground">{localize("「-」是该版本有、当前没有的行；「+」是当前新增的行 · +{a} −{r}", "\"-\" lines are only in that version, \"+\" lines are new now · +{a} −{r}", { a: stats.added, r: stats.removed })}</span>}
-          <Button variant="outline" onClick={() => onOpenChange(false)}>{localize("关闭", "Close")}</Button>
-          <Button disabled={!picked} onClick={() => { if (picked) { onRestore(picked.content || ""); onOpenChange(false); } }}><History className="h-4 w-4" />{localize("载入此版本到编辑器", "Load into the editor")}</Button>
+          {picked && <span className="mr-auto text-xs text-muted-foreground">{translate("fileTools.linesAreOnlyIn", { a: stats.added, r: stats.removed })}</span>}
+          <Button variant="outline" onClick={() => onOpenChange(false)}>{translate("fileTools.close")}</Button>
+          <Button disabled={!picked} onClick={() => { if (picked) { onRestore(picked.content || ""); onOpenChange(false); } }}><History className="h-4 w-4" />{translate("fileTools.loadIntoTheEditor")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -244,7 +246,7 @@ export function SendToHostDialog({ hostId, hosts, paths, open, onOpenChange }: {
   const [error, setError] = useState("");
   useEffect(() => { if (open) { setError(""); setDestination((value) => value && targets.some((item) => item.id === value) ? value : targets[0]?.id || ""); } }, [open, targets]);
   async function run() {
-    if (!destination || !/^(\/|[A-Za-z]:[\\/])/.test(folder.trim())) { setError(localize("选择目标主机并填写完整的目标文件夹", "Pick a host and a full destination folder")); return; }
+    if (!destination || !/^(\/|[A-Za-z]:[\\/])/.test(folder.trim())) { setError(translate("fileTools.pickAHostAnd")); return; }
     setRunning(true);
     setError("");
     const base = folder.trim().replace(/[\\/]+$/, "");
@@ -261,30 +263,30 @@ export function SendToHostDialog({ hostId, hosts, paths, open, onOpenChange }: {
     }
     setRunning(false);
     if (failures.length) { setError(failures.join("\n")); return; }
-    toast(localize("已创建 {n} 个传输任务", "{n} transfers started", { n: paths.length }), localize("进度在任务中心和上传列表里", "Track them in the Task Center or the transfer list"));
+    toast(translate("fileTools.transfersStarted", { n: paths.length }), translate("fileTools.trackThemInThe"));
     onOpenChange(false);
   }
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!running) onOpenChange(value); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{localize("发送到其他主机", "Send to another host")}</DialogTitle>
-          <DialogDescription>{localize("由面板在两台主机之间直接传输所选 {n} 个文件，目标已有同名文件时任务会失败而不是覆盖。", "The panel copies the {n} selected files between the hosts; a transfer fails rather than overwrite an existing file.", { n: paths.length })}</DialogDescription>
+          <DialogTitle>{translate("fileTools.sendToAnotherHost")}</DialogTitle>
+          <DialogDescription>{translate("fileTools.thePanelCopiesThe", { n: paths.length })}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          {targets.length === 0 ? <p className="text-muted-foreground">{localize("没有其他可用主机", "There is no other host")}</p> : (
+          {targets.length === 0 ? <p className="text-muted-foreground">{translate("fileTools.thereIsNoOther")}</p> : (
             <>
-              <label className="block space-y-1"><span className="text-muted-foreground">{localize("目标主机", "Destination host")}</span>
+              <label className="block space-y-1"><span className="text-muted-foreground">{translate("fileTools.destinationHost")}</span>
                 <Select value={destination} onChange={(event) => setDestination(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">{targets.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</Select>
               </label>
-              <label className="block space-y-1"><span className="text-muted-foreground">{localize("目标文件夹", "Destination folder")}</span><Input value={folder} onChange={(event) => setFolder(event.target.value)} className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+              <label className="block space-y-1"><span className="text-muted-foreground">{translate("fileTools.destinationFolder")}</span><Input value={folder} onChange={(event) => setFolder(event.target.value)} className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
             </>
           )}
           {error && <p role="alert" className="whitespace-pre-wrap text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{localize("取消", "Cancel")}</Button>
-          <Button loading={running} disabled={!targets.length} onClick={() => void run()}><Send className="h-4 w-4" />{localize("发送", "Send")}</Button>
+          <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{translate("fileTools.cancel")}</Button>
+          <Button loading={running} disabled={!targets.length} onClick={() => void run()}><Send className="h-4 w-4" />{translate("fileTools.send")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -295,8 +297,8 @@ export function FavouriteFolders({ folders, current, onOpen, onToggle, disabled 
   const starred = folders.includes(current);
   return (
     <div className="mb-3 flex flex-wrap items-center gap-1 text-xs">
-      <PlainButton type="button" disabled={disabled || !current} onClick={onToggle} className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-1", starred ? "border-amber-400 bg-amber-400/10 text-amber-700 dark:text-amber-300" : "text-muted-foreground hover:bg-muted")} title={starred ? localize("取消收藏当前文件夹", "Remove this folder from favourites") : localize("收藏当前文件夹", "Add this folder to favourites")}>
-        <Star className={cn("h-3.5 w-3.5", starred && "fill-current")} />{starred ? localize("已收藏", "Starred") : localize("收藏", "Star")}
+      <PlainButton type="button" disabled={disabled || !current} onClick={onToggle} className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-1", starred ? "border-amber-400 bg-amber-400/10 text-amber-700 dark:text-amber-300" : "text-muted-foreground hover:bg-muted")} title={starred ? translate("fileTools.removeThisFolderFrom") : translate("fileTools.addThisFolderTo")}>
+        <Star className={cn("h-3.5 w-3.5", starred && "fill-current")} />{starred ? translate("fileTools.starred") : translate("fileTools.star")}
       </PlainButton>
       {folders.map((folder) => <PlainButton key={folder} type="button" disabled={disabled} onClick={() => onOpen(folder)} title={folder} className={cn("max-w-48 truncate rounded-md border px-2 py-1 font-mono", folder === current ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted")}>{folderLabel(folder)}</PlainButton>)}
     </div>

@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { list, record, text } from "@/pages/apps/shared";
 import { Input } from "@/components/ui/input";
+import "@/i18n/pages/configuration-card";
+import { translate } from "@/i18n";
 
 export function ConfigurationCard({
   instance,
@@ -93,7 +95,7 @@ export function ConfigurationCard({
     );
   }, [instance.id]);
   async function save() {
-    if (!(await confirm(t("apps.confirmConfig"), { title: localize("确认保存配置", "Save configuration?") }))) return;
+    if (!(await confirm(t("apps.confirmConfig"), { title: translate("configurationCard.saveConfiguration") }))) return;
     setBusy(true);
     try {
       const response = await v8Api.updateAppConfig(instance.id, {
@@ -193,7 +195,7 @@ export function ConfigurationCard({
         })}
         <Button disabled={busy} onClick={save}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {localize("保存配置", "Save configuration")}
+          {translate("configurationCard.saveConfiguration2")}
         </Button>
       </CardContent>
     </Card>

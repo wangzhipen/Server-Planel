@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { daysLeft, type SiteCert } from "@/pages/website-ssl";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/website-ssl-extras";
 
 /* DNS accounts for DNS-01 validation, every certificate across hosts by
    expiry, and copying one certificate to other sites. */
@@ -73,19 +74,19 @@ export function DnsAccountsDialog({ open, onOpenChange, onChanged }: { open: boo
       accounts.reload();
       onChanged?.();
     } catch (error) {
-      toast(tx("添加失败", "Could not add it"), errorMessage(error, t));
+      toast(t("websiteSslExtras.couldNotAddIt"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
   };
   const remove = async (account: DnsAccount) => {
-    if (!await confirm(tx("删除后面板不再保存这组凭据。", "The panel forgets these credentials."), { title: tx("删除 DNS 账号", "Delete DNS account"), confirmLabel: tx("删除", "Delete"), destructive: true })) return;
+    if (!await confirm(t("websiteSslExtras.thePanelForgetsThese"), { title: t("websiteSslExtras.deleteDnsAccount"), confirmLabel: t("websiteSslExtras.delete"), destructive: true })) return;
     try {
       await v8Api.call("DELETE", `/api/v8/site-ssl/dns-accounts/${encodeURIComponent(account.id)}`);
       accounts.reload();
       onChanged?.();
     } catch (error) {
-      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+      toast(t("websiteSslExtras.deleteFailed"), errorMessage(error, t));
     }
   };
   const cloudflare = draft.kind === "cloudflare";
@@ -93,37 +94,37 @@ export function DnsAccountsDialog({ open, onOpenChange, onChanged }: { open: boo
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Globe className="h-5 w-5" />{tx("DNS 账号", "DNS accounts")}</DialogTitle>
-          <DialogDescription>{tx("用 DNS 服务商的 API 完成 Let's Encrypt 的 DNS 验证：可以申请通配符证书，网站也不需要开放 80 端口。凭据加密保存在面板，不会再显示。建议使用只有 DNS 解析权限的子账号或 API Token。", "Answer Let's Encrypt's DNS validation through your DNS provider's API: wildcard certificates work and the site does not need port 80. Credentials are stored encrypted and never shown again. Use a sub-account or token limited to DNS records.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><Globe className="h-5 w-5" />{t("websiteSslExtras.dnsAccounts")}</DialogTitle>
+          <DialogDescription>{t("websiteSslExtras.answerLetSEncrypt")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           {accounts.loading && !accounts.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
           {accounts.error && <p className="text-sm text-destructive">{errorMessage(accounts.error, t)}</p>}
-          {accounts.data?.length === 0 && <p className="text-sm text-muted-foreground">{tx("还没有 DNS 账号。", "No DNS accounts yet.")}</p>}
+          {accounts.data?.length === 0 && <p className="text-sm text-muted-foreground">{t("websiteSslExtras.noDnsAccountsYet")}</p>}
           {accounts.data?.map((account) => (
             <div key={account.id} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
               <span className="font-medium">{account.name}</span>
               <Badge variant="outline">{kindLabel(account.kind)}</Badge>
               <span className="font-mono text-xs text-muted-foreground">{account.hint}</span>
-              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void remove(account)} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void remove(account)} aria-label={t("websiteSslExtras.delete")}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}
         </div>
         <div className="space-y-2 rounded-xl border p-3">
-          <p className="text-sm font-medium">{tx("添加账号", "Add an account")}</p>
+          <p className="text-sm font-medium">{t("websiteSslExtras.addAnAccount")}</p>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Input className={`w-auto ${field}`} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={tx("名称，例如：阿里云主账号", "Name, e.g. Main Alibaba Cloud")} />
+            <Input className={`w-auto ${field}`} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={t("websiteSslExtras.nameEGMain")} />
             <Select className={`w-auto ${field}`} value={draft.kind} onChange={(event) => setDraft({ ...draft, kind: event.target.value })}>{DNS_KINDS.map((item) => <option key={item.kind} value={item.kind}>{tx(item.zh, item.en)}</option>)}</Select>
-            {cloudflare ? <Input className={cn(field, "font-mono sm:col-span-2")} type="password" autoComplete="off" value={draft.token} onChange={(event) => setDraft({ ...draft, token: event.target.value })} placeholder={tx("API Token（需要 Zone:Read 和 DNS:Edit 权限）", "API token (Zone:Read and DNS:Edit)")} /> : <>
+            {cloudflare ? <Input className={cn(field, "font-mono sm:col-span-2")} type="password" autoComplete="off" value={draft.token} onChange={(event) => setDraft({ ...draft, token: event.target.value })} placeholder={t("websiteSslExtras.apiTokenZoneRead")} /> : <>
               <Input className={`w-auto ${cn(field, "font-mono")}`} autoComplete="off" value={draft.id} onChange={(event) => setDraft({ ...draft, id: event.target.value })} placeholder={draft.kind === "tencent" ? "SecretId" : "AccessKey ID"} />
               <Input className={`w-auto ${cn(field, "font-mono")}`} type="password" autoComplete="off" value={draft.secret} onChange={(event) => setDraft({ ...draft, secret: event.target.value })} placeholder={draft.kind === "tencent" ? "SecretKey" : "AccessKey Secret"} />
             </>}
           </div>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">{tx("添加前会用这组凭据读取一次域名列表，确认可用。", "The credentials are checked by listing the domains once before saving.")}</p>
-            <Button size="sm" onClick={() => void add()} disabled={busy || !draft.name.trim() || (cloudflare ? !draft.token.trim() : !draft.id.trim() || !draft.secret.trim())}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("验证并添加", "Check and add")}</Button>
+            <p className="text-xs text-muted-foreground">{t("websiteSslExtras.theCredentialsAreChecked")}</p>
+            <Button size="sm" onClick={() => void add()} disabled={busy || !draft.name.trim() || (cloudflare ? !draft.token.trim() : !draft.id.trim() || !draft.secret.trim())}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{t("websiteSslExtras.checkAndAdd")}</Button>
           </div>
-          {zones && <p className="rounded-md bg-muted p-2 text-xs">{tx("已添加 {name}，可管理的域名：", "Added {name}; it manages: ", { name: zones.name })}<span className="font-mono">{zones.zones.length ? zones.zones.join(", ") : tx("（无）", "(none)")}</span></p>}
+          {zones && <p className="rounded-md bg-muted p-2 text-xs">{t("websiteSslExtras.addedItManages", { name: zones.name })}<span className="font-mono">{zones.zones.length ? zones.zones.join(", ") : t("websiteSslExtras.none")}</span></p>}
         </div>
         {confirmDialog}
       </DialogContent>
@@ -132,7 +133,7 @@ export function DnsAccountsDialog({ open, onOpenChange, onChanged }: { open: boo
 }
 
 export function CopyCertDialog({ cert, open, onOpenChange, onDone }: { cert: SiteCert; open: boolean; onOpenChange: (open: boolean) => void; onDone?: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { enabled: open, passSignal: true, dedupKey: "hosts-list" });
   const [rows, setRows] = useState<{ hostId: string; domain: string }[]>(() => [{ hostId: "", domain: copySuggestions(cert).find((name) => name !== cert.domain) || "" }]);
@@ -149,7 +150,7 @@ export function CopyCertDialog({ cert, open, onOpenChange, onDone }: { cert: Sit
       setResults(response.results);
       onDone?.();
     } catch (error) {
-      toast(tx("复制失败", "Copy failed"), errorMessage(error, t));
+      toast(t("websiteSslExtras.copyFailed"), errorMessage(error, t));
     } finally {
       setBusy(false);
     }
@@ -158,24 +159,24 @@ export function CopyCertDialog({ cert, open, onOpenChange, onDone }: { cert: Sit
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Copy className="h-5 w-5" />{tx("部署到其他网站", "Deploy to other sites")} · {cert.domain}</DialogTitle>
-          <DialogDescription>{tx("把这张证书安装到其他主机或其他网站（网站需已在面板中创建并启用，域名需被证书覆盖）。源证书续期后会自动同步到这些网站。", "Install this certificate on other hosts or sites (each site must exist in the panel, be enabled and be covered by the certificate). Renewals of the source are pushed to them automatically.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><Copy className="h-5 w-5" />{t("websiteSslExtras.deployToOtherSites")} · {cert.domain}</DialogTitle>
+          <DialogDescription>{t("websiteSslExtras.installThisCertificateOn")}</DialogDescription>
         </DialogHeader>
-        <p className="text-xs text-muted-foreground">{tx("证书域名：", "Certificate names: ")}<span className="font-mono">{cert.names.join(", ")}</span></p>
+        <p className="text-xs text-muted-foreground">{t("websiteSslExtras.certificateNames")}<span className="font-mono">{cert.names.join(", ")}</span></p>
         <div className="space-y-1.5">
           {rows.map((row, index) => (
             <div key={index} className="flex items-center gap-2">
-              <Select className={`w-auto ${cn(field, "w-48")}`} value={row.hostId || hostList[0]?.id || ""} onChange={(event) => setRow(index, { hostId: event.target.value })} aria-label={tx("主机", "Host")}>{hostList.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</Select>
-              <Input className={`w-auto ${cn(field, "font-mono")}`} value={row.domain} onChange={(event) => setRow(index, { domain: event.target.value })} placeholder="app.example.com" aria-label={tx("网站域名", "Site domain")} />
-              <Button size="sm" variant="ghost" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} disabled={rows.length === 1} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
+              <Select className={`w-auto ${cn(field, "w-48")}`} value={row.hostId || hostList[0]?.id || ""} onChange={(event) => setRow(index, { hostId: event.target.value })} aria-label={t("websiteSslExtras.host")}>{hostList.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</Select>
+              <Input className={`w-auto ${cn(field, "font-mono")}`} value={row.domain} onChange={(event) => setRow(index, { domain: event.target.value })} placeholder="app.example.com" aria-label={t("websiteSslExtras.siteDomain")} />
+              <Button size="sm" variant="ghost" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} disabled={rows.length === 1} aria-label={t("websiteSslExtras.delete")}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}
-          <Button size="sm" variant="outline" onClick={() => setRows((current) => [...current, { hostId: "", domain: "" }])} disabled={rows.length >= 50}><Plus className="h-4 w-4" />{tx("添加网站", "Add site")}</Button>
+          <Button size="sm" variant="outline" onClick={() => setRows((current) => [...current, { hostId: "", domain: "" }])} disabled={rows.length >= 50}><Plus className="h-4 w-4" />{t("websiteSslExtras.addSite")}</Button>
         </div>
-        {results && <div className="space-y-1 rounded-md bg-muted/50 p-2 text-sm">{results.map((result) => <p key={result.hostId + result.domain} className={result.error ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}>{result.domain}（{hostName(result.hostId)}）：{result.error ? serverText(result.error) : tx("已安装", "installed")}</p>)}</div>}
+        {results && <div className="space-y-1 rounded-md bg-muted/50 p-2 text-sm">{results.map((result) => <p key={result.hostId + result.domain} className={result.error ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}>{result.domain}（{hostName(result.hostId)}）：{result.error ? serverText(result.error) : t("websiteSslExtras.installed")}</p>)}</div>}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>{tx("关闭", "Close")}</Button>
-          <Button onClick={() => void send()} disabled={busy || !hostList.length || !rows.some((row) => row.domain.trim())}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}{tx("部署", "Deploy")}</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>{t("websiteSslExtras.close")}</Button>
+          <Button onClick={() => void send()} disabled={busy || !hostList.length || !rows.some((row) => row.domain.trim())}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}{t("websiteSslExtras.deploy")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -183,7 +184,7 @@ export function CopyCertDialog({ cert, open, onOpenChange, onDone }: { cert: Sit
 }
 
 export function CertOverviewDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const certs = useV8Query((signal) => v8Api.call<{ certs: SiteCert[] }>("GET", "/api/v8/site-ssl/certs", undefined, { signal }).then((response) => sortByExpiry(response.certs ?? [])), [], { enabled: open, passSignal: true, dedupKey: "ssl-all-certs" });
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { enabled: open, passSignal: true, dedupKey: "hosts-list" });
   const accounts = useDnsAccounts(open);
@@ -197,17 +198,17 @@ export function CertOverviewDialog({ open, onOpenChange }: { open: boolean; onOp
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />{tx("证书总览", "All certificates")}</DialogTitle>
-          <DialogDescription>{tx("所有主机上由面板管理的网站证书，按到期时间排序。到期前 14 天会通过通知渠道提醒；自动续期失败也会告警。", "Every panel-managed site certificate on every host, soonest expiry first. You are notified 14 days before expiry and when an automatic renewal fails.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />{t("websiteSslExtras.allCertificates")}</DialogTitle>
+          <DialogDescription>{t("websiteSslExtras.everyPanelManagedSite")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Badge variant="outline">{tx("共 {n} 张", "{n} total", { n: list.length })}</Badge>
-          {soon > 0 && <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400">{tx("{n} 张 14 天内到期", "{n} expire within 14 days", { n: soon })}</Badge>}
-          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setDnsOpen(true)}><Globe className="h-4 w-4" />{tx("DNS 账号", "DNS accounts")}</Button>
+          <Badge variant="outline">{t("websiteSslExtras.total", { n: list.length })}</Badge>
+          {soon > 0 && <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400">{t("websiteSslExtras.expireWithin14Days", { n: soon })}</Badge>}
+          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setDnsOpen(true)}><Globe className="h-4 w-4" />{t("websiteSslExtras.dnsAccounts")}</Button>
         </div>
         {certs.loading && !certs.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
         {certs.error && <ErrorNotice error={certs.error} onRetry={certs.reload} compact />}
-        {certs.data?.length === 0 && <p className="text-sm text-muted-foreground">{tx("还没有证书。", "No certificates yet.")}</p>}
+        {certs.data?.length === 0 && <p className="text-sm text-muted-foreground">{t("websiteSslExtras.noCertificatesYet")}</p>}
         <div className="divide-y rounded-xl border">
           {list.map((cert) => {
             const days = daysLeft(cert.notAfter);
@@ -215,12 +216,12 @@ export function CertOverviewDialog({ open, onOpenChange }: { open: boolean; onOp
             return (
               <div key={cert.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                 <div className="min-w-0 flex-1 basis-64">
-                  <p className="truncate font-medium">{cert.domain}{cert.wildcard && <Badge variant="outline" className="ml-2">{tx("通配符", "Wildcard")}</Badge>}</p>
-                  <p className="truncate text-xs text-muted-foreground">{hostName(cert.hostId)} · {cert.source === "copy" ? tx("复制自 {id}", "copy of {id}", { id: cert.copyOf || "" }) : cert.source === "upload" ? tx("手动上传", "Uploaded") : cert.dnsAccount ? tx("DNS 验证 · {a}", "DNS · {a}", { a: accountName(cert.dnsAccount) || "" }) : tx("HTTP 验证", "HTTP")}{cert.copiedTo?.length ? ` · ${tx("已部署到 {n} 个网站", "on {n} other sites", { n: cert.copiedTo.length })}` : ""}{cert.autoRenew ? ` · ${tx("自动续期", "auto-renew")}` : ""}</p>
+                  <p className="truncate font-medium">{cert.domain}{cert.wildcard && <Badge variant="outline" className="ml-2">{t("websiteSslExtras.wildcard")}</Badge>}</p>
+                  <p className="truncate text-xs text-muted-foreground">{hostName(cert.hostId)} · {cert.source === "copy" ? t("websiteSslExtras.copyOf", { id: cert.copyOf || "" }) : cert.source === "upload" ? t("websiteSslExtras.uploaded") : cert.dnsAccount ? t("websiteSslExtras.dns", { a: accountName(cert.dnsAccount) || "" }) : t("websiteSslExtras.http")}{cert.copiedTo?.length ? ` · ${t("websiteSslExtras.onOtherSites", { n: cert.copiedTo.length })}` : ""}{cert.autoRenew ? ` · ${t("websiteSslExtras.autoRenew")}` : ""}</p>
                   {cert.lastError && <p className="truncate text-xs text-destructive" title={cert.lastError}>{serverText(cert.lastError)}</p>}
                 </div>
-                <span className={cn("num w-28 text-right text-xs", tone)}>{cert.state === "issuing" ? tx("签发中", "Issuing") : days === undefined ? tx("未签发", "Not issued") : days < 0 ? tx("已过期", "Expired") : tx("剩余 {n} 天", "{n} days left", { n: days })}</span>
-                {cert.notAfter && cert.source !== "copy" && <Button size="sm" variant="ghost" onClick={() => setCopying(cert)}><Copy className="h-4 w-4" />{tx("部署到其他网站", "Deploy elsewhere")}</Button>}
+                <span className={cn("num w-28 text-right text-xs", tone)}>{cert.state === "issuing" ? t("websiteSslExtras.issuing") : days === undefined ? t("websiteSslExtras.notIssued") : days < 0 ? t("websiteSslExtras.expired") : t("websiteSslExtras.daysLeft", { n: days })}</span>
+                {cert.notAfter && cert.source !== "copy" && <Button size="sm" variant="ghost" onClick={() => setCopying(cert)}><Copy className="h-4 w-4" />{t("websiteSslExtras.deployElsewhere")}</Button>}
               </div>
             );
           })}

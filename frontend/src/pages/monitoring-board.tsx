@@ -21,6 +21,7 @@ import { Sparkline, TimeSeriesChart, formatPanelValue, type ChartBaseline } from
 import { Checkbox } from "@/components/ui/checkbox";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/monitoring-board";
 
 const RANGES = [
   { id: "5m", seconds: 300, zh: "5 分钟", en: "5m" },
@@ -107,10 +108,10 @@ function usePanelData(panel: string, hostId: string, window: BoardWindow, onScre
 interface BoardOptions { favorites: string[]; onFavorite: (panel: string) => void; baseline: boolean }
 
 function FavoriteButton({ panel, options }: { panel: string; options?: BoardOptions }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   if (!options) return null;
   const on = options.favorites.includes(panel);
-  const label = on ? tx("从我的看板移除", "Remove from my board") : tx("加入我的看板", "Add to my board");
+  const label = on ? t("monitoringBoard.removeFromMyBoard") : t("monitoringBoard.addToMyBoard");
   return <PlainButton type="button" aria-pressed={on} aria-label={label} title={label} onClick={() => options.onFavorite(panel)}
     className={`shrink-0 rounded p-0.5 ${on ? "text-amber-500" : "text-muted-foreground/50 hover:text-foreground"}`}>
     <Star className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />
@@ -144,7 +145,7 @@ function useBaselines(panel: string, hostId: string, at: number, enabled: boolea
 }
 
 function StatPanel({ panel, hostId, window, options }: { panel: V8MonitoringPanel; hostId: string; window: BoardWindow; options?: BoardOptions }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [ref, onScreen] = useOnScreen();
   const state = usePanelData(panel.id, hostId, window, onScreen);
   const points = state.data?.series[0]?.points || [];
@@ -155,7 +156,7 @@ function StatPanel({ panel, hostId, window, options }: { panel: V8MonitoringPane
     <div className="flex min-w-0 items-center gap-1"><p className="min-w-0 truncate text-xs text-muted-foreground" title={tx(panel.titleZh, panel.title)}>{tx(panel.titleZh, panel.title)}</p><span className="ml-auto"><FavoriteButton panel={panel.id} options={options} /></span></div>
     <p className="mt-1 flex items-baseline gap-2">
       <span className="truncate text-2xl font-semibold tabular-nums tracking-tight">{state.error && !state.data ? "—" : formatPanelValue(last, panel.unit)}</span>
-      {level ? <Badge variant={level === "crit" ? "danger" : "warning"}>{level === "crit" ? tx("过高", "Critical") : tx("偏高", "High")}</Badge> : null}
+      {level ? <Badge variant={level === "crit" ? "danger" : "warning"}>{level === "crit" ? t("monitoringBoard.critical") : t("monitoringBoard.high")}</Badge> : null}
     </p>
     <div className="mt-1"><Sparkline points={points} color={color} max={panel.max} /></div>
   </div>;
@@ -172,7 +173,7 @@ function GraphPanel({ panel, hostId, window, onZoom, onReset, options, hostName 
     <PanelFrame title={title} help={panel.helpZh ? tx(panel.helpZh, panel.help || "") : undefined} busy={state.busy} actions={<FavoriteButton panel={panel.id} options={options} />}>
       {state.error && !series ? <p className="grid h-[220px] place-items-center text-center text-xs text-muted-foreground">{errorMessage(state.error, t)}</p>
         : !series ? <div className="h-[220px] animate-pulse rounded bg-muted/40" />
-        : !series.length ? <p className="grid h-[220px] place-items-center text-xs text-muted-foreground">{tx("这段时间没有数据", "No data in this period")}</p>
+        : !series.length ? <p className="grid h-[220px] place-items-center text-xs text-muted-foreground">{t("monitoringBoard.noDataInThis")}</p>
         : <TimeSeriesChart title={title} series={series} unit={panel.unit} stack={panel.stack} max={panel.max} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset}
           baselines={baselines} exportName={`${title} ${hostName || hostId}`} />}
     </PanelFrame>
@@ -181,7 +182,7 @@ function GraphPanel({ panel, hostId, window, onZoom, onReset, options, hostName 
 
 /** What kept the host busy in the window: processes each minute, containers every five. */
 function TopHistoryPanel({ hostId, window }: { hostId: string; window: BoardWindow }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [kind, setKind] = useState<"process" | "container">("process");
   const [by, setBy] = useState<"cpu" | "memory">("cpu");
   const [ref, onScreen] = useOnScreen();
@@ -195,35 +196,35 @@ function TopHistoryPanel({ hostId, window }: { hostId: string; window: BoardWind
   const percent = (value: number) => `${value.toFixed(1)}%`;
   return <section ref={ref} className="rounded-lg border bg-card p-3 shadow-elev1">
     <div className="mb-2 flex flex-wrap items-center gap-2">
-      <h3 className="text-sm font-semibold">{tx("资源占用排行", "Busiest over this period")}</h3>
-      <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={tx("类型", "Kind")}>
-        <PlainButton type="button" aria-pressed={kind === "process"} className={tab(kind === "process")} onClick={() => setKind("process")}>{tx("进程", "Processes")}</PlainButton>
-        <PlainButton type="button" aria-pressed={kind === "container"} className={tab(kind === "container")} onClick={() => setKind("container")}>{tx("容器", "Containers")}</PlainButton>
+      <h3 className="text-sm font-semibold">{t("monitoringBoard.busiestOverThisPeriod")}</h3>
+      <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={t("monitoringBoard.kind")}>
+        <PlainButton type="button" aria-pressed={kind === "process"} className={tab(kind === "process")} onClick={() => setKind("process")}>{t("monitoringBoard.processes")}</PlainButton>
+        <PlainButton type="button" aria-pressed={kind === "container"} className={tab(kind === "container")} onClick={() => setKind("container")}>{t("monitoringBoard.containers")}</PlainButton>
       </div>
-      <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={tx("排序", "Sort by")}>
+      <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={t("monitoringBoard.sortBy")}>
         <PlainButton type="button" aria-pressed={by === "cpu"} className={tab(by === "cpu")} onClick={() => setBy("cpu")}>CPU</PlainButton>
-        <PlainButton type="button" aria-pressed={by === "memory"} className={tab(by === "memory")} onClick={() => setBy("memory")}>{tx("内存", "Memory")}</PlainButton>
+        <PlainButton type="button" aria-pressed={by === "memory"} className={tab(by === "memory")} onClick={() => setBy("memory")}>{t("monitoringBoard.memory")}</PlainButton>
       </div>
       <span className="ml-auto text-xs text-muted-foreground">{kind === "process"
-        ? tx("每分钟记录一次，保留 7 天；缩放图表可查看某一时段", "Recorded every minute, kept 7 days; zoom a chart to look at a moment")
-        : tx("每 5 分钟记录一次，保留 7 天", "Recorded every 5 minutes, kept 7 days")}</span>
+        ? t("monitoringBoard.recordedEveryMinuteKept")
+        : t("monitoringBoard.recordedEvery5Minutes")}</span>
     </div>
     {result.error && !data ? <ErrorNotice error={result.error} onRetry={result.reload} />
       : !data ? <div className="h-32 animate-pulse rounded bg-muted/40" />
       : !data.items.length ? <p className="py-6 text-center text-xs text-muted-foreground">{kind === "process"
-        ? tx("这段时间没有记录。升级后开始积累；SSH 主机在面板读取监控时记录。", "Nothing recorded in this period. Records build up after the upgrade; SSH hosts are recorded while the panel samples them.")
-        : tx("这段时间没有记录。只记录装有 Docker 且有运行中容器的 Linux 主机。", "Nothing recorded in this period. Only Linux hosts with Docker and running containers are recorded.")}</p>
+        ? t("monitoringBoard.nothingRecordedInThis")
+        : t("monitoringBoard.nothingRecordedInThis2")}</p>
       : <div className="overflow-x-auto">
         <Table dense className="min-w-[560px]">
           <TableHeader>
             <TableRow>
-              <TableHead>{kind === "process" ? tx("进程", "Process") : tx("容器", "Container")}</TableHead>
-              <TableHead className="text-right">{tx("平均 CPU", "Avg CPU")}</TableHead>
-              <TableHead className="text-right">{tx("最高 CPU", "Peak CPU")}</TableHead>
-              <TableHead>{tx("最高时刻", "Peak at")}</TableHead>
-              <TableHead className="text-right">{tx("平均内存", "Avg memory")}</TableHead>
-              <TableHead className="text-right">{tx("最高内存", "Peak memory")}</TableHead>
-              <TableHead className="text-right" title={tx("在多少比例的记录中位列前十", "Share of records it was among the top ten")}>{tx("上榜", "Present")}</TableHead>
+              <TableHead>{kind === "process" ? t("monitoringBoard.process") : t("monitoringBoard.container")}</TableHead>
+              <TableHead className="text-right">{t("monitoringBoard.avgCpu")}</TableHead>
+              <TableHead className="text-right">{t("monitoringBoard.peakCpu")}</TableHead>
+              <TableHead>{t("monitoringBoard.peakAt")}</TableHead>
+              <TableHead className="text-right">{t("monitoringBoard.avgMemory")}</TableHead>
+              <TableHead className="text-right">{t("monitoringBoard.peakMemory")}</TableHead>
+              <TableHead className="text-right" title={t("monitoringBoard.shareOfRecordsIt")}>{t("monitoringBoard.present")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -238,14 +239,14 @@ function TopHistoryPanel({ hostId, window }: { hostId: string; window: BoardWind
             </TableRow>)}
           </TableBody>
         </Table>
-        <p className="mt-1 text-micro text-muted-foreground">{tx("基于 {count} 次记录；同名进程合并计算", "From {count} records; processes with the same name are added up", { count: data.samples })}{result.error ? ` · ${errorMessage(result.error, t)}` : ""}</p>
+        <p className="mt-1 text-micro text-muted-foreground">{t("monitoringBoard.fromRecordsProcessesWith", { count: data.samples })}{result.error ? ` · ${errorMessage(result.error, t)}` : ""}</p>
       </div>}
   </section>;
 }
 
 /** Months of history from the hourly rollup: an average and a peak line per series. */
 function LongTermBoard({ hostId, window, onZoom, onReset }: { hostId: string; window: BoardWindow; onZoom: (from: number, to: number) => void; onReset: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const result = useV8Query(
     (signal) => v8Api.call<V8MonitoringLongTerm>("GET", `/api/v8/monitoring/longterm?hostId=${encodeURIComponent(hostId)}&from=${window.from}&to=${window.to}`, undefined, { signal }),
     [hostId, window.from, window.to, window.nonce],
@@ -256,20 +257,16 @@ function LongTermBoard({ hostId, window, onZoom, onReset }: { hostId: string; wi
   if (!data) return <div className="h-[260px] animate-pulse rounded-lg bg-muted/40" />;
   const first = data.series.find((item) => item.points.length)?.points[0]?.[0];
   return <div className="space-y-3">
-    <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{tx(
-      "长期趋势来自面板每小时的平均值和峰值，保留 400 天，每个点为 {step}。",
-      "Long-term trends come from the panel's hourly averages and peaks, kept 400 days; each point is {step}.",
-      { step: data.step >= 86400 ? tx("{n} 天", "{n} d", { n: Math.round(data.step / 86400) }) : tx("{n} 小时", "{n} h", { n: Math.round(data.step / 3600) }) },
-    )}{first ? tx(" 最早记录：{time}", " Earliest: {time}", { time: formatTimestamp(new Date(first * 1000).toISOString()) }) : tx(" 升级后开始积累。", " Records build up after the upgrade.")}</p>
+    <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{t("monitoringBoard.longTermTrendsCome", { step: data.step >= 86400 ? t("monitoringBoard.d", { n: Math.round(data.step / 86400) }) : t("monitoringBoard.h", { n: Math.round(data.step / 3600) }) })}{first ? t("monitoringBoard.earliest", { time: formatTimestamp(new Date(first * 1000).toISOString()) }) : t("monitoringBoard.recordsBuildUpAfter")}</p>
     <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" }}>
       {data.series.map((item) => {
         const title = tx(item.titleZh, item.title);
         const series = [
-          { name: tx("平均", "Average"), nameZh: tx("平均", "Average"), points: item.points.map((point) => [point[0], point[1]]) },
-          { name: tx("峰值", "Peak"), nameZh: tx("峰值", "Peak"), points: item.points.map((point) => [point[0], point[2]]) },
+          { name: t("monitoringBoard.average"), nameZh: t("monitoringBoard.average"), points: item.points.map((point) => [point[0], point[1]]) },
+          { name: t("monitoringBoard.peak"), nameZh: t("monitoringBoard.peak"), points: item.points.map((point) => [point[0], point[2]]) },
         ];
         return <PanelFrame key={item.metric} title={title}>
-          {!item.points.length ? <p className="grid h-[220px] place-items-center text-xs text-muted-foreground">{tx("这段时间没有数据", "No data in this period")}</p>
+          {!item.points.length ? <p className="grid h-[220px] place-items-center text-xs text-muted-foreground">{t("monitoringBoard.noDataInThis")}</p>
             : <TimeSeriesChart title={title} series={series} unit={item.unit} max={item.unit === "percent" ? 100 : undefined} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset} exportName={`${title} ${hostId}`} />}
         </PanelFrame>;
       })}
@@ -304,12 +301,12 @@ function ComparePanel({ panels, hostId, window, onZoom, onReset, onClose }: { pa
   const title = panel ? tx(panel.titleZh, panel.title) : "";
   return <section className="rounded-lg border bg-card p-3 shadow-elev1">
     <div className="mb-2 flex flex-wrap items-center gap-2">
-      <h3 className="text-sm font-semibold">{tx("多主机对比", "Compare hosts")}</h3>
-      <Select className="h-8 max-w-[16rem] rounded-md border bg-card px-2 text-xs" aria-label={tx("面板", "Panel")} value={panelId} onChange={(event) => setPanelId(event.target.value)}>
+      <h3 className="text-sm font-semibold">{t("monitoringBoard.compareHosts")}</h3>
+      <Select className="h-8 max-w-[16rem] rounded-md border bg-card px-2 text-xs" aria-label={t("monitoringBoard.panel")} value={panelId} onChange={(event) => setPanelId(event.target.value)}>
         {panels.map((item) => <option key={item.id} value={item.id}>{tx(item.titleZh, item.title)}</option>)}
       </Select>
-      <span className="text-xs text-muted-foreground">{tx("已选 {count}/{limit} 台", "{count} of {limit} hosts", { count: chosen.length, limit: COMPARE_LIMIT })}</span>
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={onClose} aria-label={tx("关闭对比", "Close comparison")}><X className="h-3.5 w-3.5" /></Button>
+      <span className="text-xs text-muted-foreground">{t("monitoringBoard.ofHosts", { count: chosen.length, limit: COMPARE_LIMIT })}</span>
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={onClose} aria-label={t("monitoringBoard.closeComparison")}><X className="h-3.5 w-3.5" /></Button>
     </div>
     <div className="mb-2 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
       {hosts.error && !hosts.data ? <span className="text-xs text-destructive">{errorMessage(hosts.error, t)}</span> : null}
@@ -319,11 +316,11 @@ function ComparePanel({ panels, hostId, window, onZoom, onReset, onClose }: { pa
           className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-40 ${on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}>{host.name || host.id}</PlainButton>;
       })}
     </div>
-    {!chosen.length ? <p className="grid h-[200px] place-items-center text-xs text-muted-foreground">{tx("选择要对比的主机", "Choose hosts to compare")}</p>
+    {!chosen.length ? <p className="grid h-[200px] place-items-center text-xs text-muted-foreground">{t("monitoringBoard.chooseHostsToCompare")}</p>
       : result.error && !result.data ? <ErrorNotice error={result.error} onRetry={result.reload} />
       : !result.data ? <div className="h-[220px] animate-pulse rounded bg-muted/40" />
-      : !series.length ? <p className="grid h-[200px] place-items-center text-xs text-muted-foreground">{tx("这段时间没有数据", "No data in this period")}</p>
-      : <TimeSeriesChart title={title} series={series} unit={panel?.unit || ""} max={panel?.max} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset} exportName={`${title} ${tx("对比", "compare")}`} />}
+      : !series.length ? <p className="grid h-[200px] place-items-center text-xs text-muted-foreground">{t("monitoringBoard.noDataInThis")}</p>
+      : <TimeSeriesChart title={title} series={series} unit={panel?.unit || ""} max={panel?.max} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset} exportName={`${title} ${t("monitoringBoard.compare")}`} />}
   </section>;
 }
 
@@ -331,7 +328,7 @@ const TREND_PANELS = ["cpu_usage", "memory_usage", "net_traffic"];
 
 /** The overview's trends: the same charts as the board, with zoom and linked crosshairs. */
 export function TrendPanels({ hostId, seconds, ids = TREND_PANELS }: { hostId: string; seconds: number; ids?: string[] }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
   const [tick, setTick] = useState(() => ({ now: Math.floor(Date.now() / 1000), nonce: 0 }));
   const refresh = () => setTick((current) => ({ now: Math.floor(Date.now() / 1000), nonce: current.nonce + 1 }));
@@ -343,7 +340,7 @@ export function TrendPanels({ hostId, seconds, ids = TREND_PANELS }: { hostId: s
   const panels = ids.flatMap((id) => known.filter((panel) => panel.id === id));
   const resetZoom = () => { setZoom(null); refresh(); };
   const zoomTo = (from: number, to: number) => { if (to - from >= MIN_ZOOM_SECONDS) setZoom({ from, to }); };
-  if (catalog.error && !catalog.data) return <p role="alert" className="rounded-lg border p-3 text-sm text-muted-foreground">{tx("读取图表失败：", "Could not load the charts: ")}{errorMessage(catalog.error, t)}</p>;
+  if (catalog.error && !catalog.data) return <p role="alert" className="rounded-lg border p-3 text-sm text-muted-foreground">{t("monitoringBoard.couldNotLoadThe")}{errorMessage(catalog.error, t)}</p>;
   return <div className={`grid gap-3 ${ids.length % 2 === 0 ? "lg:grid-cols-2" : "lg:grid-cols-3"}`}>
     {catalog.data ? panels.map((panel) => <GraphPanel key={panel.id} panel={panel} hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} />)
       : ids.map((id) => <div key={id} className="h-[260px] animate-pulse rounded-lg bg-muted/40" />)}
@@ -351,7 +348,7 @@ export function TrendPanels({ hostId, seconds, ids = TREND_PANELS }: { hostId: s
 }
 
 function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset, showDetail, options }: { section: V8MonitoringPanelSection; hostId: string; window: BoardWindow; collapsed: boolean; onToggle: () => void; onZoom: (from: number, to: number) => void; onReset: () => void; showDetail: boolean; options: BoardOptions }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const panels = section.panels.filter((panel) => showDetail || !panel.detail);
   if (!panels.length) return null;
   const stats = panels.every((panel) => panel.kind === "stat");
@@ -359,7 +356,7 @@ function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset
     <PlainButton type="button" aria-expanded={!collapsed} onClick={onToggle} className="mb-2 flex items-center gap-1 text-sm font-semibold hover:text-primary">
       {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
       {tx(section.titleZh, section.title)}
-      {collapsed ? <span className="ml-1 text-xs font-normal text-muted-foreground">{tx("{count} 个面板", "{count} panels", { count: panels.length })}</span> : null}
+      {collapsed ? <span className="ml-1 text-xs font-normal text-muted-foreground">{t("monitoringBoard.panels", { count: panels.length })}</span> : null}
     </PlainButton>
     {/* Stats wrap and grow, so a short last row fills the width instead of leaving one card alone. */}
     {collapsed ? null : <div className={stats ? "flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_140px]" : "grid gap-3"} style={stats ? undefined : { gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" }}>
@@ -420,7 +417,7 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
       link.click();
       URL.revokeObjectURL(link.href);
     } catch (error) {
-      toast(tx("导出失败", "Export failed"), errorMessage(error, t));
+      toast(t("monitoringBoard.exportFailed"), errorMessage(error, t));
     }
   };
   const bar = useRef<HTMLDivElement>(null);
@@ -451,7 +448,7 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   const allPanels = catalogSections.flatMap((section) => section.panels);
   // "My board" first: the panels starred on any host, in the order they were starred.
   const mine: V8MonitoringPanelSection | null = prefs.favorites.length ? {
-    id: "favorites", title: tx("我的看板", "My board"), titleZh: tx("我的看板", "My board"),
+    id: "favorites", title: t("monitoringBoard.myBoard"), titleZh: t("monitoringBoard.myBoard"),
     panels: prefs.favorites.flatMap((id) => allPanels.filter((panel) => panel.id === id)),
   } as V8MonitoringPanelSection : null;
   const sections = mine && mine.panels.length ? [mine, ...catalogSections] : catalogSections;
@@ -459,38 +456,34 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   return <div className="space-y-4">
     <GpuCards gpus={gpus} />
     <div ref={bar} className={cn("sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 px-1 py-1.5", stuck && "rounded-b-lg border-b bg-card/95 shadow-elev1 backdrop-blur")}>
-      <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
+      <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5" role="group" aria-label={t("monitoringBoard.timeRange")}>
         {RANGES.map(({ id, zh, en }) => <PlainButton key={id} type="button" aria-pressed={!zoom && prefs.range === id}
           className={`h-7 shrink-0 whitespace-nowrap rounded-md px-2.5 text-xs transition-colors ${!zoom && prefs.range === id ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}
           onClick={() => { setZoom(null); update({ range: id }); refresh(); }}>{tx(zh, en)}</PlainButton>)}
       </div>
-      {zoom ? <Button size="sm" variant="outline" onClick={resetZoom}><RotateCcw className="h-3.5 w-3.5" />{tx("退出缩放", "Reset zoom")}</Button> : null}
-      <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title={tx("和过去一周对比，标出偏离常态的时段", "Compare with the week before and mark stretches outside the usual range")}>
-        <Checkbox className="h-3.5 w-3.5" checked={prefs.baseline} onChange={(event) => update({ baseline: event.target.checked })} />{tx("标出异常", "Mark unusual")}
+      {zoom ? <Button size="sm" variant="outline" onClick={resetZoom}><RotateCcw className="h-3.5 w-3.5" />{t("monitoringBoard.resetZoom")}</Button> : null}
+      <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title={t("monitoringBoard.compareWithTheWeek")}>
+        <Checkbox className="h-3.5 w-3.5" checked={prefs.baseline} onChange={(event) => update({ baseline: event.target.checked })} />{t("monitoringBoard.markUnusual")}
       </label>
-      <Button size="sm" variant={comparing ? "secondary" : "outline"} onClick={() => setComparing((current) => !current)} aria-pressed={comparing}><Columns3 className="h-3.5 w-3.5" />{tx("对比主机", "Compare hosts")}</Button>
+      <Button size="sm" variant={comparing ? "secondary" : "outline"} onClick={() => setComparing((current) => !current)} aria-pressed={comparing}><Columns3 className="h-3.5 w-3.5" />{t("monitoringBoard.compareHosts2")}</Button>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {status}
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">{tx("自动刷新", "Auto refresh")}
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">{t("monitoringBoard.autoRefresh")}
           <Select className="w-auto h-8 rounded-md border bg-card px-2 text-xs text-foreground" value={prefs.refresh} onChange={(event) => update({ refresh: Number(event.target.value) })}>
             {REFRESH.map(({ seconds, zh, en }) => <option key={seconds} value={seconds}>{tx(zh, en)}</option>)}
           </Select>
         </label>
-        <Button size="sm" variant="outline" onClick={refresh} aria-label={tx("刷新", "Refresh")} title={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
-        <Button size="sm" variant="outline" onClick={() => void exportGrafana()} title={tx("下载后可导入 Grafana，数据源选面板的 Prometheus", "Import into Grafana with the panel's Prometheus as the data source")}><Download className="h-3.5 w-3.5" />{tx("导出 Grafana", "Export for Grafana")}</Button>
+        <Button size="sm" variant="outline" onClick={refresh} aria-label={t("monitoringBoard.refresh")} title={t("monitoringBoard.refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
+        <Button size="sm" variant="outline" onClick={() => void exportGrafana()} title={t("monitoringBoard.importIntoGrafanaWith")}><Download className="h-3.5 w-3.5" />{t("monitoringBoard.exportForGrafana")}</Button>
       </div>
     </div>
-    {!hostId ? <EmptyState title={tx("请先选择主机", "Choose a host")} />
+    {!hostId ? <EmptyState title={t("monitoringBoard.chooseAHost")} />
       : long ? <LongTermBoard hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} />
       : catalog.error ? <ErrorNotice error={catalog.error} onRetry={catalog.reload} />
       : probe.error && !probed ? (historyOff(probe.error) ? <EmptyState className="rounded-lg border border-dashed" title={t("monitoringStatus.historyOffTitle")} hint={t("monitoringStatus.historyOffHint")} action={<Button size="sm" variant="outline" onClick={probe.reload}><RefreshCw className="h-3.5 w-3.5" />{t("actions.reload")}</Button>} /> : <ErrorNotice error={probe.error} onRetry={probe.reload} />)
       : <>
         {comparing && catalog.data ? <ComparePanel panels={allPanels.filter((panel) => panel.kind !== "stat")} hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} onClose={() => setComparing(false)} /> : null}
-        {hiddenDetail ? <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{tx(
-          "这段时间没有详细指标，已隐藏 {count} 个面板（CPU 时间分布、磁盘 IO、网络错误等）。这些指标由新版 Linux Agent 上报：升级 Agent 后开始积累，SSH 和 Windows 主机不提供。",
-          "No detailed metrics in this period, so {count} panels are hidden (CPU by mode, disk I/O, network errors and more). New Linux Agents send them: they build up after the Agent is upgraded, and SSH and Windows hosts do not have them.",
-          { count: hiddenDetail },
-        )}</p> : null}
+        {hiddenDetail ? <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{t("monitoringBoard.noDetailedMetricsIn", { count: hiddenDetail })}</p> : null}
         {sections.map((section) => <Section key={section.id} section={section} hostId={hostId} window={window} showDetail={showDetail || section.id === "favorites"} options={options}
           collapsed={prefs.collapsed.includes(section.id)}
           onToggle={() => update({ collapsed: prefs.collapsed.includes(section.id) ? prefs.collapsed.filter((id) => id !== section.id) : [...prefs.collapsed, section.id] })}

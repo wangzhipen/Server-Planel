@@ -11,6 +11,8 @@ import { useFileCommands } from "@/pages/file-manager/use-file-commands";
 import { FileManagerHeader } from "@/pages/file-manager/file-manager-header";
 import { FileListPane } from "@/pages/file-manager/file-list-pane";
 import { FileManagerFooter } from "@/pages/file-manager/file-manager-footer";
+import "@/i18n/pages/file-manager-page";
+import { translate } from "@/i18n";
 export { successfulFileResponse, FileManagerHostSummary } from "@/pages/file-manager/shared";
 
 export type FileManagerProps = { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; compact?: boolean; clipboardFiles?: File[]; onClipboardFilesConsumed?: () => void; desktopClipboard?: boolean };
@@ -45,7 +47,7 @@ export function FileManagerPage(props: FileManagerProps = {}) {
         if (!files.length) return;
         event.preventDefault();
         if (dropEnabled) startUpload(files);
-        else setError(localize("现在不能上传：请先选择目录并等待当前操作结束", "Select a directory and wait for the current operation before uploading"));
+        else setError(translate("fileManagerPage.selectADirectoryAnd"));
       }}
     >
       <FileManagerHeader fm={fm} />

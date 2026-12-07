@@ -1,0 +1,42 @@
+// Copy for pages/vmlab/server/sections.tsx, moved out of inline tx() calls (scripts/i18n-move.mjs).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "sections",
+  {
+    saved: "已保存",
+    notSaved: "没有保存",
+    groupAndNote: "分组与备注",
+    group: "分组",
+    eGK8sWeb: "如：k8s、网站",
+    noteWhatItIs: "备注（用途、账号提示等）",
+    save: "保存",
+    setGroup: "设置分组",
+    groupNameEmptyFor: "分组名称；留空表示不分组",
+    cancel: "取消",
+    notCreated: "没有创建",
+    networks: "网络",
+    noNetworksYet: "还没有网络。",
+    gw: "网关",
+    pool: "地址池",
+    sshKeys: "SSH 密钥",
+  },
+  {
+    saved: "Saved",
+    notSaved: "Not saved",
+    groupAndNote: "Group and note",
+    group: "Group",
+    eGK8sWeb: "e.g. k8s, web",
+    noteWhatItIs: "Note (what it is for, hints)",
+    save: "Save",
+    setGroup: "Set group",
+    groupNameEmptyFor: "Group name; empty for none",
+    cancel: "Cancel",
+    notCreated: "Not created",
+    networks: "Networks",
+    noNetworksYet: "No networks yet.",
+    gw: "GW",
+    pool: "Pool",
+    sshKeys: "SSH keys",
+  },
+);

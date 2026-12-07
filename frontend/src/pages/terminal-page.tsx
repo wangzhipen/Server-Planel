@@ -43,6 +43,7 @@ import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { useDefaultHost } from "@/lib/use-default-host";
+import "@/i18n/pages/terminal-page";
 
 let tabSeed = 0;
 
@@ -286,7 +287,7 @@ export function TerminalPage({
   }
   function addTab(onHost?: string) {
     if (tabs.length >= 8) {
-      toast(tx("最多同时打开 8 个终端", "At most 8 terminals can be open"));
+      toast(t("terminalPage.atMost8Terminals"));
       return undefined;
     }
     const id = `tab-${(tabSeed += 1)}`;
@@ -345,7 +346,7 @@ export function TerminalPage({
   function runSearch(forward: boolean) {
     if (!searchTerm || !current) return;
     const found = forward ? current.findNext(searchTerm) : current.findPrevious(searchTerm);
-    if (!found) toast(tx("没有找到", "No match"), searchTerm);
+    if (!found) toast(t("terminalPage.noMatch"), searchTerm);
   }
   function sendPaste() {
     if (!pasteText) return;
@@ -364,28 +365,28 @@ export function TerminalPage({
       <Dialog open={riskPrompt !== null} onOpenChange={(open) => { if (!open) answerRisk(false); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><ShieldAlert className="h-5 w-5 text-destructive" />{tx("确认执行高危命令", "Run a high-risk command?")}</DialogTitle>
-            <DialogDescription>{riskPrompt ? tx("这条命令{reason}，执行后可能无法恢复。", "This command {reason}; it may not be undoable.", { reason: tx(riskPrompt.risk.zh, riskPrompt.risk.en) }) : ""}</DialogDescription>
+            <DialogTitle className="flex items-center gap-2"><ShieldAlert className="h-5 w-5 text-destructive" />{t("terminalPage.runAHighRisk")}</DialogTitle>
+            <DialogDescription>{riskPrompt ? t("terminalPage.thisCommandItMay", { reason: tx(riskPrompt.risk.zh, riskPrompt.risk.en) }) : ""}</DialogDescription>
           </DialogHeader>
           <code className="block max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs">{riskPrompt?.line}</code>
-          {broadcast && <p className="text-xs text-amber-600 dark:text-amber-400">{tx("广播输入已开启，确认后其他终端也会执行。", "Broadcast is on: the other terminals run it too.")}</p>}
+          {broadcast && <p className="text-xs text-amber-600 dark:text-amber-400">{t("terminalPage.broadcastIsOnThe")}</p>}
           <DialogFooter>
-            <Button variant="outline" autoFocus onClick={() => answerRisk(false)}>{tx("不执行", "Don't run")}</Button>
-            <Button variant="destructive" onClick={() => answerRisk(true)}>{tx("确认执行", "Run it")}</Button>
+            <Button variant="outline" autoFocus onClick={() => answerRisk(false)}>{t("terminalPage.donTRun")}</Button>
+            <Button variant="destructive" onClick={() => answerRisk(true)}>{t("terminalPage.runIt")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog open={zmodem !== null} onOpenChange={(open) => { if (!open) setZmodem(null); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{zmodem?.files ? tx("上传拖入的文件", "Upload dropped files") : zmodem?.kind === "upload" ? tx("上传文件（rz）", "Upload a file (rz)") : tx("下载文件（sz）", "Download files (sz)")}</DialogTitle>
-            <DialogDescription>{zmodem?.files ? tx("文件会在文件管理中上传到下面的目录，可以看到进度，失败可重试。", "The files upload into the folder below in the file manager, where you can follow and retry them.") : tx("网页终端不走 Zmodem 协议，已停止 {cmd}；改用面板的文件传输，不受大小限制。", "The web terminal does not speak Zmodem, so {cmd} was stopped; use the panel's file transfer instead, with no size limit.", { cmd: zmodem?.kind === "upload" ? "rz" : "sz" })}</DialogDescription>
+            <DialogTitle>{zmodem?.files ? t("terminalPage.uploadDroppedFiles") : zmodem?.kind === "upload" ? t("terminalPage.uploadAFileRz") : t("terminalPage.downloadFilesSz")}</DialogTitle>
+            <DialogDescription>{zmodem?.files ? t("terminalPage.theFilesUploadInto") : t("terminalPage.theWebTerminalDoes", { cmd: zmodem?.kind === "upload" ? "rz" : "sz" })}</DialogDescription>
           </DialogHeader>
           {zmodem && (
             <div className="space-y-3 text-sm">
               <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">{zmodem.kind === "upload" ? tx("上传到目录", "Upload into") : tx("相对路径所在目录", "Directory for relative names")}</span>
-                <Input className="h-9 w-full rounded-md border bg-background px-3 font-mono text-sm" value={zmodem.dir} placeholder={tx("例如 /root（终端没有报告当前目录）", "e.g. /root (the shell did not report its directory)")} onChange={(event) => setZmodem({ ...zmodem, dir: event.target.value })} />
+                <span className="text-xs text-muted-foreground">{zmodem.kind === "upload" ? t("terminalPage.uploadInto") : t("terminalPage.directoryForRelativeNames")}</span>
+                <Input className="h-9 w-full rounded-md border bg-background px-3 font-mono text-sm" value={zmodem.dir} placeholder={t("terminalPage.eGRootThe")} onChange={(event) => setZmodem({ ...zmodem, dir: event.target.value })} />
               </label>
               {zmodem.files && (
                 <ul className="max-h-40 space-y-1 overflow-auto">
@@ -395,13 +396,13 @@ export function TerminalPage({
               )}
               {zmodem.kind === "download" && (
                 <ul className="space-y-1">
-                  {szFiles(zmodem.line).length === 0 && <li className="text-xs text-muted-foreground">{tx("没有从命令里读到文件名，请在文件管理中下载。", "No file names were found in the command; download from the file manager.")}</li>}
+                  {szFiles(zmodem.line).length === 0 && <li className="text-xs text-muted-foreground">{t("terminalPage.noFileNamesWere")}</li>}
                   {szFiles(zmodem.line).map((file) => {
                     const path = resolveRemotePath(zmodem.dir.trim(), file);
                     return (
                       <li key={file} className="flex items-center gap-2 rounded-md border px-2 py-1.5">
                         <code className="min-w-0 flex-1 truncate font-mono text-xs" title={path || file}>{path || file}</code>
-                        {path ? <a className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted" href={`/api/v8/hosts/${encodeURIComponent(zmodem.hostId)}/files/download?path=${encodeURIComponent(path)}`} download><Download className="h-3.5 w-3.5" />{tx("下载", "Download")}</a> : <span className="text-xs text-muted-foreground">{tx("先填写目录", "Enter the directory")}</span>}
+                        {path ? <a className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted" href={`/api/v8/hosts/${encodeURIComponent(zmodem.hostId)}/files/download?path=${encodeURIComponent(path)}`} download><Download className="h-3.5 w-3.5" />{t("terminalPage.download")}</a> : <span className="text-xs text-muted-foreground">{t("terminalPage.enterTheDirectory")}</span>}
                       </li>
                     );
                   })}
@@ -411,7 +412,7 @@ export function TerminalPage({
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setZmodem(null)}>{t("common.cancel")}</Button>
-            {zmodem?.kind === "upload" && <Button disabled={Boolean(zmodem.files) && !zmodem.dir.trim().startsWith("/")} onClick={() => { const target = zmodem; const dir = target.dir.trim(); setZmodem(null); if (dir.startsWith("/")) openInFiles(target.hostId, dir, target.files, target.entries); else window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target.hostId)}/files` } })); }}><FolderOpen className="h-4 w-4" />{zmodem.files ? tx("上传", "Upload") : tx("在文件管理中上传", "Upload in the file manager")}</Button>}
+            {zmodem?.kind === "upload" && <Button disabled={Boolean(zmodem.files) && !zmodem.dir.trim().startsWith("/")} onClick={() => { const target = zmodem; const dir = target.dir.trim(); setZmodem(null); if (dir.startsWith("/")) openInFiles(target.hostId, dir, target.files, target.entries); else window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target.hostId)}/files` } })); }}><FolderOpen className="h-4 w-4" />{zmodem.files ? t("terminalPage.upload") : t("terminalPage.uploadInTheFile")}</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -419,7 +420,7 @@ export function TerminalPage({
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
           <div>
             <p className="text-2xl font-semibold tracking-tight">{t("nav.terminal.label")}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{tx("多标签交互式终端：分屏与广播输入、持久会话、快捷命令与脚本库、高危命令确认、搜索、导出日志、断线自动重连。", "Tabbed interactive terminal: split view and broadcast input, persistent sessions, snippets and the script library, high-risk command checks, search, log export and auto-reconnect.")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{t("terminalPage.tabbedInteractiveTerminalSplit")}</p>
           </div>
           <PageBarActions>
             {!preferredHostId && (
@@ -437,7 +438,7 @@ export function TerminalPage({
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {tabs.map((tab) => {
               const tabHost = tab.hostId ? hostList.find((item) => item.id === tab.hostId) : host;
-              const tabName = tab.hostId && isEmergencySsh(tab.hostId) ? localShellName(tab.hostId) : tab.hostId && isLocalShell(tab.hostId) ? `${tx("本机", "Local")} ${localShellName(tab.hostId)}` : tabHost?.name || tabHost?.address || tx("终端", "Terminal");
+              const tabName = tab.hostId && isEmergencySsh(tab.hostId) ? localShellName(tab.hostId) : tab.hostId && isLocalShell(tab.hostId) ? `${t("terminalPage.local")} ${localShellName(tab.hostId)}` : tabHost?.name || tabHost?.address || t("terminalPage.terminal");
               return (
                 <div key={tab.id} className={`group flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${tab.id === activeTab ? "border-primary/40 bg-background shadow-sm" : panes?.includes(tab.id) ? "border-border bg-background/60" : "border-transparent text-muted-foreground hover:bg-background/60"}`}>
                   <PlainButton type="button" className="flex items-center gap-1.5" onClick={() => selectTab(tab.id)}>
@@ -445,81 +446,81 @@ export function TerminalPage({
                     <TerminalSquare className="h-3.5 w-3.5" />
                     <span>{tabName} #{tab.title}</span>
                   </PlainButton>
-                  <PlainButton type="button" aria-label={tx("关闭标签", "Close tab")} className="rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" onClick={() => closeTab(tab.id)}><X className="h-3 w-3" /></PlainButton>
+                  <PlainButton type="button" aria-label={t("terminalPage.closeTab")} className="rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" onClick={() => closeTab(tab.id)}><X className="h-3 w-3" /></PlainButton>
                 </div>
               );
             })}
-            <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => addTab()} disabled={!ready} title={tx("新建终端标签", "New terminal tab")} aria-label={tx("新建终端标签", "New terminal tab")}><Plus className="h-3.5 w-3.5" /></Button>
+            <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => addTab()} disabled={!ready} title={t("terminalPage.newTerminalTab")} aria-label={t("terminalPage.newTerminalTab")}><Plus className="h-3.5 w-3.5" /></Button>
             {(otherHosts.length > 0 || localShells.length > 0) && (
-              <Select aria-label={tx("在其他主机或本机打开终端", "Open a terminal on another host or this computer")} title={tx("在其他主机或本机打开终端（可分屏、广播输入）", "Open a terminal on another host or on this computer (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value === "emergency:manage") setEmergencyOpen(true); else if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
+              <Select aria-label={t("terminalPage.openATerminalOn")} title={t("terminalPage.openATerminalOn2")} value="" onChange={(event) => { if (event.target.value === "emergency:manage") setEmergencyOpen(true); else if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
                 <option value="">⊕</option>
-                {otherHosts.length > 0 && <optgroup label={tx("其他主机", "Other hosts")}>{otherHosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</optgroup>}
-                {localShells.length > 0 && <optgroup label={tx("本机终端", "This computer")}>{localShells.map((kind) => <option key={kind} value={LOCAL_SHELL_PREFIX + kind}>{localShellName(LOCAL_SHELL_PREFIX + kind)}</option>)}</optgroup>}
+                {otherHosts.length > 0 && <optgroup label={t("terminalPage.otherHosts")}>{otherHosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</optgroup>}
+                {localShells.length > 0 && <optgroup label={t("terminalPage.thisComputer")}>{localShells.map((kind) => <option key={kind} value={LOCAL_SHELL_PREFIX + kind}>{localShellName(LOCAL_SHELL_PREFIX + kind)}</option>)}</optgroup>}
                 {localShells.length > 0 && <optgroup label={t("emergencySsh.group")}>{emergencyHosts.map((item) => <option key={item.id} value={EMERGENCY_SSH_PREFIX + item.id}>{item.name} · {item.user}@{item.address}</option>)}<option value="emergency:manage">{t("emergencySsh.manage")}</option></optgroup>}
               </Select>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-0.5">
-            <Button size="icon" variant={panes ? "secondary" : "ghost"} className={iconButton} onClick={toggleSplit} disabled={!ready} title={tx("左右分屏", "Split side by side")} aria-label={tx("分屏", "Split")}><Columns2 className="h-4 w-4" /></Button>
-            <Button size="icon" variant={broadcast ? "secondary" : "ghost"} className={`${iconButton} ${broadcast ? "text-amber-600 dark:text-amber-400" : ""}`} onClick={() => setBroadcast((value) => !value)} disabled={tabs.length < 2} title={tx("广播输入：键入内容同时发送到所有已连接的终端标签", "Broadcast: typing goes to every connected terminal tab")} aria-label={tx("广播输入", "Broadcast input")} aria-pressed={broadcast}><Radio className="h-4 w-4" /></Button>
+            <Button size="icon" variant={panes ? "secondary" : "ghost"} className={iconButton} onClick={toggleSplit} disabled={!ready} title={t("terminalPage.splitSideBySide")} aria-label={t("terminalPage.split")}><Columns2 className="h-4 w-4" /></Button>
+            <Button size="icon" variant={broadcast ? "secondary" : "ghost"} className={`${iconButton} ${broadcast ? "text-amber-600 dark:text-amber-400" : ""}`} onClick={() => setBroadcast((value) => !value)} disabled={tabs.length < 2} title={t("terminalPage.broadcastTypingGoesTo")} aria-label={t("terminalPage.broadcastInput")} aria-pressed={broadcast}><Radio className="h-4 w-4" /></Button>
             <span className="mx-1 h-5 w-px bg-border" />
             {connected ? (
               <Button size="sm" variant="ghost" className="h-8" onClick={() => current?.disconnect()}><XCircle className="h-3.5 w-3.5" />{t("core.disconnect")}</Button>
             ) : (
-              <Button size="sm" className="h-8" onClick={() => current?.reconnect()} disabled={!ready || activeState?.connecting}>{activeState?.connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wifi className="h-3.5 w-3.5" />}{activeState?.label ? tx("重连", "Reconnect") : t("core.connect")}</Button>
+              <Button size="sm" className="h-8" onClick={() => current?.reconnect()} disabled={!ready || activeState?.connecting}>{activeState?.connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wifi className="h-3.5 w-3.5" />}{activeState?.label ? t("terminalPage.reconnect") : t("core.connect")}</Button>
             )}
             <span className="mx-1 h-5 w-px bg-border" />
-            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.copySelection()} title={tx("复制选中（Ctrl+Shift+C）", "Copy selection (Ctrl+Shift+C)")} aria-label={tx("复制", "Copy")}><ClipboardCopy className="h-4 w-4" /></Button>
-            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.paste()} disabled={!connected} title={tx("粘贴（Ctrl+V / Ctrl+Shift+V / 右键）", "Paste (Ctrl+V / Ctrl+Shift+V / right-click)")} aria-label={tx("粘贴", "Paste")}><ClipboardPaste className="h-4 w-4" /></Button>
-            <Button size="icon" variant={searchOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSearchOpen((value) => !value)} title={tx("搜索输出", "Search output")} aria-label={tx("搜索", "Search")}><Search className="h-4 w-4" /></Button>
-            <Button size="icon" variant={snippetsOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSnippetsOpen((value) => !value)} title={tx("快捷命令", "Snippets")} aria-label={tx("快捷命令", "Snippets")}><Zap className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.copySelection()} title={t("terminalPage.copySelectionCtrlShift")} aria-label={t("terminalPage.copy")}><ClipboardCopy className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.paste()} disabled={!connected} title={t("terminalPage.pasteCtrlVCtrl")} aria-label={t("terminalPage.paste")}><ClipboardPaste className="h-4 w-4" /></Button>
+            <Button size="icon" variant={searchOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSearchOpen((value) => !value)} title={t("terminalPage.searchOutput")} aria-label={t("terminalPage.search")}><Search className="h-4 w-4" /></Button>
+            <Button size="icon" variant={snippetsOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSnippetsOpen((value) => !value)} title={t("terminalPage.snippets")} aria-label={t("terminalPage.snippets")}><Zap className="h-4 w-4" /></Button>
             <span className="mx-1 h-5 w-px bg-border" />
-            <Button size="icon" variant="ghost" className={iconButton} onClick={() => setFont(-1)} title={tx("缩小字号", "Smaller font")} aria-label={tx("缩小字号", "Smaller font")}><Minus className="h-4 w-4" /></Button>
-            <PlainButton type="button" className="min-w-8 rounded px-1 text-center text-xs tabular-nums text-muted-foreground hover:bg-muted" onClick={() => setPrefs((value) => ({ ...value, fontSize: 13 }))} title={tx("恢复默认字号", "Reset font size")}>{prefs.fontSize}px</PlainButton>
-            <Button size="icon" variant="ghost" className={iconButton} onClick={() => setFont(1)} title={tx("放大字号", "Larger font")} aria-label={tx("放大字号", "Larger font")}><Plus className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className={iconButton} onClick={() => setFont(-1)} title={t("terminalPage.smallerFont")} aria-label={t("terminalPage.smallerFont")}><Minus className="h-4 w-4" /></Button>
+            <PlainButton type="button" className="min-w-8 rounded px-1 text-center text-xs tabular-nums text-muted-foreground hover:bg-muted" onClick={() => setPrefs((value) => ({ ...value, fontSize: 13 }))} title={t("terminalPage.resetFontSize")}>{prefs.fontSize}px</PlainButton>
+            <Button size="icon" variant="ghost" className={iconButton} onClick={() => setFont(1)} title={t("terminalPage.largerFont")} aria-label={t("terminalPage.largerFont")}><Plus className="h-4 w-4" /></Button>
             <span className="mx-1 h-5 w-px bg-border" />
-            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.clear()} title={tx("清屏", "Clear")} aria-label={tx("清屏", "Clear")}><Eraser className="h-4 w-4" /></Button>
-            <Button size="sm" variant="ghost" className="h-8 px-2 text-xs font-mono" onClick={() => current?.interrupt()} disabled={!connected} title={tx("发送中断信号", "Send interrupt")}>^C</Button>
-            <Button size="icon" variant={aiOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setAIOpen((value) => !value)} title={tx("问 AI：解释选中内容或最近的输出", "Ask AI about the selection or recent output")} aria-label={tx("问 AI", "Ask AI")}><Sparkles className="h-4 w-4" /></Button>
-            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.download()} title={tx("导出会话日志", "Export session log")} aria-label={tx("导出日志", "Export log")}><Download className="h-4 w-4" /></Button>
-            {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setBatchOpen(true)} title={tx("在多台主机上执行", "Run on several hosts")} aria-label={tx("在多台主机上执行", "Run on several hosts")}><Layers className="h-4 w-4" /></Button>}
-            {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setRecordingsOpen(true)} title={tx("终端录像", "Terminal recordings")} aria-label={tx("终端录像", "Terminal recordings")}><Film className="h-4 w-4" /></Button>}
+            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.clear()} title={t("terminalPage.clear")} aria-label={t("terminalPage.clear")}><Eraser className="h-4 w-4" /></Button>
+            <Button size="sm" variant="ghost" className="h-8 px-2 text-xs font-mono" onClick={() => current?.interrupt()} disabled={!connected} title={t("terminalPage.sendInterrupt")}>^C</Button>
+            <Button size="icon" variant={aiOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setAIOpen((value) => !value)} title={t("terminalPage.askAiAboutThe")} aria-label={t("terminalPage.askAi")}><Sparkles className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.download()} title={t("terminalPage.exportSessionLog")} aria-label={t("terminalPage.exportLog")}><Download className="h-4 w-4" /></Button>
+            {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setBatchOpen(true)} title={t("terminalPage.runOnSeveralHosts")} aria-label={t("terminalPage.runOnSeveralHosts")}><Layers className="h-4 w-4" /></Button>}
+            {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setRecordingsOpen(true)} title={t("terminalPage.terminalRecordings")} aria-label={t("terminalPage.terminalRecordings")}><Film className="h-4 w-4" /></Button>}
             <Button size="icon" variant="ghost" className={iconButton} onClick={toggleFullscreen} title={t("core.fullscreen")} aria-label={t("core.fullscreen")}><Maximize2 className="h-4 w-4" /></Button>
-            <Button size="icon" variant={settingsOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSettingsOpen((value) => !value)} title={tx("终端设置", "Terminal settings")} aria-label={tx("终端设置", "Terminal settings")}><Settings2 className="h-4 w-4" /></Button>
+            <Button size="icon" variant={settingsOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSettingsOpen((value) => !value)} title={t("terminalPage.terminalSettings")} aria-label={t("terminalPage.terminalSettings")}><Settings2 className="h-4 w-4" /></Button>
           </div>
         </div>
         {searchOpen && (
           <div className="flex items-center gap-2 border-b px-3 py-1.5">
             <Search className="h-3.5 w-3.5 text-muted-foreground" />
-            <Input autoFocus value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") runSearch(!event.shiftKey); if (event.key === "Escape") { setSearchOpen(false); current?.clearSearch(); } }} placeholder={tx("在输出中搜索（Enter 下一个，Shift+Enter 上一个）", "Search output (Enter next, Shift+Enter previous)")} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
-            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => runSearch(false)} aria-label={tx("上一个", "Previous")}><ArrowUp className="h-3.5 w-3.5" /></Button>
-            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => runSearch(true)} aria-label={tx("下一个", "Next")}><ArrowDown className="h-3.5 w-3.5" /></Button>
-            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setSearchOpen(false); current?.clearSearch(); }} aria-label={tx("关闭搜索", "Close search")}><X className="h-3.5 w-3.5" /></Button>
+            <Input autoFocus value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") runSearch(!event.shiftKey); if (event.key === "Escape") { setSearchOpen(false); current?.clearSearch(); } }} placeholder={t("terminalPage.searchOutputEnterNext")} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => runSearch(false)} aria-label={t("terminalPage.previous")}><ArrowUp className="h-3.5 w-3.5" /></Button>
+            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => runSearch(true)} aria-label={t("terminalPage.next")}><ArrowDown className="h-3.5 w-3.5" /></Button>
+            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setSearchOpen(false); current?.clearSearch(); }} aria-label={t("terminalPage.closeSearch")}><X className="h-3.5 w-3.5" /></Button>
           </div>
         )}
         {settingsOpen && (
           <div className="grid gap-3 border-b px-3 py-2.5 text-xs sm:grid-cols-4">
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("配色主题", "Theme")}</span><Select value={prefs.theme} onChange={(event) => setPrefs((value) => ({ ...value, theme: event.target.value }))} className="h-8 w-full rounded-md border bg-background px-2">{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{tx(value.label[0], value.label[1])}</option>)}</Select></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("字号", "Font size")}</span><Slider min={9} max={28} value={prefs.fontSize} onChange={(event) => setPrefs((value) => ({ ...value, fontSize: Number(event.target.value) }))} className="w-full" /></label>
-            <label className="flex items-center gap-2 pt-4"><Checkbox checked={prefs.copyOnSelect} onChange={(event) => setPrefs((value) => ({ ...value, copyOnSelect: event.target.checked }))} />{tx("选中即复制", "Copy on select")}</label>
-            <label className="flex items-center gap-2 pt-4"><Checkbox checked={prefs.autoReconnect} onChange={(event) => setPrefs((value) => ({ ...value, autoReconnect: event.target.checked }))} />{tx("断线自动重连", "Auto-reconnect")}</label>
-            <label className="flex items-start gap-2 sm:col-span-2" title={tx("Linux 主机需安装 tmux；同一编号的标签回到同一会话。关闭标签不会结束会话，在终端里输入 exit 结束。桌面客户端本身就会保留会话。", "Linux hosts need tmux; a tab with the same number returns to the same session. Closing a tab keeps the session; type exit to end it. The desktop client keeps its sessions anyway.")}><Checkbox className="mt-0.5" checked={prefs.persistent} onChange={(event) => setPrefs((value) => ({ ...value, persistent: event.target.checked }))} /><span>{tx("持久会话（tmux）：断线或刷新后回到原来的会话", "Persistent sessions (tmux): come back to the same session after a disconnect or reload")}</span></label>
-            <label className="flex items-start gap-2 sm:col-span-2"><Checkbox className="mt-0.5" checked={prefs.confirmRisky} onChange={(event) => setPrefs((value) => ({ ...value, confirmRisky: event.target.checked }))} /><span>{tx("执行高危命令前确认（rm -rf /、mkfs、reboot 等）", "Confirm high-risk commands first (rm -rf /, mkfs, reboot…)")}</span></label>
-            <p className="text-micro text-muted-foreground sm:col-span-4">{tx("快捷键：选中文字后 Ctrl+C（或 Ctrl+Shift+C）复制，没有选中时 Ctrl+C 仍是中断；Ctrl+V 粘贴；右键有选中则复制。通过 HTTP 访问时右键无法读取剪贴板，会弹出粘贴框，直接用 Ctrl+V 即可。", "Shortcuts: with a selection Ctrl+C (or Ctrl+Shift+C) copies, without one Ctrl+C still interrupts; Ctrl+V pastes; right-click copies a selection. Over plain HTTP right-click cannot read the clipboard and opens a paste box; just use Ctrl+V.")}</p>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("terminalPage.theme")}</span><Select value={prefs.theme} onChange={(event) => setPrefs((value) => ({ ...value, theme: event.target.value }))} className="h-8 w-full rounded-md border bg-background px-2">{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{tx(value.label[0], value.label[1])}</option>)}</Select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("terminalPage.fontSize")}</span><Slider min={9} max={28} value={prefs.fontSize} onChange={(event) => setPrefs((value) => ({ ...value, fontSize: Number(event.target.value) }))} className="w-full" /></label>
+            <label className="flex items-center gap-2 pt-4"><Checkbox checked={prefs.copyOnSelect} onChange={(event) => setPrefs((value) => ({ ...value, copyOnSelect: event.target.checked }))} />{t("terminalPage.copyOnSelect")}</label>
+            <label className="flex items-center gap-2 pt-4"><Checkbox checked={prefs.autoReconnect} onChange={(event) => setPrefs((value) => ({ ...value, autoReconnect: event.target.checked }))} />{t("terminalPage.autoReconnect")}</label>
+            <label className="flex items-start gap-2 sm:col-span-2" title={t("terminalPage.linuxHostsNeedTmux")}><Checkbox className="mt-0.5" checked={prefs.persistent} onChange={(event) => setPrefs((value) => ({ ...value, persistent: event.target.checked }))} /><span>{t("terminalPage.persistentSessionsTmuxCome")}</span></label>
+            <label className="flex items-start gap-2 sm:col-span-2"><Checkbox className="mt-0.5" checked={prefs.confirmRisky} onChange={(event) => setPrefs((value) => ({ ...value, confirmRisky: event.target.checked }))} /><span>{t("terminalPage.confirmHighRiskCommands")}</span></label>
+            <p className="text-micro text-muted-foreground sm:col-span-4">{t("terminalPage.shortcutsWithASelection")}</p>
           </div>
         )}
         {pasteOpen && (
           <div className="space-y-2 border-b px-3 py-2.5 text-xs">
-            <p className="text-muted-foreground">{tx("浏览器不允许直接读取剪贴板，请把内容粘贴到下面（Ctrl+V），再点「发送」。", "The browser does not allow reading the clipboard here; paste below (Ctrl+V) and click Send.")}</p>
+            <p className="text-muted-foreground">{t("terminalPage.theBrowserDoesNot")}</p>
             <Textarea autoFocus value={pasteText} onChange={(event) => setPasteText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) sendPaste(); }} rows={3} className="w-full rounded-md border bg-background p-2 font-mono" />
-            <div className="flex gap-2"><Button size="sm" onClick={sendPaste} disabled={!pasteText}>{tx("发送到终端", "Send")}</Button><Button size="sm" variant="outline" onClick={() => setPasteOpen(false)}>{t("common.cancel")}</Button></div>
+            <div className="flex gap-2"><Button size="sm" onClick={sendPaste} disabled={!pasteText}>{t("terminalPage.send")}</Button><Button size="sm" variant="outline" onClick={() => setPasteOpen(false)}>{t("common.cancel")}</Button></div>
           </div>
         )}
         {broadcast && (
           <div className="flex items-center gap-2 border-b bg-amber-500/10 px-3 py-1 text-xs text-amber-700 dark:text-amber-300">
             <Radio className="h-3.5 w-3.5" />
-            <span className="min-w-0 flex-1">{tx("广播输入已开启：在当前终端键入的内容会同时发送到其他 {n} 个已连接的终端。", "Broadcast is on: what you type here also goes to the {n} other connected terminals.", { n: tabs.filter((tab) => tab.id !== activeTab && tab.connected).length })}</span>
-            <PlainButton type="button" className="rounded px-1.5 hover:bg-amber-500/20" onClick={() => setBroadcast(false)}>{tx("关闭", "Turn off")}</PlainButton>
+            <span className="min-w-0 flex-1">{t("terminalPage.broadcastIsOnWhat", { n: tabs.filter((tab) => tab.id !== activeTab && tab.connected).length })}</span>
+            <PlainButton type="button" className="rounded px-1.5 hover:bg-amber-500/20" onClick={() => setBroadcast(false)}>{t("terminalPage.turnOff")}</PlainButton>
           </div>
         )}
         {connected && !/windows/i.test(String(host?.os || "")) && (
@@ -595,15 +596,15 @@ export function TerminalPage({
         </div>
         {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The
             buttons never take focus, so the soft keyboard stays open. */}
-        <div className="no-scrollbar flex gap-1 overflow-x-auto border-t bg-muted/40 px-2 py-1.5 md:hidden" aria-label={tx("快捷按键", "Special keys")}>
+        <div className="no-scrollbar flex gap-1 overflow-x-auto border-t bg-muted/40 px-2 py-1.5 md:hidden" aria-label={t("terminalPage.specialKeys")}>
           {touchKeys.map(([label, sequence]) => <PlainButton key={label} type="button" disabled={!connected} onPointerDown={(event) => event.preventDefault()} onClick={() => current?.send(sequence)} className="h-9 min-w-[2.75rem] shrink-0 rounded-lg border bg-card px-2 font-mono text-xs active:bg-primary active:text-primary-foreground disabled:opacity-40">{label}</PlainButton>)}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/30 px-3 py-1 text-micro text-muted-foreground">
-          <Badge data-testid="terminal-connection-status" variant={connected ? "success" : "secondary"}>{activeState?.label || tx("未连接", "Not connected")}</Badge>
+          <Badge data-testid="terminal-connection-status" variant={connected ? "success" : "secondary"}>{activeState?.label || t("terminalPage.notConnected")}</Badge>
           <span>{host?.name || host?.address || "—"}</span>
           <span>{footerChannel(mode === "direct" ? "SSH" : "Agent", activeState?.channel)}</span>
           {activeState?.size && <span className="tabular-nums">{activeState.size}</span>}
-          <span className="ml-auto hidden sm:inline">{tx("选中后 Ctrl+C 复制", "select + Ctrl+C copy")} · Ctrl+V {tx("粘贴", "paste")} · {tx("右键 复制/粘贴", "right-click copy/paste")}</span>
+          <span className="ml-auto hidden sm:inline">{t("terminalPage.selectCtrlCCopy")} · Ctrl+V {t("terminalPage.paste2")} · {t("terminalPage.rightClickCopyPaste")}</span>
         </div>
       </div>
     </div>

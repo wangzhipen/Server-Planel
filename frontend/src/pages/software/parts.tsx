@@ -13,6 +13,8 @@ import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import { Button } from "@/components/ui/button";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { useDefaultHost } from "@/lib/use-default-host";
+import "@/i18n/pages/software-parts";
+import { translate } from "@/i18n";
 
 type Row = Record<string, any>;
 
@@ -149,21 +151,21 @@ export function platformSummary(value: unknown) {
   };
   const system = [known("distribution"), known("distributionVersion")].filter(Boolean).join(" ");
   const parts = [system, known("architecture"), known("packageManager")].filter(Boolean);
-  return parts.length ? localize("目标系统：{platform}", "Target: {platform}", { platform: parts.join(" · ") }) : localize("未识别到主机系统信息", "Host platform not detected");
+  return parts.length ? translate("softwareParts.target", { platform: parts.join(" · ") }) : translate("softwareParts.hostPlatformNotDetected");
 }
 
 export function checkName(name: string) {
-  const names: Record<string, string> = { OS: localize("操作系统", "Operating system"), Architecture: localize("架构", "Architecture"), "Package manager": localize("包管理器", "Package manager") };
+  const names: Record<string, string> = { OS: translate("softwareParts.operatingSystem"), Architecture: translate("softwareParts.architecture"), "Package manager": translate("softwareParts.packageManager") };
   return names[name] || name;
 }
 
 export function checkStatus(status: string) {
   const value = status.toUpperCase();
-  return value === "PASS" ? localize("满足", "OK") : value === "FAIL" ? localize("不满足", "Not met") : value === "WARN" ? localize("有提示", "Warning") : status || "—";
+  return value === "PASS" ? translate("softwareParts.ok") : value === "FAIL" ? translate("softwareParts.notMet") : value === "WARN" ? translate("softwareParts.warning") : status || "—";
 }
 
 export function operationLabel(operation: string) {
-  const labels: Record<string, string> = { install: localize("安装", "Install"), uninstall: localize("卸载", "Uninstall"), upgrade: localize("升级", "Upgrade"), repair: localize("修复", "Repair") };
+  const labels: Record<string, string> = { install: translate("softwareParts.install"), uninstall: translate("softwareParts.uninstall"), upgrade: translate("softwareParts.upgrade"), repair: translate("softwareParts.repair") };
   return labels[operation] || operation;
 }
 
@@ -210,7 +212,7 @@ export function SoftwareTaskObservation({ taskId }: { taskId: string }) {
     if (entry.stream !== "progress") continue;
     try { progress = JSON.parse(String(entry.message)); } catch { /* Old text logs remain readable below. */ }
   }
-  const stages: Record<string, string> = { queued: localize("等待启动", "Waiting to start"), preflight: localize("资源与权限预检", "Resource and permission preflight"), downloading: localize("下载", "Downloading"), verifying_artifact: localize("校验下载文件", "Verifying download"), transferring: localize("传输至目标主机", "Transferring to host"), verifying_transfer: localize("目标传输校验", "Verifying transfer"), installing: localize("安装", "Installing"), verifying_runtime: localize("核验实际版本与清单", "Verifying installed version and manifest"), completed: localize("完成", "Completed"), failed: localize("失败", "Failed"), cancelled: localize("已取消", "Cancelled"), timeout: localize("超时", "Timed out") };
+  const stages: Record<string, string> = { queued: translate("softwareParts.waitingToStart"), preflight: translate("softwareParts.resourceAndPermissionPreflight"), downloading: translate("softwareParts.downloading"), verifying_artifact: translate("softwareParts.verifyingDownload"), transferring: translate("softwareParts.transferringToHost"), verifying_transfer: translate("softwareParts.verifyingTransfer"), installing: translate("softwareParts.installing"), verifying_runtime: translate("softwareParts.verifyingInstalledVersionAnd"), completed: translate("softwareParts.completed"), failed: translate("softwareParts.failed"), cancelled: translate("softwareParts.cancelled"), timeout: translate("softwareParts.timedOut") };
   const stage = String(value.phase || "queued");
   const download = progress?.stage === "downloading" && stage === "downloading";
   const downloaded = Number(progress?.downloadedBytes || 0);
@@ -221,26 +223,26 @@ export function SoftwareTaskObservation({ taskId }: { taskId: string }) {
     try {
       const response = action === "start" ? await v8Api.startSoftwareTask(taskId) : await v8Api.cancelSoftwareTask(taskId);
       requireSuccess(response, t("core.operationFailed"));
-    } catch (error) { setActionError(localize("{error}；请查询此任务确认状态，不要重新提交安装。", "{error}; check this task's state and do not resubmit the install.", { error: errorMessage(error, t) })); }
+    } catch (error) { setActionError(translate("softwareParts.checkThisTaskS", { error: errorMessage(error, t) })); }
     finally { actionLock.current = false; setBusy(false); task.reload(); logs.reload(); }
   }
-  return <section className="mb-4 space-y-3 rounded-md border p-3" aria-label={localize("软件任务详情", "Software task details")}>
+  return <section className="mb-4 space-y-3 rounded-md border p-3" aria-label={translate("softwareParts.softwareTaskDetails")}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0"><p className="break-all text-xs text-muted-foreground">{localize("任务", "Task")} {taskId} · {String(value.hostName || value.hostId || localize("等待主机信息", "waiting for host"))}</p><p role="status" className="text-sm">{stages[stage] || stage} · {statusLabel(String(value.status || "pending"), t)}</p></div>
+      <div className="min-w-0"><p className="break-all text-xs text-muted-foreground">{translate("softwareParts.task")} {taskId} · {String(value.hostName || value.hostId || translate("softwareParts.waitingForHost"))}</p><p role="status" className="text-sm">{stages[stage] || stage} · {statusLabel(String(value.status || "pending"), t)}</p></div>
       <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => { task.reload(); logs.reload(); }}>{localize("刷新原任务", "Refresh task")}</Button>
-        {value.status === "pending" && <Button size="sm" disabled={busy} onClick={() => void act("start")}>{localize("继续此任务", "Continue this task")}</Button>}
-        {active && <Button size="sm" variant="outline" disabled={busy || Boolean(value.cancelRequested)} onClick={() => void act("cancel")}>{value.cancelRequested ? localize("等待安全取消", "Waiting for safe cancel") : localize("请求取消", "Request cancel")}</Button>}
+        <Button size="sm" variant="outline" onClick={() => { task.reload(); logs.reload(); }}>{translate("softwareParts.refreshTask")}</Button>
+        {value.status === "pending" && <Button size="sm" disabled={busy} onClick={() => void act("start")}>{translate("softwareParts.continueThisTask")}</Button>}
+        {active && <Button size="sm" variant="outline" disabled={busy || Boolean(value.cancelRequested)} onClick={() => void act("cancel")}>{value.cancelRequested ? translate("softwareParts.waitingForSafeCancel") : translate("softwareParts.requestCancel")}</Button>}
       </div>
     </div>
     {download && <div className="space-y-1 text-xs" role="status">
-      <p>{formatBytes(downloaded)}{total > 0 ? ` / ${formatBytes(total)}` : localize(" · 总大小未知", " · total size unknown")} · {formatBytes(progress?.bytesPerSecond || 0)}/s · {localize("网络尝试 {count}", "attempt {count}", { count: progress?.attempt || 1 })}</p>
-      {total > 0 && <progress className="w-full" value={downloaded} max={total} aria-label={localize("真实下载字节进度", "Downloaded bytes")} />}
+      <p>{formatBytes(downloaded)}{total > 0 ? ` / ${formatBytes(total)}` : translate("softwareParts.totalSizeUnknown")} · {formatBytes(progress?.bytesPerSecond || 0)}/s · {translate("softwareParts.attempt", { count: progress?.attempt || 1 })}</p>
+      {total > 0 && <progress className="w-full" value={downloaded} max={total} aria-label={translate("softwareParts.downloadedBytes")} />}
       {progress?.message && <p>{String(progress.message)}</p>}
     </div>}
     {(actionError || task.error || logs.error || value.errorMessage) && <p role="alert" className="break-words text-sm text-destructive">{actionError || value.errorMessage || errorMessage(task.error || logs.error, t)}</p>}
-    <p className="text-xs text-muted-foreground">{localize("离开页面不会取消已接受任务。取消为有界安全请求；终态以服务端核验为准。失败后重新安装是新任务，不等于断点续传。", "Leaving the page does not cancel an accepted task. Cancel is a bounded, safe request; the final state is what the server verifies. Reinstalling after a failure starts a new task, not a resume.")}</p>
-    <pre tabIndex={0} aria-label={localize("软件任务日志", "Software task log")} className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{logRows.filter(entry => entry.stream !== "progress").map(entry => `${formatTimestamp(entry.createdAt)} ${String(entry.message || "")}`).join("\n") || localize("暂无日志", "No logs yet")}</pre>
-    <p className="text-xs text-muted-foreground">{localize("仅保留最近 500 条日志；完整结果可在任务中心定位。", "Only the latest 500 log lines are kept; find the full result in the task center.")}{logs.data?.more && <Button variant="outline" size="sm" onClick={logs.reload}>{localize("继续读取后续日志", "Load more logs")}</Button>}</p>
+    <p className="text-xs text-muted-foreground">{translate("softwareParts.leavingThePageDoes")}</p>
+    <pre tabIndex={0} aria-label={translate("softwareParts.softwareTaskLog")} className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{logRows.filter(entry => entry.stream !== "progress").map(entry => `${formatTimestamp(entry.createdAt)} ${String(entry.message || "")}`).join("\n") || translate("softwareParts.noLogsYet")}</pre>
+    <p className="text-xs text-muted-foreground">{translate("softwareParts.onlyTheLatest500")}{logs.data?.more && <Button variant="outline" size="sm" onClick={logs.reload}>{translate("softwareParts.loadMoreLogs")}</Button>}</p>
   </section>;
 }

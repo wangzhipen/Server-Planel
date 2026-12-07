@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/pages-probe-extras";
 
 export type Window = { days?: number[]; start: string; end: string };
 export type NodeStat = { node: string; name: string; runs: number; ok: number; availability: number; avgMs: number; p50Ms: number; p95Ms: number; p99Ms: number; maxMs: number };
@@ -43,16 +44,16 @@ export function windowText(window: Window, tx: Tx) {
 
 /** Maintenance windows of a check: no probes and no alerts while one is open. */
 export function MaintenanceEditor({ value, onChange }: { value: Window[]; onChange: (value: Window[]) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const set = (index: number, patch: Partial<Window>) => onChange(value.map((item, at) => (at === index ? { ...item, ...patch } : item)));
-  const presets: Array<[string, number[] | undefined]> = [[tx("每天", "Daily"), undefined], [tx("工作日", "Weekdays"), [1, 2, 3, 4, 5]], [tx("周末", "Weekends"), [0, 6]]];
+  const presets: Array<[string, number[] | undefined]> = [[t("pagesProbeExtras.daily"), undefined], [t("pagesProbeExtras.weekdays"), [1, 2, 3, 4, 5]], [t("pagesProbeExtras.weekends"), [0, 6]]];
   return (
     <div className="space-y-2 rounded-lg border p-3">
       <div className="flex items-center gap-2">
-        <p className="text-sm font-medium">{tx("维护窗口", "Maintenance windows")}</p>
-        <Button type="button" size="sm" variant="ghost" className="ml-auto h-7" disabled={value.length >= 10} onClick={() => onChange([...value, { start: "03:00", end: "04:00" }])}><Plus className="h-3.5 w-3.5" />{tx("添加", "Add")}</Button>
+        <p className="text-sm font-medium">{t("pagesProbeExtras.maintenanceWindows")}</p>
+        <Button type="button" size="sm" variant="ghost" className="ml-auto h-7" disabled={value.length >= 10} onClick={() => onChange([...value, { start: "03:00", end: "04:00" }])}><Plus className="h-3.5 w-3.5" />{t("pagesProbeExtras.add")}</Button>
       </div>
-      <p className="text-xs text-muted-foreground">{tx("窗口内不检测、不告警，也不计入可用率，适合固定时间的备份、发布或重启。按面板服务器时间；结束时间早于开始时间表示跨到第二天。", "No probes, no alerts and no effect on availability inside a window; for planned backups, releases or restarts. Panel server time; an end before the start runs into the next day.")}</p>
+      <p className="text-xs text-muted-foreground">{t("pagesProbeExtras.noProbesNoAlerts")}</p>
       {value.map((window, index) => (
         <div key={index} className="space-y-2 rounded-lg bg-muted/40 p-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -67,11 +68,11 @@ export function MaintenanceEditor({ value, onChange }: { value: Window[]; onChan
             })}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Input type="time" className={cn(inputClass, "h-8 w-28")} value={window.start} onChange={(event) => set(index, { start: event.target.value })} aria-label={tx("开始", "Start")} />
+            <Input type="time" className={cn(inputClass, "h-8 w-28")} value={window.start} onChange={(event) => set(index, { start: event.target.value })} aria-label={t("pagesProbeExtras.start")} />
             <span>—</span>
-            <Input type="time" className={cn(inputClass, "h-8 w-28")} value={window.end} onChange={(event) => set(index, { end: event.target.value })} aria-label={tx("结束", "End")} />
+            <Input type="time" className={cn(inputClass, "h-8 w-28")} value={window.end} onChange={(event) => set(index, { end: event.target.value })} aria-label={t("pagesProbeExtras.end")} />
             <span className="text-muted-foreground">{windowText(window, tx)}</span>
-            <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 text-destructive hover:text-destructive" onClick={() => onChange(value.filter((_, at) => at !== index))} aria-label={tx("删除窗口", "Remove window")}><Trash2 className="h-3.5 w-3.5" /></Button>
+            <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 text-destructive hover:text-destructive" onClick={() => onChange(value.filter((_, at) => at !== index))} aria-label={t("pagesProbeExtras.removeWindow")}><Trash2 className="h-3.5 w-3.5" /></Button>
           </div>
         </div>
       ))}
@@ -81,13 +82,13 @@ export function MaintenanceEditor({ value, onChange }: { value: Window[]; onChan
 
 /** Availability and the response time distribution per node over 24 hours. */
 export function NodeStatsTable({ stats }: { stats: NodeStat[] }) {
-  const { tx } = useI18n();
-  if (!stats.length) return <p className="text-sm text-muted-foreground">{tx("近 24 小时还没有数据", "No data in the last 24 hours")}</p>;
+  const { t } = useI18n();
+  if (!stats.length) return <p className="text-sm text-muted-foreground">{t("pagesProbeExtras.noDataInThe")}</p>;
   const head = "text-right";
   return (
     <div className="overflow-x-auto">
       <Table className="min-w-[640px]">
-        <TableHeader><TableRow><TableHead className={cn(head, "text-left")}>{tx("节点", "Node")}</TableHead><TableHead className={head}>{tx("可用率", "Availability")}</TableHead><TableHead className={head}>{tx("次数", "Runs")}</TableHead><TableHead className={head}>{tx("平均", "Avg")}</TableHead><TableHead className={head}>P50</TableHead><TableHead className={head}>P95</TableHead><TableHead className={head}>P99</TableHead><TableHead className={head}>{tx("最慢", "Max")}</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead className={cn(head, "text-left")}>{t("pagesProbeExtras.node")}</TableHead><TableHead className={head}>{t("pagesProbeExtras.availability")}</TableHead><TableHead className={head}>{t("pagesProbeExtras.runs")}</TableHead><TableHead className={head}>{t("pagesProbeExtras.avg")}</TableHead><TableHead className={head}>P50</TableHead><TableHead className={head}>P95</TableHead><TableHead className={head}>P99</TableHead><TableHead className={head}>{t("pagesProbeExtras.max")}</TableHead></TableRow></TableHeader>
         <TableBody className="tabular-nums">
           {stats.map((stat) => (
             <TableRow key={stat.node} className={cn(stat.node === "*" && "bg-muted/20 font-medium")}>
@@ -123,7 +124,7 @@ function hostOf(target: string) {
 
 /** Adds many checks at once, optionally from the panel's websites. */
 export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClose: () => void; onDone: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [text, setText] = useState("");
   const [kind, setKind] = useState<BatchKind>("http");
@@ -144,13 +145,13 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
       const result = (response as unknown as { result?: Record<string, unknown> }).result || {};
       const output = typeof result.output === "string" ? result.output : "";
       const sites = parseWebsiteList(output).sites.filter((site) => site.enabled);
-      if (!sites.length) { toast(tx("这台主机没有启用的网站", "No enabled sites on this host")); return; }
+      if (!sites.length) { toast(t("pagesProbeExtras.noEnabledSitesOn")); return; }
       const urls = sites.map((site) => `${site.domain} ${site.port === 443 ? `https://${site.domain}/` : site.port === 80 || !site.port ? `http://${site.domain}/` : `http://${site.domain}:${site.port}/`}`);
       setKind("http");
       setText((current) => [current.trim(), ...urls].filter(Boolean).join("\n"));
-      toast(tx("已导入 {n} 个网站", "Imported {n} sites", { n: sites.length }));
+      toast(t("pagesProbeExtras.importedSites", { n: sites.length }));
     } catch (error) {
-      toast(tx("读取网站失败", "Could not read the sites"), errorMessage(error, t));
+      toast(t("pagesProbeExtras.couldNotReadThe"), errorMessage(error, t));
     } finally {
       setImporting(false);
     }
@@ -164,14 +165,14 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
       const name = entry.name || (kind === "http" ? hostOf(entry.target) : entry.target);
       if (kind === "http") {
         jobs.push({ name, spec: { kind: "http", target: entry.target }, label: entry.target });
-        if (withCert && /^https:\/\//.test(entry.target)) jobs.push({ name: tx("{n} 证书", "{n} certificate", { n: name }), spec: { kind: "ssl", target: hostOf(entry.target), port: 443 }, label: tx("{t} 证书", "{t} certificate", { t: hostOf(entry.target) }) });
+        if (withCert && /^https:\/\//.test(entry.target)) jobs.push({ name: t("pagesProbeExtras.certificate", { n: name }), spec: { kind: "ssl", target: hostOf(entry.target), port: 443 }, label: t("pagesProbeExtras.certificate2", { t: hostOf(entry.target) }) });
       } else if (kind === "tcp" || kind === "ssl") {
         jobs.push({ name, spec: { kind, target: entry.target, port }, label: `${entry.target}:${port}` });
       } else {
         jobs.push({ name, spec: { kind, target: entry.target }, label: entry.target });
       }
     }
-    if (jobs.length > 100) { toast(tx("一次最多添加 100 个", "At most 100 at a time")); return; }
+    if (jobs.length > 100) { toast(t("pagesProbeExtras.atMost100At")); return; }
     setBusy(true);
     const state: Line[] = jobs.map((job) => ({ target: job.label, name: job.name, status: "pending" }));
     setLines([...state]);
@@ -188,42 +189,42 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
     }
     setBusy(false);
     const failed = state.filter((line) => line.status === "failed").length;
-    toast(failed ? tx("完成，{f} 个失败", "Done, {f} failed", { f: failed }) : tx("已添加 {n} 个拨测", "Added {n} probes", { n: state.length }));
+    toast(failed ? t("pagesProbeExtras.doneFailed", { f: failed }) : t("pagesProbeExtras.addedProbes", { n: state.length }));
     onDone();
   };
-  const kinds: Array<[BatchKind, string]> = [["http", tx("网站", "Website")], ["ssl", tx("SSL 证书", "SSL")], ["tcp", "TCP"], ["ping", "PING"], ["dns", "DNS"]];
+  const kinds: Array<[BatchKind, string]> = [["http", t("pagesProbeExtras.website")], ["ssl", t("pagesProbeExtras.ssl")], ["tcp", "TCP"], ["ping", "PING"], ["dns", "DNS"]];
   const done = lines.length > 0 && !busy;
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><ListPlus className="h-4 w-4" />{tx("批量添加拨测", "Add probes in bulk")}</DialogTitle>
-          <DialogDescription>{tx("每行一个目标，可在前面加名称（用空格隔开），例如「官网 https://www.example.com/」。所有目标使用同一套节点、频率和告警规则，添加后可以逐个修改。", "One target per line, optionally preceded by a name, e.g. \"Home https://www.example.com/\". All share the same nodes, interval and alert rules; edit each afterwards.")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><ListPlus className="h-4 w-4" />{t("pagesProbeExtras.addProbesInBulk")}</DialogTitle>
+          <DialogDescription>{t("pagesProbeExtras.oneTargetPerLine")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <TabBar className="flex-wrap">
             {kinds.map(([value, label]) => <TabBarItem key={value} active={kind === value} onClick={() => { setKind(value); if (value === "ssl") setPort(443); }}>{label}</TabBarItem>)}
           </TabBar>
-          <Textarea className="min-h-[140px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} placeholder={kind === "http" ? tx("官网 https://www.example.com/\nhttps://api.example.com/health", "Site https://www.example.com/\nhttps://api.example.com/health") : kind === "dns" ? "example.com\nmail.example.com" : "db.example.com\n203.0.113.10"} />
+          <Textarea className="min-h-[140px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} placeholder={kind === "http" ? t("pagesProbeExtras.siteHttpsWwwExample") : kind === "dns" ? "example.com\nmail.example.com" : "db.example.com\n203.0.113.10"} />
           {hostNodes.length > 0 && kind === "http" && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 text-xs">
               <Globe2 className="h-4 w-4 text-muted-foreground" />
-              <span className="text-muted-foreground">{tx("从面板管理的网站导入：", "Import the panel's websites:")}</span>
-              <Select className={cn(inputClass, "h-8 w-40")} value={importHost} onChange={(event) => setImportHost(event.target.value)} aria-label={tx("主机", "Host")}>
-                <option value="">{tx("选择主机", "Choose a host")}</option>
+              <span className="text-muted-foreground">{t("pagesProbeExtras.importThePanelS")}</span>
+              <Select className={cn(inputClass, "h-8 w-40")} value={importHost} onChange={(event) => setImportHost(event.target.value)} aria-label={t("pagesProbeExtras.host")}>
+                <option value="">{t("pagesProbeExtras.chooseAHost")}</option>
                 {hostNodes.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
               </Select>
-              <Button type="button" size="sm" variant="outline" className="h-8" disabled={!importHost || importing || busy} onClick={() => void importSites()}>{importing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Import className="h-3.5 w-3.5" />}{tx("导入", "Import")}</Button>
+              <Button type="button" size="sm" variant="outline" className="h-8" disabled={!importHost || importing || busy} onClick={() => void importSites()}>{importing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Import className="h-3.5 w-3.5" />}{t("pagesProbeExtras.import")}</Button>
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {(kind === "tcp" || kind === "ssl") && <label className="space-y-1 text-xs text-muted-foreground">{tx("端口", "Port")}<Input className={`w-auto ${inputClass}`} inputMode="numeric" value={port || ""} onChange={(event) => setPort(Number(event.target.value) || 0)} /></label>}
-            <label className="space-y-1 text-xs text-muted-foreground">{tx("检测频率", "Every")}
-              <Select className={`w-auto ${inputClass}`} value={interval} onChange={(event) => setInterval(Number(event.target.value))}>{[60, 300, 600, 1800, 3600].map((value) => <option key={value} value={value}>{value < 3600 ? tx("{n} 分钟", "{n} min", { n: value / 60 }) : tx("1 小时", "1 hour")}</option>)}</Select>
+            {(kind === "tcp" || kind === "ssl") && <label className="space-y-1 text-xs text-muted-foreground">{t("pagesProbeExtras.port")}<Input className={`w-auto ${inputClass}`} inputMode="numeric" value={port || ""} onChange={(event) => setPort(Number(event.target.value) || 0)} /></label>}
+            <label className="space-y-1 text-xs text-muted-foreground">{t("pagesProbeExtras.every")}
+              <Select className={`w-auto ${inputClass}`} value={interval} onChange={(event) => setInterval(Number(event.target.value))}>{[60, 300, 600, 1800, 3600].map((value) => <option key={value} value={value}>{value < 3600 ? t("pagesProbeExtras.min", { n: value / 60 }) : t("pagesProbeExtras.n1Hour")}</option>)}</Select>
             </label>
           </div>
-          {kind === "http" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={withCert} onChange={(event) => setWithCert(event.target.checked)} />{tx("https 网址同时添加证书检测（剩余 14 天时提醒）", "Also add a certificate check for https URLs (warn at 14 days)")}</label>}
-          <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("检测节点", "Nodes")}</p><NodePicker nodes={nodes} value={selected} onChange={(value) => setSelected(value.length ? value : ["panel"])} kind={kind} /></div>
+          {kind === "http" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={withCert} onChange={(event) => setWithCert(event.target.checked)} />{t("pagesProbeExtras.alsoAddACertificate")}</label>}
+          <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{t("pagesProbeExtras.nodes")}</p><NodePicker nodes={nodes} value={selected} onChange={(value) => setSelected(value.length ? value : ["panel"])} kind={kind} /></div>
           {lines.length > 0 && (
             <div className="max-h-56 divide-y overflow-y-auto rounded-lg border text-xs">
               {lines.map((line, index) => (
@@ -237,8 +238,8 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose} disabled={busy}>{done ? tx("完成", "Done") : t("common.cancel")}</Button>
-            {!done && <Button onClick={() => void run()} disabled={busy || !text.trim()}>{busy && <RefreshCw className="h-4 w-4 animate-spin" />}{tx("添加 {n} 个", "Add {n}", { n: text.split("\n").filter((line) => line.trim()).length })}</Button>}
+            <Button variant="outline" onClick={onClose} disabled={busy}>{done ? t("pagesProbeExtras.done") : t("common.cancel")}</Button>
+            {!done && <Button onClick={() => void run()} disabled={busy || !text.trim()}>{busy && <RefreshCw className="h-4 w-4 animate-spin" />}{t("pagesProbeExtras.add2", { n: text.split("\n").filter((line) => line.trim()).length })}</Button>}
           </div>
         </div>
       </DialogContent>
@@ -254,42 +255,42 @@ function pageURL(token: string) {
 
 /** Public, read-only status pages built from chosen checks. */
 export function StatusPages({ checks }: { checks: Array<{ id: string; name: string; spec: { target: string } }> }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [pages, setPages] = useState<StatusPageItem[] | null>(null);
   const [editing, setEditing] = useState<Partial<StatusPageItem> | null>(null);
   const [busy, setBusy] = useState("");
-  const load = () => v8Api.call<{ success: boolean; pages: StatusPageItem[] }>("GET", "/api/v8/probe/status-pages").then((response) => setPages(response.pages || [])).catch((error) => { setPages([]); toast(tx("读取失败", "Load failed"), errorMessage(error, t)); });
+  const load = () => v8Api.call<{ success: boolean; pages: StatusPageItem[] }>("GET", "/api/v8/probe/status-pages").then((response) => setPages(response.pages || [])).catch((error) => { setPages([]); toast(t("pagesProbeExtras.loadFailed"), errorMessage(error, t)); });
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (page: Partial<StatusPageItem>, rotate = false) => {
     setBusy(page.id || "new");
     try {
       const body = { title: page.title || "", description: page.description || "", checks: page.checks || [], showTargets: Boolean(page.showTargets), enabled: page.enabled !== false, rotate, domain: cleanStatusDomain(page.domain || "") ?? "", notices: (page.notices || []).filter((notice) => notice.title.trim()) };
       await (page.id ? v8Api.call("PUT", `/api/v8/probe/status-pages/${encodeURIComponent(page.id)}`, body) : v8Api.call("POST", "/api/v8/probe/status-pages", body));
-      toast(rotate ? tx("已更换链接，旧链接立即失效", "New link issued; the old one stopped working") : tx("已保存", "Saved"));
+      toast(rotate ? t("pagesProbeExtras.newLinkIssuedThe") : t("pagesProbeExtras.saved"));
       setEditing(null);
       await load();
     } catch (error) {
-      toast(tx("保存失败", "Could not save"), errorMessage(error, t));
+      toast(t("pagesProbeExtras.couldNotSave"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
   };
   const remove = async (page: StatusPageItem) => {
-    if (!await confirm(tx("删除状态页「{n}」？链接会立即失效，拨测本身不受影响。", "Delete the status page \"{n}\"? The link stops working; the probes are kept.", { n: page.title }), { title: tx("删除状态页", "Delete status page"), confirmLabel: tx("删除", "Delete"), destructive: true })) return;
+    if (!await confirm(t("pagesProbeExtras.deleteTheStatusPage", { n: page.title }), { title: t("pagesProbeExtras.deleteStatusPage"), confirmLabel: t("pagesProbeExtras.delete"), destructive: true })) return;
     setBusy(page.id);
     try {
       await v8Api.call("DELETE", `/api/v8/probe/status-pages/${encodeURIComponent(page.id)}`);
       await load();
     } catch (error) {
-      toast(tx("删除失败", "Could not delete"), errorMessage(error, t));
+      toast(t("pagesProbeExtras.couldNotDelete"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
   };
   const copy = async (page: StatusPageItem) => {
-    try { await navigator.clipboard.writeText(pageURL(page.token)); toast(tx("链接已复制", "Link copied")); } catch { toast(pageURL(page.token)); }
+    try { await navigator.clipboard.writeText(pageURL(page.token)); toast(t("pagesProbeExtras.linkCopied")); } catch { toast(pageURL(page.token)); }
   };
   const names = Object.fromEntries(checks.map((check) => [check.id, check.name]));
   return (
@@ -297,32 +298,32 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
       {confirmDialog}
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-          <div><CardTitle className="flex items-center gap-2 text-base"><Link2 className="h-4 w-4 text-primary" />{tx("状态页", "Status pages")}</CardTitle><CardDescription>{tx("把选中的拨测做成一个公开的只读页面（可用率、近 90 天每日状态、近 30 天故障），发给客户或同事查看，不需要登录。链接带随机令牌，可随时更换或停用。", "Turn chosen probes into a public, read-only page (availability, 90 days of daily status, incidents of the last 30 days) for customers or colleagues, no sign-in needed. The link carries a random token you can rotate or disable at any time.")}</CardDescription></div>
-          <Button size="sm" onClick={() => setEditing({ title: "", checks: [], showTargets: false, enabled: true })} disabled={!checks.length}><Plus className="h-4 w-4" />{tx("新建状态页", "New status page")}</Button>
+          <div><CardTitle className="flex items-center gap-2 text-base"><Link2 className="h-4 w-4 text-primary" />{t("pagesProbeExtras.statusPages")}</CardTitle><CardDescription>{t("pagesProbeExtras.turnChosenProbesInto")}</CardDescription></div>
+          <Button size="sm" onClick={() => setEditing({ title: "", checks: [], showTargets: false, enabled: true })} disabled={!checks.length}><Plus className="h-4 w-4" />{t("pagesProbeExtras.newStatusPage")}</Button>
         </CardHeader>
         <CardContent>
-          {!checks.length ? <p className="text-sm text-muted-foreground">{tx("先创建定时拨测，再把它们放进状态页。", "Create scheduled probes first, then add them to a page.")}</p>
+          {!checks.length ? <p className="text-sm text-muted-foreground">{t("pagesProbeExtras.createScheduledProbesFirst")}</p>
             : pages === null ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" />
-            : !pages.length ? <p className="text-sm text-muted-foreground">{tx("还没有状态页。", "No status pages yet.")}</p>
+            : !pages.length ? <p className="text-sm text-muted-foreground">{t("pagesProbeExtras.noStatusPagesYet")}</p>
             : (
               <div className="divide-y rounded-lg border">
                 {pages.map((page) => (
                   <div key={page.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                     <div className="min-w-[14rem] flex-1">
-                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{page.enabled ? <Badge variant="success">{tx("公开中", "Public")}</Badge> : <Badge variant="secondary">{tx("已停用", "Off")}</Badge>}{page.title}{(page.notices || []).some((notice) => !notice.resolved) && <Badge variant="warning">{tx("{n} 条公告进行中", "{n} open notices", { n: (page.notices || []).filter((notice) => !notice.resolved).length })}</Badge>}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{page.checks.map((id) => names[id] || tx("（已删除的拨测）", "(deleted probe)")).join(listSep())}{page.showTargets ? tx(" · 显示目标地址", " · targets shown") : ""}</p>
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{page.enabled ? <Badge variant="success">{t("pagesProbeExtras.public")}</Badge> : <Badge variant="secondary">{t("pagesProbeExtras.off")}</Badge>}{page.title}{(page.notices || []).some((notice) => !notice.resolved) && <Badge variant="warning">{t("pagesProbeExtras.openNotices", { n: (page.notices || []).filter((notice) => !notice.resolved).length })}</Badge>}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{page.checks.map((id) => names[id] || t("pagesProbeExtras.deletedProbe")).join(listSep())}{page.showTargets ? t("pagesProbeExtras.targetsShown") : ""}</p>
                       <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{pageURL(page.token)}</p>
                       {page.domain && <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">https://{page.domain}/</p>}
                     </div>
                     <span className="text-xs text-muted-foreground">{formatTimestamp(page.updatedAt)}</span>
                     <div className="flex gap-1">
-                      <Button size="sm" variant="ghost" title={tx("复制链接", "Copy link")} aria-label={tx("复制链接", "Copy link")} onClick={() => void copy(page)}><Copy className="h-3.5 w-3.5" /></Button>
+                      <Button size="sm" variant="ghost" title={t("pagesProbeExtras.copyLink")} aria-label={t("pagesProbeExtras.copyLink")} onClick={() => void copy(page)}><Copy className="h-3.5 w-3.5" /></Button>
                       <Button size="sm" variant="ghost" title={translate("probe-extras.copyMarkdownSvgBadge")} onClick={() => { const md = `![${page.title}](${pageURL(page.token)}/badge.svg)`; navigator.clipboard.writeText(md).then(() => toast(translate("probe-extras.badgeMarkdownCopied"))).catch(() => toast(md)); }}>{translate("probe-extras.badge")}</Button>
                       <a className="inline-flex h-8 items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" href={`${pageURL(page.token)}/summary.json`} target="_blank" rel="noreferrer" title={translate("probe-extras.jsonSummary")}>JSON</a>
-                      <a className="inline-flex h-8 items-center rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground" href={pageURL(page.token)} target="_blank" rel="noreferrer" title={tx("打开", "Open")} aria-label={tx("打开", "Open")}><ExternalLink className="h-3.5 w-3.5" /></a>
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(page)}>{tx("编辑", "Edit")}</Button>
-                      <Button size="sm" variant="ghost" disabled={busy === page.id} onClick={async () => { if (await confirm(tx("更换链接后，旧链接立即失效，已分享出去的地址需要重新发送。继续吗？", "After rotating, the old link stops working and shared addresses must be resent. Continue?"), { title: tx("更换链接", "Rotate link"), confirmLabel: tx("更换", "Rotate") })) void save(page, true); }}>{tx("更换链接", "Rotate")}</Button>
-                      <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy === page.id} onClick={() => void remove(page)} aria-label={tx("删除", "Delete")}><Trash2 className="h-3.5 w-3.5" /></Button>
+                      <a className="inline-flex h-8 items-center rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground" href={pageURL(page.token)} target="_blank" rel="noreferrer" title={t("pagesProbeExtras.open")} aria-label={t("pagesProbeExtras.open")}><ExternalLink className="h-3.5 w-3.5" /></a>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(page)}>{t("pagesProbeExtras.edit")}</Button>
+                      <Button size="sm" variant="ghost" disabled={busy === page.id} onClick={async () => { if (await confirm(t("pagesProbeExtras.afterRotatingTheOld"), { title: t("pagesProbeExtras.rotateLink"), confirmLabel: t("pagesProbeExtras.rotate") })) void save(page, true); }}>{t("pagesProbeExtras.rotate2")}</Button>
+                      <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy === page.id} onClick={() => void remove(page)} aria-label={t("pagesProbeExtras.delete")}><Trash2 className="h-3.5 w-3.5" /></Button>
                     </div>
                   </div>
                 ))}
@@ -333,12 +334,12 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
       {editing && (
         <Dialog open onOpenChange={(open) => !open && !busy && setEditing(null)}>
           <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
-            <DialogHeader><DialogTitle>{editing.id ? tx("编辑状态页", "Edit status page") : tx("新建状态页", "New status page")}</DialogTitle><DialogDescription>{tx("页面每分钟自动刷新；默认不显示目标地址。", "The page refreshes every minute; targets are hidden unless you choose to show them.")}</DialogDescription></DialogHeader>
+            <DialogHeader><DialogTitle>{editing.id ? t("pagesProbeExtras.editStatusPage") : t("pagesProbeExtras.newStatusPage")}</DialogTitle><DialogDescription>{t("pagesProbeExtras.thePageRefreshesEvery")}</DialogDescription></DialogHeader>
             <div className="space-y-3">
-              <Input className={`w-auto ${inputClass}`} value={editing.title || ""} maxLength={80} placeholder={tx("标题，例如 服务状态", "Title, e.g. Service status")} onChange={(event) => setEditing({ ...editing, title: event.target.value })} />
-              <Textarea className="min-h-[60px] w-full rounded-lg border bg-background px-3 py-2 text-sm" value={editing.description || ""} maxLength={500} placeholder={tx("说明（可选）", "Description (optional)")} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
+              <Input className={`w-auto ${inputClass}`} value={editing.title || ""} maxLength={80} placeholder={t("pagesProbeExtras.titleEGService")} onChange={(event) => setEditing({ ...editing, title: event.target.value })} />
+              <Textarea className="min-h-[60px] w-full rounded-lg border bg-background px-3 py-2 text-sm" value={editing.description || ""} maxLength={500} placeholder={t("pagesProbeExtras.descriptionOptional")} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
               <div className="space-y-1.5">
-                <p className="text-xs text-muted-foreground">{tx("包含的拨测", "Probes on the page")}</p>
+                <p className="text-xs text-muted-foreground">{t("pagesProbeExtras.probesOnThePage")}</p>
                 <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
                   {checks.map((check) => {
                     const on = (editing.checks || []).includes(check.id);
@@ -346,13 +347,13 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
                   })}
                 </div>
               </div>
-              <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("公告", "Notices")}</p><NoticeEditor value={editing.notices || []} onChange={(notices) => setEditing({ ...editing, notices })} /></div>
+              <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{t("pagesProbeExtras.notices")}</p><NoticeEditor value={editing.notices || []} onChange={(notices) => setEditing({ ...editing, notices })} /></div>
               <StatusDomainField value={editing.domain || ""} onChange={(domain) => setEditing({ ...editing, domain })} />
-              <label className="flex items-center gap-2 text-sm"><Checkbox checked={Boolean(editing.showTargets)} onChange={(event) => setEditing({ ...editing, showTargets: event.target.checked })} />{tx("在页面上显示目标地址", "Show targets on the page")}</label>
-              <label className="flex items-center gap-2 text-sm"><Checkbox checked={editing.enabled !== false} onChange={(event) => setEditing({ ...editing, enabled: event.target.checked })} />{tx("公开（关闭后链接暂时打不开）", "Public (when off, the link does not open)")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={Boolean(editing.showTargets)} onChange={(event) => setEditing({ ...editing, showTargets: event.target.checked })} />{t("pagesProbeExtras.showTargetsOnThe")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={editing.enabled !== false} onChange={(event) => setEditing({ ...editing, enabled: event.target.checked })} />{t("pagesProbeExtras.publicWhenOffThe")}</label>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setEditing(null)} disabled={Boolean(busy)}>{t("common.cancel")}</Button>
-                <Button onClick={() => void save(editing)} disabled={Boolean(busy) || !editing.title?.trim() || !(editing.checks || []).length || cleanStatusDomain(editing.domain || "") === null}>{busy && <RefreshCw className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+                <Button onClick={() => void save(editing)} disabled={Boolean(busy) || !editing.title?.trim() || !(editing.checks || []).length || cleanStatusDomain(editing.domain || "") === null}>{busy && <RefreshCw className="h-4 w-4 animate-spin" />}{t("pagesProbeExtras.save")}</Button>
               </div>
             </div>
           </DialogContent>

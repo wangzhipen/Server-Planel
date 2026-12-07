@@ -1,0 +1,42 @@
+// Copy for layouts/mobile-shell.tsx, moved out of inline tx() calls (scripts/i18n-move.mjs).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "mobileShell",
+  {
+    close: "关闭",
+    switch: "切换主机",
+    hostModules: "主机模块",
+    mainNavigation: "主导航",
+    everything: "全部功能",
+    findAFeature: "搜索功能",
+    clear: "清除",
+    recent: "最近使用",
+    operationsAdmin: "运维与管理",
+    main: "常用功能",
+    noMatchingFeature: "没有匹配的功能",
+    chooseAHost: "选择主机",
+    searchNameOrAddress: "搜索主机名或地址",
+    searchHosts: "搜索主机",
+    directSsh: "SSH 直连",
+    addOrManageHosts: "添加或管理主机",
+  },
+  {
+    close: "Close",
+    switch: "Switch",
+    hostModules: "Host modules",
+    mainNavigation: "Main navigation",
+    everything: "Everything",
+    findAFeature: "Find a feature",
+    clear: "Clear",
+    recent: "Recent",
+    operationsAdmin: "Operations & admin",
+    main: "Main",
+    noMatchingFeature: "No matching feature",
+    chooseAHost: "Choose a host",
+    searchNameOrAddress: "Search name or address",
+    searchHosts: "Search hosts",
+    directSsh: "Direct SSH",
+    addOrManageHosts: "Add or manage hosts",
+  },
+);

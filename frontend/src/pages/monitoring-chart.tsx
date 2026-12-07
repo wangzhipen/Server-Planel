@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n";
 import { downloadCsv, downloadPng, unusualStretches } from "@/lib/chart-export";
 import { seriesColor } from "@/lib/chart-colors";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/monitoring-chart";
 
 export type PanelUnit = "percent" | "bytes" | "bytesPerSecond" | "perSecond" | "count" | "ms";
 export interface ChartSeries { name: string; nameZh: string; negate?: boolean; points: number[][] }
@@ -172,7 +173,7 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
   /** Offers CSV and PNG downloads under this name. */
   exportName?: string;
 }) {
-  const { tx, language } = useI18n();
+  const { t, language } = useI18n();
   const zh = language !== "en-US";
   const box = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -256,7 +257,7 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
         {usual.flatMap(({ index, stretches }) => stretches.map((stretch) => {
           const left = xTime(Math.max(from, stretch.from - (layout.times.length > 1 ? (layout.times[1] - layout.times[0]) / 2 : 30)));
           const right = xTime(Math.min(to, stretch.to + (layout.times.length > 1 ? (layout.times[1] - layout.times[0]) / 2 : 30)));
-          return <rect key={`u${index}-${stretch.from}`} x={left} y={MARGIN.top} width={Math.max(2, right - left)} height={PLOT_HEIGHT} fill="hsl(var(--destructive))" fillOpacity={0.1} pointerEvents="none"><title>{tx("偏离过去一周的常态", "Outside the usual range of the past week")}</title></rect>;
+          return <rect key={`u${index}-${stretch.from}`} x={left} y={MARGIN.top} width={Math.max(2, right - left)} height={PLOT_HEIGHT} fill="hsl(var(--destructive))" fillOpacity={0.1} pointerEvents="none"><title>{t("monitoringChart.outsideTheUsualRange")}</title></rect>;
         }))}
         {shown.map((row) => <path key={`a${row.index}`} d={areaPath(row.values, row.lower, x, y)} fill={seriesColor(row.index)} fillOpacity={stack ? 0.38 : shown.length > 2 ? 0.05 : 0.12} />)}
         {shown.map((row) => <path key={`l${row.index}`} d={linePath(row.values, x, y)} fill="none" stroke={seriesColor(row.index)} strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={seriesDash(row.index)} />)}
@@ -264,19 +265,19 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
         <Crosshair layout={layout} xTime={xTime} y={y} from={from} to={to} active={active} />
       </svg> : null}
       {exportName && width > 0 ? <div className="absolute right-0 top-0 z-10 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/chart:opacity-100" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
-        <PlainButton type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground" title={tx("下载数据（CSV）", "Download the data (CSV)")} onClick={() => downloadCsv(series.map((item) => ({ name: seriesName(item), points: item.points })), exportName)}>CSV</PlainButton>
-        <PlainButton type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground" title={tx("下载图片（PNG）", "Download the picture (PNG)")} onClick={() => { if (svgRef.current) void downloadPng(svgRef.current, exportName, title).catch(() => undefined); }}>PNG</PlainButton>
+        <PlainButton type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground" title={t("monitoringChart.downloadTheDataCsv")} onClick={() => downloadCsv(series.map((item) => ({ name: seriesName(item), points: item.points })), exportName)}>CSV</PlainButton>
+        <PlainButton type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground" title={t("monitoringChart.downloadThePicturePng")} onClick={() => { if (svgRef.current) void downloadPng(svgRef.current, exportName, title).catch(() => undefined); }}>PNG</PlainButton>
       </div> : null}
       {active && !drag ? <HoverCard layout={layout} series={series} unit={unit} seriesName={seriesName} xTime={xTime} width={width} /> : null}
     </div>
-    {usual.some((item) => item.stretches.length) ? <p className="mt-1 text-micro text-destructive">{tx("红色区域：偏离过去一周常态（均值 ±3 倍标准差）", "Red: outside the past week's usual range (mean ± 3 standard deviations)")}</p> : null}
+    {usual.some((item) => item.stretches.length) ? <p className="mt-1 text-micro text-destructive">{t("monitoringChart.redOutsideThePast")}</p> : null}
     <div className="mt-1 max-h-32 overflow-y-auto text-xs">
       <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} className="tabular-nums">
         <TableHeader className="sticky top-0 bg-card"><TableRow>
-          <TableHead title={tx("点击隐藏", "Click to hide")}>{tx("序列", "Series")}</TableHead>
-          <TableHead className="w-16 whitespace-nowrap text-right">{tx("当前", "Last")}</TableHead>
-          <TableHead className="w-16 whitespace-nowrap text-right">{tx("平均", "Avg")}</TableHead>
-          <TableHead className="w-16 whitespace-nowrap text-right">{tx("最大", "Max")}</TableHead>
+          <TableHead title={t("monitoringChart.clickToHide")}>{t("monitoringChart.series")}</TableHead>
+          <TableHead className="w-16 whitespace-nowrap text-right">{t("monitoringChart.last")}</TableHead>
+          <TableHead className="w-16 whitespace-nowrap text-right">{t("monitoringChart.avg")}</TableHead>
+          <TableHead className="w-16 whitespace-nowrap text-right">{t("monitoringChart.max")}</TableHead>
         </TableRow></TableHeader>
         <TableBody>{series.map((item, index) => <TableRow key={`${item.name}${index}`} className={`cursor-pointer ${hidden.has(index) ? "text-muted-foreground line-through" : ""}`}
           onClick={() => setHidden((current) => { const next = new Set(current); if (next.has(index)) next.delete(index); else next.add(index); return next; })}>

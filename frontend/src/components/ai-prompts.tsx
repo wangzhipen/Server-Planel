@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/ai-prompts";
 
 /* Saved prompts for the assistant: the user's own and shared ones kept by
    administrators. Typing "/" in the composer lists them; {{names}} in a
@@ -53,25 +54,25 @@ export function markUsed(prompt: SavedPrompt) {
 
 /** below: the composer sits at the top of an empty chat, with no room above it. */
 export function PromptMenu({ prompts, active, onPick, onManage, below }: { prompts: SavedPrompt[]; active: number; onPick: (prompt: SavedPrompt) => void; onManage: () => void; below?: boolean }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   return (
-    <div role="listbox" aria-label={tx("提示词", "Prompts")} className={cn("absolute left-0 right-0 z-20 max-h-72 overflow-y-auto rounded-xl border bg-card text-card-foreground shadow-elev2", below ? "top-full mt-2" : "bottom-full mb-2")}>
-      {prompts.length === 0 && <p className="px-3 py-2.5 text-xs text-muted-foreground">{tx("没有匹配的提示词", "No matching prompt")}</p>}
+    <div role="listbox" aria-label={t("aiPrompts.prompts")} className={cn("absolute left-0 right-0 z-20 max-h-72 overflow-y-auto rounded-xl border bg-card text-card-foreground shadow-elev2", below ? "top-full mt-2" : "bottom-full mb-2")}>
+      {prompts.length === 0 && <p className="px-3 py-2.5 text-xs text-muted-foreground">{t("aiPrompts.noMatchingPrompt")}</p>}
       {prompts.map((prompt, index) => (
         <PlainButton key={prompt.id} type="button" role="option" aria-selected={index === active} onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(prompt)} className={cn("flex w-full items-start gap-2 px-3 py-2 text-left text-sm", index === active ? "bg-primary/10" : "hover:bg-muted")}>
           <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-1.5 font-medium">{prompt.shared && <Users className="h-3 w-3 text-muted-foreground" aria-label={tx("共享", "Shared")} />}{prompt.title}</span>
+            <span className="flex items-center gap-1.5 font-medium">{prompt.shared && <Users className="h-3 w-3 text-muted-foreground" aria-label={t("aiPrompts.shared")} />}{prompt.title}</span>
             <span className="block truncate text-xs text-muted-foreground">{prompt.body}</span>
           </span>
         </PlainButton>
       ))}
-      <PlainButton type="button" onMouseDown={(event) => event.preventDefault()} onClick={onManage} className="flex w-full items-center gap-1.5 border-t px-3 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><BookMarked className="h-3.5 w-3.5" />{tx("管理提示词库", "Manage prompts")}<span className="ml-auto">{tx("↑↓ 选择 · Enter 使用 · Esc 关闭", "↑↓ choose · Enter use · Esc close")}</span></PlainButton>
+      <PlainButton type="button" onMouseDown={(event) => event.preventDefault()} onClick={onManage} className="flex w-full items-center gap-1.5 border-t px-3 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><BookMarked className="h-3.5 w-3.5" />{t("aiPrompts.managePrompts")}<span className="ml-auto">{t("aiPrompts.chooseEnterUseEsc")}</span></PlainButton>
     </div>
   );
 }
 
 export function PromptFillDialog({ prompt, onDone, onClose }: { prompt: SavedPrompt | null; onDone: (text: string) => void; onClose: () => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [values, setValues] = useState<Record<string, string>>({});
   if (!prompt) return null;
   const submit = () => { onDone(fillPrompt(prompt.body, values)); setValues({}); };
@@ -80,7 +81,7 @@ export function PromptFillDialog({ prompt, onDone, onClose }: { prompt: SavedPro
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{prompt.title}</DialogTitle>
-          <DialogDescription>{tx("填好下面几项后放进输入框，发送前还可以修改。", "Fill these in to put the prompt in the composer; you can still edit it before sending.")}</DialogDescription>
+          <DialogDescription>{t("aiPrompts.fillTheseInTo")}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           {prompt.variables.map((name, index) => (
@@ -90,8 +91,8 @@ export function PromptFillDialog({ prompt, onDone, onClose }: { prompt: SavedPro
             </label>
           ))}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => { setValues({}); onClose(); }}>{tx("取消", "Cancel")}</Button>
-            <Button type="submit">{tx("放入输入框", "Use")}</Button>
+            <Button type="button" variant="outline" onClick={() => { setValues({}); onClose(); }}>{t("aiPrompts.cancel")}</Button>
+            <Button type="submit">{t("aiPrompts.use")}</Button>
           </div>
         </form>
       </DialogContent>
@@ -102,7 +103,7 @@ export function PromptFillDialog({ prompt, onDone, onClose }: { prompt: SavedPro
 type Draft = { id?: string; title: string; body: string; shared: boolean };
 
 export function PromptLibraryDialog({ open, onOpenChange, isAdmin, initialBody, onUse }: { open: boolean; onOpenChange: (open: boolean) => void; isAdmin: boolean; initialBody?: string; onUse: (prompt: SavedPrompt) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const prompts = usePrompts(open);
@@ -116,18 +117,18 @@ export function PromptLibraryDialog({ open, onOpenChange, isAdmin, initialBody, 
       setDraft(null);
       prompts.reload();
     } catch (error) {
-      toast(tx("保存失败", "Could not save"), errorMessage(error, t));
+      toast(t("aiPrompts.couldNotSave"), errorMessage(error, t));
     } finally {
       setSaving(false);
     }
   };
   const remove = async (prompt: SavedPrompt) => {
-    if (!(await confirm(prompt.shared ? tx("这是共享提示词，删除后所有人都看不到了。", "This prompt is shared; nobody will see it any more.") : tx("删除后不能恢复。", "This cannot be undone."), { title: tx("删除提示词「{name}」", "Delete the prompt \"{name}\"", { name: prompt.title }), confirmLabel: tx("删除", "Delete"), destructive: true }))) return;
+    if (!(await confirm(prompt.shared ? t("aiPrompts.thisPromptIsShared") : t("aiPrompts.thisCannotBeUndone"), { title: t("aiPrompts.deleteThePrompt", { name: prompt.title }), confirmLabel: t("aiPrompts.delete"), destructive: true }))) return;
     try {
       await v8Api.call("DELETE", `${API}/${encodeURIComponent(prompt.id)}`);
       prompts.reload();
     } catch (error) {
-      toast(tx("删除失败", "Could not delete"), errorMessage(error, t));
+      toast(t("aiPrompts.couldNotDelete"), errorMessage(error, t));
     }
   };
   const list = prompts.data || [];
@@ -136,38 +137,38 @@ export function PromptLibraryDialog({ open, onOpenChange, isAdmin, initialBody, 
       <DialogContent className="max-w-2xl">
         {confirmDialog}
         <DialogHeader>
-          <DialogTitle>{tx("提示词库", "Prompt library")}</DialogTitle>
-          <DialogDescription>{tx("在输入框里输入 / 就能调出。用 {{名称}} 标出每次要填的内容，例如：检查 {{主机}} 上 {{服务}} 的状态。", "Type / in the composer to bring them up. Mark what changes each time with {{name}}, e.g. Check {{service}} on {{host}}.")}</DialogDescription>
+          <DialogTitle>{t("aiPrompts.promptLibrary")}</DialogTitle>
+          <DialogDescription>{t("aiPrompts.typeInTheComposer")}</DialogDescription>
         </DialogHeader>
         {draft ? (
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-            <Input autoFocus value={draft.title} maxLength={80} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={tx("标题", "Title")} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
-            <Textarea value={draft.body} maxLength={8000} rows={8} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder={tx("提示词内容", "Prompt text")} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
-            {isAdmin && !draft.id && <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.shared} onChange={(event) => setDraft({ ...draft, shared: event.target.checked })} />{tx("共享给所有用户", "Share with every user")}</label>}
+            <Input autoFocus value={draft.title} maxLength={80} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={t("aiPrompts.title")} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
+            <Textarea value={draft.body} maxLength={8000} rows={8} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder={t("aiPrompts.promptText")} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+            {isAdmin && !draft.id && <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.shared} onChange={(event) => setDraft({ ...draft, shared: event.target.checked })} />{t("aiPrompts.shareWithEveryUser")}</label>}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button>
-              <Button type="submit" disabled={saving || !draft.title.trim() || !draft.body.trim()}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+              <Button type="button" variant="outline" onClick={() => setDraft(null)}>{t("aiPrompts.cancel")}</Button>
+              <Button type="submit" disabled={saving || !draft.title.trim() || !draft.body.trim()}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{t("aiPrompts.save")}</Button>
             </div>
           </form>
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => setDraft({ title: "", body: "", shared: false })}><Plus className="h-4 w-4" />{tx("新建", "New")}</Button>
-              {initialBody?.trim() && <Button size="sm" variant="outline" onClick={() => setDraft({ title: initialBody.trim().slice(0, 30), body: initialBody.trim(), shared: false })}>{tx("把输入框内容存为提示词", "Save the composer text as a prompt")}</Button>}
+              <Button size="sm" onClick={() => setDraft({ title: "", body: "", shared: false })}><Plus className="h-4 w-4" />{t("aiPrompts.new")}</Button>
+              {initialBody?.trim() && <Button size="sm" variant="outline" onClick={() => setDraft({ title: initialBody.trim().slice(0, 30), body: initialBody.trim(), shared: false })}>{t("aiPrompts.saveTheComposerText")}</Button>}
             </div>
             {prompts.error && <p role="alert" className="text-sm text-destructive">{errorMessage(prompts.error, t)}</p>}
-            {prompts.data && !list.length && <EmptyState title={tx("还没有提示词", "No prompts yet")} className="py-6" />}
+            {prompts.data && !list.length && <EmptyState title={t("aiPrompts.noPromptsYet")} className="py-6" />}
             <div className="max-h-[50vh] divide-y overflow-y-auto rounded-lg border">
               {list.map((prompt) => {
                 const editable = !prompt.shared || isAdmin;
                 return (
                   <div key={prompt.id} className="flex items-start gap-2 px-3 py-2">
                     <PlainButton type="button" className="min-w-0 flex-1 text-left" onClick={() => onUse(prompt)}>
-                      <span className="flex items-center gap-1.5 text-sm font-medium">{prompt.shared && <Users className="h-3 w-3 text-muted-foreground" />}{prompt.title}{prompt.uses > 0 && <span className="text-micro font-normal text-muted-foreground">{tx("用过 {n} 次", "used {n}×", { n: prompt.uses })}</span>}</span>
+                      <span className="flex items-center gap-1.5 text-sm font-medium">{prompt.shared && <Users className="h-3 w-3 text-muted-foreground" />}{prompt.title}{prompt.uses > 0 && <span className="text-micro font-normal text-muted-foreground">{t("aiPrompts.used", { n: prompt.uses })}</span>}</span>
                       <span className="line-clamp-2 text-xs text-muted-foreground">{prompt.body}</span>
                     </PlainButton>
-                    {editable && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("编辑", "Edit")} onClick={() => setDraft({ id: prompt.id, title: prompt.title, body: prompt.body, shared: prompt.shared })}><Pencil className="h-3.5 w-3.5" /></Button>}
-                    {editable && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("删除", "Delete")} onClick={() => void remove(prompt)}><Trash2 className="h-3.5 w-3.5" /></Button>}
+                    {editable && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("aiPrompts.edit")} onClick={() => setDraft({ id: prompt.id, title: prompt.title, body: prompt.body, shared: prompt.shared })}><Pencil className="h-3.5 w-3.5" /></Button>}
+                    {editable && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("aiPrompts.delete")} onClick={() => void remove(prompt)}><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>
                 );
               })}

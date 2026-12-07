@@ -22,6 +22,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-monitoring";
+import { translate } from "@/i18n";
 
 type Tier = { id: string; zh: string; en: string; totalMb: number; diskMb: number };
 type Check = { code: string; ok: boolean; warn?: boolean; zh: string; en: string };
@@ -54,8 +56,8 @@ function ScrapeHealth({ targets }: { targets: NonNullable<Status["targets"]> }) 
   return (
     <details className="rounded-lg border p-3 text-xs" open={down.length > 0}>
       <summary className="cursor-pointer font-medium">
-        {localize("数据采集状态", "Collection status")}{" "}
-        {down.length ? <Badge variant="danger">{localize("{n} 个来源异常", "{n} failing", { n: down.length })}</Badge> : <Badge variant="success">{localize("全部正常", "All up")}</Badge>}
+        {translate("k8sMonitoring.collectionStatus")}{" "}
+        {down.length ? <Badge variant="danger">{translate("k8sMonitoring.failing", { n: down.length })}</Badge> : <Badge variant="success">{translate("k8sMonitoring.allUp")}</Badge>}
       </summary>
       <ul className="mt-2 space-y-1.5">
         {jobs.map((job) => {
@@ -70,7 +72,7 @@ function ScrapeHealth({ targets }: { targets: NonNullable<Status["targets"]> }) 
           );
         })}
       </ul>
-      <p className="mt-2 text-muted-foreground">{localize("刚部署时各来源需要 1–2 分钟完成首次采集；图表上的「暂无数据」通常对应这里的异常来源。", "Each source needs a minute or two after deployment; an empty chart usually maps to a failing source here.")}</p>
+      <p className="mt-2 text-muted-foreground">{translate("k8sMonitoring.eachSourceNeedsA")}</p>
     </details>
   );
 }
@@ -89,7 +91,7 @@ export function K8sMonitoring({ cluster }: { cluster: K8sCluster }) {
   if (!status.data.config.mode) {
     return admin
       ? <MonitoringSetup cluster={cluster} onDone={refresh} />
-      : <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{localize("管理员还没有为这个集群开启监控。", "An administrator has not set up monitoring for this cluster yet.")}</CardContent></Card>;
+      : <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{translate("k8sMonitoring.anAdministratorHasNot")}</CardContent></Card>;
   }
   return <MonitoringView cluster={cluster} status={status.data} admin={admin} onRefresh={refresh} />;
 }
@@ -105,7 +107,7 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
   const [error, setError] = useState("");
   const data = preflight.data;
   if (preflight.error && !data) return <ErrorNotice error={preflight.error} onRetry={preflight.reload} />;
-  if (!data) return <p className="p-4 text-sm text-muted-foreground">{localize("正在检查集群资源…", "Checking cluster resources…")}</p>;
+  if (!data) return <p className="p-4 text-sm text-muted-foreground">{translate("k8sMonitoring.checkingClusterResources")}</p>;
   // A custom size travels as "custom:<days>:<memory MB>:<storage GB>".
   const customID = `custom:${custom.days}:${custom.memory}:${custom.storage}`;
   const customTier: Tier = { id: customID, zh: "", en: "", totalMb: custom.memory + 300, diskMb: custom.storage * 1024 };
@@ -130,8 +132,8 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
   return (
     <div className="space-y-4">
       <Card><CardContent className="space-y-3 pt-5">
-        <p className="flex items-center gap-2 font-medium"><Activity className="h-4 w-4" />{localize("开启集群监控", "Set up monitoring")}</p>
-        <p className="text-sm text-muted-foreground">{localize("在集群的 server-panel-system 命名空间里部署 Prometheus、kube-state-metrics 和 node-exporter，镜像走国内加速。数据保存在集群里，不占用面板主机。", "Deploys Prometheus, kube-state-metrics and node-exporter into server-panel-system using China mirrors. Data stays in the cluster.")}</p>
+        <p className="flex items-center gap-2 font-medium"><Activity className="h-4 w-4" />{translate("k8sMonitoring.setUpMonitoring")}</p>
+        <p className="text-sm text-muted-foreground">{translate("k8sMonitoring.deploysPrometheusKubeState")}</p>
         <ul className="space-y-1 text-sm">
           {data.checks.map((check) => (
             <li key={check.code} className="flex gap-2">
@@ -145,41 +147,41 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
             <PlainButton key={item.id} type="button" disabled={!fits(item)} onClick={() => setTier(item.id)}
               className={cn("rounded-lg border p-3 text-left text-sm disabled:opacity-50", chosen === item.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
               <span className="font-medium">{localize(item.zh, item.en)}</span>
-              {data.recommended === item.id && <Badge className="ml-2">{localize("推荐", "recommended")}</Badge>}
-              {!fits(item) && <span className="block text-xs text-destructive">{localize("资源不够", "not enough resources")}</span>}
+              {data.recommended === item.id && <Badge className="ml-2">{translate("k8sMonitoring.recommended")}</Badge>}
+              {!fits(item) && <span className="block text-xs text-destructive">{translate("k8sMonitoring.notEnoughResources")}</span>}
             </PlainButton>
           ))}
           <PlainButton type="button" onClick={() => setTier("custom")}
             className={cn("rounded-lg border p-3 text-left text-sm", tier === "custom" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
-            <span className="font-medium">{localize("自定义", "Custom")}</span>
-            <span className="block text-xs text-muted-foreground">{localize("自己设定保留天数、内存和存储", "Set retention, memory and storage yourself")}</span>
+            <span className="font-medium">{translate("k8sMonitoring.custom")}</span>
+            <span className="block text-xs text-muted-foreground">{translate("k8sMonitoring.setRetentionMemoryAnd")}</span>
           </PlainButton>
         </div>
         {tier === "custom" && (
           <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-            <label className="space-y-1"><span className="block">{localize("保留天数（1–90）", "Days kept (1–90)")}</span><Input type="number" className={`w-auto ${field}`} value={custom.days} onChange={(event) => setCustom({ ...custom, days: Number(event.target.value) || 0 })} /></label>
-            <label className="space-y-1"><span className="block">{localize("内存 MB（256–8192）", "Memory MB (256–8192)")}</span><Input type="number" className={`w-auto ${field}`} value={custom.memory} onChange={(event) => setCustom({ ...custom, memory: Number(event.target.value) || 0 })} /></label>
-            <label className="space-y-1"><span className="block">{localize("存储 GB（1–500）", "Storage GB (1–500)")}</span><Input type="number" className={`w-auto ${field}`} value={custom.storage} onChange={(event) => setCustom({ ...custom, storage: Number(event.target.value) || 0 })} /></label>
-            {customValid && !fits(customTier) && <p className="text-xs text-destructive sm:col-span-3">{localize("集群剩余资源放不下这个大小", "The cluster has no room for this size")}</p>}
+            <label className="space-y-1"><span className="block">{translate("k8sMonitoring.daysKept190")}</span><Input type="number" className={`w-auto ${field}`} value={custom.days} onChange={(event) => setCustom({ ...custom, days: Number(event.target.value) || 0 })} /></label>
+            <label className="space-y-1"><span className="block">{translate("k8sMonitoring.memoryMb2568192")}</span><Input type="number" className={`w-auto ${field}`} value={custom.memory} onChange={(event) => setCustom({ ...custom, memory: Number(event.target.value) || 0 })} /></label>
+            <label className="space-y-1"><span className="block">{translate("k8sMonitoring.storageGb1500")}</span><Input type="number" className={`w-auto ${field}`} value={custom.storage} onChange={(event) => setCustom({ ...custom, storage: Number(event.target.value) || 0 })} /></label>
+            {customValid && !fits(customTier) && <p className="text-xs text-destructive sm:col-span-3">{translate("k8sMonitoring.theClusterHasNo")}</p>}
           </div>
         )}
-        <Button disabled={!chosen || !data.allowed || (tier === "custom" && (!customValid || !fits(customTier)))} onClick={() => setReview(true)}>{localize("预览并部署", "Preview and deploy")}</Button>
+        <Button disabled={!chosen || !data.allowed || (tier === "custom" && (!customValid || !fits(customTier)))} onClick={() => setReview(true)}>{translate("k8sMonitoring.previewAndDeploy")}</Button>
       </CardContent></Card>
       <Card><CardContent className="space-y-3 pt-5">
-        <p className="font-medium">{localize("或者接入集群里已有的 Prometheus", "Or connect an existing Prometheus")}</p>
-        <p className="text-sm text-muted-foreground">{localize("不会部署任何东西，只授权面板账号通过集群接口查询这一个服务。", "Nothing is deployed; the panel account may query this one service through the API server.")}</p>
+        <p className="font-medium">{translate("k8sMonitoring.orConnectAnExisting")}</p>
+        <p className="text-sm text-muted-foreground">{translate("k8sMonitoring.nothingIsDeployedThe")}</p>
         <div className="flex flex-wrap gap-2">
-          <Input className={`w-auto ${field}`} placeholder={localize("命名空间", "namespace")} value={existing?.namespace || ""} onChange={(event) => setTarget({ ...(existing || { service: "", port: 9090 }), namespace: event.target.value.trim() })} />
-          <Input className={`w-auto ${field}`} placeholder={localize("服务名", "service")} value={existing?.service || ""} onChange={(event) => setTarget({ ...(existing || { namespace: "", port: 9090 }), service: event.target.value.trim() })} />
+          <Input className={`w-auto ${field}`} placeholder={translate("k8sMonitoring.namespace")} value={existing?.namespace || ""} onChange={(event) => setTarget({ ...(existing || { service: "", port: 9090 }), namespace: event.target.value.trim() })} />
+          <Input className={`w-auto ${field}`} placeholder={translate("k8sMonitoring.service")} value={existing?.service || ""} onChange={(event) => setTarget({ ...(existing || { namespace: "", port: 9090 }), service: event.target.value.trim() })} />
           <Input className={`w-auto ${cn(field, "w-24")}`} type="number" value={existing?.port || 9090} onChange={(event) => setTarget({ ...(existing || { namespace: "", service: "" }), port: Number(event.target.value) || 9090 })} />
-          <Button size="sm" variant="outline" disabled={busy || !existing?.namespace || !existing?.service} onClick={connect}>{busy ? localize("正在连接…", "Connecting…") : localize("接入", "Connect")}</Button>
+          <Button size="sm" variant="outline" disabled={busy || !existing?.namespace || !existing?.service} onClick={connect}>{busy ? translate("k8sMonitoring.connecting") : translate("k8sMonitoring.connect")}</Button>
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
       </CardContent></Card>
       {review && (
         <ChangeReview
-          title={localize("部署集群监控", "Deploy monitoring")}
-          description={localize("node-exporter 需要宿主机网络和只读的宿主机目录，请逐项确认。", "node-exporter needs the host network and a read-only host mount; confirm each item.")}
+          title={translate("k8sMonitoring.deployMonitoring")}
+          description={translate("k8sMonitoring.nodeExporterNeedsThe")}
           preview={async (): Promise<Plan> => {
             const response = await v8Api.planK8sMonitoring(cluster.id, { tier: chosen });
             if (!response.success || !response.plan) throw new Error(response.message || "preview failed");
@@ -222,7 +224,7 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
       if (!response.success) throw new Error("failed");
       onRefresh();
     } catch (reason) {
-      toast(localize("保存失败", "Save failed"), errorMessage(reason, t));
+      toast(translate("k8sMonitoring.saveFailed"), errorMessage(reason, t));
     }
   };
   const [refreshing, setRefreshing] = useState(false);
@@ -231,24 +233,24 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
     try {
       const response = await v8Api.call<{ success: boolean; message?: string }>("POST", `/api/v8/k8s/clusters/${encodeURIComponent(cluster.id)}/monitoring/refresh`);
       if (!response.success) throw new Error(response.message || "failed");
-      toast(localize("已更新采集配置", "Collection updated"), localize("Prometheus 正在重启，1–2 分钟后图表开始出现数据。", "Prometheus is restarting; charts fill within a minute or two."));
+      toast(translate("k8sMonitoring.collectionUpdated"), translate("k8sMonitoring.prometheusIsRestartingCharts"));
       onRefresh();
     } catch (reason) {
-      toast(localize("更新失败", "Update failed"), errorMessage(reason, t));
+      toast(translate("k8sMonitoring.updateFailed"), errorMessage(reason, t));
     } finally {
       setRefreshing(false);
     }
   };
   const remove = async () => {
     const ok = await confirm(status.config.mode === "deployed"
-      ? localize("删除面板部署的 Prometheus、kube-state-metrics、node-exporter 和它们的历史数据。", "Deletes the panel's Prometheus, kube-state-metrics, node-exporter and their history.")
-      : localize("只断开接入，集群里的 Prometheus 不受影响。", "Only disconnects; the cluster's Prometheus is untouched."), { title: localize("停用监控？", "Turn off monitoring?"), confirmLabel: localize("停用", "Turn off"), destructive: true });
+      ? translate("k8sMonitoring.deletesThePanelS")
+      : translate("k8sMonitoring.onlyDisconnectsTheCluster"), { title: translate("k8sMonitoring.turnOffMonitoring"), confirmLabel: translate("k8sMonitoring.turnOff"), destructive: true });
     if (!ok) return;
     try {
       await v8Api.removeK8sMonitoring(cluster.id);
       onRefresh();
     } catch (reason) {
-      toast(localize("操作失败", "Failed"), errorMessage(reason, t));
+      toast(translate("k8sMonitoring.failed"), errorMessage(reason, t));
     }
   };
   const exportGrafana = async () => {
@@ -262,29 +264,29 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
   };
   const param = (name: string) => {
     const set = (value: string) => setParams((current) => ({ ...current, [name]: value }));
-    if (name === "node") return <Select key={name} className={`w-auto ${field}`} value={params.node || ""} onChange={(event) => set(event.target.value)}><option value="">{localize("选择节点", "Node")}</option>{sortObjects(nodes.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</Select>;
-    if (name === "namespace") return <Select key={name} className={`w-auto ${field}`} value={params.namespace || ""} onChange={(event) => set(event.target.value)}><option value="">{localize("选择命名空间", "Namespace")}</option>{sortObjects(namespaces.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</Select>;
-    const label = name === "workload" ? localize("负载名称", "Workload") : name === "pod" ? localize("Pod 名称", "Pod") : localize("存储申请名称", "Claim");
+    if (name === "node") return <Select key={name} className={`w-auto ${field}`} value={params.node || ""} onChange={(event) => set(event.target.value)}><option value="">{translate("k8sMonitoring.node")}</option>{sortObjects(nodes.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</Select>;
+    if (name === "namespace") return <Select key={name} className={`w-auto ${field}`} value={params.namespace || ""} onChange={(event) => set(event.target.value)}><option value="">{translate("k8sMonitoring.namespace2")}</option>{sortObjects(namespaces.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</Select>;
+    const label = name === "workload" ? translate("k8sMonitoring.workload") : name === "pod" ? translate("k8sMonitoring.pod") : translate("k8sMonitoring.claim");
     return <Input key={name} className={`w-auto ${field}`} placeholder={label} value={params[name] || ""} onChange={(event) => set(event.target.value.trim())} />;
   };
   const active = status.alerts.filter((item) => item.state !== "resolved");
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge variant={status.reachable ? "success" : "danger"}>{status.reachable ? localize("监控在线", "Online") : localize("监控离线", "Offline")}</Badge>
+        <Badge variant={status.reachable ? "success" : "danger"}>{status.reachable ? translate("k8sMonitoring.online") : translate("k8sMonitoring.offline")}</Badge>
         <span className="text-xs text-muted-foreground">
-          {status.config.mode === "deployed" ? localize("面板部署（{tier}）", "Panel stack ({tier})", { tier: status.config.tier?.startsWith("custom:") ? localize("自定义", "custom") : status.config.tier || "" }) : localize("接入已有：{svc}", "Existing: {svc}", { svc: `${status.config.namespace}/${status.config.service}` })}
+          {status.config.mode === "deployed" ? translate("k8sMonitoring.panelStack", { tier: status.config.tier?.startsWith("custom:") ? translate("k8sMonitoring.custom2") : status.config.tier || "" }) : translate("k8sMonitoring.existing", { svc: `${status.config.namespace}/${status.config.service}` })}
           {status.version ? ` · Prometheus ${status.version}` : ""}
         </span>
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={onRefresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
-        {admin && <Button size="sm" variant="ghost" className="text-destructive" onClick={remove}><Trash2 className="h-4 w-4" />{localize("停用", "Turn off")}</Button>}
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={onRefresh}><RefreshCw className="h-4 w-4" />{translate("k8sMonitoring.refresh")}</Button>
+        {admin && <Button size="sm" variant="ghost" className="text-destructive" onClick={remove}><Trash2 className="h-4 w-4" />{translate("k8sMonitoring.turnOff")}</Button>}
       </div>
       {status.task ? <div className="rounded-lg border p-3"><TaskView cluster={cluster} taskId={status.task} /></div> : null}
       {!status.reachable && status.message && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{status.message}</p>}
       {admin && status.configOutdated ? (
         <div className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs sm:flex-row sm:items-center">
-          <p className="flex-1">{localize("这套监控使用的是旧的采集配置：节点和容器指标直接连节点端口，常被主机防火墙拦截，导致部分图表一直没有数据。更新后改经集群 API 采集，并重启 Prometheus（持久卷上的历史数据保留）。", "This stack uses the old scrape configuration, which reads node and container metrics from node ports that host firewalls often block, so some charts never fill. Updating switches to the cluster API and restarts Prometheus (history on a persistent volume is kept).")}</p>
-          <Button size="sm" disabled={refreshing} onClick={() => void refreshConfig()}>{refreshing ? localize("正在更新…", "Updating…") : localize("更新采集配置", "Update collection")}</Button>
+          <p className="flex-1">{translate("k8sMonitoring.thisStackUsesThe")}</p>
+          <Button size="sm" disabled={refreshing} onClick={() => void refreshConfig()}>{refreshing ? translate("k8sMonitoring.updating") : translate("k8sMonitoring.updateCollection")}</Button>
         </div>
       ) : null}
       {status.targets?.length ? <ScrapeHealth targets={status.targets} /> : null}
@@ -299,7 +301,7 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
           ))}
         </div>
       ) : null}
-      {status.config.events?.length ? <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{localize("部署记录", "Deployment notes")}</summary>{status.config.events.slice().reverse().map((line, index) => <p key={index}>{line}</p>)}</details> : null}
+      {status.config.events?.length ? <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{translate("k8sMonitoring.deploymentNotes")}</summary>{status.config.events.slice().reverse().map((line, index) => <p key={index}>{line}</p>)}</details> : null}
 
       <Card><CardContent className="space-y-3 pt-5">
         <div className="flex flex-wrap items-center gap-2">
@@ -312,20 +314,20 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
           <div className="ml-auto flex gap-0.5 rounded-md bg-muted p-0.5">
             {RANGES.map((value) => <PlainButton key={value} type="button" onClick={() => setRange(value)} className={cn("h-7 rounded px-2 text-xs", range === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{value}</PlainButton>)}
           </div>
-          <Button size="sm" variant="ghost" onClick={exportGrafana} title={localize("导出为 Grafana 面板", "Export as Grafana dashboard")}><Download className="h-4 w-4" />Grafana</Button>
+          <Button size="sm" variant="ghost" onClick={exportGrafana} title={translate("k8sMonitoring.exportAsGrafanaDashboard")}><Download className="h-4 w-4" />Grafana</Button>
         </div>
-        {!ready ? <EmptyState title={localize("请先选择要查看的对象", "Choose what to look at")} className="py-6" />
+        {!ready ? <EmptyState title={translate("k8sMonitoring.chooseWhatToLook")} className="py-6" />
           : charts.error && !charts.data ? <ErrorNotice error={charts.error} onRetry={charts.reload} />
           : <div className="grid gap-3 lg:grid-cols-2">{(charts.data || []).map((chart) => <K8sChart key={chart.id} title={localize(chart.zh, chart.en)} unit={chart.unit} series={chart.series} error={chart.error} />)}</div>}
       </CardContent></Card>
 
       <Card><CardContent className="space-y-3 pt-5">
-        <p className="font-medium">{localize("告警", "Alerts")} {active.length > 0 && <Badge variant="danger">{active.length}</Badge>}</p>
-        {status.alerts.length === 0 ? <p className="text-sm text-muted-foreground">{localize("最近 24 小时没有告警", "No alerts in the last 24 hours")}</p> : (
+        <p className="font-medium">{translate("k8sMonitoring.alerts")} {active.length > 0 && <Badge variant="danger">{active.length}</Badge>}</p>
+        {status.alerts.length === 0 ? <p className="text-sm text-muted-foreground">{translate("k8sMonitoring.noAlertsInThe")}</p> : (
           <ul className="divide-y rounded-lg border">
             {status.alerts.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                <Badge variant={item.state === "resolved" ? "secondary" : item.state === "pending" ? "warning" : "danger"}>{item.state === "resolved" ? localize("已恢复", "resolved") : item.state === "pending" ? localize("观察中", "pending") : localize("告警中", "firing")}</Badge>
+                <Badge variant={item.state === "resolved" ? "secondary" : item.state === "pending" ? "warning" : "danger"}>{item.state === "resolved" ? translate("k8sMonitoring.resolved") : item.state === "pending" ? translate("k8sMonitoring.pending") : translate("k8sMonitoring.firing")}</Badge>
                 <span>{localize(item.zh, item.en)}</span>
                 <span className="text-xs text-muted-foreground">{item.subject}</span>
                 <span className="ml-auto text-xs text-muted-foreground">{age(item.since)}</span>
@@ -333,17 +335,17 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
             ))}
           </ul>
         )}
-        <p className="text-xs text-muted-foreground">{localize("告警会发到「设置 → 通知」里订阅了告警的渠道；同一问题持续期间只通知一次，恢复时再通知。集群失联由面板自己判断，不依赖集群里的监控。", "Alerts go to notification channels subscribed to alerts; once per incident and once on recovery. A lost cluster is detected by the panel itself.")}</p>
+        <p className="text-xs text-muted-foreground">{translate("k8sMonitoring.alertsGoToNotification")}</p>
         {admin && (
           <details>
-            <summary className="cursor-pointer text-sm font-medium">{localize("告警规则", "Alert rules")}</summary>
+            <summary className="cursor-pointer text-sm font-medium">{translate("k8sMonitoring.alertRules")}</summary>
             <ul className="mt-2 divide-y rounded-lg border">
               {status.rules.map((rule) => (
                 <li key={rule.code} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                   <label className="flex items-center gap-2"><Checkbox checked={rule.enabled} onChange={(event) => setRule(rule, { enabled: event.target.checked })} />{localize(rule.zh, rule.en)}</label>
                   {rule.unit && (
                     <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-                      {localize("阈值", "threshold")}
+                      {translate("k8sMonitoring.threshold")}
                       <Input type="number" className={`w-auto ${cn(field, "w-20")}`} defaultValue={rule.threshold} onBlur={(event) => Number(event.target.value) !== rule.threshold && setRule(rule, { threshold: Number(event.target.value) })} />
                       {rule.unit}
                     </span>

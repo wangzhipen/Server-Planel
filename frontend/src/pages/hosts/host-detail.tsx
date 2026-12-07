@@ -10,13 +10,15 @@ import { localize } from "@/i18n";
 import { HostImpact, HostTimeline } from "@/pages/host-story";
 import { ServiceTable, SoftwareTable, SystemOverview } from "@/pages/hosts/shared";
 import type { HostsController } from "@/pages/hosts-page";
+import "@/i18n/pages/host-detail";
+import { translate } from "@/i18n";
 
 export function HostDetail({ fm }: { fm: HostsController }) {
   const { capabilities, isAdmin, onNavigate, selectedHost, selectedHostId, system, t } = fm;
   return (
     <div className="space-y-4">
       {selectedHost?.id && selectedHost.enabled !== false && selectedHost.connectionMode === "agent" && !capabilities.loading && (capabilities.error || capabilities.data?.agent.status !== "online") && <AgentDiagnosePanel hostId={selectedHost.id} canRepair={isAdmin && !/windows/i.test(String(selectedHost.os ?? ""))} />}
-      {selectedHost?.enabled === false ? (<div role="status" className="rounded-md border p-3 text-sm">{localize("主机已停用：管理员可编辑元数据、重新启用；业务访问继续被拒绝。地址：{address} · 连接方式：{mode} · 未检测连接状态", "The host is disabled: admins can edit its details or re-enable it; access stays refused. Address: {address} · connection: {mode} · connection not checked", { address: selectedHost.address, mode: String(selectedHost.connectionMode) })}</div>) : !selectedHostId ? (
+      {selectedHost?.enabled === false ? (<div role="status" className="rounded-md border p-3 text-sm">{translate("hostDetail.theHostIsDisabled", { address: selectedHost.address, mode: String(selectedHost.connectionMode) })}</div>) : !selectedHostId ? (
         <EmptyState title={t("common.chooseHost")} />
       ) : capabilities.loading ? (
         <LoadingState />
@@ -35,13 +37,13 @@ export function HostDetail({ fm }: { fm: HostsController }) {
               {t("hosts.softwareDiscovery")}
             </TabsTrigger>
             <TabsTrigger value="assets">
-              {localize("资产", "Assets")}
+              {translate("hostDetail.assets")}
             </TabsTrigger>
             <TabsTrigger value="timeline">
-              {localize("时间线", "Timeline")}
+              {translate("hostDetail.timeline")}
             </TabsTrigger>
             <TabsTrigger value="impact">
-              {localize("影响面", "Impact")}
+              {translate("hostDetail.impact")}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="system">

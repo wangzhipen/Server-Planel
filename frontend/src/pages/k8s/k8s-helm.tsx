@@ -23,6 +23,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-helm";
+import { translate } from "@/i18n";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -106,9 +108,9 @@ export function formValuesYAML(fields: FormField[], values: Record<string, strin
   return lines.join("\n") + "\n";
 }
 
-const statusBadge = (status: string) => status === "deployed" ? <Badge variant="success">{localize("运行中", "Deployed")}</Badge>
-  : status === "failed" ? <Badge variant="danger">{localize("失败", "Failed")}</Badge>
-  : status === "superseded" ? <Badge variant="secondary">{localize("已被替换", "Superseded")}</Badge>
+const statusBadge = (status: string) => status === "deployed" ? <Badge variant="success">{translate("k8sHelm.deployed")}</Badge>
+  : status === "failed" ? <Badge variant="danger">{translate("k8sHelm.failed")}</Badge>
+  : status === "superseded" ? <Badge variant="secondary">{translate("k8sHelm.superseded")}</Badge>
   : <Badge variant="warning">{status}</Badge>;
 
 const releasesKey = (clusterId: string) => `k8s-helm:${clusterId}`;
@@ -124,14 +126,14 @@ export function HelmApps({ cluster }: { cluster: K8sCluster }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-muted-foreground">{localize("用 Helm Chart 安装的应用。面板渲染 Chart 并走同一套预览和权限检查；版本记录与 helm 命令行互通。", "Apps installed from Helm charts. The panel renders charts and applies them with the usual preview and checks; release records work with the helm CLI.")}</p>
+        <p className="text-sm text-muted-foreground">{translate("k8sHelm.appsInstalledFromHelm")}</p>
         <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="ghost" onClick={reload} aria-label={localize("刷新", "Refresh")}><RefreshCw className="h-4 w-4" /></Button>
-          {!readOnly && <Button size="sm" onClick={() => setInstalling(true)}><Plus className="h-4 w-4" />{localize("安装应用", "Install an app")}</Button>}
+          <Button size="sm" variant="ghost" onClick={reload} aria-label={translate("k8sHelm.refresh")}><RefreshCw className="h-4 w-4" /></Button>
+          {!readOnly && <Button size="sm" onClick={() => setInstalling(true)}><Plus className="h-4 w-4" />{translate("k8sHelm.installAnApp")}</Button>}
         </div>
       </div>
-      {releases.error && !releases.data ? <ErrorNotice error={releases.error} onRetry={releases.reload} /> : !releases.data ? <LoadingState label={localize("加载中…", "Loading…")} className="py-6" /> : releases.data.length === 0 ? (
-        <EmptyState title={localize("还没有 Helm 应用", "No Helm apps yet")} className="py-6" />
+      {releases.error && !releases.data ? <ErrorNotice error={releases.error} onRetry={releases.reload} /> : !releases.data ? <LoadingState label={translate("k8sHelm.loading")} className="py-6" /> : releases.data.length === 0 ? (
+        <EmptyState title={translate("k8sHelm.noHelmAppsYet")} className="py-6" />
       ) : (
         <ul className="divide-y rounded-lg border">
           {releases.data.map((release) => (
@@ -141,7 +143,7 @@ export function HelmApps({ cluster }: { cluster: K8sCluster }) {
                 <span className="font-medium">{release.name}</span>
                 <span className="text-xs text-muted-foreground">{release.namespace}</span>
                 {statusBadge(release.status)}
-                <span className="ml-auto text-xs text-muted-foreground">{release.chart} {release.version}{release.appVersion ? ` · ${release.appVersion}` : ""} · {localize("第 {n} 版", "rev {n}", { n: release.revision })}</span>
+                <span className="ml-auto text-xs text-muted-foreground">{release.chart} {release.version}{release.appVersion ? ` · ${release.appVersion}` : ""} · {translate("k8sHelm.rev", { n: release.revision })}</span>
               </PlainButton>
             </li>
           ))}
@@ -190,14 +192,14 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
       if (!response.success || !response.chart) throw new Error(response.message || "failed");
       setInfo(response.chart as ChartInfo);
     } catch (reason) {
-      toast(localize("读取 Chart 失败", "Cannot read the chart"), errorMessage(reason, t));
+      toast(translate("k8sHelm.cannotReadTheChart"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
   };
   const upload = (file?: File) => {
     if (!file) return;
-    if (file.size > 4 << 20) { toast(localize("Chart 包太大", "The chart is too large"), localize("最大 4 MB", "At most 4 MB")); return; }
+    if (file.size > 4 << 20) { toast(translate("k8sHelm.theChartIsToo"), translate("k8sHelm.atMost4Mb")); return; }
     const reader = new FileReader();
     reader.onload = () => { setSource({ repo: "", chart: "", version: "", upload: String(reader.result).replace(/^data:[^,]*,/, ""), uploadName: file.name }); setInfo(null); };
     reader.readAsDataURL(file);
@@ -209,14 +211,14 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
       if (!response.success || !response.result) throw new Error(response.message || "failed");
       setCheck(response.result as HelmPlan);
     } catch (reason) {
-      toast(localize("无法生成变更", "Cannot build the change"), errorMessage(reason, t));
+      toast(translate("k8sHelm.cannotBuildTheChange"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
   };
   if (review && check) return (
-    <ChangeReview title={check.upgrade ? localize("升级 {name} 到第 {n} 版", "Upgrade {name} to revision {n}", { name, n: check.revision }) : localize("安装 {name}", "Install {name}", { name })}
-      description={check.removed.length ? localize("会删除：{list}", "Will delete: {list}", { list: check.removed.map((item) => `${item.kind}/${item.name}`).join(", ") }) : localize("完成后写入 Helm 的版本记录。", "A Helm release record is written afterwards.")}
+    <ChangeReview title={check.upgrade ? translate("k8sHelm.upgradeToRevision", { name, n: check.revision }) : translate("k8sHelm.install", { name })}
+      description={check.removed.length ? translate("k8sHelm.willDelete", { list: check.removed.map((item) => `${item.kind}/${item.name}`).join(", ") }) : translate("k8sHelm.aHelmReleaseRecord")}
       initialPlan={check.plan}
       preview={async (): Promise<Plan> => {
         const response = await v8Api.planK8sHelm(cluster.id, payload);
@@ -236,15 +238,15 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
-          <DialogTitle>{upgrade ? localize("升级或修改参数：{name}", "Upgrade or change {name}", { name: upgrade.name }) : localize("安装应用", "Install an app")}</DialogTitle>
-          <DialogDescription>{localize("密码类的值在之后的查看中会隐藏；保持“[REDACTED]”不变即沿用原值。", "Secret-looking values are hidden afterwards; leave \"[REDACTED]\" to keep the stored value.")}</DialogDescription>
+          <DialogTitle>{upgrade ? translate("k8sHelm.upgradeOrChange", { name: upgrade.name }) : translate("k8sHelm.installAnApp")}</DialogTitle>
+          <DialogDescription>{translate("k8sHelm.secretLookingValuesAre")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
           {check ? (
             <div className="space-y-2">
-              <p>{check.upgrade ? localize("将把 {name} 升级到 {chart} {version}（第 {n} 版）。", "{name} goes to {chart} {version} (revision {n}).", { name, chart: check.chart, version: check.version, n: check.revision }) : localize("将安装 {chart} {version} 为 {name}。", "Installs {chart} {version} as {name}.", { name, chart: check.chart, version: check.version })}</p>
-              <p className="text-muted-foreground">{localize("{n} 个对象", "{n} objects", { n: check.plan.objects.length })}{check.hooks?.length ? localize("，安装前后运行：{h}", "; hooks: {h}", { h: check.hooks.join(", ") }) : ""}</p>
-              {check.removed.length > 0 && <p className="rounded-md bg-warning/10 px-3 py-2 text-warning">{localize("新版本不再包含、会被删除的对象：{list}", "No longer in the chart and deleted: {list}", { list: check.removed.map((item) => `${item.kind}/${item.name}`).join(", ") })}</p>}
+              <p>{check.upgrade ? translate("k8sHelm.goesToRevision", { name, chart: check.chart, version: check.version, n: check.revision }) : translate("k8sHelm.installsAs", { name, chart: check.chart, version: check.version })}</p>
+              <p className="text-muted-foreground">{translate("k8sHelm.objects", { n: check.plan.objects.length })}{check.hooks?.length ? translate("k8sHelm.hooks", { h: check.hooks.join(", ") }) : ""}</p>
+              {check.removed.length > 0 && <p className="rounded-md bg-warning/10 px-3 py-2 text-warning">{translate("k8sHelm.noLongerInThe", { list: check.removed.map((item) => `${item.kind}/${item.name}`).join(", ") })}</p>}
               {check.warnings?.map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
               {check.notes && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted/60 p-2 text-xs">{check.notes}</pre>}
             </div>
@@ -257,40 +259,40 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
                   </PlainButton>
                 ))}
                 <PlainButton type="button" onClick={() => { setPicked("custom"); setSource({ repo: "", chart: "", version: "" }); setValuesTouched(true); }} className={cn("rounded-lg border p-3 text-left", picked === "custom" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
-                  <p className="font-medium">{localize("其他 Chart", "Another chart")}</p><p className="text-xs text-muted-foreground">{localize("Chart 仓库地址或 OCI 地址", "A chart repository or OCI address")}</p>
+                  <p className="font-medium">{translate("k8sHelm.anotherChart")}</p><p className="text-xs text-muted-foreground">{translate("k8sHelm.aChartRepositoryOr")}</p>
                 </PlainButton>
                 <PlainButton type="button" onClick={() => { setPicked("upload"); setValuesTouched(true); }} className={cn("rounded-lg border p-3 text-left", picked === "upload" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
-                  <p className="font-medium">{localize("上传 Chart 包", "Upload a chart")}</p><p className="text-xs text-muted-foreground">{localize(".tgz，适合离线环境", ".tgz, for offline clusters")}</p>
+                  <p className="font-medium">{translate("k8sHelm.uploadAChart")}</p><p className="text-xs text-muted-foreground">{translate("k8sHelm.tgzForOfflineClusters")}</p>
                 </PlainButton>
               </div>
             )}
             {picked === "custom" && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("仓库地址", "Repository")}</span><Input className={`w-auto ${field}`} value={source.repo} disabled={Boolean(upgrade?.source.repo)} onChange={(event) => setSource({ ...source, repo: event.target.value.trim() })} placeholder={localize("https://charts.example.com 或 oci://registry/path/chart", "https://charts.example.com or oci://registry/path/chart")} /></label>
-                <label className="block space-y-1"><span className="font-medium">{localize("Chart 名称", "Chart")}</span><Input className={`w-auto ${field}`} value={source.chart} disabled={Boolean(upgrade?.source.repo) || source.repo.startsWith("oci://")} onChange={(event) => setSource({ ...source, chart: event.target.value.trim() })} placeholder={source.repo.startsWith("oci://") ? localize("（OCI 地址已包含）", "(in the OCI address)") : "minio"} /></label>
+                <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{translate("k8sHelm.repository")}</span><Input className={`w-auto ${field}`} value={source.repo} disabled={Boolean(upgrade?.source.repo)} onChange={(event) => setSource({ ...source, repo: event.target.value.trim() })} placeholder={translate("k8sHelm.httpsChartsExampleCom")} /></label>
+                <label className="block space-y-1"><span className="font-medium">{translate("k8sHelm.chart")}</span><Input className={`w-auto ${field}`} value={source.chart} disabled={Boolean(upgrade?.source.repo) || source.repo.startsWith("oci://")} onChange={(event) => setSource({ ...source, chart: event.target.value.trim() })} placeholder={source.repo.startsWith("oci://") ? translate("k8sHelm.inTheOciAddress") : "minio"} /></label>
               </div>
             )}
             {picked === "upload" && (
               <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-3">
-                <Upload className="h-4 w-4" />{source.uploadName || localize("选择 .tgz 文件", "Choose a .tgz file")}
+                <Upload className="h-4 w-4" />{source.uploadName || translate("k8sHelm.chooseATgzFile")}
                 <Input type="file" accept=".tgz,.tar.gz,application/gzip" className="hidden" onChange={(event) => upload(event.target.files?.[0])} />
               </label>
             )}
             {picked && (<>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block space-y-1"><span className="font-medium">{localize("应用名称", "Release name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(upgrade)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
-                <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
+                <label className="block space-y-1"><span className="font-medium">{translate("k8sHelm.releaseName")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(upgrade)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+                <label className="block space-y-1"><span className="font-medium">{translate("k8sHelm.namespace")}</span>
                   <Input className={`w-auto ${field}`} list="helm-namespaces" value={namespace} disabled={Boolean(upgrade)} onChange={(event) => setNamespace(event.target.value.trim())} />
                   <datalist id="helm-namespaces">{namesList.map((item) => <option key={item} value={item} />)}</datalist>
                 </label>
                 {!source.upload && (
-                  <label className="block space-y-1"><span className="font-medium">{localize("版本", "Version")}</span>
+                  <label className="block space-y-1"><span className="font-medium">{translate("k8sHelm.version")}</span>
                     {info?.versions?.length ? (
                       <Select className={`w-auto ${field}`} value={source.version} onChange={(event) => setSource({ ...source, version: event.target.value })}>
-                        <option value="">{localize("最新稳定版", "Latest stable")}</option>
+                        <option value="">{translate("k8sHelm.latestStable")}</option>
                         {info.versions.map((version) => <option key={version} value={version}>{version}</option>)}
                       </Select>
-                    ) : <Button size="sm" variant="outline" className="w-full" disabled={busy || !ready} onClick={loadInfo}>{localize("读取版本和默认参数", "Load versions and defaults")}</Button>}
+                    ) : <Button size="sm" variant="outline" className="w-full" disabled={busy || !ready} onClick={loadInfo}>{translate("k8sHelm.loadVersionsAndDefaults")}</Button>}
                   </label>
                 )}
               </div>
@@ -303,25 +305,25 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
                         : <Input className={`w-auto ${cn(field, "font-mono")}`} value={form[item.path] ?? item.initial} onChange={(event) => setForm({ ...form, [item.path]: event.target.value })} />}
                     </label>
                   ))}
-                  <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={mirror} onChange={(event) => setMirror(event.target.checked)} />{localize("镜像从国内镜像源拉取（docker.m.daocloud.io）", "Pull images through a mirror (docker.m.daocloud.io)")}</label>
+                  <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={mirror} onChange={(event) => setMirror(event.target.checked)} />{translate("k8sHelm.pullImagesThroughA")}</label>
                 </div>
               )}
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{localize("参数（values）", "Values")}</span>
-                  {catalog && !valuesTouched && <PlainButton type="button" className="text-xs text-primary" onClick={() => { setValues(formYAML); setValuesTouched(true); }}>{localize("直接编辑 YAML", "Edit as YAML")}</PlainButton>}
-                  {info?.values && <PlainButton type="button" className="ml-auto text-xs text-primary" onClick={() => setShowDefaults(!showDefaults)}>{showDefaults ? localize("收起默认参数", "Hide defaults") : localize("查看 Chart 的默认参数", "Show the chart's defaults")}</PlainButton>}
+                  <span className="font-medium">{translate("k8sHelm.values")}</span>
+                  {catalog && !valuesTouched && <PlainButton type="button" className="text-xs text-primary" onClick={() => { setValues(formYAML); setValuesTouched(true); }}>{translate("k8sHelm.editAsYaml")}</PlainButton>}
+                  {info?.values && <PlainButton type="button" className="ml-auto text-xs text-primary" onClick={() => setShowDefaults(!showDefaults)}>{showDefaults ? translate("k8sHelm.hideDefaults") : translate("k8sHelm.showTheChartS")}</PlainButton>}
                 </div>
-                <Textarea rows={10} className="font-mono text-xs" value={effectiveValues} readOnly={Boolean(catalog && !valuesTouched)} onChange={(event) => setValues(event.target.value)} placeholder={localize("只写需要改动的参数，例如：\nreplicaCount: 2", "Only what differs from the defaults, e.g.\nreplicaCount: 2")} />
+                <Textarea rows={10} className="font-mono text-xs" value={effectiveValues} readOnly={Boolean(catalog && !valuesTouched)} onChange={(event) => setValues(event.target.value)} placeholder={translate("k8sHelm.onlyWhatDiffersFrom")} />
                 {showDefaults && info?.values && <pre className="max-h-64 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-micro">{info.values}</pre>}
               </div>
             </>)}
           </>)}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={check ? () => setCheck(null) : onClose}>{check ? localize("返回修改", "Back") : localize("取消", "Cancel")}</Button>
-          {check ? <Button disabled={check.plan.blocked} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
-            : <Button disabled={!ready || busy} onClick={runCheck}>{busy ? localize("正在渲染…", "Rendering…") : localize("下一步", "Next")}</Button>}
+          <Button variant="outline" onClick={check ? () => setCheck(null) : onClose}>{check ? translate("k8sHelm.back") : translate("k8sHelm.cancel")}</Button>
+          {check ? <Button disabled={check.plan.blocked} onClick={() => setReview(true)}>{translate("k8sHelm.preview")}</Button>
+            : <Button disabled={!ready || busy} onClick={runCheck}>{busy ? translate("k8sHelm.rendering") : translate("k8sHelm.next")}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -350,30 +352,30 @@ function ReleaseDrawer({ cluster, release, readOnly, onClose, onChanged }: { clu
             <p className="text-xs text-muted-foreground">Helm · {release.namespace}</p>
             <h3 className="truncate text-lg font-semibold">{release.name}</h3>
           </div>
-          <Button size="sm" variant="ghost" onClick={onClose} aria-label={localize("关闭", "Close")}><X className="h-4 w-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={onClose} aria-label={translate("k8sHelm.close")}><X className="h-4 w-4" /></Button>
         </div>
-        {detail.error && !data ? <ErrorNotice error={detail.error} onRetry={detail.reload} /> : !data ? <p className="text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p> : (<>
+        {detail.error && !data ? <ErrorNotice error={detail.error} onRetry={detail.reload} /> : !data ? <p className="text-sm text-muted-foreground">{translate("k8sHelm.loading")}</p> : (<>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {statusBadge(data.status)}
             <span>{data.chart} {data.version}</span>
-            {data.appVersion && <span className="text-muted-foreground">{localize("应用版本 {v}", "app {v}", { v: data.appVersion })}</span>}
-            <span className="text-muted-foreground">{localize("第 {n} 版", "rev {n}", { n: data.revision })}</span>
+            {data.appVersion && <span className="text-muted-foreground">{translate("k8sHelm.app", { v: data.appVersion })}</span>}
+            <span className="text-muted-foreground">{translate("k8sHelm.rev", { n: data.revision })}</span>
           </div>
           {!readOnly && (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => setUpgrading(true)} disabled={!data.source?.repo} title={!data.source?.repo ? localize("这个应用不是从仓库安装的（或由命令行安装），请上传新的 Chart 包升级", "Not installed from a repository here; upgrade by uploading a chart") : undefined}>{localize("升级或修改参数", "Upgrade or change values")}</Button>
-              <Button size="sm" variant="outline" className="text-destructive" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" />{localize("卸载", "Uninstall")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setUpgrading(true)} disabled={!data.source?.repo} title={!data.source?.repo ? translate("k8sHelm.notInstalledFromA") : undefined}>{translate("k8sHelm.upgradeOrChangeValues")}</Button>
+              <Button size="sm" variant="outline" className="text-destructive" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" />{translate("k8sHelm.uninstall")}</Button>
             </div>
           )}
           <TabBar>
-            {tabButton("summary", localize("概要", "Summary"))}
-            {tabButton("history", localize("历史 {n}", "History {n}", { n: data.history.length }))}
-            {tabButton("values", localize("参数", "Values"))}
+            {tabButton("summary", translate("k8sHelm.summary"))}
+            {tabButton("history", translate("k8sHelm.history", { n: data.history.length }))}
+            {tabButton("values", translate("k8sHelm.values2"))}
           </TabBar>
           {tab === "summary" && (
             <div className="space-y-3 text-sm">
               {data.notes && <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-muted/60 p-2 text-xs">{data.notes}</pre>}
-              <p className="text-xs text-muted-foreground">{localize("这些对象由 Helm 管理，在其他页面只读；请通过升级或修改参数来改动。", "These objects are managed by Helm and read-only elsewhere; change them through an upgrade.")}</p>
+              <p className="text-xs text-muted-foreground">{translate("k8sHelm.theseObjectsAreManaged")}</p>
               <ul className="divide-y rounded-lg border text-xs">
                 {data.objects.map((item) => <li key={`${item.kind}/${item.namespace}/${item.name}`} className="flex gap-2 px-3 py-1.5"><span className="w-40 shrink-0 text-muted-foreground">{item.kind}</span><span className="truncate font-mono">{item.name}</span></li>)}
               </ul>
@@ -383,15 +385,15 @@ function ReleaseDrawer({ cluster, release, readOnly, onClose, onChanged }: { clu
             <ul className="divide-y rounded-lg border text-sm">
               {data.history.map((item) => (
                 <li key={item.revision} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                  <span className="font-medium">{localize("第 {n} 版", "Rev {n}", { n: item.revision })}</span>
+                  <span className="font-medium">{translate("k8sHelm.rev2", { n: item.revision })}</span>
                   {statusBadge(item.status)}
                   <span className="text-xs text-muted-foreground">{item.chart} {item.version} · {item.updated ? new Date(item.updated).toLocaleString(uiLocale()) : ""} · {item.description}</span>
-                  {!readOnly && item.revision !== data.revision && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setRollback(item.revision)}><RotateCcw className="h-4 w-4" />{localize("回滚到此版本", "Roll back")}</Button>}
+                  {!readOnly && item.revision !== data.revision && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setRollback(item.revision)}><RotateCcw className="h-4 w-4" />{translate("k8sHelm.rollBack")}</Button>}
                 </li>
               ))}
             </ul>
           )}
-          {tab === "values" && <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs">{data.values || localize("（使用 Chart 默认参数）", "(chart defaults)")}</pre>}
+          {tab === "values" && <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs">{data.values || translate("k8sHelm.chartDefaults")}</pre>}
           {upgrading && <InstallDialog cluster={cluster} upgrade={data} onClose={() => setUpgrading(false)} onDone={changed} />}
           {rollback !== null && <RollbackReview cluster={cluster} release={data} revision={rollback} onClose={() => setRollback(null)} onDone={changed} />}
           {removing && <UninstallDialog cluster={cluster} release={data} onClose={() => setRemoving(false)} onDone={() => { onChanged(); onClose(); }} />}
@@ -404,7 +406,7 @@ function ReleaseDrawer({ cluster, release, readOnly, onClose, onChanged }: { clu
 function RollbackReview({ cluster, release, revision, onClose, onDone }: { cluster: K8sCluster; release: ReleaseDetail; revision: number; onClose: () => void; onDone: () => void }) {
   const payload = useMemo(() => ({ namespace: release.namespace, release: release.name, revision }), [release, revision]);
   return (
-    <ChangeReview title={localize("把 {name} 回滚到第 {n} 版", "Roll {name} back to revision {n}", { name: release.name, n: revision })} description={localize("恢复那一版的对象，并记为新的一版。", "Restores that revision's objects as a new revision.")}
+    <ChangeReview title={translate("k8sHelm.rollBackToRevision", { name: release.name, n: revision })} description={translate("k8sHelm.restoresThatRevisionS")}
       preview={async (): Promise<Plan> => {
         const response = await v8Api.planK8sHelmRollback(cluster.id, payload);
         if (!response.success || !response.result) throw new Error(response.message || "preview failed");
@@ -430,10 +432,10 @@ function UninstallDialog({ cluster, release, onClose, onDone }: { cluster: K8sCl
       const response = await v8Api.uninstallK8sHelm(cluster.id, { namespace: release.namespace, release: release.name, confirmName: typed });
       if (!response.success) throw new Error(response.message || "failed");
       const failed = ((response.results || []) as ApplyResult[]).filter((item) => item.error);
-      toast(localize("已卸载 {name}", "Uninstalled {name}", { name: release.name }), failed.length ? localize("{n} 个对象没有删除", "{n} objects were not deleted", { n: failed.length }) : undefined);
+      toast(translate("k8sHelm.uninstalled", { name: release.name }), failed.length ? translate("k8sHelm.objectsWereNotDeleted", { n: failed.length }) : undefined);
       onDone();
     } catch (reason) {
-      toast(localize("卸载失败", "Uninstall failed"), errorMessage(reason, t));
+      toast(translate("k8sHelm.uninstallFailed"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
@@ -442,16 +444,16 @@ function UninstallDialog({ cluster, release, onClose, onDone }: { cluster: K8sCl
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{localize("卸载 {name}？", "Uninstall {name}?", { name: release.name })}</DialogTitle>
-          <DialogDescription>{localize("删除这个应用的 {n} 个对象和全部版本记录。由有状态负载自动创建的存储申请会保留，可在存储页清理。", "Deletes the app's {n} objects and all release records. Claims created by StatefulSets are kept; clean them up on the storage page.", { n: release.objects.length })}</DialogDescription>
+          <DialogTitle>{translate("k8sHelm.uninstall2", { name: release.name })}</DialogTitle>
+          <DialogDescription>{translate("k8sHelm.deletesTheAppS", { n: release.objects.length })}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-1 text-sm">
-          <span>{localize("输入应用名称 {name} 确认", "Type {name} to confirm", { name: release.name })}</span>
+          <span>{translate("k8sHelm.typeToConfirm", { name: release.name })}</span>
           <Input className={`w-auto ${field}`} value={typed} onChange={(event) => setTyped(event.target.value)} />
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button variant="destructive" disabled={typed !== release.name || busy} onClick={run}>{localize("卸载", "Uninstall")}</Button>
+          <Button variant="outline" onClick={onClose}>{translate("k8sHelm.cancel")}</Button>
+          <Button variant="destructive" disabled={typed !== release.name || busy} onClick={run}>{translate("k8sHelm.uninstall")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

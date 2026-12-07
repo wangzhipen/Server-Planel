@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/workspace";
 
 // The VM lab's shared layout: a list of machines on the left and the chosen
 // machine on the right. The lab on this computer, the panel server's KVM lab
@@ -130,12 +131,12 @@ function ActionList({ actions, onDone }: { actions: LabAction[]; onDone: () => v
 
 /** "More" button with the actions in a menu. */
 export function MoreActions({ actions, label }: { actions: LabAction[]; label?: string }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   if (actions.length === 0) return null;
   return (
     <Popover open={open} onOpenChange={setOpen} className="w-60"
-      trigger={<Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}><MoreHorizontal className="h-4 w-4" />{label || tx("更多", "More")}</Button>}>
+      trigger={<Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}><MoreHorizontal className="h-4 w-4" />{label || t("workspace.more")}</Button>}>
       <ActionList actions={actions} onDone={() => setOpen(false)} />
     </Popover>
   );
@@ -165,12 +166,12 @@ function Row({ row, selected, checked, selecting, onSelect, onCheck, onMenu }: {
   row: WorkspaceRow; selected: boolean; checked: boolean; selecting: boolean;
   onSelect: () => void; onCheck: () => void; onMenu: (x: number, y: number) => void;
 }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   return (
     <div role="option" aria-selected={selected} tabIndex={-1}
       onClick={onSelect} onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}
       className={cn("group flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors", selected ? "bg-primary/10" : "hover:bg-muted")}>
-      <PlainButton type="button" aria-label={checked ? tx("取消选择", "Unselect") : tx("选择", "Select")}
+      <PlainButton type="button" aria-label={checked ? t("workspace.unselect") : t("workspace.select")}
         className={cn("mt-0.5 shrink-0 text-muted-foreground hover:text-foreground", !selecting && !checked && "opacity-0 group-hover:opacity-100 max-md:opacity-100")}
         onClick={(event) => { event.stopPropagation(); onCheck(); }}>
         {checked ? <CheckSquare className="h-4 w-4 text-primary" /> : <Square className="h-4 w-4" />}
@@ -187,7 +188,7 @@ function Row({ row, selected, checked, selecting, onSelect, onCheck, onMenu }: {
         {row.status === "running" && (row.cpu !== undefined || row.memory !== undefined) && (
           <span className="mt-1 flex gap-2">
             {row.cpu !== undefined && <MiniBar value={row.cpu} label="CPU" />}
-            {row.memory !== undefined && <MiniBar value={row.memory} label={tx("内存", "Mem")} />}
+            {row.memory !== undefined && <MiniBar value={row.memory} label={t("workspace.mem")} />}
           </span>
         )}
       </span>
@@ -201,7 +202,7 @@ function MachineList({ rows, selectedId, onSelect, rowActions, batchActions, hea
   rowActions?: (row: WorkspaceRow) => LabAction[]; batchActions?: (ids: string[]) => LabAction[];
   header?: ReactNode; collapseKey: string;
 }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
   const [menu, setMenu] = useState<MenuState>(null);
@@ -239,15 +240,15 @@ function MachineList({ rows, selectedId, onSelect, rowActions, batchActions, hea
       {header}
       <label className="relative block">
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索名称、分组、地址", "Search name, group, address")}
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("workspace.searchNameGroupAddress")}
           onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); move(1); } else if (event.key === "ArrowUp") { event.preventDefault(); move(-1); } }}
           className="h-9 w-full rounded-lg border border-input bg-background pl-8 pr-2 text-sm" />
       </label>
       {live.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 p-2 text-xs">
-          <span className="font-medium">{tx("已选 {n} 台", "{n} selected", { n: live.length })}</span>
-          <PlainButton type="button" className="text-primary hover:underline" onClick={() => setChecked(filtered.map((row) => row.id))}>{tx("全选", "All")}</PlainButton>
-          <PlainButton type="button" className="ml-auto text-muted-foreground hover:text-foreground" aria-label={tx("取消选择", "Clear selection")} onClick={() => setChecked([])}><X className="h-3.5 w-3.5" /></PlainButton>
+          <span className="font-medium">{t("workspace.selected", { n: live.length })}</span>
+          <PlainButton type="button" className="text-primary hover:underline" onClick={() => setChecked(filtered.map((row) => row.id))}>{t("workspace.all")}</PlainButton>
+          <PlainButton type="button" className="ml-auto text-muted-foreground hover:text-foreground" aria-label={t("workspace.clearSelection")} onClick={() => setChecked([])}><X className="h-3.5 w-3.5" /></PlainButton>
           <span className="flex w-full flex-wrap gap-1">
             {batch.map((action) => (
               <Button key={action.key} size="sm" variant={action.tone === "danger" ? "destructive" : "outline"} className="h-7 px-2 text-xs" disabled={action.disabled} title={action.hint}
@@ -256,13 +257,13 @@ function MachineList({ rows, selectedId, onSelect, rowActions, batchActions, hea
           </span>
         </div>
       )}
-      <div role="listbox" aria-label={tx("虚拟机", "Machines")} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
+      <div role="listbox" aria-label={t("workspace.machines")} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
         {groups.map(([group, items]) => (
           <div key={group || "-"}>
             {showGroups && (
               <PlainButton type="button" className="flex w-full items-center gap-1 px-1 pb-0.5 pt-2 text-micro font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground" onClick={() => toggleGroup(group)}>
                 {collapsed.includes(group) && !query ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                {group || tx("未分组", "Ungrouped")}<span className="num ml-1 font-normal">{items.length}</span>
+                {group || t("workspace.ungrouped")}<span className="num ml-1 font-normal">{items.length}</span>
               </PlainButton>
             )}
             {!(collapsed.includes(group) && !query) && items.map((row) => (
@@ -273,7 +274,7 @@ function MachineList({ rows, selectedId, onSelect, rowActions, batchActions, hea
             ))}
           </div>
         ))}
-        {filtered.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">{query ? tx("没有匹配的虚拟机", "No machine matches") : tx("还没有虚拟机", "No machines yet")}</p>}
+        {filtered.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">{query ? t("workspace.noMachineMatches") : t("workspace.noMachinesYet")}</p>}
       </div>
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
@@ -296,7 +297,7 @@ export function LabWorkspace({ rows, selectedId, onSelect, renderDetail, rowActi
   empty?: ReactNode;
   storageKey: string;
 }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [showDetail, setShowDetail] = useState(false);
   const chosen = rows.find((row) => row.id === selectedId);
   // Keep a machine chosen: the first, or the next one after a delete.
@@ -311,8 +312,8 @@ export function LabWorkspace({ rows, selectedId, onSelect, renderDetail, rowActi
           onSelect={(id) => { onSelect(id); setShowDetail(true); }} />
       </div>
       <div className={cn("min-w-0", !showDetail && "max-lg:hidden")}>
-        <Button variant="ghost" size="sm" className="mb-2 lg:hidden" onClick={() => setShowDetail(false)}><ArrowLeft className="h-4 w-4" />{tx("返回列表", "Back to the list")}</Button>
-        {chosen ? renderDetail(chosen.id) : <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">{tx("在左侧选择一台虚拟机", "Choose a machine on the left")}</p>}
+        <Button variant="ghost" size="sm" className="mb-2 lg:hidden" onClick={() => setShowDetail(false)}><ArrowLeft className="h-4 w-4" />{t("workspace.backToTheList")}</Button>
+        {chosen ? renderDetail(chosen.id) : <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">{t("workspace.chooseAMachineOn")}</p>}
       </div>
     </div>
   );

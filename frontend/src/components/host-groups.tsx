@@ -14,6 +14,7 @@ import { defaultTagColor } from "@/lib/color-values";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/host-groups";
 
 const field = "h-9 rounded-md border bg-background px-3 text-sm";
 
@@ -57,7 +58,7 @@ export function HostMetaChips({ meta }: { meta?: HostMeta }) {
 
 /** Admin panel: create, rename and delete groups and tags. */
 export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: HostGroup[]; tags: HostTag[]; counts: Map<string, number>; onChanged: () => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [checking, setChecking] = useState<HostGroup | null>(null);
@@ -73,7 +74,7 @@ export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: H
       onChanged();
       return true;
     } catch (error) {
-      toast(tx("操作失败", "Operation failed"), text(error));
+      toast(t("hostGroups.operationFailed"), text(error));
       return false;
     } finally {
       setBusy(false);
@@ -84,44 +85,44 @@ export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: H
     <details className="group space-y-3 rounded-lg border px-3 py-2 [&[open]]:pb-3">
       {confirmDialog}
       {checking && <GroupConsistencyDialog groupId={checking.id} groupName={checking.name} open onOpenChange={(open) => { if (!open) setChecking(null); }} />}
-      <summary data-no-ask-ai="true" className="flex cursor-pointer select-none list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><FolderTree className="h-4 w-4" />{tx("分组与标签", "Groups & tags")}<span className="text-xs font-normal text-muted-foreground">{tx("{groups} 个分组 · {tags} 个标签", "{groups} groups · {tags} tags", { groups: groups.length, tags: tags.length })}</span><span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">{tx("管理", "Manage")}</span></summary>
-      <p className="text-xs text-muted-foreground">{tx("分组可用于按组授权给用户（用户管理 → 主机权限），标签用于筛选。每台主机属于一个分组，可有多个标签。", "Groups can be granted to users (Users → Host access); tags help filtering. A host belongs to one group and can have several tags.")}</p>
+      <summary data-no-ask-ai="true" className="flex cursor-pointer select-none list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><FolderTree className="h-4 w-4" />{t("hostGroups.groupsTags")}<span className="text-xs font-normal text-muted-foreground">{t("hostGroups.groupsTags2", { groups: groups.length, tags: tags.length })}</span><span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">{t("hostGroups.manage")}</span></summary>
+      <p className="text-xs text-muted-foreground">{t("hostGroups.groupsCanBeGranted")}</p>
       <div className="flex flex-wrap gap-2">
         {groups.map((group) => (
           <span key={group.id} className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pl-3 pr-1 text-xs text-primary">
             {group.name} <span className="text-muted-foreground">({counts.get(group.id) || 0})</span>
             <PlainButton type="button" aria-label={`${t("changes.groupCheck")} · ${group.name}`} title={t("changes.groupCheck")} disabled={busy} className="rounded-full p-1 hover:bg-primary/10" onClick={() => setChecking(group)}><ScanSearch className="h-3 w-3" /></PlainButton>
-            <PlainButton type="button" aria-label={tx("删除分组 {name}", "Delete group {name}", { name: group.name })} disabled={busy} className="rounded-full p-1 hover:bg-destructive/10 hover:text-destructive" onClick={async () => {
-              if (await confirm(tx("删除分组「{name}」？组内主机会变为未分组，按组授予的权限也会一起取消。", "Delete group {name}? Its hosts become ungrouped and group grants are removed.", { name: group.name }), { destructive: true })) await run(() => hostGroupApi.deleteGroup(group.id), tx("分组已删除", "Group deleted"));
+            <PlainButton type="button" aria-label={t("hostGroups.deleteGroup", { name: group.name })} disabled={busy} className="rounded-full p-1 hover:bg-destructive/10 hover:text-destructive" onClick={async () => {
+              if (await confirm(t("hostGroups.deleteGroupItsHosts", { name: group.name }), { destructive: true })) await run(() => hostGroupApi.deleteGroup(group.id), t("hostGroups.groupDeleted"));
             }}><Trash2 className="h-3 w-3" /></PlainButton>
           </span>
         ))}
-        {!groups.length && <span className="text-xs text-muted-foreground">{tx("还没有分组", "No groups yet")}</span>}
+        {!groups.length && <span className="text-xs text-muted-foreground">{t("hostGroups.noGroupsYet")}</span>}
       </div>
       <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
         event.preventDefault();
-        if (groupName.trim() && (await run(() => hostGroupApi.createGroup(groupName.trim()), tx("分组已创建", "Group created")))) setGroupName("");
+        if (groupName.trim() && (await run(() => hostGroupApi.createGroup(groupName.trim()), t("hostGroups.groupCreated")))) setGroupName("");
       }}>
-        <Input className={`${field} w-44`} maxLength={64} value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder={tx("新分组名称", "New group name")} aria-label={tx("新分组名称", "New group name")} />
-        <Button size="sm" type="submit" variant="outline" disabled={busy || !groupName.trim()}><Plus className="h-3.5 w-3.5" />{tx("添加分组", "Add group")}</Button>
+        <Input className={`${field} w-44`} maxLength={64} value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder={t("hostGroups.newGroupName")} aria-label={t("hostGroups.newGroupName")} />
+        <Button size="sm" type="submit" variant="outline" disabled={busy || !groupName.trim()}><Plus className="h-3.5 w-3.5" />{t("hostGroups.addGroup")}</Button>
       </form>
       <div className="flex flex-wrap gap-2">
         {tags.map((tag) => (
           <span key={tag.id} className="inline-flex items-center gap-1 rounded-full border py-0.5 pl-3 pr-1 text-xs" style={tag.color ? { borderColor: tag.color, color: tag.color } : undefined}>
             {tag.name}
-            <PlainButton type="button" aria-label={tx("删除标签 {name}", "Delete tag {name}", { name: tag.name })} disabled={busy} className="rounded-full p-1 hover:bg-destructive/10 hover:text-destructive" onClick={async () => {
-              if (await confirm(tx("删除标签「{name}」？", "Delete tag {name}?", { name: tag.name }), { destructive: true })) await run(() => hostGroupApi.deleteTag(tag.id), tx("标签已删除", "Tag deleted"));
+            <PlainButton type="button" aria-label={t("hostGroups.deleteTag", { name: tag.name })} disabled={busy} className="rounded-full p-1 hover:bg-destructive/10 hover:text-destructive" onClick={async () => {
+              if (await confirm(t("hostGroups.deleteTag2", { name: tag.name }), { destructive: true })) await run(() => hostGroupApi.deleteTag(tag.id), t("hostGroups.tagDeleted"));
             }}><Trash2 className="h-3 w-3" /></PlainButton>
           </span>
         ))}
       </div>
       <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
         event.preventDefault();
-        if (tagName.trim() && (await run(() => hostGroupApi.createTag(tagName.trim(), tagColor), tx("标签已创建", "Tag created")))) setTagName("");
+        if (tagName.trim() && (await run(() => hostGroupApi.createTag(tagName.trim(), tagColor), t("hostGroups.tagCreated")))) setTagName("");
       }}>
-        <Input className={`${field} w-44`} maxLength={64} value={tagName} onChange={(e) => setTagName(e.target.value)} placeholder={tx("新标签名称", "New tag name")} aria-label={tx("新标签名称", "New tag name")} />
-        <ColorInput value={tagColor} onChange={(e) => setTagColor(e.target.value)} aria-label={tx("标签颜色", "Tag color")} />
-        <Button size="sm" type="submit" variant="outline" disabled={busy || !tagName.trim()}><Plus className="h-3.5 w-3.5" />{tx("添加标签", "Add tag")}</Button>
+        <Input className={`${field} w-44`} maxLength={64} value={tagName} onChange={(e) => setTagName(e.target.value)} placeholder={t("hostGroups.newTagName")} aria-label={t("hostGroups.newTagName")} />
+        <ColorInput value={tagColor} onChange={(e) => setTagColor(e.target.value)} aria-label={t("hostGroups.tagColor")} />
+        <Button size="sm" type="submit" variant="outline" disabled={busy || !tagName.trim()}><Plus className="h-3.5 w-3.5" />{t("hostGroups.addTag")}</Button>
       </form>
     </details>
   );
@@ -129,7 +130,7 @@ export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: H
 
 /** Admin dialog: set a host's group and tags. */
 export function HostMetaDialog({ hostId, hostName, groups, tags, meta, open, onOpenChange, onSaved }: { hostId: string; hostName: string; groups: HostGroup[]; tags: HostTag[]; meta?: HostMeta; open: boolean; onOpenChange: (open: boolean) => void; onSaved: () => void }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [groupId, setGroupId] = useState(meta?.group?.id || "");
   const [tagIds, setTagIds] = useState<string[]>(meta?.tags.map((t) => t.id) || []);
   const [busy, setBusy] = useState(false);
@@ -145,28 +146,28 @@ export function HostMetaDialog({ hostId, hostName, groups, tags, meta, open, onO
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{tx("分组与标签", "Group & tags")}</DialogTitle>
+          <DialogTitle>{t("hostGroups.groupTags")}</DialogTitle>
           <DialogDescription>{hostName}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组", "Group")}</span>
+          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{t("hostGroups.group")}</span>
             <Select className={`${field} w-full`} value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-              <option value="">{tx("未分组", "Ungrouped")}</option>
+              <option value="">{t("hostGroups.ungrouped")}</option>
               {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
             </Select>
           </label>
-          <div className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("标签", "Tags")}</span>
+          <div className="space-y-1 text-sm"><span className="text-muted-foreground">{t("hostGroups.tags")}</span>
             <div className="flex flex-wrap gap-2">
               {tags.map((tag) => (
                 <label key={tag.id} className="flex items-center gap-1 rounded-full border px-2 py-1 text-xs"><Checkbox checked={tagIds.includes(tag.id)} onChange={() => setTagIds((items) => (items.includes(tag.id) ? items.filter((id) => id !== tag.id) : [...items, tag.id]))} />{tag.name}</label>
               ))}
-              {!tags.length && <span className="text-xs text-muted-foreground">{tx("还没有标签", "No tags yet")}</span>}
+              {!tags.length && <span className="text-xs text-muted-foreground">{t("hostGroups.noTagsYet")}</span>}
             </div>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>{tx("取消", "Cancel")}</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>{t("hostGroups.cancel")}</Button>
           <Button disabled={busy} onClick={async () => {
             setBusy(true);
             try {
@@ -178,7 +179,7 @@ export function HostMetaDialog({ hostId, hostName, groups, tags, meta, open, onO
             } finally {
               setBusy(false);
             }
-          }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+          }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("hostGroups.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

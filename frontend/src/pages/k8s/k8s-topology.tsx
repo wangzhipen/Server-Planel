@@ -17,6 +17,8 @@ import { isSystemLockError, SYSTEM_NAMESPACES, unlockNamespace } from "./k8s-unl
 import { Checkbox } from "@/components/ui/checkbox";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-topology";
+import { translate } from "@/i18n";
 
 const toneClass: Record<Tone, string> = {
   success: "bg-success/80 hover:bg-success",
@@ -29,7 +31,7 @@ const toneClass: Record<Tone, string> = {
  * a Deployment's pods group under the Deployment's name. */
 export function ownerOf(pod: K8sObject) {
   const owner = meta(pod).ownerReferences?.[0];
-  if (!owner) return localize("独立 Pod", "Standalone");
+  if (!owner) return translate("k8sTopology.standalone");
   if (owner.kind === "ReplicaSet") return owner.name.replace(/-[a-z0-9]{6,10}$/, "");
   return owner.name;
 }
@@ -63,23 +65,23 @@ export function ClusterMap({ cluster }: { cluster: K8sCluster }) {
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex items-center gap-1.5 font-medium"><Network className="h-4 w-4" />{localize("集群地图", "Cluster map")}</p>
-        <span className="text-xs text-muted-foreground">{localize("每个色块是一个 Pod，点击查看日志、重建或删除", "Each tile is a pod; click it for logs, recreate or delete")}</span>
+        <p className="flex items-center gap-1.5 font-medium"><Network className="h-4 w-4" />{translate("k8sTopology.clusterMap")}</p>
+        <span className="text-xs text-muted-foreground">{translate("k8sTopology.eachTileIsA")}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
-          <Select className="w-auto h-8 rounded-md border bg-background px-2" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
-            <option value="">{localize("全部命名空间", "All namespaces")}</option>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={translate("k8sTopology.namespace")}>
+            <option value="">{translate("k8sTopology.allNamespaces")}</option>
             {namespaces.map((item) => <option key={item} value={item}>{item}</option>)}
           </Select>
-          <label className="flex items-center gap-1.5"><Checkbox checked={hideSystem} onChange={(event) => setHideSystem(event.target.checked)} />{localize("隐藏系统组件", "Hide system")}</label>
+          <label className="flex items-center gap-1.5"><Checkbox checked={hideSystem} onChange={(event) => setHideSystem(event.target.checked)} />{translate("k8sTopology.hideSystem")}</label>
         </div>
       </div>
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-        {([["success", localize("运行正常", "Running")], ["warning", localize("启动中 / 未就绪", "Starting / not ready")], ["danger", localize("异常", "Failing")], ["secondary", localize("已完成", "Completed")]] as Array<[Tone, string]>).map(([tone, label]) => (
+        {([["success", translate("k8sTopology.running")], ["warning", translate("k8sTopology.startingNotReady")], ["danger", translate("k8sTopology.failing")], ["secondary", translate("k8sTopology.completed")]] as Array<[Tone, string]>).map(([tone, label]) => (
           <span key={tone} className="inline-flex items-center gap-1.5"><span className={cn("h-3 w-3 rounded-sm", toneClass[tone])} />{label} {counts[tone]}</span>
         ))}
       </div>
       {pods.error && !pods.synced && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{pods.error}</p>}
-      {!pods.synced && !pods.error && <p className="text-xs text-muted-foreground">{localize("正在读取 Pod…", "Reading pods…")}</p>}
+      {!pods.synced && !pods.error && <p className="text-xs text-muted-foreground">{translate("k8sTopology.readingPods")}</p>}
       <div className="grid gap-3 lg:grid-cols-2">
         {sortedNodes.map((node) => {
           const name = meta(node).name || "";
@@ -92,7 +94,7 @@ export function ClusterMap({ cluster }: { cluster: K8sCluster }) {
                 <Server className="h-4 w-4 text-muted-foreground" />
                 <span className="font-medium">{name}</span>
                 <Badge variant={ready.tone}>{ready.text}</Badge>
-                <span className="text-muted-foreground">{roles || localize("工作节点", "worker")} · {items.length} Pod</span>
+                <span className="text-muted-foreground">{roles || translate("k8sTopology.worker")} · {items.length} Pod</span>
               </div>
               <PodTiles pods={items} onSelect={setSelected} />
             </div>
@@ -100,7 +102,7 @@ export function ClusterMap({ cluster }: { cluster: K8sCluster }) {
         })}
         {waiting.length > 0 && (
           <div className="rounded-lg border border-dashed border-warning/60 p-3">
-            <p className="mb-2 text-xs font-medium text-warning">{localize("等待调度（还没有分配到节点）", "Waiting for a node")} · {waiting.length}</p>
+            <p className="mb-2 text-xs font-medium text-warning">{translate("k8sTopology.waitingForANode")} · {waiting.length}</p>
             <PodTiles pods={waiting} onSelect={setSelected} />
           </div>
         )}
@@ -111,7 +113,7 @@ export function ClusterMap({ cluster }: { cluster: K8sCluster }) {
 }
 
 function PodTiles({ pods, onSelect }: { pods: K8sObject[]; onSelect: (pod: K8sObject) => void }) {
-  if (!pods.length) return <p className="text-xs text-muted-foreground">{localize("没有 Pod", "No pods")}</p>;
+  if (!pods.length) return <p className="text-xs text-muted-foreground">{translate("k8sTopology.noPods")}</p>;
   const groups = new Map<string, K8sObject[]>();
   for (const pod of pods) groups.set(ownerOf(pod), [...(groups.get(ownerOf(pod)) || []), pod]);
   return (
@@ -152,9 +154,9 @@ export function PodSheet({ cluster, pod, onClose }: { cluster: K8sCluster; pod: 
   const remove = async () => {
     const ok = await confirm(
       owned
-        ? localize("删除 Pod {name}。它由 {owner} 管理，删除后会自动创建一个新的（相当于重启）。", "Delete pod {name}. {owner} manages it and creates a new one (a restart).", { name, owner: ownerOf(pod) })
-        : localize("删除 Pod {name}。它没有控制器管理，删除后不会重建。", "Delete pod {name}. Nothing manages it, so it is not recreated.", { name }),
-      { title: owned ? localize("重建 Pod？", "Recreate the pod?") : localize("删除 Pod？", "Delete the pod?"), confirmLabel: owned ? localize("删除并重建", "Delete and recreate") : localize("删除", "Delete"), destructive: true },
+        ? translate("k8sTopology.deletePodManagesIt", { name, owner: ownerOf(pod) })
+        : translate("k8sTopology.deletePodNothingManages", { name }),
+      { title: owned ? translate("k8sTopology.recreateThePod") : translate("k8sTopology.deleteThePod"), confirmLabel: owned ? translate("k8sTopology.deleteAndRecreate") : translate("k8sTopology.delete"), destructive: true },
     );
     if (!ok) return;
     setBusy(true);
@@ -168,43 +170,43 @@ export function PodSheet({ cluster, pod, onClose }: { cluster: K8sCluster; pod: 
       } catch (reason) {
         const message = errorMessage(reason, t);
         if (!admin || !isSystemLockError(message)) throw reason;
-        const unlock = await confirm(localize("{ns} 是系统命名空间，默认只读。临时解锁 15 分钟并继续？", "{ns} is a read-only system namespace. Unlock it for 15 minutes and continue?", { ns: namespace }), { title: localize("解锁系统命名空间？", "Unlock the system namespace?"), confirmLabel: localize("解锁并继续", "Unlock and continue"), destructive: true });
+        const unlock = await confirm(translate("k8sTopology.isAReadOnly", { ns: namespace }), { title: translate("k8sTopology.unlockTheSystemNamespace"), confirmLabel: translate("k8sTopology.unlockAndContinue"), destructive: true });
         if (!unlock) return;
         await unlockNamespace(cluster.id, namespace);
         await run();
       }
-      toast(owned ? localize("已删除，正在重建", "Deleted; a new pod is starting") : localize("已删除", "Deleted"));
+      toast(owned ? translate("k8sTopology.deletedANewPod") : translate("k8sTopology.deleted"));
       onClose();
     } catch (reason) {
-      toast(localize("删除失败", "Delete failed"), errorMessage(reason, t));
+      toast(translate("k8sTopology.deleteFailed"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
   };
   const rows: Array<[string, string]> = [
-    [localize("命名空间", "Namespace"), namespace],
-    [localize("所属", "Owner"), ownerOf(pod)],
-    [localize("节点", "Node"), pod.spec?.nodeName || localize("未调度", "Not scheduled")],
+    [translate("k8sTopology.namespace"), namespace],
+    [translate("k8sTopology.owner"), ownerOf(pod)],
+    [translate("k8sTopology.node"), pod.spec?.nodeName || translate("k8sTopology.notScheduled")],
     ["IP", pod.status?.podIP || "—"],
-    [localize("重启", "Restarts"), String(restarts(pod))],
-    [localize("已运行", "Age"), age(meta(pod).creationTimestamp)],
-    [localize("镜像", "Images"), images(pod).join(", ")],
+    [translate("k8sTopology.restarts"), String(restarts(pod))],
+    [translate("k8sTopology.age"), age(meta(pod).creationTimestamp)],
+    [translate("k8sTopology.images"), images(pod).join(", ")],
   ];
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className={logs ? "max-w-4xl" : "max-w-lg"}>
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2 pr-6"><span className="min-w-0 break-all">{name}</span><Badge variant={status.tone}>{status.text}</Badge></DialogTitle>
-          <DialogDescription>{localize("Pod 详情", "Pod details")}</DialogDescription>
+          <DialogDescription>{translate("k8sTopology.podDetails")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
           <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
             {rows.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value}</dd></div>)}
           </dl>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => setLogs((value) => !value)}><FileText className="h-4 w-4" />{logs ? localize("收起日志", "Hide logs") : localize("查看日志", "Logs")}</Button>
+            <Button size="sm" variant="outline" onClick={() => setLogs((value) => !value)}><FileText className="h-4 w-4" />{logs ? translate("k8sTopology.hideLogs") : translate("k8sTopology.logs")}</Button>
             <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => void remove()}>
-              {owned ? <RotateCcw className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}{owned ? localize("删除并重建", "Recreate") : localize("删除", "Delete")}
+              {owned ? <RotateCcw className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}{owned ? translate("k8sTopology.recreate") : translate("k8sTopology.delete")}
             </Button>
           </div>
           {logs && containers.length > 0 && <div className="h-[50vh] min-h-64"><K8sLogs cluster={cluster} namespace={namespace} pod={name} containers={containers} /></div>}

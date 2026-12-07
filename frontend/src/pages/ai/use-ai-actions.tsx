@@ -17,7 +17,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { greetingPart } from "@/lib/ai-chat";
 import "@/i18n/pages/greeting";
 import { cn } from "@/lib/utils";
-import { askPrompts } from "@/lib/ask-ai";
+import { askPrompts } from "@/lib/ask-prompts";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { cardToken, type ChatItem, nextKey, ratingKey, record, type ToolCall, toolLabel, transcriptMarkdown, type UndoTarget, type V8AIConfirm } from "@/pages/ai/transcript";

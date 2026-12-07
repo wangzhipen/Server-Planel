@@ -4,17 +4,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 // Renders each state of the SSH → Agent dialog with the real dictionary.
 const pages: Record<string, { zh: Record<string, string>; en: Record<string, string> }> = {};
 const fill = (text: string, values?: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key] ?? ""));
+const english = (key: string, values?: Record<string, string | number>) => {
+  const [page, name] = key.split(".");
+  const text = pages[page]?.en[name];
+  if (text === undefined) throw new Error("missing text " + key);
+  return fill(text, values);
+};
 vi.mock("@/i18n", () => ({
   localize: (_zh: string, en: string) => en,
   definePageMessages: (page: string, zh: Record<string, string>, en: Record<string, string>) => { pages[page] = { zh, en }; },
-  useI18n: () => ({
-    t: (key: string, values?: Record<string, string | number>) => {
-      const [page, name] = key.split(".");
-      const text = pages[page]?.en[name];
-      if (text === undefined) throw new Error("missing text " + key);
-      return fill(text, values);
-    },
-  }),
+  translate: (key: string, values?: Record<string, string | number>) => english(key, values),
+  useI18n: () => ({ t: english }),
 }));
 vi.mock("@/api/v8", () => ({ v8Api: { call: async () => ({ state: "running" }) } }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast: () => {} }) }));

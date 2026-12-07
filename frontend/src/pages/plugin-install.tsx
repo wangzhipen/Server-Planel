@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SignatureNotice, signatureBlocks } from "@/pages/plugin-signing";
+import "@/i18n/pages/plugin-install";
 
 type Tx = (zh: string, en: string, values?: Record<string, string>) => string;
 
@@ -42,8 +43,8 @@ export function permissionLabel(permission: string, tx: Tx) {
 
 /** Every permission a plugin declares, with what it allows; added ones stand out. */
 export function PermissionList({ permissions, added = [] }: { permissions: string[]; added?: string[] }) {
-  const { tx } = useI18n();
-  if (!permissions.length) return <p className="text-xs text-muted-foreground">{tx("不需要任何权限", "Needs no permissions")}</p>;
+  const { t, tx } = useI18n();
+  if (!permissions.length) return <p className="text-xs text-muted-foreground">{t("pluginInstall.needsNoPermissions")}</p>;
   return (
     <ul className="space-y-1">
       {permissions.map((permission) => {
@@ -53,7 +54,7 @@ export function PermissionList({ permissions, added = [] }: { permissions: strin
           {reads ? <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-success" /> : <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" />}
           <span className="flex-1">{permissionLabel(permission, tx)}</span>
           <span className="font-mono text-muted-foreground">{permission}</span>
-          {isNew && <Badge variant="warning">{tx("新增", "New")}</Badge>}
+          {isNew && <Badge variant="warning">{t("pluginInstall.new")}</Badge>}
         </li>;
       })}
     </ul>
@@ -99,7 +100,7 @@ export function PluginInstallDialog({ open, onOpenChange, onInstalled, requireSi
     setBusy(true);
     try {
       const result = await v8Api.call<V8PluginResult & { held?: boolean }>("POST", "/api/v8/plugins", { manifestText: text, replace: Boolean(preview.existing) });
-      toast(preview.existing ? tx("插件已更新", "Plugin updated") : tx("插件已安装", "Plugin installed"), result.held ? tx("新版本需要更多权限，已先停用，确认后再启用", "The new version needs more permissions, so it is disabled until you enable it") : result.plugin.name);
+      toast(preview.existing ? t("pluginInstall.pluginUpdated") : t("pluginInstall.pluginInstalled"), result.held ? t("pluginInstall.theNewVersionNeeds") : result.plugin.name);
       onInstalled(result.plugin);
       setText("");
       setPreview(undefined);
@@ -113,7 +114,7 @@ export function PluginInstallDialog({ open, onOpenChange, onInstalled, requireSi
 
   async function openFile(file: File | undefined) {
     if (!file) return;
-    if (file.size > 64 * 1024) { setProblem(tx("清单不能超过 64 KB", "A manifest is at most 64 KB")); return; }
+    if (file.size > 64 * 1024) { setProblem(t("pluginInstall.aManifestIsAt")); return; }
     setText(await file.text());
     setPreview(undefined);
     setProblem("");
@@ -125,14 +126,14 @@ export function PluginInstallDialog({ open, onOpenChange, onInstalled, requireSi
     <Dialog open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{tx("安装或更新插件", "Install or update a plugin")}</DialogTitle>
-          <DialogDescription>{tx("粘贴插件清单（JSON），先检查它要哪些权限、是不是更新已安装的插件，再决定是否安装。插件只是声明，不会在面板上运行任何代码。", "Paste a plugin manifest (JSON) and check which permissions it asks for and whether it updates an installed plugin before you install. Plugins are declarations; no code from them runs on the panel.")}</DialogDescription>
+          <DialogTitle>{t("pluginInstall.installOrUpdateA")}</DialogTitle>
+          <DialogDescription>{t("pluginInstall.pasteAPluginManifest")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <Textarea aria-label={tx("插件清单", "Plugin manifest")} rows={8} spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setPreview(undefined); setProblem(""); }} placeholder={'{\n  "id": "my-plugin",\n  "name": "My plugin",\n  "version": "1.0.0",\n  "type": "monitoring",\n  "permissions": ["host.read"]\n}'} className="w-full rounded-md border bg-background p-2 font-mono text-xs" />
+          <Textarea aria-label={t("pluginInstall.pluginManifest")} rows={8} spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setPreview(undefined); setProblem(""); }} placeholder={'{\n  "id": "my-plugin",\n  "name": "My plugin",\n  "version": "1.0.0",\n  "type": "monitoring",\n  "permissions": ["host.read"]\n}'} className="w-full rounded-md border bg-background p-2 font-mono text-xs" />
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-xs hover:bg-muted"><FileUp className="h-3.5 w-3.5" />{tx("打开文件", "Open a file")}<Input type="file" accept=".json,.yaml,.yml,application/json" className="sr-only" onChange={(event) => { void openFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
-            <Button size="sm" variant="outline" disabled={busy || !text.trim()} onClick={() => void check()}>{busy && !preview ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{tx("检查", "Check")}</Button>
+            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-xs hover:bg-muted"><FileUp className="h-3.5 w-3.5" />{t("pluginInstall.openAFile")}<Input type="file" accept=".json,.yaml,.yml,application/json" className="sr-only" onChange={(event) => { void openFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
+            <Button size="sm" variant="outline" disabled={busy || !text.trim()} onClick={() => void check()}>{busy && !preview ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{t("pluginInstall.check")}</Button>
           </div>
           {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
           {preview && <div className="space-y-3 rounded-lg border p-3">
@@ -140,27 +141,27 @@ export function PluginInstallDialog({ open, onOpenChange, onInstalled, requireSi
               <span className="font-medium">{preview.plugin.name}</span>
               <span className="font-mono text-xs text-muted-foreground">{preview.plugin.id}</span>
               <Badge variant={preview.change === "downgrade" ? "warning" : preview.change === "upgrade" ? "success" : "secondary"}>{changeLabel(preview, tx)}</Badge>
-              {preview.existing?.enabled && <span className="text-xs text-muted-foreground">{tx("当前已启用", "Currently enabled")}</span>}
+              {preview.existing?.enabled && <span className="text-xs text-muted-foreground">{t("pluginInstall.currentlyEnabled")}</span>}
             </div>
             <SignatureNotice signature={preview.signature} requireSigned={requireSigned} />
             {preview.plugin.description && <p className="text-xs text-muted-foreground">{preview.plugin.description}</p>}
-            {builtIn && <p className="text-sm text-destructive">{tx("这是面板内置插件，不能用清单替换。", "This is a built-in plugin and cannot be replaced by a manifest.")}</p>}
-            {preview.change === "downgrade" && <p className="text-xs text-warning">{tx("要安装的版本比已安装的旧。", "This version is older than the one installed.")}</p>}
+            {builtIn && <p className="text-sm text-destructive">{t("pluginInstall.thisIsABuilt")}</p>}
+            {preview.change === "downgrade" && <p className="text-xs text-warning">{t("pluginInstall.thisVersionIsOlder")}</p>}
             <div>
-              <p className="mb-1 text-xs font-medium">{tx("需要的权限", "Permissions")}</p>
+              <p className="mb-1 text-xs font-medium">{t("pluginInstall.permissions")}</p>
               <PermissionList permissions={preview.plugin.permissions} added={preview.existing ? preview.addedPermissions : []} />
-              {preview.removedPermissions.length > 0 && <p className="mt-1 text-xs text-muted-foreground">{tx("不再需要：{list}", "No longer needed: {list}", { list: preview.removedPermissions.join(listSep()) })}</p>}
+              {preview.removedPermissions.length > 0 && <p className="mt-1 text-xs text-muted-foreground">{t("pluginInstall.noLongerNeeded", { list: preview.removedPermissions.join(listSep()) })}</p>}
             </div>
             {(preview.plugin.tools.length > 0 || preview.removedTools.length > 0) && <div className="text-xs">
-              <p className="mb-1 font-medium">{tx("提供给 AI 的只读工具", "Read-only tools for the AI")}</p>
+              <p className="mb-1 font-medium">{t("pluginInstall.readOnlyToolsFor")}</p>
               <p className="font-mono">{preview.plugin.tools.map((tool) => tool.name).join(", ") || "—"}</p>
-              {preview.existing && preview.addedTools.length > 0 && <p className="text-warning">{tx("新增：{list}", "New: {list}", { list: preview.addedTools.join(", ") })}</p>}
-              {preview.removedTools.length > 0 && <p className="text-muted-foreground">{tx("移除：{list}", "Removed: {list}", { list: preview.removedTools.join(", ") })}</p>}
+              {preview.existing && preview.addedTools.length > 0 && <p className="text-warning">{t("pluginInstall.new2", { list: preview.addedTools.join(", ") })}</p>}
+              {preview.removedTools.length > 0 && <p className="text-muted-foreground">{t("pluginInstall.removed", { list: preview.removedTools.join(", ") })}</p>}
             </div>}
-            {preview.existing?.enabled && (preview.addedPermissions.length > 0 || preview.addedTools.length > 0) && <p className="text-xs text-warning">{tx("新版本要更多权限或工具，更新后会先停用，你确认后再手动启用。", "The new version asks for more permissions or tools, so it is disabled after the update until you enable it.")}</p>}
+            {preview.existing?.enabled && (preview.addedPermissions.length > 0 || preview.addedTools.length > 0) && <p className="text-xs text-warning">{t("pluginInstall.theNewVersionAsks")}</p>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
-              <Button size="sm" disabled={busy || builtIn || blocked} onClick={() => void install()}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}{preview.existing ? tx("更新", "Update") : tx("安装", "Install")}</Button>
+              <Button size="sm" disabled={busy || builtIn || blocked} onClick={() => void install()}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}{preview.existing ? t("pluginInstall.update") : t("pluginInstall.install")}</Button>
             </div>
           </div>}
         </div>

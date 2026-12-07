@@ -54,6 +54,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/diagnostic-page";
 
 export interface DiagnosticSections {
   problem: string;
@@ -207,11 +208,11 @@ export function DiagnosticPage({
       return;
     }
     if (needsTarget && !target.trim()) {
-      toast(t("errors.diagnostic"), meta.target === "domain" ? tx("请填写要检查的网址或域名", "Enter the site or domain to check") : tx("请填写服务名", "Enter a service name"));
+      toast(t("errors.diagnostic"), meta.target === "domain" ? t("diagnosticPage.enterTheSiteOr") : t("diagnosticPage.enterAServiceName"));
       return;
     }
     if (kind === "workflow" && !question.trim()) {
-      toast(t("errors.diagnostic"), tx("请描述你遇到的问题", "Describe the problem"));
+      toast(t("errors.diagnostic"), t("diagnosticPage.describeTheProblem"));
       return;
     }
     const requestId = newRunId();
@@ -236,8 +237,8 @@ export function DiagnosticPage({
         runId,
         first: open ? await open() : null,
         signal: controller.signal,
-        unreachableMessage: tx("连接一直没有恢复。诊断仍在面板上继续，完成后可以在诊断历史里查看。", "The connection did not come back. The diagnostic keeps running on the panel; find it in the history when it finishes."),
-        sessionExpiredMessage: tx("登录已过期", "The session has expired"),
+        unreachableMessage: t("diagnosticPage.theConnectionDidNot"),
+        sessionExpiredMessage: t("diagnosticPage.theSessionHasExpired"),
         onDropped: () => setStage("reconnecting"),
         onResumed: () => setStage("accepted"),
         onMessage: (message) => {
@@ -344,7 +345,7 @@ export function DiagnosticPage({
   }
 
   function handOff() {
-    askAI({ hostId: activeHostId, prompt: tx("处理这份诊断发现的问题。证据已经有了，不要重复检查；需要修改时直接提出操作，改完验证结果。报告里没有需要处理的问题时，直接说不用处理，不要另外找事做。", "Fix what this diagnosis found. The evidence is already here, so do not repeat the checks; propose the changes directly and verify them afterwards. If the report shows nothing that needs fixing, say so and do not look for other work.") + "\n\n" + clip(report, 6000) });
+    askAI({ hostId: activeHostId, prompt: t("diagnosticPage.fixWhatThisDiagnosis") + "\n\n" + clip(report, 6000) });
   }
 
   const diagnosticEvents = useMemo(
@@ -352,15 +353,15 @@ export function DiagnosticPage({
     [activeHostId, history.data?.reports],
   );
   const stageLabel: Record<string, string> = {
-    accepted: tx("已提交", "Submitted"),
-    reconnecting: tx("连接中断，正在接回。诊断仍在面板上继续", "Connection dropped, reattaching. The diagnostic keeps running on the panel"),
-    collecting_context: tx("准备上下文", "Preparing context"),
-    provider_request: tx("请求模型", "Asking the model"),
-    provider_connect: tx("连接模型", "Connecting"),
-    reasoning: tx("模型思考中", "Thinking"),
-    tool_running: tx("调用工具收集证据", "Collecting evidence"),
-    tool_execute: tx("调用工具收集证据", "Collecting evidence"),
-    generating: tx("生成报告", "Writing the report"),
+    accepted: t("diagnosticPage.submitted"),
+    reconnecting: t("diagnosticPage.connectionDroppedReattachingThe"),
+    collecting_context: t("diagnosticPage.preparingContext"),
+    provider_request: t("diagnosticPage.askingTheModel"),
+    provider_connect: t("diagnosticPage.connecting"),
+    reasoning: t("diagnosticPage.thinking"),
+    tool_running: t("diagnosticPage.collectingEvidence"),
+    tool_execute: t("diagnosticPage.collectingEvidence"),
+    generating: t("diagnosticPage.writingTheReport"),
   };
   const elapsed = startedAt ? Math.round(((finishedAt || Date.now()) - startedAt) / 1000) : 0;
 
@@ -368,7 +369,7 @@ export function DiagnosticPage({
     <div className="space-y-6">
       <div>
         <p className="text-2xl font-semibold tracking-tight">{t("diagnostic.title")}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{tx("选择诊断类型，AI 会用只读工具收集真实数据并实时输出分析过程与报告。", "Pick a diagnosis; the AI gathers real data with read-only tools and streams its findings.")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("diagnosticPage.pickADiagnosisThe")}</p>
       </div>
       {!hostReady && <HostAvailabilityNotice state={availabilityState} message={hostReadyMessage || t("core.offlineHint")} />}
       {!locked && (
@@ -399,13 +400,13 @@ export function DiagnosticPage({
           </div>
           {meta.target && (
             <Input value={target} onChange={(event) => setTarget(event.target.value)} disabled={running} className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              placeholder={meta.target === "domain" ? tx("网址或域名，例如 https://example.com", "Site or domain, e.g. https://example.com") : meta.target === "service" ? tx("服务名，例如 nginx、mysqld", "Service name, e.g. nginx, mysqld") : kind === "network" ? tx("可选：要验证的目标地址，例如 api.example.com:443", "Optional: a target to verify, e.g. api.example.com:443") : tx("可选：重点关注的数据库或现象", "Optional: database or symptom to focus on")} />
+              placeholder={meta.target === "domain" ? t("diagnosticPage.siteOrDomainE") : meta.target === "service" ? t("diagnosticPage.serviceNameEG") : kind === "network" ? t("diagnosticPage.optionalATargetTo") : t("diagnosticPage.optionalDatabaseOrSymptom")} />
           )}
-          <Textarea value={question} onChange={(event) => setQuestion(event.target.value)} disabled={running} className="min-h-20" placeholder={kind === "workflow" ? tx("描述现象，例如：今天上午 10 点后网站经常 502", "Describe the symptom, e.g. the site returns 502 since 10am") : tx("可选：补充说明或你最关心的问题", "Optional: extra context or what matters most")} />
+          <Textarea value={question} onChange={(event) => setQuestion(event.target.value)} disabled={running} className="min-h-20" placeholder={kind === "workflow" ? t("diagnosticPage.describeTheSymptomE") : t("diagnosticPage.optionalExtraContextOr")} />
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm"><Checkbox checked={deep} onChange={(event) => setDeep(event.target.checked)} disabled={running} />{tx("深度分析（更慢，推理更充分）", "Deep analysis (slower, more thorough)")}</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={deep} onChange={(event) => setDeep(event.target.checked)} disabled={running} />{t("diagnosticPage.deepAnalysisSlowerMore")}</label>
             <div className="ml-auto flex gap-2">
-              {running && <Button variant="outline" onClick={stop}><Square className="h-3.5 w-3.5 fill-current" />{tx("停止", "Stop")}</Button>}
+              {running && <Button variant="outline" onClick={stop}><Square className="h-3.5 w-3.5 fill-current" />{t("diagnosticPage.stop")}</Button>}
               <Button onClick={() => void run()} disabled={!activeHostId || !hostReady || running || (providers.loading && !providers.data)}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button>
             </div>
           </div>
@@ -416,7 +417,7 @@ export function DiagnosticPage({
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">{running ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : failure ? <XCircle className="h-4 w-4 text-destructive" /> : <CheckCircle2 className="h-4 w-4 text-emerald-600" />}{tx(meta.zh, meta.en)} · {selectedHost?.name || activeHostId}</CardTitle>
-              <span className="text-xs text-muted-foreground">{running ? stageLabel[stage] || tx("进行中", "Working") : failure ? tx("未完成", "Not finished") : tx("已完成", "Done")} · {elapsed}s</span>
+              <span className="text-xs text-muted-foreground">{running ? stageLabel[stage] || t("diagnosticPage.working") : failure ? t("diagnosticPage.notFinished") : t("diagnosticPage.done")} · {elapsed}s</span>
             </div>
             {steps.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-2">
@@ -433,10 +434,10 @@ export function DiagnosticPage({
             {failure && <p className="mb-3 rounded-lg bg-destructive/10 p-2 text-sm text-destructive">{failure}</p>}
             {report && !running && !failure && !/^\W*(没有发现问题|No problems? found)/i.test(report.trim()) && (
               <div className="mb-3 flex justify-end">
-                <Button size="sm" onClick={handOff}><Wrench className="h-3.5 w-3.5" />{tx("交给 AI 助手处理", "Hand over to the assistant")}</Button>
+                <Button size="sm" onClick={handOff}><Wrench className="h-3.5 w-3.5" />{t("diagnosticPage.handOverToThe")}</Button>
               </div>
             )}
-            {report ? <div className={cn("ai-answer", running && "ai-streaming")}><AIMessageContent content={report} /></div> : running ? <p className="text-sm text-muted-foreground">{tx("正在收集证据，报告会在这里实时出现…", "Collecting evidence; the report will appear here as it is written…")}</p> : null}
+            {report ? <div className={cn("ai-answer", running && "ai-streaming")}><AIMessageContent content={report} /></div> : running ? <p className="text-sm text-muted-foreground">{t("diagnosticPage.collectingEvidenceTheReport")}</p> : null}
           </CardContent>
         </Card>
       )}
@@ -458,8 +459,8 @@ export function DiagnosticPage({
                     </span>
                     <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       {formatTimestamp(row.createdAt)}
-                      <Button size="sm" variant="outline" disabled={running} onClick={() => void openStored(row)}>{tx("查看", "View")}</Button>
-                      {known && <Button size="sm" variant="outline" disabled={!hostReady || running} onClick={() => { setKind(known.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}><RotateCcw className="h-3.5 w-3.5" />{tx("再诊断", "Run again")}</Button>}
+                      <Button size="sm" variant="outline" disabled={running} onClick={() => void openStored(row)}>{t("diagnosticPage.view")}</Button>
+                      {known && <Button size="sm" variant="outline" disabled={!hostReady || running} onClick={() => { setKind(known.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}><RotateCcw className="h-3.5 w-3.5" />{t("diagnosticPage.runAgain")}</Button>}
                     </span>
                   </div>
                 );
@@ -473,7 +474,7 @@ export function DiagnosticPage({
       <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/20">
         <CardContent className="flex gap-3 pt-5 text-sm text-emerald-800 dark:text-emerald-200">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{tx("诊断只使用只读工具：不会重启服务、修改配置或执行会改变主机的命令；消耗的 token 计入 AI 月度用量。", "Diagnostics use read-only tools only: nothing is restarted, changed or run that alters the host. Tokens count toward the monthly AI usage.")}</span>
+          <span>{t("diagnosticPage.diagnosticsUseReadOnly")}</span>
         </CardContent>
       </Card>
     </div>

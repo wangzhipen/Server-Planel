@@ -16,6 +16,8 @@ import { meta, sortObjects, type K8sCluster } from "@/pages/k8s/k8s-format";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { field } from "@/pages/k8s/network/shared";
+import "@/i18n/pages/registries";
+import { translate } from "@/i18n";
 
 type Registry = { namespace: string; name: string; servers: string[]; username?: string; managed: boolean };
 
@@ -31,18 +33,18 @@ export function RegistryList({ cluster, readOnly }: { cluster: K8sCluster; readO
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-muted-foreground">{localize("私有镜像仓库的登录凭据。创建应用时可以直接选择；密码只写入集群，不会再显示。", "Logins for private registries, selectable in the create wizard. Passwords are only written to the cluster and never shown again.")}</p>
-        {!readOnly && <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}><Plus className="h-4 w-4" />{localize("添加凭据", "Add credentials")}</Button>}
+        <p className="text-sm text-muted-foreground">{translate("registries.loginsForPrivateRegistries")}</p>
+        {!readOnly && <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}><Plus className="h-4 w-4" />{translate("registries.addCredentials")}</Button>}
       </div>
-      {!registries.data ? <LoadingState label={localize("加载中…", "Loading…")} className="py-6" /> : grouped.size === 0 ? <EmptyState title={localize("还没有镜像仓库凭据", "No registry credentials yet")} className="py-6" /> : (
+      {!registries.data ? <LoadingState label={translate("registries.loading")} className="py-6" /> : grouped.size === 0 ? <EmptyState title={translate("registries.noRegistryCredentialsYet")} className="py-6" /> : (
         <ul className="divide-y rounded-lg border">
           {[...grouped.entries()].map(([name, items]) => (
             <li key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
               <div className="min-w-0 flex-1 basis-64">
-                <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{name}</span>{items[0].servers.map((server) => <Badge key={server} variant="secondary">{server}</Badge>)}{!items[0].managed && <Badge variant="outline">{localize("非面板创建", "Created elsewhere")}</Badge>}</div>
-                <p className="text-xs text-muted-foreground">{items[0].username ? localize("用户 {u} · ", "User {u} · ", { u: items[0].username }) : ""}{localize("命名空间：{list}", "Namespaces: {list}", { list: items.map((item) => item.namespace).join(", ") })}</p>
+                <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{name}</span>{items[0].servers.map((server) => <Badge key={server} variant="secondary">{server}</Badge>)}{!items[0].managed && <Badge variant="outline">{translate("registries.createdElsewhere")}</Badge>}</div>
+                <p className="text-xs text-muted-foreground">{items[0].username ? translate("registries.user", { u: items[0].username }) : ""}{translate("registries.namespaces", { list: items.map((item) => item.namespace).join(", ") })}</p>
               </div>
-              {!readOnly && items[0].managed && <Button size="sm" variant="ghost" onClick={() => setEditing(items[0])}>{localize("更新或扩展", "Update or extend")}</Button>}
+              {!readOnly && items[0].managed && <Button size="sm" variant="ghost" onClick={() => setEditing(items[0])}>{translate("registries.updateOrExtend")}</Button>}
             </li>
           ))}
         </ul>
@@ -63,7 +65,7 @@ function RegistryDialog({ cluster, existing, onClose }: { cluster: K8sCluster; e
   const valid = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(name) && server.trim() !== "" && username.trim() !== "" && password !== "" && selected.length > 0;
   const payload = { name, namespaces: selected, server: server.trim(), username: username.trim(), password };
   if (review) return (
-    <ChangeReview title={localize("保存镜像仓库凭据 {name}", "Save registry credentials {name}", { name })} description={localize("密码只写进集群的密钥里。", "The password only goes into the cluster secret.")}
+    <ChangeReview title={translate("registries.saveRegistryCredentials", { name })} description={translate("registries.thePasswordOnlyGoes")}
       preview={async (): Promise<Plan> => {
         const response = await v8Api.planK8sRegistry(cluster.id, payload);
         if (!response.success || !response.plan) throw new Error(response.message || "preview failed");
@@ -81,16 +83,16 @@ function RegistryDialog({ cluster, existing, onClose }: { cluster: K8sCluster; e
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{existing ? localize("更新凭据 {name}", "Update {name}", { name }) : localize("添加镜像仓库凭据", "Add registry credentials")}</DialogTitle>
-          <DialogDescription>{localize("会在选中的每个命名空间里创建同名的拉取密钥。", "Creates a pull secret with this name in each selected namespace.")}</DialogDescription>
+          <DialogTitle>{existing ? translate("registries.update", { name }) : translate("registries.addRegistryCredentials")}</DialogTitle>
+          <DialogDescription>{translate("registries.createsAPullSecret")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(existing)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("仓库地址", "Registry")}</span><Input className={`w-auto ${field}`} value={server} onChange={(event) => setServer(event.target.value)} placeholder="registry.example.com" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("用户名", "Username")}</span><Input className={`w-auto ${field}`} value={username} autoComplete="off" onChange={(event) => setUsername(event.target.value)} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("密码或访问令牌", "Password or token")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={existing ? localize("需要重新输入", "enter it again") : ""} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("registries.name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(existing)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("registries.registry")}</span><Input className={`w-auto ${field}`} value={server} onChange={(event) => setServer(event.target.value)} placeholder="registry.example.com" /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("registries.username")}</span><Input className={`w-auto ${field}`} value={username} autoComplete="off" onChange={(event) => setUsername(event.target.value)} /></label>
+          <label className="block space-y-1"><span className="font-medium">{translate("registries.passwordOrToken")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={existing ? translate("registries.enterItAgain") : ""} /></label>
           <div className="space-y-1 sm:col-span-2">
-            <span className="font-medium">{localize("命名空间", "Namespaces")}</span>
+            <span className="font-medium">{translate("registries.namespaces2")}</span>
             <div className="flex flex-wrap gap-1.5">
               {names.map((item) => (
                 <PlainButton key={item} type="button" onClick={() => setSelected(selected.includes(item) ? selected.filter((value) => value !== item) : [...selected, item])}
@@ -100,8 +102,8 @@ function RegistryDialog({ cluster, existing, onClose }: { cluster: K8sCluster; e
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button disabled={!valid} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
+          <Button variant="outline" onClick={onClose}>{translate("registries.cancel")}</Button>
+          <Button disabled={!valid} onClick={() => setReview(true)}>{translate("registries.preview")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

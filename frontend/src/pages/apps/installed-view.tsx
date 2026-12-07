@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { categories, categoryLabel, EmptyState, ErrorState, LoadingState, statusLabel, statusVariant, text } from "@/pages/apps/shared";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/installed-view";
+import { translate } from "@/i18n";
 
 export function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
@@ -76,7 +78,7 @@ export function InstalledView({ onNavigate }: { onNavigate: (path: string) => vo
             <option value="running">{t("apps.running")}</option>
             <option value="stopped">{t("apps.stopped")}</option>
             <option value="failed">{t("apps.failed")}</option>
-            <option value="removed">{localize("已卸载", "Removed")}</option>
+            <option value="removed">{translate("installedView.removed")}</option>
           </Select>
           <Select
             aria-label={t("apps.category")}

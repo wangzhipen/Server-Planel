@@ -9,6 +9,8 @@ import { localize } from "@/i18n";
 import { AgentUpgradePanel } from "@/pages/agent-upgrade";
 import { LongOfflineNotice } from "@/pages/hosts/long-offline";
 import type { HostsController } from "@/pages/hosts-page";
+import "@/i18n/pages/hosts-header";
+import { translate } from "@/i18n";
 
 const CloudSyncDialog = lazy(() => import("@/pages/hosts/cloud-sync-dialog"));
 
@@ -19,12 +21,12 @@ export function HostsHeader({ fm }: { fm: HostsController }) {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground">
-          {hosts.loading ? t("core.loading") : localize("共 {count} 台服务器", "{count} servers", { count: hosts.data?.hosts.length || 0 })}
+          {hosts.loading ? t("core.loading") : translate("hostsHeader.servers", { count: hosts.data?.hosts.length || 0 })}
         </p>
         <PageActions primary={isAdmin && (
             <Button onClick={() => { setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); setBackupConfig(true); setFormOpen(true); }}>
               <Plus className="h-4 w-4" />
-              {localize("添加主机", "Add host")}
+              {translate("hostsHeader.addHost")}
             </Button>
           )}>
           <Button variant="outline" onClick={hosts.reload}>
@@ -34,7 +36,7 @@ export function HostsHeader({ fm }: { fm: HostsController }) {
           {isAdmin && (
             <Button variant="outline" onClick={() => setImportOpen(true)}>
               <Upload className="h-4 w-4" />
-              {localize("批量导入", "Import")}
+              {translate("hostsHeader.import")}
             </Button>
           )}
           {isAdmin && (
@@ -45,7 +47,7 @@ export function HostsHeader({ fm }: { fm: HostsController }) {
           )}
           <Button variant="outline" onClick={() => onNavigate("/agent-guide")}>
             <BookOpen className="h-4 w-4" />
-            {localize("Agent 接入指南", "Agent setup guide")}
+            {translate("hostsHeader.agentSetupGuide")}
           </Button>
         </PageActions>
       </div>

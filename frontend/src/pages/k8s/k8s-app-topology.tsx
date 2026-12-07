@@ -12,6 +12,8 @@ import { meta, podStatus, workloadStatus, type K8sCluster, type K8sObject, type 
 import { PodSheet } from "./k8s-topology";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-app-topology";
+import { translate } from "@/i18n";
 
 const tile: Record<Tone, string> = {
   success: "bg-success/80",
@@ -83,16 +85,16 @@ export function AppTopology({ cluster }: { cluster: K8sCluster }) {
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex items-center gap-1.5 font-medium"><Boxes className="h-4 w-4" />{localize("应用拓扑", "Application topology")}</p>
-        <span className="text-xs text-muted-foreground">{localize("访问入口 → 服务 → 负载 → Pod 的连接关系", "How entry points, Services, workloads and pods connect")}</span>
+        <p className="flex items-center gap-1.5 font-medium"><Boxes className="h-4 w-4" />{translate("k8sAppTopology.applicationTopology")}</p>
+        <span className="text-xs text-muted-foreground">{translate("k8sAppTopology.howEntryPointsServices")}</span>
         <div className="ml-auto flex items-center gap-2">
-          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={translate("k8sAppTopology.namespace")}>
             {(namespaces.data?.length ? namespaces.data.map((item) => meta(item).name || "") : ["default"]).map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>
-          <Button size="sm" variant="ghost" onClick={() => setTick((value) => value + 1)} aria-label={localize("刷新", "Refresh")}><RefreshCw className={cn("h-4 w-4", data.refreshing && "animate-spin")} /></Button>
+          <Button size="sm" variant="ghost" onClick={() => setTick((value) => value + 1)} aria-label={translate("k8sAppTopology.refresh")}><RefreshCw className={cn("h-4 w-4", data.refreshing && "animate-spin")} /></Button>
         </div>
       </div>
-      {data.error && !data.data ? <ErrorNotice error={data.error} onRetry={data.reload} /> : !data.data || !graph ? <p className="text-xs text-muted-foreground">{localize("正在读取…", "Reading…")}</p> : (
+      {data.error && !data.data ? <ErrorNotice error={data.error} onRetry={data.reload} /> : !data.data || !graph ? <p className="text-xs text-muted-foreground">{translate("k8sAppTopology.reading")}</p> : (
         <Diagram ingresses={data.data.ingresses} services={data.data.services} workloads={data.data.workloads} edges={graph.edges} podsOf={graph.podsOf} onPod={setPod} />
       )}
       {pod && <PodSheet cluster={cluster} pod={pod} onClose={() => setPod(null)} />}
@@ -150,27 +152,27 @@ function Diagram({ ingresses, services, workloads, edges, podsOf, onPod }: { ing
         })}
       </svg>
       <div className="relative grid gap-4 md:grid-cols-[1fr_1fr_1.3fr] md:gap-10">
-        {column(localize("访问入口（Ingress）", "Entry (Ingress)"), <Globe className="h-3.5 w-3.5" />, ingresses.map((ingress) => {
+        {column(translate("k8sAppTopology.entryIngress"), <Globe className="h-3.5 w-3.5" />, ingresses.map((ingress) => {
           const id = `Ingress/${meta(ingress).name}`;
           const hosts = (ingress.spec?.rules || []).map((rule: K8sObject) => rule.host).filter(Boolean);
           return card(id, <>
             <p className="truncate font-medium">{meta(ingress).name}</p>
-            <p className="truncate text-muted-foreground">{hosts.join(", ") || localize("任意域名", "any host")}</p>
+            <p className="truncate text-muted-foreground">{hosts.join(", ") || translate("k8sAppTopology.anyHost")}</p>
             <p className="truncate text-muted-foreground md:hidden">→ {target(id).join(", ") || "—"}</p>
-          </>, linked(id) ? undefined : localize("指向的服务不存在", "Points to a missing Service"));
-        }), localize("没有按域名访问的入口", "No domain entry points"))}
-        {column(localize("服务（Service）", "Services"), <Network className="h-3.5 w-3.5" />, services.map((service) => {
+          </>, linked(id) ? undefined : translate("k8sAppTopology.pointsToAMissing"));
+        }), translate("k8sAppTopology.noDomainEntryPoints"))}
+        {column(translate("k8sAppTopology.services"), <Network className="h-3.5 w-3.5" />, services.map((service) => {
           const id = `Service/${meta(service).name}`;
           const ports = (service.spec?.ports || []).map((port: K8sObject) => `${port.port}${port.nodePort ? `→${port.nodePort}` : ""}/${port.protocol || "TCP"}`).join(", ");
           const workloadsLinked = edges.some((edge) => edge.from === id);
           const external = !service.spec?.selector;
           return card(id, <>
             <div className="flex items-center gap-1.5"><span className="min-w-0 truncate font-medium">{meta(service).name}</span><Badge variant="secondary" className="ml-auto shrink-0 text-micro">{service.spec?.type || "ClusterIP"}</Badge></div>
-            <p className="truncate text-muted-foreground">{ports || localize("无端口", "no ports")}</p>
+            <p className="truncate text-muted-foreground">{ports || translate("k8sAppTopology.noPorts")}</p>
             <p className="truncate text-muted-foreground md:hidden">→ {target(id).join(", ") || "—"}</p>
-          </>, workloadsLinked || external ? undefined : localize("选择器没有匹配任何负载，访问会失败", "Its selector matches no workload; requests fail"));
-        }), localize("没有服务", "No Services"))}
-        {column(localize("负载与 Pod", "Workloads and pods"), <Boxes className="h-3.5 w-3.5" />, workloads.map((workload) => {
+          </>, workloadsLinked || external ? undefined : translate("k8sAppTopology.itsSelectorMatchesNo"));
+        }), translate("k8sAppTopology.noServices"))}
+        {column(translate("k8sAppTopology.workloadsAndPods"), <Boxes className="h-3.5 w-3.5" />, workloads.map((workload) => {
           const id = `${workload.kind}/${meta(workload).name}`;
           const status = workloadStatus(workload);
           const pods = podsOf.get(id) || [];
@@ -181,10 +183,10 @@ function Diagram({ ingresses, services, workloads, edges, podsOf, onPod }: { ing
                 const podState = podStatus(item);
                 return <PlainButton key={meta(item).uid || meta(item).name} type="button" onClick={(event) => { event.stopPropagation(); onPod(item); }} title={`${meta(item).name} · ${podState.text}`} aria-label={`${meta(item).name} ${podState.text}`} className={cn("h-5 w-5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", tile[podState.tone])} />;
               })}
-              {pods.length === 0 && <span className="text-micro text-muted-foreground">{localize("没有 Pod", "No pods")}</span>}
+              {pods.length === 0 && <span className="text-micro text-muted-foreground">{translate("k8sAppTopology.noPods")}</span>}
             </div>
-          </>, linked(id) || workload.kind === "DaemonSet" ? undefined : localize("没有服务指向它，集群内外都访问不到（后台任务可以忽略）", "No Service points to it, so nothing can reach it (fine for background jobs)"));
-        }), localize("没有负载", "No workloads"))}
+          </>, linked(id) || workload.kind === "DaemonSet" ? undefined : translate("k8sAppTopology.noServicePointsTo"));
+        }), translate("k8sAppTopology.noWorkloads"))}
       </div>
     </div>
   );

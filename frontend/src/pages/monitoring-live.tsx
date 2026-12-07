@@ -11,6 +11,7 @@ import { errorMessage } from "@/errors";
 import { formatBytes, formatDuration, formatPercent, formatRate } from "@/lib/formatters";
 import { metricColor, toneColor } from "@/lib/chart-colors";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/monitoring-live";
 
 type JsonRecord = Record<string, unknown>;
 type Tone = "ok" | "warn" | "danger" | undefined;
@@ -139,7 +140,7 @@ interface ChartView { id: string; label: string; series: SeriesSpec[]; max?: num
 
 /** Large rolling chart with a hover crosshair and per-series min/avg/max. */
 function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) {
-  const { tx } = useI18n();
+  const { t } = useI18n();
   const [hover, setHover] = useState<number | null>(null);
   const width = 800;
   const height = 240;
@@ -175,7 +176,7 @@ function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) 
             <span className="text-xl font-semibold tabular-nums">{view.format(focus?.[serie.key])}</span>
           </div>
         ))}
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">{focus ? (hover === null ? tx("最新 · {t}", "Latest · {t}", { t: clock(focus.at) }) : clock(focus.at)) : "—"}</span>
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">{focus ? (hover === null ? t("monitoringLive.latest", { t: clock(focus.at) }) : clock(focus.at)) : "—"}</span>
       </div>
       <div className="relative cursor-crosshair select-none" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-56 w-full sm:h-64" role="img" aria-label={view.label}>
@@ -204,16 +205,16 @@ function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) 
           const value = focus[serie.key];
           return value === undefined ? null : <span key={serie.key} className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background" style={{ left: `${(x(index) / width) * 100}%`, top: `${(y(value) / height) * 100}%`, backgroundColor: serie.color }} />;
         }) : null}
-        {!points.length ? <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{tx("等待样本…", "Waiting for samples…")}</div> : null}
+        {!points.length ? <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{t("monitoringLive.waitingForSamples")}</div> : null}
       </div>
       <div className="flex justify-between text-micro text-muted-foreground tabular-nums">
         <span>{points.length ? clock(points[0].at) : ""}</span>
-        <span>{tx("近 {n} 个样本", "Last {n} samples", { n: points.length })}</span>
+        <span>{t("monitoringLive.lastSamples", { n: points.length })}</span>
         <span>{points.length ? clock(points[points.length - 1].at) : ""}</span>
       </div>
       <div className="overflow-x-auto">
         <Table dense>
-          <TableHeader><TableRow><TableHead>{tx("指标", "Metric")}</TableHead><TableHead className="text-right">{tx("最小", "Min")}</TableHead><TableHead className="text-right">{tx("平均", "Avg")}</TableHead><TableHead className="text-right">{tx("最大", "Max")}</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{t("monitoringLive.metric")}</TableHead><TableHead className="text-right">{t("monitoringLive.min")}</TableHead><TableHead className="text-right">{t("monitoringLive.avg")}</TableHead><TableHead className="text-right">{t("monitoringLive.max")}</TableHead></TableRow></TableHeader>
           <TableBody>{stats.map((item) => <TableRow key={item.key}><TableCell><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</TableCell><TableCell className="text-right tabular-nums">{view.format(item.min)}</TableCell><TableCell className="text-right tabular-nums">{view.format(item.avg)}</TableCell><TableCell className="text-right tabular-nums">{view.format(item.max)}</TableCell></TableRow>)}</TableBody>
         </Table>
       </div>
@@ -288,10 +289,10 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
   }, [enabled, hostId, intervalSeconds, paused, poll]);
 
   const views = useMemo<ChartView[]>(() => [
-    { id: "compute", label: tx("CPU · 内存", "CPU · memory"), max: 100, format: (value) => formatPercent(value), series: [{ key: "cpu", label: "CPU", color: metricColor.cpu }, { key: "memory", label: tx("内存", "Memory"), color: metricColor.memory }, { key: "iowait", label: "IOWait", color: metricColor.iowait }] },
-    { id: "network", label: tx("网络", "Network"), format: formatRate, series: [{ key: "rx", label: tx("接收", "In"), color: metricColor.netRx }, { key: "tx", label: tx("发送", "Out"), color: metricColor.netTx }] },
-    { id: "disk", label: tx("磁盘 IO", "Disk IO"), format: formatRate, series: [{ key: "read", label: tx("读取", "Read"), color: metricColor.diskRead }, { key: "write", label: tx("写入", "Write"), color: metricColor.diskWrite }] },
-    { id: "load", label: tx("负载", "Load"), format: (value) => value === undefined ? "—" : value.toFixed(2), series: [{ key: "load", label: tx("1 分钟负载", "1-min load"), color: metricColor.load }] },
+    { id: "compute", label: t("monitoringLive.cpuMemory"), max: 100, format: (value) => formatPercent(value), series: [{ key: "cpu", label: "CPU", color: metricColor.cpu }, { key: "memory", label: t("monitoringLive.memory"), color: metricColor.memory }, { key: "iowait", label: "IOWait", color: metricColor.iowait }] },
+    { id: "network", label: t("monitoringLive.network"), format: formatRate, series: [{ key: "rx", label: t("monitoringLive.in"), color: metricColor.netRx }, { key: "tx", label: t("monitoringLive.out"), color: metricColor.netTx }] },
+    { id: "disk", label: t("monitoringLive.diskIo"), format: formatRate, series: [{ key: "read", label: t("monitoringLive.read"), color: metricColor.diskRead }, { key: "write", label: t("monitoringLive.write"), color: metricColor.diskWrite }] },
+    { id: "load", label: t("monitoringLive.load"), format: (value) => value === undefined ? "—" : value.toFixed(2), series: [{ key: "load", label: t("monitoringLive.n1MinLoad"), color: metricColor.load }] },
   ], [tx]);
   // Windows has no load average or iowait; it reports a page file instead of swap.
   const windowsHost = /windows/i.test(String(sample?.os ?? "") + String(sample?.kernel ?? ""));
@@ -322,12 +323,12 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
   const swapTone = tone(swapUsage, 50, 80);
   const loadTone = tone(loadPerCore, 1, 2);
   const issues = [
-    cpuTone && cpuTone !== "ok" ? { level: cpuTone, text: tx("CPU 使用率 {v}", "CPU at {v}", { v: formatPercent(cpu.usage) }) } : null,
-    memoryTone && memoryTone !== "ok" ? { level: memoryTone, text: tx("内存使用率 {v}", "Memory at {v}", { v: formatPercent(memory.usage) }) } : null,
-    diskTone && diskTone !== "ok" ? { level: diskTone, text: tx("{m} 已用 {v}", "{m} is {v} full", { m: String(fullest?.mount ?? "/"), v: formatPercent(fullest?.usage) }) } : null,
-    loadTone && loadTone !== "ok" ? { level: loadTone, text: tx("每核负载 {v}", "Load {v} per core", { v: loadPerCore?.toFixed(2) ?? "—" }) } : null,
-    swapTone && swapTone !== "ok" ? { level: swapTone, text: tx("Swap 使用 {v}", "Swap at {v}", { v: formatPercent(swapUsage) }) } : null,
-    netFaults ? { level: "warn" as const, text: tx("网卡错误/丢包 {n}", "{n} NIC errors/drops", { n: netFaults }) } : null,
+    cpuTone && cpuTone !== "ok" ? { level: cpuTone, text: t("monitoringLive.cpuAt", { v: formatPercent(cpu.usage) }) } : null,
+    memoryTone && memoryTone !== "ok" ? { level: memoryTone, text: t("monitoringLive.memoryAt", { v: formatPercent(memory.usage) }) } : null,
+    diskTone && diskTone !== "ok" ? { level: diskTone, text: t("monitoringLive.isFull", { m: String(fullest?.mount ?? "/"), v: formatPercent(fullest?.usage) }) } : null,
+    loadTone && loadTone !== "ok" ? { level: loadTone, text: t("monitoringLive.loadPerCore", { v: loadPerCore?.toFixed(2) ?? "—" }) } : null,
+    swapTone && swapTone !== "ok" ? { level: swapTone, text: t("monitoringLive.swapAt", { v: formatPercent(swapUsage) }) } : null,
+    netFaults ? { level: "warn" as const, text: t("monitoringLive.nicErrorsDrops", { n: netFaults }) } : null,
   ].filter((item): item is { level: "warn" | "danger"; text: string } => Boolean(item));
   const verdict: "ok" | "warn" | "danger" = issues.some((item) => item.level === "danger") ? "danger" : issues.length ? "warn" : "ok";
   const VerdictIcon = verdict === "danger" ? ShieldAlert : verdict === "warn" ? AlertTriangle : CheckCircle2;
@@ -337,23 +338,23 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm">
           <span className={`h-2.5 w-2.5 rounded-full ${paused ? "bg-muted-foreground" : error ? "bg-red-500" : stale ? "bg-amber-500" : "animate-pulse bg-emerald-500"}`} />
-          <span className="font-medium">{paused ? tx("已暂停", "Paused") : error ? tx("采集失败", "Collection failed") : stale ? tx("数据延迟", "Delayed") : tx("实时采集中", "Live")}</span>
+          <span className="font-medium">{paused ? t("monitoringLive.paused") : error ? t("monitoringLive.collectionFailed") : stale ? t("monitoringLive.delayed") : t("monitoringLive.live")}</span>
           <span className="text-xs text-muted-foreground">
-            {tx("来源", "Source")}：{source === "agent" ? "Agent" : source === "direct_ssh" ? "SSH" : source || "—"}
-            {ageSeconds !== undefined ? ` · ${tx("{n} 秒前", "{n}s ago", { n: ageSeconds })}` : ""}
-            {` · ${tx("窗口 {n} 点", "{n} points", { n: points.length })}`}
+            {t("monitoringLive.source")}：{source === "agent" ? "Agent" : source === "direct_ssh" ? "SSH" : source || "—"}
+            {ageSeconds !== undefined ? ` · ${t("monitoringLive.sAgo", { n: ageSeconds })}` : ""}
+            {` · ${t("monitoringLive.points", { n: points.length })}`}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-1">
-            <span className="text-xs text-muted-foreground">{tx("刷新间隔", "Interval")}</span>
+            <span className="text-xs text-muted-foreground">{t("monitoringLive.interval")}</span>
             {INTERVALS.map((value) => <Button key={value} size="sm" variant={intervalSeconds === value ? "default" : "outline"} onClick={() => setIntervalSeconds(value)}>{value}s</Button>)}
-            <Button size="sm" variant="outline" onClick={() => setPaused((value) => !value)} aria-label={paused ? tx("继续", "Resume") : tx("暂停", "Pause")}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</Button>
-            <Button size="sm" variant="outline" onClick={() => void poll()} loading={fetching}>{tx("立即采集", "Sample now")}</Button>
+            <Button size="sm" variant="outline" onClick={() => setPaused((value) => !value)} aria-label={paused ? t("monitoringLive.resume") : t("monitoringLive.pause")}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</Button>
+            <Button size="sm" variant="outline" onClick={() => void poll()} loading={fetching}>{t("monitoringLive.sampleNow")}</Button>
           </div>
         </CardContent>
       </Card>
       {error ? <Card className="border-red-300 dark:border-red-900"><CardContent className="py-3 text-sm text-red-600 dark:text-red-400">{error}</CardContent></Card> : null}
       {!sample ? (
-        <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">{fetching ? tx("正在采集首个样本…", "Collecting the first sample…") : tx("暂无监控数据，等待 Agent 或 SSH 采集器返回样本。", "No monitoring data yet. Waiting for the Agent or SSH collector.")}</CardContent></Card>
+        <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">{fetching ? t("monitoringLive.collectingTheFirstSample") : t("monitoringLive.noMonitoringDataYet")}</CardContent></Card>
       ) : (
         <>
           <section className="grid gap-4 lg:grid-cols-[minmax(280px,340px)_1fr]">
@@ -362,21 +363,21 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                 <div className={`flex items-center gap-3 rounded-lg px-3 py-2.5 ${verdict === "danger" ? "bg-red-500/10 text-red-700 dark:text-red-300" : verdict === "warn" ? "bg-amber-500/10 text-amber-700 dark:text-amber-300" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}>
                   <VerdictIcon className="h-5 w-5 shrink-0" />
                   <div className="min-w-0">
-                    <p className="font-semibold">{verdict === "danger" ? tx("存在风险", "At risk") : verdict === "warn" ? tx("需要关注", "Needs attention") : tx("运行良好", "Healthy")}</p>
-                    <p className="truncate text-xs opacity-80">{issues.length ? issues.map((item) => item.text).join(" · ") : tx("各项资源均在正常范围内", "All resources within normal range")}</p>
+                    <p className="font-semibold">{verdict === "danger" ? t("monitoringLive.atRisk") : verdict === "warn" ? t("monitoringLive.needsAttention") : t("monitoringLive.healthy")}</p>
+                    <p className="truncate text-xs opacity-80">{issues.length ? issues.map((item) => item.text).join(" · ") : t("monitoringLive.allResourcesWithinNormal")}</p>
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="grid flex-1 grid-cols-2 place-items-center gap-y-4 pt-2">
-                <Gauge label="CPU" value={num(cpu.usage)} state={cpuTone} detail={tx("{n} 核", "{n} cores", { n: cores ?? "—" })} />
-                <Gauge label={tx("内存", "Memory")} value={num(memory.usage)} state={memoryTone} detail={`${formatBytes(memory.usedBytes)} / ${formatBytes(memory.totalBytes)}`} />
-                <Gauge label={tx("磁盘", "Disk")} value={num(fullest?.usage)} state={diskTone} detail={fullest ? `${String(fullest.mount)} · ${formatBytes(fullest.freeBytes)} ${tx("可用", "free")}` : undefined} />
-                <Gauge label={windowsHost ? tx("页面文件", "Page file") : "Swap"} value={swapUsage} state={swapTone} detail={num(swap.totalBytes) ? `${formatBytes(swap.usedBytes)} / ${formatBytes(swap.totalBytes)}` : tx("未启用", "Disabled")} />
+                <Gauge label="CPU" value={num(cpu.usage)} state={cpuTone} detail={t("monitoringLive.cores", { n: cores ?? "—" })} />
+                <Gauge label={t("monitoringLive.memory")} value={num(memory.usage)} state={memoryTone} detail={`${formatBytes(memory.usedBytes)} / ${formatBytes(memory.totalBytes)}`} />
+                <Gauge label={t("monitoringLive.disk")} value={num(fullest?.usage)} state={diskTone} detail={fullest ? `${String(fullest.mount)} · ${formatBytes(fullest.freeBytes)} ${t("monitoringLive.free")}` : undefined} />
+                <Gauge label={windowsHost ? t("monitoringLive.pageFile") : "Swap"} value={swapUsage} state={swapTone} detail={num(swap.totalBytes) ? `${formatBytes(swap.usedBytes)} / ${formatBytes(swap.totalBytes)}` : t("monitoringLive.disabled")} />
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
-                <CardTitle className="text-base">{tx("实时趋势", "Live trend")}</CardTitle>
+                <CardTitle className="text-base">{t("monitoringLive.liveTrend")}</CardTitle>
                 <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
                   {shownViews.map((item) => (
                     <PlainButton key={item.id} type="button" onClick={() => setView(item.id)} className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${item.id === activeView.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item.label}</PlainButton>
@@ -389,23 +390,23 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
 
           <section className="grid gap-4 xl:grid-cols-3">
             <Card>
-              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Cpu className="h-4 w-4 text-primary" />{tx("计算", "Compute")}</CardTitle><CardDescription>{tx("负载、进程与运行时间", "Load, processes and uptime")}</CardDescription></CardHeader>
+              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Cpu className="h-4 w-4 text-primary" />{t("monitoringLive.compute")}</CardTitle><CardDescription>{t("monitoringLive.loadProcessesAndUptime")}</CardDescription></CardHeader>
               <CardContent className="space-y-3">
                 <div className="divide-y">
                   {windowsHost ? <>
-                    <Row label={tx("CPU 用户 / 系统", "CPU user / system")} value={`${formatPercent(cpu.user)} / ${formatPercent(cpu.system)}`} />
-                    <Row label={tx("TCP 连接", "TCP connections")} value={String(sample.tcpConnections ?? "—")} />
+                    <Row label={t("monitoringLive.cpuUserSystem")} value={`${formatPercent(cpu.user)} / ${formatPercent(cpu.system)}`} />
+                    <Row label={t("monitoringLive.tcpConnections")} value={String(sample.tcpConnections ?? "—")} />
                   </> : <>
-                    <Row label={tx("负载 1 / 5 / 15", "Load 1 / 5 / 15")} value={`${num(load.one)?.toFixed(2) ?? "—"} / ${num(load.five)?.toFixed(2) ?? "—"} / ${num(load.fifteen)?.toFixed(2) ?? "—"}`} />
-                    <Row label={tx("每核负载", "Load per core")} value={loadPerCore !== undefined ? loadPerCore.toFixed(2) : "—"} hint={loadTone === "danger" ? tx("过载", "overloaded") : loadTone === "warn" ? tx("偏高", "high") : undefined} />
+                    <Row label={t("monitoringLive.load1515")} value={`${num(load.one)?.toFixed(2) ?? "—"} / ${num(load.five)?.toFixed(2) ?? "—"} / ${num(load.fifteen)?.toFixed(2) ?? "—"}`} />
+                    <Row label={t("monitoringLive.loadPerCore2")} value={loadPerCore !== undefined ? loadPerCore.toFixed(2) : "—"} hint={loadTone === "danger" ? t("monitoringLive.overloaded") : loadTone === "warn" ? t("monitoringLive.high") : undefined} />
                     <Row label="IOWait" value={formatPercent(cpu.iowait)} />
                   </>}
-                  <Row label={tx("运行时间", "Uptime")} value={formatDuration(sample.uptimeSeconds)} />
-                  <Row label={tx("进程数", "Processes")} value={String(sample.processCount ?? "—")} />
+                  <Row label={t("monitoringLive.uptime")} value={formatDuration(sample.uptimeSeconds)} />
+                  <Row label={t("monitoringLive.processes")} value={String(sample.processCount ?? "—")} />
                 </div>
                 {!windowsHost && <Trend points={points} keyName="load" color={metricColor.load} />}
                 <div>
-                  <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("CPU 占用最高的进程", "Top processes by CPU")}</p>
+                  <p className="mb-2 text-xs font-medium text-muted-foreground">{t("monitoringLive.topProcessesByCpu")}</p>
                   <div className="space-y-2">
                     {processes.length ? processes.slice(0, 8).map((item, index) => (
                       <div key={`${String(item.pid)}-${index}`} className="space-y-1">
@@ -415,18 +416,18 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                         </div>
                         <Meter value={Math.min(100, (num(item.cpu) ?? 0) / Math.max(1, cores ?? 1))} state="ok" />
                       </div>
-                    )) : <p className="text-xs text-muted-foreground">{tx("未采集到进程数据", "No process data")}</p>}
+                    )) : <p className="text-xs text-muted-foreground">{t("monitoringLive.noProcessData")}</p>}
                   </div>
                 </div>
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><HardDrive className="h-4 w-4 text-orange-500" />{tx("存储", "Storage")}</CardTitle><CardDescription>{tx("挂载点容量与块设备吞吐", "Mount capacity and block-device throughput")}</CardDescription></CardHeader>
+              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><HardDrive className="h-4 w-4 text-orange-500" />{t("monitoringLive.storage")}</CardTitle><CardDescription>{t("monitoringLive.mountCapacityAndBlock")}</CardDescription></CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
-                  <div><p className="text-xs text-muted-foreground">{tx("读取", "Read")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.read)}</p><Trend points={points} keyName="read" color={metricColor.diskRead} /></div>
-                  <div><p className="text-xs text-muted-foreground">{tx("写入", "Write")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.write)}</p><Trend points={points} keyName="write" color={metricColor.diskWrite} /></div>
+                  <div><p className="text-xs text-muted-foreground">{t("monitoringLive.read")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.read)}</p><Trend points={points} keyName="read" color={metricColor.diskRead} /></div>
+                  <div><p className="text-xs text-muted-foreground">{t("monitoringLive.write")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.write)}</p><Trend points={points} keyName="write" color={metricColor.diskWrite} /></div>
                 </div>
                 <div className="space-y-3">
                   {disks.length ? disks.map((item, index) => {
@@ -440,7 +441,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                         <Meter value={usage} state={tone(usage, 80, 90)} />
                       </div>
                     );
-                  }) : <p className="text-xs text-muted-foreground">{tx("未采集到挂载点", "No mounts")}</p>}
+                  }) : <p className="text-xs text-muted-foreground">{t("monitoringLive.noMounts")}</p>}
                 </div>
                 {diskIO.length ? (
                   <div className="space-y-1.5 border-t pt-3">
@@ -448,7 +449,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                     {diskIO.map((item) => (
                       <div key={String(item.device)} className="flex items-baseline justify-between gap-2 text-xs">
                         <span className="min-w-0 truncate font-mono font-medium">{String(item.device)}</span>
-                        <span className="shrink-0 tabular-nums"><span className="text-muted-foreground">{tx("读", "R")}</span> {formatRate(item.readRateBytes)}<span className="mx-1.5 text-muted-foreground">·</span><span className="text-muted-foreground">{tx("写", "W")}</span> {formatRate(item.writeRateBytes)}</span>
+                        <span className="shrink-0 tabular-nums"><span className="text-muted-foreground">{t("monitoringLive.r")}</span> {formatRate(item.readRateBytes)}<span className="mx-1.5 text-muted-foreground">·</span><span className="text-muted-foreground">{t("monitoringLive.w")}</span> {formatRate(item.writeRateBytes)}</span>
                       </div>
                     ))}
                   </div>
@@ -457,13 +458,13 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
             </Card>
 
             <Card>
-              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Network className="h-4 w-4 text-emerald-500" />{tx("网络", "Network")}</CardTitle><CardDescription>{tx("速率由相邻两次采样计算", "Rates are computed from consecutive samples")}</CardDescription></CardHeader>
+              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Network className="h-4 w-4 text-emerald-500" />{t("monitoringLive.network")}</CardTitle><CardDescription>{t("monitoringLive.ratesAreComputedFrom")}</CardDescription></CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
-                  <div><p className="text-xs text-muted-foreground">{tx("接收", "In")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.rx)}</p><Trend points={points} keyName="rx" color={metricColor.netRx} /></div>
-                  <div><p className="text-xs text-muted-foreground">{tx("发送", "Out")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.tx)}</p><Trend points={points} keyName="tx" color={metricColor.netTx} /></div>
+                  <div><p className="text-xs text-muted-foreground">{t("monitoringLive.in")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.rx)}</p><Trend points={points} keyName="rx" color={metricColor.netRx} /></div>
+                  <div><p className="text-xs text-muted-foreground">{t("monitoringLive.out")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.tx)}</p><Trend points={points} keyName="tx" color={metricColor.netTx} /></div>
                 </div>
-                <Row label={tx("TCP 连接", "TCP connections")} value={String(sample.tcpConnections ?? "—")} />
+                <Row label={t("monitoringLive.tcpConnections")} value={String(sample.tcpConnections ?? "—")} />
                 <div className="space-y-2">
                   {networks.length ? networks.map((item) => {
                     const faults = (num(item.receiveErrors) ?? 0) + (num(item.transmitErrors) ?? 0) + (num(item.receiveDrops) ?? 0) + (num(item.transmitDrops) ?? 0);
@@ -472,13 +473,13 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                       <div key={String(item.interface)} className={`rounded-md border px-3 py-2 ${virtual ? "opacity-60" : ""}`}>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-medium">{String(item.interface)}</span>
-                          {faults ? <Badge variant="warning">{tx("错误/丢包 {n}", "{n} errors/drops", { n: faults })}</Badge> : virtual ? <span className="text-micro text-muted-foreground">{tx("虚拟", "virtual")}</span> : null}
+                          {faults ? <Badge variant="warning">{t("monitoringLive.errorsDrops", { n: faults })}</Badge> : virtual ? <span className="text-micro text-muted-foreground">{t("monitoringLive.virtual")}</span> : null}
                         </div>
                         <p className="mt-0.5 truncate text-micro text-muted-foreground" title={Array.isArray(item.addresses) ? item.addresses.join(", ") : ""}>{Array.isArray(item.addresses) && item.addresses.length ? item.addresses.join(", ") : "—"}</p>
                         <p className="mt-1 text-xs tabular-nums">↓ {formatRate(item.receiveRateBytes)} <span className="mx-1 text-muted-foreground">·</span> ↑ {formatRate(item.transmitRateBytes)}</p>
                       </div>
                     );
-                  }) : <p className="text-xs text-muted-foreground">{tx("未采集到网络接口", "No interfaces")}</p>}
+                  }) : <p className="text-xs text-muted-foreground">{t("monitoringLive.noInterfaces")}</p>}
                 </div>
               </CardContent>
             </Card>

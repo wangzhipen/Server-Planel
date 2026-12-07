@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { formatBytes } from "@/lib/formatters";
 import "@/i18n/pages/client-downloads";
+import "@/i18n/pages/lib-client-downloads";
 
 // Downloads the Windows client saves itself. They belong to the window, not a
 // tab: closing the file page does not stop one, and opening it again shows it.
@@ -137,22 +138,22 @@ export function downloadPercent(downloads: ClientDownload[]) {
 }
 
 export function ClientDownloads() {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const downloads = useClientDownloads();
   if (!downloads.length) return null;
   const stateText = (item: ClientDownload) => {
     switch (item.state) {
-      case "queued": return tx("排队中，等其他下载完成", "Queued until other downloads finish");
-      case "preparing": return tx("面板正在从主机读取 {done}{total}", "The panel is reading it from the host: {done}{total}", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
-      case "receiving": return tx("正在保存到这台电脑 {done}{total}", "Saving to this computer: {done}{total}", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
-      case "done": return tx("已保存并通过校验：{dest}", "Saved and verified: {dest}", { dest: item.dest || "" });
-      case "cancelled": return tx("已取消", "Cancelled");
-      default: return item.noAnswer ? t("clientDownloads.noAnswer") : item.error || tx("下载失败", "Download failed");
+      case "queued": return t("libClientDownloads.queuedUntilOtherDownloads");
+      case "preparing": return t("libClientDownloads.thePanelIsReading", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
+      case "receiving": return t("libClientDownloads.savingToThisComputer", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
+      case "done": return t("libClientDownloads.savedAndVerified", { dest: item.dest || "" });
+      case "cancelled": return t("libClientDownloads.cancelled");
+      default: return item.noAnswer ? t("clientDownloads.noAnswer") : item.error || t("libClientDownloads.downloadFailed");
     }
   };
   const running = (item: ClientDownload) => item.state === "queued" || item.state === "preparing" || item.state === "receiving";
   return (
-    <section aria-label={tx("下载", "Downloads")} className="space-y-1 rounded-lg border p-2 text-sm">
+    <section aria-label={t("libClientDownloads.downloads")} className="space-y-1 rounded-lg border p-2 text-sm">
       {downloads.map((item) => (
         <div key={item.id} className="flex min-w-0 items-center gap-2" role="status">
           <span className="min-w-0 flex-1 truncate" title={item.dest || item.name}>
@@ -160,12 +161,12 @@ export function ClientDownloads() {
             <span className={item.state === "failed" ? "ml-2 text-destructive" : "ml-2 text-muted-foreground"}>{stateText(item)}</span>
           </span>
           {item.copyError && <span className="text-xs text-destructive">{item.copyError}</span>}
-          {item.state === "done" && window.__SP_DESKTOP__?.capabilities?.clipboardFiles && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCopy", id: item.id })}>{item.copied ? tx("已复制，可粘贴", "Copied; ready to paste") : tx("复制文件", "Copy file")}</Button>}
-          {item.state === "done" && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveReveal", id: item.id })}>{tx("打开文件夹", "Show in folder")}</Button>}
-          {item.state === "failed" && item.host && item.path && <Button size="sm" variant="ghost" onClick={() => retryDownload(item)}>{tx("重试", "Retry")}</Button>}
+          {item.state === "done" && window.__SP_DESKTOP__?.capabilities?.clipboardFiles && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCopy", id: item.id })}>{item.copied ? t("libClientDownloads.copiedReadyToPaste") : t("libClientDownloads.copyFile")}</Button>}
+          {item.state === "done" && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveReveal", id: item.id })}>{t("libClientDownloads.showInFolder")}</Button>}
+          {item.state === "failed" && item.host && item.path && <Button size="sm" variant="ghost" onClick={() => retryDownload(item)}>{t("libClientDownloads.retry")}</Button>}
           {running(item)
-            ? <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCancel", id: item.id })}>{tx("取消", "Cancel")}</Button>
-            : <Button size="sm" variant="ghost" onClick={() => publish(items.filter((other) => other.id !== item.id))}>{tx("关闭", "Close")}</Button>}
+            ? <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCancel", id: item.id })}>{t("libClientDownloads.cancel")}</Button>
+            : <Button size="sm" variant="ghost" onClick={() => publish(items.filter((other) => other.id !== item.id))}>{t("libClientDownloads.close")}</Button>}
         </div>
       ))}
     </section>

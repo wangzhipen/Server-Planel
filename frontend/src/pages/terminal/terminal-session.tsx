@@ -17,6 +17,7 @@ import "@xterm/xterm/css/xterm.css";
 import { object, readClipboard, type RiskPrompt, type ZmodemRequest } from "@/pages/terminal/terminal-shared";
 import { useSessionHandle } from "@/pages/terminal/session-handle";
 import { SelectionMenu } from "@/pages/terminal/selection-menu";
+import "@/i18n/pages/terminal-session";
 
 /** The command line under the cursor as shown on screen, wrapped rows joined. */
 function screenLine(terminal: XTerm) {
@@ -207,7 +208,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     sendFrame({ type: "relay-close" });
     socketRef.current?.close();
     socketRef.current = null;
-    report(false, false, byUser ? tx("已断开", "Disconnected") : tx("连接已中断", "Connection lost"));
+    report(false, false, byUser ? t("terminalSession.disconnected") : t("terminalSession.connectionLost"));
   }, [report, sendFrame, tx]);
 
   const connect = useCallback(() => {
@@ -224,18 +225,18 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     userClosedRef.current = false;
     window.clearTimeout(retryTimer.current);
     window.clearTimeout(connectionTimer.current);
-    report(false, true, tx("连接中…", "Connecting…"));
+    report(false, true, t("terminalSession.connecting"));
     const socket = new WebSocket(v8WebSocketURL(v8TerminalURL(hostId, mode) + (relayRef.current ? `&relay=${relayRef.current}` : "")));
     socketRef.current = socket;
     connectionTimer.current = window.setTimeout(() => {
       if (generation !== generationRef.current || inputReadyRef.current) return;
       socket.close();
-      report(false, false, tx("连接超时", "Timed out"));
+      report(false, false, t("terminalSession.timedOut"));
     }, 90000);
     // A busy Windows host can need half a minute or more to start PowerShell.
     const slowStartTimer = window.setTimeout(() => {
       if (generation !== generationRef.current || inputReadyRef.current) return;
-      report(false, true, tx("主机较慢，正在等待终端启动…", "Host is slow; waiting for the shell to start…"));
+      report(false, true, t("terminalSession.hostIsSlowWaiting"));
     }, 8000);
     socket.addEventListener("close", () => window.clearTimeout(slowStartTimer));
     // An idle shell sends nothing; a heartbeat keeps the socket (and any proxy
@@ -262,7 +263,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
       if (frame.type === "relay-moved") {
         inputReadyRef.current = false;
         userClosedRef.current = true;
-        report(false, false, tx("已在其他窗口打开", "Open in another window"));
+        report(false, false, t("terminalSession.openInAnotherWindow"));
         return;
       }
       if (frame.type === "opened") {
@@ -273,7 +274,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
         setChannel(transport);
         channelRef.current = transport;
         resize();
-        report(true, false, tx("已连接", "Connected"));
+        report(true, false, t("terminalSession.connected"));
         if (activeRef.current) terminalRef.current?.focus();
         // A web shell is new on every connect: attach it to the tab's tmux
         // session so it comes back to where it was. (The client keeps its
@@ -293,8 +294,8 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
       if (frame.type === "closed" || frame.type === "exit") {
         inputReadyRef.current = false;
         userClosedRef.current = true;
-        report(false, false, frame.type === "exit" ? tx("会话已退出", "Session exited") + (frame.exitCode !== undefined ? ` (${String(frame.exitCode)})` : "") : tx("会话已结束", "Session ended"));
-        terminalRef.current?.write(`\r\n\x1b[90m[${tx("会话已结束，点击「重连」开启新会话", "session ended — click Reconnect for a new one")}]\x1b[0m\r\n`);
+        report(false, false, frame.type === "exit" ? t("terminalSession.sessionExited") + (frame.exitCode !== undefined ? ` (${String(frame.exitCode)})` : "") : t("terminalSession.sessionEnded"));
+        terminalRef.current?.write(`\r\n\x1b[90m[${t("terminalSession.sessionEndedClickReconnect")}]\x1b[0m\r\n`);
         socket.close();
         return;
       }
@@ -318,8 +319,8 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
       } else if (frame.type === "error") {
         window.clearTimeout(connectionTimer.current);
         inputReadyRef.current = false;
-        report(false, false, tx("连接失败", "Failed"));
-        toast(tx("终端连接失败", "Terminal connection failed"), String(frame.error || t("core.sessionFailed")));
+        report(false, false, t("terminalSession.failed"));
+        toast(t("terminalSession.terminalConnectionFailed"), String(frame.error || t("core.sessionFailed")));
         socket.close();
       }
     };
@@ -334,13 +335,13 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
         // Quickly at first, then every half minute for as long as the page is open.
         const delay = retryRef.current <= 5 ? Math.min(15000, 1500 * retryRef.current) : 30000;
         report(false, true, retryRef.current <= 5
-          ? tx("连接中断，{s} 秒后自动重连（第 {n} 次）", "Connection lost; reconnecting in {s}s (attempt {n})", { s: Math.round(delay / 1000), n: retryRef.current })
-          : tx("连接中断，每 30 秒重试一次", "Connection lost; trying again every 30s"));
-        if (wasReady) terminalRef.current?.write(`\r\n\x1b[33m[${tx("连接中断，正在重连…", "connection lost, reconnecting…")}]\x1b[0m\r\n`);
+          ? t("terminalSession.connectionLostReconnectingIn", { s: Math.round(delay / 1000), n: retryRef.current })
+          : t("terminalSession.connectionLostTryingAgain"));
+        if (wasReady) terminalRef.current?.write(`\r\n\x1b[33m[${t("terminalSession.connectionLostReconnecting")}]\x1b[0m\r\n`);
         retryTimer.current = window.setTimeout(connect, delay);
         return;
       }
-      if (!userClosedRef.current) report(false, false, tx("连接已中断", "Connection lost"));
+      if (!userClosedRef.current) report(false, false, t("terminalSession.connectionLost"));
     };
   }, [hostId, mode, ready, report, resize, sendFrame, t, toast, tx]);
 
@@ -381,7 +382,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     terminalRef.current = terminal;
     if (restored) {
       const lines = restored.split("\n").map((line) => `\x1b[2m${line}\x1b[0m`).join("\r\n");
-      terminal.write(`${lines}\r\n\x1b[90m──── ${tx("客户端重启，已重新连接", "the client restarted; connected again")} ────\x1b[0m\r\n`);
+      terminal.write(`${lines}\r\n\x1b[90m──── ${t("terminalSession.theClientRestartedConnected")} ────\x1b[0m\r\n`);
     }
     let disposed = false;
     void Promise.all([import("@xterm/addon-fit"), import("@xterm/addon-search"), import("@xterm/addon-web-links")]).then(([fitModule, searchModule, linksModule]) => {
@@ -413,14 +414,14 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
       // xterm's selection, again without the clipboard API.
       if (modifier && !event.shiftKey && key === "c" && terminal.hasSelection()) {
         window.setTimeout(() => terminal.clearSelection(), 0);
-        toast(tx("已复制", "Copied"));
+        toast(t("terminalSession.copied"));
         return false;
       }
       if (event.ctrlKey && event.shiftKey && key === "c") {
         // Ctrl+Shift+C would open the browser's inspector; copy explicitly.
         event.preventDefault();
         const selection = terminal.getSelection();
-        if (selection) void copyText(selection).then(() => toast(tx("已复制", "Copied")), () => toast(tx("复制失败，请用 Ctrl+C 或右键复制", "Copy failed; use Ctrl+C or right-click")));
+        if (selection) void copyText(selection).then(() => toast(t("terminalSession.copied")), () => toast(t("terminalSession.copyFailedUseCtrl")));
         return false;
       }
       return true;
@@ -495,7 +496,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
           activate: (event: MouseEvent, value: string) => {
             if (event.ctrlKey || event.metaKey) onOpenPathRef.current?.(value);
           },
-          hover: () => { container.title = tx("Ctrl+单击在文件管理中打开", "Ctrl+click to open in the file manager"); },
+          hover: () => { container.title = t("terminalSession.ctrlClickToOpen"); },
           leave: () => { container.title = ""; },
         }));
         callback(links.length ? links : undefined);
@@ -578,7 +579,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
       <div
         ref={containerRef}
         role="application"
-        aria-label={tx("终端", "Terminal")}
+        aria-label={t("terminalSession.terminal")}
         className={`${(shown ?? active) ? "block" : "hidden"} h-full min-w-0 flex-1 overflow-hidden p-2 ${highlight ? "ring-2 ring-inset ring-primary/50" : ""}`}
         style={{ background: terminalThemes[prefs.theme]?.background }}
         onMouseDown={() => onPointer?.()}

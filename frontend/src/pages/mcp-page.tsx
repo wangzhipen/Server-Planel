@@ -30,6 +30,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useDefaultHost } from "@/lib/use-default-host";
+import "@/i18n/pages/mcp-page";
 
 function value(record: Record<string, unknown>, keys: string[]) {
   for (const key of keys)
@@ -325,13 +326,13 @@ export function MCPPage() {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base"><Workflow className="h-4 w-4 text-primary" />{tx("面板提供的工具", "Tools the panel offers")}</CardTitle>
-          <CardDescription>{tx("外部 AI 和面板 AI 助手都用这些工具。点击一项可以在下面试用。", "External AI and the panel's assistant use these tools. Click one to try it below.")}</CardDescription>
+          <CardTitle className="flex items-center gap-2 text-base"><Workflow className="h-4 w-4 text-primary" />{t("mcpPage.toolsThePanelOffers")}</CardTitle>
+          <CardDescription>{t("mcpPage.externalAiAndThe")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <label className="relative block">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-            <Input value={toolSearch} onChange={(event) => setToolSearch(event.target.value)} placeholder={tx("搜索工具", "Search tools")} className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm" />
+            <Input value={toolSearch} onChange={(event) => setToolSearch(event.target.value)} placeholder={t("mcpPage.searchTools")} className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm" />
           </label>
           {tools.loading && !toolViews.length && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
           {!tools.loading && !toolGroups.length && <p className="text-sm text-muted-foreground">{t("mcp.noTools")}</p>}
@@ -363,7 +364,7 @@ export function MCPPage() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">{tx("试用工具", "Try a tool")}</CardTitle>
+          <CardTitle className="text-base">{t("mcpPage.tryATool")}</CardTitle>
           <CardDescription>{t("mcp.invokeDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -430,7 +431,7 @@ export function MCPPage() {
         </CardContent>
       </Card>
       <details className="rounded-xl border p-4">
-        <summary className="cursor-pointer text-sm text-muted-foreground">{tx("开发者信息：接口契约与内置连接器", "Developer info: API contract and built-in connectors")}</summary>
+        <summary className="cursor-pointer text-sm text-muted-foreground">{t("mcpPage.developerInfoApiContract")}</summary>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div className="rounded-lg bg-muted/40 p-3">
             <p className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5" />{t("mcp.contractHash")}</p>
@@ -475,11 +476,11 @@ export function MCPPage() {
       {isAdmin ? (
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="h-auto flex-wrap justify-start gap-y-1">
-            <TabsTrigger value="access"><KeyRound className="h-3.5 w-3.5" />{tx("外部 AI 接入", "External AI access")}</TabsTrigger>
-            <TabsTrigger value="servers"><Plug className="h-3.5 w-3.5" />{tx("外部工具", "External tools")}</TabsTrigger>
-            <TabsTrigger value="approvals"><ShieldCheck className="h-3.5 w-3.5" />{tx("待批准", "Approvals")}{pendingApprovals > 0 && <Badge variant="warning" className="ml-1">{pendingApprovals}</Badge>}</TabsTrigger>
-            <TabsTrigger value="calls"><History className="h-3.5 w-3.5" />{tx("调用记录", "Calls")}</TabsTrigger>
-            <TabsTrigger value="tools"><Workflow className="h-3.5 w-3.5" />{tx("工具", "Tools")}</TabsTrigger>
+            <TabsTrigger value="access"><KeyRound className="h-3.5 w-3.5" />{t("mcpPage.externalAiAccess")}</TabsTrigger>
+            <TabsTrigger value="servers"><Plug className="h-3.5 w-3.5" />{t("mcpPage.externalTools")}</TabsTrigger>
+            <TabsTrigger value="approvals"><ShieldCheck className="h-3.5 w-3.5" />{t("mcpPage.approvals")}{pendingApprovals > 0 && <Badge variant="warning" className="ml-1">{pendingApprovals}</Badge>}</TabsTrigger>
+            <TabsTrigger value="calls"><History className="h-3.5 w-3.5" />{t("mcpPage.calls")}</TabsTrigger>
+            <TabsTrigger value="tools"><Workflow className="h-3.5 w-3.5" />{t("mcpPage.tools")}</TabsTrigger>
           </TabsList>
           <TabsContent value="access"><MCPAccessTokens onShowCalls={(token) => { setCallsFor(token); setTab("calls"); }} /></TabsContent>
           <TabsContent value="servers"><MCPExternalServers /></TabsContent>

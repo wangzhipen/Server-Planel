@@ -11,6 +11,7 @@ import { copyText } from "@/lib/clipboard";
 import { openAppPath } from "@/lib/app-navigate";
 import { openPanelLog } from "@/lib/panel-log-link";
 import { cn } from "@/lib/utils";
+import "@/i18n/pages/error-notice";
 
 /** Whether diagnostics can help: the panel or a host failed, not the request itself. */
 export function worthDiagnosing(code: string, status?: number) {
@@ -20,7 +21,7 @@ export function worthDiagnosing(code: string, status?: number) {
 
 /** The one error look: what failed, why, retry, and where to look further. */
 export function ErrorNotice({ error, onRetry, compact = false, className }: { error: unknown; onRetry?: () => void; compact?: boolean; className?: string }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const details = errorDetails(error, t);
   const [copied, setCopied] = useState(false);
   const diagnose = worthDiagnosing(details.code, details.status);
@@ -33,10 +34,10 @@ export function ErrorNotice({ error, onRetry, compact = false, className }: { er
   const actions = (onRetry || diagnose || details.requestId || askable) ? (
     <div className="flex flex-wrap items-center gap-2">
       {onRetry && <Button size="sm" variant="outline" onClick={onRetry}><RefreshCw className="h-4 w-4" />{t("actions.reload")}</Button>}
-      {diagnose && <Button size="sm" variant="ghost" onClick={() => openAppPath("/diagnostic")}><Stethoscope className="h-4 w-4" />{tx("打开诊断", "Open diagnostics")}</Button>}
+      {diagnose && <Button size="sm" variant="ghost" onClick={() => openAppPath("/diagnostic")}><Stethoscope className="h-4 w-4" />{t("errorNotice.openDiagnostics")}</Button>}
       {askable && <LazyErrorAskAI summary={summary} />}
-      {details.requestId && <Button size="sm" variant="ghost" title={details.requestId} onClick={() => void copyText(details.requestId || "").then(() => setCopied(true), () => undefined)}><Copy className="h-4 w-4" />{copied ? tx("已复制请求 ID", "Request ID copied") : tx("复制请求 ID", "Copy request ID")}</Button>}
-      {traceable && <Button size="sm" variant="ghost" onClick={() => openPanelLog(details.requestId || "")}><ScrollText className="h-4 w-4" />{tx("在面板日志中查找", "Find in panel log")}</Button>}
+      {details.requestId && <Button size="sm" variant="ghost" title={details.requestId} onClick={() => void copyText(details.requestId || "").then(() => setCopied(true), () => undefined)}><Copy className="h-4 w-4" />{copied ? t("errorNotice.requestIdCopied") : t("errorNotice.copyRequestId")}</Button>}
+      {traceable && <Button size="sm" variant="ghost" onClick={() => openPanelLog(details.requestId || "")}><ScrollText className="h-4 w-4" />{t("errorNotice.findInPanelLog")}</Button>}
     </div>
   ) : null;
   if (compact) {

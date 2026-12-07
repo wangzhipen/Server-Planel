@@ -27,6 +27,8 @@ import { SSHToAgentButton } from "@/pages/hosts/ssh-to-agent";
 import { SSHHostKeyButton } from "@/pages/hosts/ssh-host-key";
 import { statusVariant } from "@/pages/hosts/shared";
 import type { HostsController } from "@/pages/hosts-page";
+import "@/i18n/pages/host-list";
+import { translate } from "@/i18n";
 
 type HostRow = NonNullable<HostsController["hosts"]["data"]>["hosts"][number];
 
@@ -56,7 +58,7 @@ export function HostList({ fm }: { fm: HostsController }) {
     return out;
   }, [overview.data]);
   const percent = (value?: number) => (value === undefined ? "—" : `${Math.round(value)}%`);
-  const disabledReason = localize("主机已停用，请在主机管理重新启用", "Host is disabled; re-enable it in Hosts");
+  const disabledReason = translate("hostList.hostIsDisabledRe");
   const columns: DataColumn<HostRow>[] = [
     {
       key: "name", header: t("core.host"), required: true, value: hostName, cell: (host) => (
@@ -92,27 +94,27 @@ export function HostList({ fm }: { fm: HostsController }) {
       },
     },
     { key: "address", header: t("core.address"), value: (host) => host.address, cell: (host) => <span className="font-mono text-xs text-muted-foreground">{host.address}</span> },
-    { key: "os", header: localize("系统", "System"), value: (host) => (host.os && host.os.toLowerCase() !== "unknown" ? host.os : ""), cell: (host) => <span className="text-muted-foreground">{host.os && host.os.toLowerCase() !== "unknown" ? host.os : t("hosts.systemUnknown")}</span> },
-    { key: "mode", header: localize("连接方式", "Connection"), value: (host) => String(host.connectionMode || ""), cell: (host) => (host.connectionMode === "direct" ? t("hosts.directMode") : t("hosts.agentMode")) },
-    { key: "state", header: localize("管理状态", "Management state"), value: (host) => (host.enabled ? 1 : 0), csv: (host) => (host.enabled ? t("hosts.enabled") : t("hosts.disabled")), cell: (host) => <Badge variant="secondary" title={localize("管理启用状态，不代表在线或会话就绪", "Management state; not an online or session-ready indicator")}>{host.enabled ? t("hosts.enabled") : t("hosts.disabled")}</Badge> },
+    { key: "os", header: translate("hostList.system"), value: (host) => (host.os && host.os.toLowerCase() !== "unknown" ? host.os : ""), cell: (host) => <span className="text-muted-foreground">{host.os && host.os.toLowerCase() !== "unknown" ? host.os : t("hosts.systemUnknown")}</span> },
+    { key: "mode", header: translate("hostList.connection"), value: (host) => String(host.connectionMode || ""), cell: (host) => (host.connectionMode === "direct" ? t("hosts.directMode") : t("hosts.agentMode")) },
+    { key: "state", header: translate("hostList.managementState"), value: (host) => (host.enabled ? 1 : 0), csv: (host) => (host.enabled ? t("hosts.enabled") : t("hosts.disabled")), cell: (host) => <Badge variant="secondary" title={translate("hostList.managementStateNotAn")}>{host.enabled ? t("hosts.enabled") : t("hosts.disabled")}</Badge> },
     {
       key: "actions", header: t("common.operation"), align: "right", required: true, cell: (host) => (
         <span className="flex justify-end gap-1">
-          <Button size="sm" variant="ghost" disabled={testing !== null || !host.enabled} disabledReason={!host.enabled ? localize("主机已停用，请先重新启用后测试连接", "Host is disabled; re-enable it before testing the connection") : undefined} onClick={() => void testHost(host.id)}><PlugZap className="h-4 w-4" />{testing === host.id ? t("core.loading") : t("hosts.test")}</Button>
+          <Button size="sm" variant="ghost" disabled={testing !== null || !host.enabled} disabledReason={!host.enabled ? translate("hostList.hostIsDisabledRe2") : undefined} onClick={() => void testHost(host.id)}><PlugZap className="h-4 w-4" />{testing === host.id ? t("core.loading") : t("hosts.test")}</Button>
           <Button size="sm" variant="outline" disabled={!host.enabled} disabledReason={disabledReason} onClick={() => workspace(host)}>{t("core.workspace")}</Button>
         </span>
       ),
     },
   ];
   const groupOptions = [
-    { value: "none", label: localize("未分组", "Ungrouped") },
+    { value: "none", label: translate("hostList.ungrouped") },
     ...hostMeta.groups.map((group) => ({ value: `g:${group.id}`, label: group.name })),
     ...hostMeta.tags.map((tag) => ({ value: `t:${tag.id}`, label: `#${tag.name}` })),
   ];
   const filters: DataFilter<HostRow>[] = [
-    { key: "state", label: localize("管理状态", "Management state"), options: [{ value: "enabled", label: t("hosts.enabled") }, { value: "disabled", label: t("hosts.disabled") }], value: (host) => (host.enabled ? "enabled" : "disabled") },
+    { key: "state", label: translate("hostList.managementState"), options: [{ value: "enabled", label: t("hosts.enabled") }, { value: "disabled", label: t("hosts.disabled") }], value: (host) => (host.enabled ? "enabled" : "disabled") },
     ...(hostMeta.groups.length || hostMeta.tags.length ? [{
-      key: "group", label: localize("分组/标签", "Group / tag"), options: groupOptions, value: (host: HostRow) => {
+      key: "group", label: translate("hostList.groupTag"), options: groupOptions, value: (host: HostRow) => {
         const meta = hostMeta.byHost.get(host.id);
         return [meta?.group ? `g:${meta.group.id}` : "none", ...(meta?.tags || []).map((tag) => `t:${tag.id}`)];
       },
@@ -130,9 +132,9 @@ export function HostList({ fm }: { fm: HostsController }) {
         loading={hosts.loading}
         error={hosts.error}
         onRetry={hosts.reload}
-        emptyTitle={localize("还没有主机", "No hosts yet")}
+        emptyTitle={translate("hostList.noHostsYet")}
         searchable
-        searchPlaceholder={localize("搜索名称、地址或系统", "Search names, addresses or systems")}
+        searchPlaceholder={translate("hostList.searchNamesAddressesOr")}
         searchText={(row) => [row.name, row.address, row.os, ...(hostMeta.byHost.get(row.id)?.tags || []).map((tag) => tag.name), hostMeta.byHost.get(row.id)?.group?.name].filter(Boolean).join(" ")}
         filters={filters}
         exportName="hosts"
@@ -159,15 +161,15 @@ export function HostList({ fm }: { fm: HostsController }) {
             <>
               <Button size="sm" disabled={!host.enabled} disabledReason={disabledReason} onClick={() => workspace(host)}>{t("core.workspace")}</Button>
               <Button size="sm" variant="outline" disabled={testing !== null || !host.enabled} onClick={() => void testHost(host.id)}><PlugZap className="h-4 w-4" />{testing === host.id ? t("core.loading") : t("hosts.test")}</Button>
-              <Button size="sm" variant="outline" disabled={!isAdmin || hostActionBusy !== null} disabledReason={!isAdmin ? localize("仅管理员可以修改主机配置", "Only admins can change host settings") : undefined} onClick={leave(() => beginEdit(host))}><Pencil className="h-4 w-4" />{t("core.edit")}</Button>
-              {isAdmin && <Button size="sm" variant="outline" onClick={leave(() => setMetaHost({ id: host.id, name: hostName(host) }))}><FolderTree className="h-4 w-4" />{localize("分组", "Group")}</Button>}
+              <Button size="sm" variant="outline" disabled={!isAdmin || hostActionBusy !== null} disabledReason={!isAdmin ? translate("hostList.onlyAdminsCanChange") : undefined} onClick={leave(() => beginEdit(host))}><Pencil className="h-4 w-4" />{t("core.edit")}</Button>
+              {isAdmin && <Button size="sm" variant="outline" onClick={leave(() => setMetaHost({ id: host.id, name: hostName(host) }))}><FolderTree className="h-4 w-4" />{translate("hostList.group")}</Button>}
               {isAdmin && host.connectionMode === "agent" && <Button size="sm" variant="outline" disabled={hostActionBusy !== null || !host.enabled} onClick={leave(() => { setAgentEnrollment(null); setAgentEnrollmentError(null); setPendingAgentEnrollmentHostId(host.id); })}><KeyRound className="h-4 w-4" />{t("hosts.reenrollAgent")}</Button>}
               {isAdmin && host.connectionMode === "direct" && <SSHHostKeyButton hostId={host.id} isAdmin={isAdmin} disabled={hostActionBusy !== null} onTrusted={(id) => void testHost(id)} />}
               {isAdmin && host.connectionMode === "direct" && !/windows/i.test(host.os || "") && <SSHToAgentButton hostId={host.id} disabled={hostActionBusy !== null || !host.enabled} onDone={refreshHosts} />}
               {host.enabled !== false && <HostMaintenance hostId={host.id} />}
               <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-              {isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={leave(() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); })}>{host.enabled ? localize("停用", "Disable") : localize("重新启用", "Re-enable")}</Button>}
-              <Button size="sm" variant="destructive" disabled={!isAdmin || hostActionBusy !== null} disabledReason={!isAdmin ? localize("仅管理员可以删除主机", "Only admins can delete hosts") : undefined} onClick={leave(() => setPendingDelete(host.id))}>{t("core.delete")}</Button>
+              {isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={leave(() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); })}>{host.enabled ? translate("hostList.disable") : translate("hostList.reEnable")}</Button>}
+              <Button size="sm" variant="destructive" disabled={!isAdmin || hostActionBusy !== null} disabledReason={!isAdmin ? translate("hostList.onlyAdminsCanDelete") : undefined} onClick={leave(() => setPendingDelete(host.id))}>{t("core.delete")}</Button>
             </>
           }
         >

@@ -7,6 +7,7 @@ import { useAppStore } from "@/stores/app-store";
 import { useDefaultHost } from "@/lib/use-default-host";
 import { auditorPath } from "@/lib/auditor";
 import { appRelativePath } from "@/app/routes";
+import "@/i18n/pages/use-shell-session";
 
 function requireSuccess<T extends { success?: boolean }>(response: T, message: string) {
   if (response.success !== true) throw new Error(message);
@@ -29,7 +30,7 @@ export function initials(value: string) {
  * and the "/" search key.
  */
 export function useShellSession(title: string, onNavigate: (path: string) => void) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useV8Query(
     (signal) => v8Api.listHosts({ signal }).then((response) => requireSuccess(response, t("core.operationFailed"))),
@@ -92,6 +93,6 @@ export function useShellSession(title: string, onNavigate: (path: string) => voi
   const currentUser = session.data?.user || {};
   const username = String(currentUser.username || currentUser.name || t("header.currentSession"));
   const rawRole = String(currentUser.role || "");
-  const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维人员", "Operator") : rawRole === "user" ? tx("普通用户", "User") : rawRole === "readonly" ? tx("只读用户", "Read-only") : rawRole === "auditor" ? t("header.roleAuditor") : rawRole || t("header.roleUnavailable");
+  const role = rawRole === "admin" ? t("useShellSession.administrator") : rawRole === "member" ? t("useShellSession.operator") : rawRole === "user" ? t("useShellSession.user") : rawRole === "readonly" ? t("useShellSession.readOnly") : rawRole === "auditor" ? t("header.roleAuditor") : rawRole || t("header.roleUnavailable");
   return { hosts, session, username, role };
 }
