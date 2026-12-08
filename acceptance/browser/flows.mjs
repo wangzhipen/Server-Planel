@@ -181,7 +181,18 @@ const flows = {
         await log.waitFor({ state: "hidden", timeout: 5000 });
       });
     }
-    await item.getByRole("button", { name: exact("删除", "Delete") }).click();
+    // The log can still open later than that and cover the list; close it
+    // and try again rather than wait out the click.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await item.getByRole("button", { name: exact("删除", "Delete") }).click({ timeout: 5000 });
+        break;
+      } catch (error) {
+        if (attempt >= 3 || !(await log.isVisible())) throw error;
+        await page.keyboard.press("Escape");
+        await log.waitFor({ state: "hidden", timeout: 5000 }).catch(() => log.getByRole("button", { name: exact("关闭", "Close") }).first().click());
+      }
+    }
     await confirmDialog(page, "删除", "Delete");
     const gone = await until(async () => (await item.count()) === 0, 30000);
     if (!gone) throw new Error("the task is still listed after deleting it");
