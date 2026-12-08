@@ -123,12 +123,35 @@ func (s *Server) settleHostConfigBackup(ctx context.Context, hostID string, item
 	if did != "" && s.services.Audit != nil {
 		_ = s.services.Audit.Record(ctx, audit.Event{UserID: "agent", Username: "agent", Role: "agent", Action: "backup.policy.host_config", HostID: hostID, Target: did, Outcome: "success", Message: "system configuration backup " + did + " for " + system})
 	}
-	// The policy carries the host's name; keep it current after a rename.
-	if s.services.Hosts != nil {
-		if host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "system", Role: "admin"}, hostID); err == nil {
-			if _, err := s.services.BackupCenter.SyncHostConfigName(ctx, hostID, host.Name); err != nil {
-				log.Printf("host %s: configuration backup name not updated: %v", hostID, err)
+}
+
+// keepHostConfigBackupNames keeps each host's configuration backup named
+// after the host as it is called now: once at start, then every interval,
+// so a renamed host's policy follows within minutes.
+func keepHostConfigBackupNames(ctx context.Context, services Services, every time.Duration) {
+	sync := func() {
+		if services.Hosts == nil || services.BackupCenter == nil {
+			return
+		}
+		list, err := services.Hosts.ManagedHosts(hosts.User{ID: "system", Role: "admin"})
+		if err != nil {
+			return
+		}
+		for _, host := range list {
+			if _, err := services.BackupCenter.SyncHostConfigName(ctx, host.ID, host.Name); err != nil {
+				log.Printf("host %s: configuration backup name not updated: %v", host.ID, err)
 			}
+		}
+	}
+	sync()
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			sync()
 		}
 	}
 }

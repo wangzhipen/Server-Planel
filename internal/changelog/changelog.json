@@ -1,5 +1,12 @@
 [
   {
+    "release": 526,
+    "date": "2026-12-08",
+    "items": [
+      {"area": "panel", "path": "/backups", "zh": "已有主机的系统配置备份也会跟着改名：面板启动时和之后每 10 分钟同步一次（r525 只在主机首次上报时同步）", "en": "Existing hosts' configuration backups now follow renames too: synced when the panel starts and every 10 minutes (r525 only did it on a host's first report)"}
+    ]
+  },
+  {
     "release": 525,
     "date": "2026-12-08",
     "items": [

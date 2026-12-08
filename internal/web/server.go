@@ -844,6 +844,7 @@ func NewServer(services Services) *Server {
 			offsite.Start(context.Background())
 			services.BackupCenter.PanelDrills = newPanelDrills(services, offsite)
 			services.BackupCenter.PanelDrills.Start(context.Background())
+			go keepHostConfigBackupNames(context.Background(), services, 10*time.Minute)
 			services.BackupCenter.StartPolicyScheduler(context.Background(), func(ctx context.Context, policy backupcenter.Policy, message string, resolved bool) {
 				if automation := services.AIAutomation; automation != nil && !resolved {
 					automation.OnEvent(aiauto.Event{Kind: aiauto.TriggerBackupFailed, Title: "备份没有按计划完成 / A scheduled backup did not finish: " + policy.Name, Text: message, HostID: policy.Source.HostID})
