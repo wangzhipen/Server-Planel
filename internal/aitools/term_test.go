@@ -170,3 +170,19 @@ func TestMaskTerminal(t *testing.T) {
 		t.Fatalf("masked = %q", got)
 	}
 }
+
+// A save keeps .server-panel at mode 700 as root; terminals and language
+// servers run as the folder's owner, who must own .server-panel itself.
+func TestOwnerPanelDir(t *testing.T) {
+	w := workspaceCall{ws: ai.Workspace{Root: "/tmp/site/", Owner: "nginx"}}
+	got := ownerPanelDir(w, "term")
+	want := "chown 'nginx' '/tmp/site/.server-panel' 2>/dev/null; chown -R 'nginx' '/tmp/site/.server-panel/term' 2>/dev/null"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, owner := range []string{"", "root", "$(id)"} {
+		if got := ownerPanelDir(workspaceCall{ws: ai.Workspace{Root: "/srv/a", Owner: owner}}, "lsp"); got != "" {
+			t.Fatalf("owner %q: got %q, want nothing", owner, got)
+		}
+	}
+}

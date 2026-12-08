@@ -272,10 +272,7 @@ func (h *hostLSP) start(ctx context.Context, d *Deps, w workspaceCall, spec lspS
 	if h.cwd != "" {
 		cwd = h.cwd
 	}
-	chown := ""
-	if owner := w.ws.Owner; owner != "" && owner != "root" && ownerName.MatchString(owner) {
-		chown = "chown -R " + shQuote(owner) + " " + shQuote(strings.TrimRight(w.ws.Root, "/")+"/.server-panel/lsp") + " 2>/dev/null"
-	}
+	chown := ownerPanelDir(w, "lsp")
 	script := strings.Join([]string{
 		"L=" + shQuote(l),
 		lspStopLines,

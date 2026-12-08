@@ -1,5 +1,12 @@
 [
   {
+    "release": 527,
+    "date": "2026-12-08",
+    "items": [
+      {"area": "panel", "zh": "代码编辑器：项目文件夹属于其他用户（如 nginx、www）时，保存过文件后终端和语言服务开不起来，已修复", "en": "Code editor: in a project folder owned by another user (such as nginx or www), terminals and language servers failed to start after a file had been saved; fixed"}
+    ]
+  },
+  {
     "release": 526,
     "date": "2026-12-08",
     "items": [

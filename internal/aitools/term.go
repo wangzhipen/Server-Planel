@@ -105,6 +105,20 @@ type termChunk struct {
 
 // ---- the two backends ----
 
+// ownerPanelDir gives the folder's owner a panel subfolder it runs from
+// (terminals, language servers). A save runs as root and keeps .server-panel
+// at mode 700, creating it as root when it was missing: without owning
+// .server-panel itself the owner could not reach anything inside it, and
+// every terminal and language server in the project failed to start.
+func ownerPanelDir(w workspaceCall, sub string) string {
+	owner := w.ws.Owner
+	if owner == "" || owner == "root" || !ownerName.MatchString(owner) {
+		return ""
+	}
+	base := strings.TrimRight(w.ws.Root, "/") + "/" + wsPanelDir
+	return "chown " + shQuote(owner) + " " + shQuote(base) + " 2>/dev/null; chown -R " + shQuote(owner) + " " + shQuote(base+"/"+sub) + " 2>/dev/null"
+}
+
 func termDir(w workspaceCall, id string) string {
 	return strings.TrimRight(w.ws.Root, "/") + "/.server-panel/term/" + id
 }
@@ -122,10 +136,7 @@ func (d *Deps) termOpen(ctx context.Context, w workspaceCall, id, dir, name, she
 	if keep {
 		keepLine = ": > " + shQuote(t+"/keep")
 	}
-	chown := ""
-	if owner := w.ws.Owner; owner != "" && owner != "root" && ownerName.MatchString(owner) {
-		chown = "chown -R " + shQuote(owner) + " " + shQuote(strings.TrimRight(w.ws.Root, "/")+"/.server-panel/term") + " 2>/dev/null"
-	}
+	chown := ownerPanelDir(w, "term")
 	script := strings.Join([]string{
 		"inside " + shQuote(dir),
 		"command -v script >/dev/null 2>&1 || { echo 'ERR 主机上没有 script 命令（util-linux 包），装上后再试，或改用 run_command'; exit 5; }",
