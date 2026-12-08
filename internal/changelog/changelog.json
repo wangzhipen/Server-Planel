@@ -1,5 +1,12 @@
 [
   {
+    "release": 528,
+    "date": "2026-12-08",
+    "items": [
+      {"area": "panel", "zh": "代码编辑器：用「初始化仓库」或终端里 git init 新建的仓库，提交时不再把面板自己的 .server-panel 文件夹（快照、终端记录）一起提交", "en": "Code editor: a repository made with Create repository or git init in a terminal no longer commits the panel's own .server-panel folder (snapshots, terminal files)"}
+    ]
+  },
+  {
     "release": 527,
     "date": "2026-12-08",
     "items": [

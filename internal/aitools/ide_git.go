@@ -194,6 +194,12 @@ func gitProblem(output string) string {
 
 const gitInRepo = "command -v git >/dev/null 2>&1 || { echo @@SP-NOGIT; exit 0; }; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo @@SP-NOREPO; exit 0; }; "
 
+// gitExcludePanel keeps the panel's own folder (snapshots, terminals,
+// language servers) out of the repository. A save adds it only when the
+// folder is already a repository, so one made later (the init button, git
+// init in a terminal) would otherwise commit it with everything else.
+const gitExcludePanel = "G=$(git rev-parse --git-common-dir 2>/dev/null) && { grep -qx '" + wsPanelDir + "/' \"$G/info/exclude\" 2>/dev/null || { mkdir -p \"$G/info\" && echo '" + wsPanelDir + "/' >> \"$G/info/exclude\"; }; }"
+
 // GitFile is one changed file in the status.
 type GitFile struct {
 	Path   string `json:"path"`
@@ -404,7 +410,7 @@ var gitHash = regexp.MustCompile(`^[0-9a-f]{4,40}$`)
 
 // gitEditorInit makes the project folder a repository.
 func (d *Deps) gitEditorInit(ctx context.Context, w workspaceCall) (any, error) {
-	command := "command -v git >/dev/null 2>&1 || { echo @@SP-NOGIT; exit 0; }; if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo @@SP-ALREADY; exit 0; fi; git init -q 2>&1"
+	command := "command -v git >/dev/null 2>&1 || { echo @@SP-NOGIT; exit 0; }; if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo @@SP-ALREADY; exit 0; fi; git init -q 2>&1 || exit 1; " + gitExcludePanel
 	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
 	if err != nil {
 		return forPerson(nil, err)
@@ -435,6 +441,7 @@ func (d *Deps) gitEditorCommit(ctx context.Context, w workspaceCall, in EditorGi
 	}
 	command := strings.Join([]string{
 		"{ git config user.name >/dev/null 2>&1 && git config user.email >/dev/null 2>&1; } || { echo @@SP-NOIDENTITY; exit 0; }",
+		gitExcludePanel,
 		"git add -A -- " + pathspec + " 2>&1 || exit 1",
 		"git diff --cached --quiet -- " + pathspec + " && { echo @@SP-NOTHING; exit 0; }",
 		"git commit -q -m " + shQuote(message) + " -- " + pathspec + " 2>&1 || exit 1",
