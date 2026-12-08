@@ -36,6 +36,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { chineseErrorPhrases } from "@/errors/english-phrases";
 import { panelOrigin } from "@/lib/desktop";
 import "@/i18n/pages/pages-probe-page";
+import "@/i18n/pages/usability-fixes";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
 
@@ -555,6 +556,7 @@ export function ProbePage() {
               <div className="rounded-xl border bg-card p-3">
                 <p className="text-xs text-muted-foreground">{t("pagesProbePage.average24hAvailability")}</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">{pct(averageAvailability)}</p>
+                {list.some((check) => check.enabled && check.line) && <p className="mt-0.5 text-xs text-muted-foreground">{t("usabilityFixes.probeAverageScope")}</p>}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">

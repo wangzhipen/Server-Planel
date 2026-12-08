@@ -249,10 +249,12 @@ export function useDockerState(props: DockerPageProps) {
   // Volumes, limits, cleanup, events and container files run the docker CLI
   // through the host command channel: Linux hosts only.
   const dockerTools = Boolean(activeHostId && host?.installed && !/windows/i.test(String(selectedHost?.os || "")));
-  const canMutateAny = connectionMode === "direct" && Boolean(host?.running);
-  const canManagePanelContainers = connectionMode === "direct"
+  // Agent hosts take image, network and Compose changes through the Docker
+  // broker once it reports itself ready, just like container changes.
+  const canMutateAny = connectionMode === "direct"
     ? Boolean(host?.running)
-    : Boolean(host?.writeReady);
+    : Boolean(host?.running && host?.writeReady);
+  const canManagePanelContainers = canMutateAny;
   // Every container can be managed except the panel's own infrastructure
   // (server-panel-* containers it did not create).
   const panelInfrastructure = (container: { managed?: boolean; name?: string }) => !container.managed && String(container.name || "").replace(/^\//, "").startsWith("server-panel");

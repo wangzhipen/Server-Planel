@@ -225,7 +225,9 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       Number.isInteger(number) && number >= field.min && number <= field.max
     );
   });
-  const visibleFields = currentSection === "general"
+  // The upload directory and the toast time apply to the whole panel, so
+  // they sit with the panel's system settings, not with "mine".
+  const visibleFields = currentSection === "system"
     ? settingFields.filter((field) => ["defaultDir", "toastDuration"].includes(field.key))
     : currentSection === "agent"
       ? settingFields.filter((field) => ["softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
@@ -327,7 +329,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       {settingsSections.length > 1 && <ModuleTabs label={t("settings.navigation")} value={currentSection} onValueChange={(key) => openAppPath(appPath(`/settings/${key}`))} items={settingsSections.map((item) => ({ value: item.key, label: item.label }))} />}
       {settings.error && currentSection !== "account" && currentSection !== "security" && <ErrorNotice error={settings.error} onRetry={settings.reload} />}
       {currentSection === "account" && <AccountSection />}
-      {currentSection === "general" && <Card>
+      {currentSection === "system" && isAdmin && <Card>
         <CardHeader>
           <CardTitle>{t("settings.generalSettings")}</CardTitle>
           <CardDescription>{t("settings.generalSettingsDescription")}</CardDescription>

@@ -21,6 +21,7 @@ import type { SecurityEvent } from "@/pages/security-center-page";
 import "@/i18n/pages/inspection-fixes";
 import "@/i18n/pages/batch471";
 import "@/i18n/pages/security-fixes";
+import "@/i18n/pages/usability-fixes";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -254,7 +255,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
       <Card>
         <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
-            <p className="text-base font-semibold">{events.loading && !events.data ? t("securityFixes.collectingOpenProblems") : total && tier === "record" ? t("securityPolish.recordsOnly", { n: total }) : total ? t("securityFixes.openProblemsCanBe", { n: total, m: fixable }) : t("securityFixes.nothingToFix")}</p>
+            <p className="text-base font-semibold">{events.loading && !events.data ? t("securityFixes.collectingOpenProblems") : events.error && !events.data ? t("usabilityFixes.fixListFailed") : total && tier === "record" ? t("securityPolish.recordsOnly", { n: total }) : total ? t("securityFixes.openProblemsCanBe", { n: total, m: fixable }) : t("securityFixes.nothingToFix")}</p>
             <p className="mt-1 text-sm text-muted-foreground">{t("securityFixes.vulnerabilitiesWeakSettingsExposed")}</p>
           </div>
           {total > 0 ? <Button variant="outline" onClick={() => askAI({ prompt: aiPrompt(groups.flatMap((group) => group.events)) })}><Sparkles className="h-4 w-4" />{t("securityFixes.letTheAiHandle")}</Button> : null}
@@ -266,7 +267,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
       </div>
       {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); onChanged(); }} onStep={onChanged} onReplace={setTaskId} /> : null}
       {events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : null}
-      {!total && !events.loading ? (
+      {!total && !events.loading && !events.error ? (
         <Card><CardContent className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground"><ShieldCheck className="h-8 w-8 text-success" />{t("securityFixes.everythingFoundSoFar")}</CardContent></Card>
       ) : null}
       {groups.map((group) => {

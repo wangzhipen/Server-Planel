@@ -183,8 +183,10 @@ func findingAlertKey(finding auditrules.Finding) string {
 func findingMessage(finding auditrules.Finding, host string) (string, string) {
 	rule := auditreport.RuleName(finding.Rule, docgen.Chinese)
 	title := "审计：" + rule
+	// Host names may carry their own brackets ("panel (hcss-ecs)"), so the
+	// host follows a dot, as in the security center's titles.
 	if host != "" {
-		title += "（" + host + "）"
+		title += " · " + host
 	}
 	p := finding.Params
 	lines := []string{}

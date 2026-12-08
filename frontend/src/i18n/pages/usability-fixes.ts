@@ -33,6 +33,8 @@ definePageMessages(
     upgradeOffline: "离线",
     upgradeOfflineDetail: "最后心跳 {time}，升级时已离线 {for}",
     upgradeOfflineNoHeartbeat: "没有心跳记录",
+    fixListFailed: "没能读取待修复的问题",
+    probeAverageScope: "不含三网线路拨测",
   },
   {
     svcMail: "Mail (SMTP)",
@@ -63,5 +65,7 @@ definePageMessages(
     upgradeOffline: "Offline",
     upgradeOfflineDetail: "Last heartbeat {time}; offline for {for} at the upgrade",
     upgradeOfflineNoHeartbeat: "No heartbeat recorded",
+    fixListFailed: "Could not load the problems to fix",
+    probeAverageScope: "Carrier line probes not included",
   },
 );

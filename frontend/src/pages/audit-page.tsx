@@ -128,7 +128,10 @@ export function ProductAuditPage() {
       setVerifying(false);
     }
   };
-  const [view, setView] = useRemembered<string>("audit.view", "operations");
+  const [rememberedView, setView] = useRemembered<string>("audit.view", "operations");
+  // A remembered view of audit keeping, now folded away, opens the first tab;
+  // only a link that asks for it shows the "turned off" card.
+  const view = rememberedView === "protect" && !showKeep && new URLSearchParams(window.location.search).get("view") !== "protect" ? "operations" : rememberedView;
   // A link such as /audit?view=detect (the duty card's rule hits) opens that view.
   useEffect(() => {
     const linked = new URLSearchParams(window.location.search).get("view");

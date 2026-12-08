@@ -12,6 +12,9 @@ import { Select } from "@/components/ui/select";
 import "@/i18n/pages/docker-shared";
 import { translate } from "@/i18n";
 
+// Docker's own networks cannot be removed; the daemon refuses it.
+const BUILT_IN_NETWORKS = new Set(["bridge", "host", "none"]);
+
 export function requireSuccess<T extends { success: boolean }>(
   response: T,
   message: string,
@@ -166,14 +169,14 @@ export function NetworkCard({
                         >
                           {t("docker.inspect")}
                         </Button>
-                        <Button
+                        {!BUILT_IN_NETWORKS.has(String(network.name || "")) && <Button
                           size="sm"
                           variant="destructive"
                           onClick={() => onRemove(id)}
                           disabled={!ready || !allowMutations || acting || !id}
                         >
                           {t("docker.delete")}
-                        </Button>
+                        </Button>}
                       </div>; } },
           ]}
         />

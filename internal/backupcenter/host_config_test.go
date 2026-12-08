@@ -49,3 +49,34 @@ func TestAHostsFirstReportSettlesItsConfigurationBackup(t *testing.T) {
 		t.Fatal("windows host kept an /etc backup")
 	}
 }
+
+func TestHostConfigBackupFollowsTheHostsName(t *testing.T) {
+	root := t.TempDir()
+	repository := NewMemoryRepository(root)
+	service, ctx := NewService(repository, root, []string{root}, nil), context.Background()
+	old := waitingConfigPolicy("zh", "host-a")
+	old.Name, old.Enabled = "old-name 系统配置每日备份（主机上线后开启）", true
+	english := waitingConfigPolicy("en", "host-b")
+	english.Name = "web configuration daily backup (starts once the host is online)"
+	renamed := waitingConfigPolicy("mine", "host-a")
+	renamed.Name = "etc of host a"
+	for _, policy := range []Policy{old, english, renamed} {
+		if err := repository.SavePolicy(ctx, policy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changed, err := service.SyncHostConfigName(ctx, "host-a", "new-name"); err != nil || !changed {
+		t.Fatalf("host-a: %v %v", changed, err)
+	}
+	if changed, err := service.SyncHostConfigName(ctx, "host-b", "web"); err != nil || changed {
+		t.Fatalf("host-b is already right: %v %v", changed, err)
+	}
+	names := map[string]string{}
+	policies, _ := repository.ListPolicies(ctx)
+	for _, policy := range policies {
+		names[policy.ID] = policy.Name
+	}
+	if names["zh"] != "new-name 系统配置每日备份" || names["en"] != english.Name || names["mine"] != "etc of host a" {
+		t.Fatalf("names: %v", names)
+	}
+}

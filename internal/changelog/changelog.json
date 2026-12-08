@@ -1,5 +1,17 @@
 [
   {
+    "release": 525,
+    "date": "2026-12-08",
+    "items": [
+      {"area": "panel", "path": "/apps/containers", "zh": "通过 Agent 连接的主机也能扫描镜像漏洞、删除镜像、管理网络和 Compose 文件（之前只有直连主机能用）；Docker 自带的 bridge、host、none 网络不再显示删除按钮", "en": "Hosts connected by Agent can now scan images for vulnerabilities, remove images and manage networks and Compose files (before, only direct hosts could); Docker's own bridge, host and none networks no longer show a Delete button"},
+      {"area": "panel", "path": "/security", "zh": "安全中心「待修复」读取失败时说明没读到，不再显示「没有待处理的问题」", "en": "When the security center's to-fix list fails to load it says so instead of \"Nothing to fix\""},
+      {"area": "panel", "path": "/audit", "zh": "操作审计在「审计保全」收起时打开第一个标签，不再停在空白的提示卡上；审计告警标题里的主机名改用「·」分隔，不再出现嵌套括号", "en": "Operation audit opens its first tab when audit keeping is folded away instead of a blank notice; audit alert titles separate the host with a dot, so host names in brackets no longer nest"},
+      {"area": "panel", "path": "/probe", "zh": "拨测页的平均 24 小时可用率注明不含三网线路拨测", "en": "The probes page notes that the 24-hour average leaves out carrier line probes"},
+      {"area": "panel", "path": "/settings/system", "zh": "上传默认目录和提示显示时长是整个面板的设置，移到「面板 → 系统」", "en": "The default upload directory and toast time apply to the whole panel and moved to Panel → System"},
+      {"area": "panel", "path": "/backups", "zh": "添加主机时创建的系统配置备份策略跟着主机改名，启用后去掉「主机上线后开启」字样", "en": "The configuration backup made when a host is added follows the host's new name and drops \"starts once the host is online\" once it runs"}
+    ]
+  },
+  {
     "release": 524,
     "date": "2026-12-07",
     "items": [
