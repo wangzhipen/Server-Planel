@@ -87,6 +87,12 @@ function useOnScreen() {
   return [ref, onScreen] as const;
 }
 
+// When one panel finds history off, the panels after it in the queue, and
+// those that come on screen in the next minute, take that answer instead of
+// each asking the server again.
+let historyOffUntil = 0;
+let historyOffError: unknown;
+
 function usePanelData(panel: string, hostId: string, window: BoardWindow, onScreen: boolean) {
   const key = `${hostId}|${panel}|${window.from}|${window.to}|${window.nonce}`;
   const done = useRef("");
@@ -95,9 +101,13 @@ function usePanelData(panel: string, hostId: string, window: BoardWindow, onScre
     if (!onScreen || done.current === key) return;
     const controller = new AbortController();
     setState((current) => ({ ...current, hostId, busy: true }));
-    loadInTurn(controller.signal, () => v8Api.getMonitoringPanel({ query: { hostId, panel, from: String(window.from), to: String(window.to) }, signal: controller.signal }))
-      .then((data) => { done.current = key; setState({ hostId, data, busy: false }); })
-      .catch((error) => { if (!controller.signal.aborted) setState((current) => ({ ...current, error, busy: false })); });
+    loadInTurn(controller.signal, () => Date.now() < historyOffUntil ? Promise.reject(historyOffError)
+      : v8Api.getMonitoringPanel({ query: { hostId, panel, from: String(window.from), to: String(window.to) }, signal: controller.signal }))
+      .then((data) => { historyOffUntil = 0; done.current = key; setState({ hostId, data, busy: false }); })
+      .catch((error) => {
+        if (historyOff(error)) { historyOffUntil = Date.now() + 60_000; historyOffError = error; }
+        if (!controller.signal.aborted) setState((current) => ({ ...current, error, busy: false }));
+      });
     return () => controller.abort();
   }, [key, onScreen]); // eslint-disable-line react-hooks/exhaustive-deps
   // What is on screen never belongs to a host that is no longer selected.
@@ -171,7 +181,7 @@ function GraphPanel({ panel, hostId, window, onZoom, onReset, options, hostName 
   const title = tx(panel.titleZh, panel.title);
   return <div ref={ref} className="min-w-0">
     <PanelFrame title={title} help={panel.helpZh ? tx(panel.helpZh, panel.help || "") : undefined} busy={state.busy} actions={<FavoriteButton panel={panel.id} options={options} />}>
-      {state.error && !series ? <p className="grid h-[220px] place-items-center text-center text-xs text-muted-foreground">{errorMessage(state.error, t)}</p>
+      {state.error && !series ? <p className="grid h-[220px] place-items-center text-center text-xs text-muted-foreground">{historyOff(state.error) ? t("monitoringStatus.historyOffTitle") : errorMessage(state.error, t)}</p>
         : !series ? <div className="h-[220px] animate-pulse rounded bg-muted/40" />
         : !series.length ? <p className="grid h-[220px] place-items-center text-xs text-muted-foreground">{t("monitoringBoard.noDataInThis")}</p>
         : <TimeSeriesChart title={title} series={series} unit={panel.unit} stack={panel.stack} max={panel.max} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset}
@@ -480,6 +490,9 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
     {!hostId ? <EmptyState title={t("monitoringBoard.chooseAHost")} />
       : long ? <LongTermBoard hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} />
       : catalog.error ? <ErrorNotice error={catalog.error} onRetry={catalog.reload} />
+      // Panels wait for the one read: when history is off, thirty panels
+      // would otherwise each ask and each get the same refusal.
+      : probe.loading && !probed && !probe.error ? <div className="grid gap-3 md:grid-cols-2" aria-busy="true">{[0, 1, 2, 3].map((n) => <div key={n} className="h-[260px] animate-pulse rounded-lg border bg-muted/40" />)}</div>
       : probe.error && !probed ? (historyOff(probe.error) ? <EmptyState className="rounded-lg border border-dashed" title={t("monitoringStatus.historyOffTitle")} hint={t("monitoringStatus.historyOffHint")} action={<Button size="sm" variant="outline" onClick={probe.reload}><RefreshCw className="h-3.5 w-3.5" />{t("actions.reload")}</Button>} /> : <ErrorNotice error={probe.error} onRetry={probe.reload} />)
       : <>
         {comparing && catalog.data ? <ComparePanel panels={allPanels.filter((panel) => panel.kind !== "stat")} hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} onClose={() => setComparing(false)} /> : null}

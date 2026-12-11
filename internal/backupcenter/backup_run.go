@@ -880,7 +880,7 @@ func (s *Service) completeBackupTask(actor hosts.User, taskID string, status tas
 func remoteFilesError(err error) string {
 	switch {
 	case errors.Is(err, ErrRemoteFilesUnsupported):
-		return "目录备份需要 SSH 直连主机，Agent 主机暂不支持"
+		return "这台主机的连接方式暂不支持目录备份：需要在线的 Agent 或 SSH 直连，Windows 主机还需要 Agent 的 PowerShell 通道"
 	case errors.Is(err, ErrRestoreNotAllowed):
 		return "无权访问该主机"
 	case errors.Is(err, ErrInvalid):
