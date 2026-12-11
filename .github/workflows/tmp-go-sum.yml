@@ -1,0 +1,16 @@
+# Temporary: reads the published SHA-256 of the Go release that go.mod asks
+# for, to pin it in deploy/build-on-server.sh. Removed in the next commit.
+name: tmp go checksum
+on:
+  push:
+    branches: ["claude/project-thread-fqwq3e"]
+    paths: [".github/workflows/tmp-go-sum.yml"]
+permissions: {}
+jobs:
+  sum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          curl -fsSL https://dl.google.com/go/go1.26.12.linux-amd64.tar.gz.sha256; echo
+          curl -fsSL -o go.tgz https://dl.google.com/go/go1.26.12.linux-amd64.tar.gz && sha256sum go.tgz
