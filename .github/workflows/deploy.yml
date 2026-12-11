@@ -322,7 +322,7 @@ jobs:
   deploy:
     needs: [gate, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       VERSION: ${{ needs.build.outputs.version }}
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -389,10 +389,11 @@ jobs:
           chmod 600 ~/.ssh/config
 
       # Worst case (see upload-package.sh): every try of the changes stalls,
-      # then the whole package in parallel pieces, then the deploy script.
+      # then the whole package in parallel pieces keeps resuming until its
+      # 35-minute budget is used, then the deploy script.
       - name: Upload release package
         id: upload
-        timeout-minutes: 21
+        timeout-minutes: 40
         run: |
           bash deploy/ci/upload-package.sh "pkg/$VERSION.tar.gz" server-panel-deploy
           for try in 1 2 3; do timeout 60 scp -q deploy/ci/remote-deploy.sh "panel:server-panel-deploy/" && break; [ "$try" != 3 ] || exit 1; done
