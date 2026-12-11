@@ -38,6 +38,10 @@ const args = process.argv.slice(2);
 const option = (name) => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
 const output = path.resolve(option("--output") || path.join(repo, "build", "ui-sweep"));
 const strict = args.includes("--strict");
+// --deep: on every page also open each tab (and the tabs it reveals) and each
+// "new / add" dialog, and report what goes wrong after each click.
+const deep = args.includes("--deep");
+const pageBudgetMs = Number(option("--page-budget") || 45000);
 fs.mkdirSync(output, { recursive: true });
 
 const base = (process.env.PANEL_BASE_URL || "").replace(/\/$/, "");
@@ -164,6 +168,106 @@ function measureLayout() {
   return result;
 }
 
+
+// Visible tab controls inside the page's main area: TabBar tabs and the
+// underlined module tabs (a nav of buttons).
+function tabLocator(page) {
+  return page.locator('main [role="tab"]:visible, main nav[aria-label] > button:visible');
+}
+
+async function settle(page) {
+  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(500);
+}
+
+// What went wrong since the last mark: errors thrown, 5xx answers, a GET that
+// found no such address, the error card, an empty main area.
+async function checkAfter(page, record, seen, where) {
+  const errors = seen.thrown.splice(seen.thrownMark);
+  const answers = seen.apiAnswers.slice(seen.apiMark);
+  seen.apiMark = seen.apiAnswers.length;
+  for (const message of errors) record.problems.push(`${where}: uncaught error: ${message}`);
+  for (const line of new Set(answers)) if (line.startsWith("5") || /^40[45] GET /.test(line)) record.problems.push(`${where}: api ${line}`);
+  if (await page.getByTestId("route-error").first().isVisible().catch(() => false)) record.problems.push(`${where}: the page shows its error card`);
+  const text = (await page.locator("main").first().innerText().catch(() => "")).trim();
+  if (!text) record.problems.push(`${where}: the page is blank`);
+  seen.thrownMark = seen.thrown.length;
+}
+
+const openerPattern = /^\+?\s*(新建|添加|创建|新增)/;
+
+async function openDialogs(page, record, seen, where, started) {
+  const buttons = page.locator("main button:visible");
+  const count = Math.min(await buttons.count().catch(() => 0), 80);
+  const labels = [];
+  for (let index = 0; index < count; index += 1) {
+    const text = ((await buttons.nth(index).innerText().catch(() => "")) || "").trim().replace(/\s+/g, " ");
+    if (openerPattern.test(text) && !labels.includes(text) && !(await buttons.nth(index).isDisabled().catch(() => true))) labels.push(text);
+  }
+  for (const text of labels.slice(0, 3)) {
+    if (Date.now() - started > pageBudgetMs) return;
+    const button = page.locator("main button:visible", { hasText: text }).first();
+    try {
+      await button.click({ timeout: 3000 });
+      await page.waitForTimeout(700);
+      await settle(page);
+      const dialog = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible').first();
+      const opened = await dialog.isVisible().catch(() => false);
+      record.opened = (record.opened || 0) + (opened ? 1 : 0);
+      if (opened) {
+        const box = await dialog.boundingBox().catch(() => null);
+        const vw = page.viewportSize()?.width || 0;
+        if (box && vw && (box.x < -1 || box.x + box.width > vw + 1)) record.problems.push(`${where} › ${text}: the dialog is wider than the screen`);
+      }
+      await checkAfter(page, record, seen, `${where} › ${text}`);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.waitForTimeout(300);
+      if (await dialog.isVisible().catch(() => false)) await page.keyboard.press("Escape").catch(() => {});
+    } catch (error) {
+      record.notes.push(`${where} › ${text}: ${String(error.message || error).split("\n")[0].slice(0, 120)}`);
+    }
+  }
+}
+
+async function explore(page, record, captured) {
+  const started = Date.now();
+  const seen = { thrown: captured.thrown, apiAnswers: captured.apiAnswers, thrownMark: captured.thrown.length, apiMark: captured.apiAnswers.length };
+  const clicked = new Set();
+  record.tabs = [];
+  if (captured.label === "desktop") await openDialogs(page, record, seen, "page", started);
+  // Breadth first over the tabs on the page, then the tabs each one reveals.
+  for (let round = 0; round < 3; round += 1) {
+    const tabs = tabLocator(page);
+    const count = Math.min(await tabs.count().catch(() => 0), 30);
+    const fresh = [];
+    for (let index = 0; index < count; index += 1) {
+      const text = ((await tabs.nth(index).innerText().catch(() => "")) || "").trim().replace(/\s+/g, " ").slice(0, 30);
+      if (text && !clicked.has(text) && !fresh.includes(text)) fresh.push(text);
+    }
+    if (!fresh.length) break;
+    for (const text of fresh) {
+      if (Date.now() - started > pageBudgetMs) { record.notes.push(`time budget reached after ${record.tabs.length} tabs`); return; }
+      clicked.add(text);
+      const tab = tabLocator(page).filter({ hasText: text }).first();
+      if (!(await tab.isVisible().catch(() => false))) continue;
+      try {
+        await tab.click({ timeout: 3000 });
+        await settle(page);
+        record.tabs.push(text);
+        await checkAfter(page, record, seen, `tab ${text}`);
+        if (captured.label === "phone") {
+          const layout = await page.evaluate(measureLayout);
+          if (layout.scrollWidth > layout.clientWidth + 1) record.problems.push(`tab ${text}: wider than the screen (${layout.scrollWidth}px)`);
+        } else {
+          await openDialogs(page, record, seen, `tab ${text}`, started);
+        }
+      } catch (error) {
+        record.notes.push(`tab ${text}: ${String(error.message || error).split("\n")[0].slice(0, 120)}`);
+      }
+    }
+  }
+}
+
 const visits = [];
 
 async function visit(context, label, pathname) {
@@ -205,9 +309,11 @@ async function visit(context, label, pathname) {
       for (const line of await page.evaluate(coveredByBars)) record.problems.push(`covered by a fixed bar at the end of the page: ${line}`);
       await page.screenshot({ path: path.join(output, record.screenshot.replace(/\.png$/, "-end.png")) }).catch(() => {});
     }
-    for (const message of thrown) record.problems.push(`uncaught error: ${message}`);
     for (const message of consoleErrors) record.notes.push(`console error: ${message}`);
-    for (const line of [...new Set(apiAnswers)]) (line.startsWith("5") ? record.problems : record.notes).push(`api ${line}`);
+    const loadAnswers = apiAnswers.length;
+    for (const message of thrown.splice(0)) record.problems.push(`uncaught error: ${message}`);
+    if (deep) await explore(page, record, { thrown, apiAnswers, label });
+    for (const line of [...new Set(apiAnswers.slice(0, loadAnswers))]) (line.startsWith("5") || /^40[45] GET /.test(line) ? record.problems : record.notes).push(`api ${line}`);
   } catch (error) {
     record.problems.push(String(error && error.message ? error.message : error).split("\n")[0]);
   } finally {
@@ -215,7 +321,7 @@ async function visit(context, label, pathname) {
     await page.close().catch(() => {});
   }
   visits.push(record);
-  console.log(`${record.problems.length ? "FAIL" : "ok  "} ${label} ${pathname}${record.problems.length ? `\n       ${record.problems.join("\n       ")}` : ""}`);
+  console.log(`${record.problems.length ? "FAIL" : "ok  "} ${label} ${pathname}${record.tabs ? ` [${record.tabs.length} tabs, ${record.opened || 0} dialogs]` : ""}${record.problems.length ? `\n       ${record.problems.join("\n       ")}` : ""}`);
 }
 
 const browser = await chromium.launch({ headless: true, executablePath: browserPath(), args: ["--no-sandbox"] });

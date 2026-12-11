@@ -9,6 +9,11 @@ name: UI sweep
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "acceptance/browser/ui-sweep.mjs"
+      - ".github/workflows/ui-sweep.yml"
   pull_request:
     paths:
       - "frontend/**"
@@ -25,7 +30,7 @@ concurrency:
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     services:
       postgres:
         image: postgres:16
@@ -98,7 +103,7 @@ jobs:
         env:
           PANEL_BASE_URL: http://127.0.0.1:18084
           PANEL_USER: sweep
-        run: PANEL_PASSWORD="$SWEEP_PASSWORD" node acceptance/browser/ui-sweep.mjs --output build/ui-sweep
+        run: PANEL_PASSWORD="$SWEEP_PASSWORD" node acceptance/browser/ui-sweep.mjs --output build/ui-sweep --deep
       - name: Report
         if: always()
         run: |
