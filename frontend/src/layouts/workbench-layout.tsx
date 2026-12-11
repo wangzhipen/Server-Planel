@@ -408,7 +408,8 @@ export function WorkbenchLayout({
         <Header actionsSlot={setBarSlot} title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? translate("workbenchLayout.connectionStatusUnavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? translate("workbenchLayout.directSsh") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1">
-          <div className="flex h-full min-h-0 flex-col overflow-hidden">
+          {/* The page area is the main landmark: screen readers jump to it. */}
+          <main className="flex h-full min-h-0 flex-col overflow-hidden">
             <RuntimeContractBanner />
             <div ref={panesRef} className={`relative min-h-0 flex-1 ${splitPath ? "grid" : "block"}`} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
               {tabs.map((tab) => {
@@ -446,7 +447,7 @@ export function WorkbenchLayout({
                 </div>
               </>
             </div>}
-          </div>
+          </main>
         </div>
       </div>
       <Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense>

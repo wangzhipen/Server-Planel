@@ -42,38 +42,38 @@ export function ApplicationCenterPage({
     return <InstalledView onNavigate={onNavigate} />;
   if (relative.startsWith("/apps/software"))
     return (
-      <main className="space-y-5">
+      <div className="space-y-5">
         <AppsSwitch active="software" onNavigate={onNavigate} />
         <SoftwareManagementPage scope="software" />
-      </main>
+      </div>
     );
   if (relative.startsWith("/apps/stacks"))
     return (
-      <main className="space-y-5">
+      <div className="space-y-5">
         <AppsSwitch active="stacks" onNavigate={onNavigate} />
         <SoftwareManagementPage scope="stacks" />
-      </main>
+      </div>
     );
   if (relative.startsWith("/apps/containers"))
     return (
-      <main className="space-y-5">
+      <div className="space-y-5">
         <AppsSwitch active="containers" onNavigate={onNavigate} />
         <Suspense fallback={<LoadingState />}><DockerPage /></Suspense>
-      </main>
+      </div>
     );
   if (relative.startsWith("/apps/compose"))
     return (
-      <main className="space-y-5">
+      <div className="space-y-5">
         <AppsSwitch active="compose" onNavigate={onNavigate} />
         <Suspense fallback={<LoadingState />}><ComposePage hostId={hostIdFromPath(pathname)} /></Suspense>
-      </main>
+      </div>
     );
   if (relative.startsWith("/apps/deployments"))
     return (
-      <main className="space-y-5">
+      <div className="space-y-5">
         <AppsSwitch active="deployments" onNavigate={onNavigate} />
         <Suspense fallback={<LoadingState />}><DeploymentsPage /></Suspense>
-      </main>
+      </div>
     );
   // The original managed templates stay reachable at their own address.
   if (relative.startsWith("/apps/managed")) return <CatalogView onNavigate={onNavigate} />;
@@ -81,10 +81,10 @@ export function ApplicationCenterPage({
   const page = relative.split("?")[0];
   if (page === "/apps" || page === "/apps/" || page === "")
     return (
-      <main className="space-y-5">
+      <div className="space-y-5">
         <AppsSwitch active="apps" onNavigate={onNavigate} />
         <SoftwareManagementPage scope="docker" />
-      </main>
+      </div>
     );
   const templateMatch = relative.match(/^\/apps\/([^/]+)\/?$/);
   if (templateMatch)

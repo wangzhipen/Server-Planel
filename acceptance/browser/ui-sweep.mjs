@@ -182,14 +182,28 @@ async function settle(page) {
 
 // What went wrong since the last mark: errors thrown, 5xx answers, a GET that
 // found no such address, the error card, an empty main area.
+// The runner has no Prometheus, so monitoring history is off there, and the
+// panel answers "history unavailable" (503) as it should. That answer is a
+// state, not a fault; a page that keeps asking after it is one.
+const HISTORY_OFF = /^503 GET \/api\/v8\/monitoring\/[a-z/]+: .*MONITORING_UNAVAILABLE/;
+function judgeAnswers(lines, problems, notes, where = "") {
+  const prefix = where ? `${where}: ` : "";
+  const historyOff = lines.filter((line) => HISTORY_OFF.test(line)).length;
+  if (historyOff > 3) problems.push(`${prefix}asked for monitoring history ${historyOff} times after it was reported off`);
+  for (const line of new Set(lines)) {
+    const bad = (line.startsWith("5") && !HISTORY_OFF.test(line)) || /^40[45] GET /.test(line);
+    (bad ? problems : notes).push(`${prefix}api ${line}`);
+  }
+}
+
 async function checkAfter(page, record, seen, where) {
   const errors = seen.thrown.splice(seen.thrownMark);
   const answers = seen.apiAnswers.slice(seen.apiMark);
   seen.apiMark = seen.apiAnswers.length;
   for (const message of errors) record.problems.push(`${where}: uncaught error: ${message}`);
-  for (const line of new Set(answers)) if (line.startsWith("5") || /^40[45] GET /.test(line)) record.problems.push(`${where}: api ${line}`);
+  judgeAnswers(answers, record.problems, [], where);
   if (await page.getByTestId("route-error").first().isVisible().catch(() => false)) record.problems.push(`${where}: the page shows its error card`);
-  const text = (await page.locator("main").first().innerText().catch(() => "")).trim();
+  const text = (await page.locator("main:visible").first().innerText().catch(() => "") || await page.locator("body").innerText().catch(() => "")).trim();
   if (!text) record.problems.push(`${where}: the page is blank`);
   seen.thrownMark = seen.thrown.length;
 }
@@ -296,7 +310,7 @@ async function visit(context, label, pathname) {
     if (new URL(page.url()).pathname.startsWith("/login")) record.problems.push("sent back to the sign-in page");
     record.finalPath = new URL(page.url()).pathname;
     if (await page.getByTestId("route-error").first().isVisible().catch(() => false)) record.problems.push("the page shows its error card");
-    const text = (await page.locator("main").first().innerText().catch(() => "") || await page.locator("body").innerText().catch(() => "")).trim();
+    const text = (await page.locator("main:visible").first().innerText().catch(() => "") || await page.locator("body").innerText().catch(() => "")).trim();
     if (!text) record.problems.push("the page is blank");
     record.heading = (await page.locator("h1, h2").first().innerText().catch(() => "")).trim().slice(0, 60);
     const layout = await page.evaluate(measureLayout);
@@ -313,7 +327,7 @@ async function visit(context, label, pathname) {
     const loadAnswers = apiAnswers.length;
     for (const message of thrown.splice(0)) record.problems.push(`uncaught error: ${message}`);
     if (deep) await explore(page, record, { thrown, apiAnswers, label });
-    for (const line of [...new Set(apiAnswers.slice(0, loadAnswers))]) (line.startsWith("5") || /^40[45] GET /.test(line) ? record.problems : record.notes).push(`api ${line}`);
+    judgeAnswers(apiAnswers.slice(0, loadAnswers), record.problems, record.notes);
   } catch (error) {
     record.problems.push(String(error && error.message ? error.message : error).split("\n")[0]);
   } finally {
