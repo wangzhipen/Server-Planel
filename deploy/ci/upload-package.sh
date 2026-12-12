@@ -23,11 +23,17 @@ parts=${UPLOAD_PARTS:-4}
 tries=${UPLOAD_TRIES:-3}
 # Two stalled tries of the changes say the connection is in a bad spell; the
 # whole package in parallel pieces gets through one more often than a third
-# try does. Worst case, with the time limits below: listing the changes (2
-# min), two tries of the changes (2 x 150 s), two tries of the finishing pass
-# (2 x 2 min), then the whole package (3 x 150 s): under 19 minutes.
+# try does. The pieces then keep going (each try goes on from what the server
+# already has) until the whole upload has used UPLOAD_BUDGET seconds: a bad
+# spell on this line can last ten minutes or more (r509, r517, r528 each
+# failed after three short tries of every piece and went through on a later
+# run). Between tries a piece waits a little, longer each time, and the log
+# says how much of it the server has, so a slow line and a dead one can be
+# told apart.
 delta_tries=${UPLOAD_DELTA_TRIES:-2}
 limit=${UPLOAD_PART_TIMEOUT:-150}
+budget=${UPLOAD_BUDGET:-2100}
+deadline=$(( $(date +%s) + budget ))
 case "$dest" in (*[!A-Za-z0-9._/-]*|''|/*|*..*) echo "invalid remote directory: $dest" >&2; exit 2;; esac
 name=$(basename "$file")
 case "$name" in (*[!A-Za-z0-9._-]*|''|.*) echo "invalid file name: $name" >&2; exit 2;; esac
@@ -135,17 +141,31 @@ ssh panel "install -d -m 700 '$dest' && rm -f '$dest/$name' '$dest/$name'.part*"
 # on a slow line the same first part of a piece is sent again and again.
 resume=0
 if command -v rsync >/dev/null && ssh panel "command -v rsync >/dev/null"; then resume=1; fi
+# have prints how many bytes of a piece the server holds (rsync keeps a
+# piece cut off by the time limit under its own name with --partial).
+have() {
+  # shellcheck disable=SC2029
+  timeout 30 ssh panel "stat -c %s '$dest/$(basename "$1")' 2>/dev/null || echo 0" 2>/dev/null || echo "?"
+}
 send() {
-  local part=$1 try
-  for try in $(seq 1 "$tries"); do
+  local part=$1 try=0 pause=10 size
+  size=$(stat -c %s "$part")
+  while :; do
+    try=$((try + 1))
     if [ "$resume" = 1 ]; then
       if timeout "$limit" rsync -q --partial --append-verify --timeout=60 -e ssh "$part" "panel:$dest/"; then return 0; fi
     elif timeout "$limit" scp -q "$part" "panel:$dest/"; then
       return 0
     fi
-    echo "::warning::$(basename "$part"): try $try of $tries did not finish within ${limit}s"
+    echo "::warning::$(basename "$part"): try $try did not finish within ${limit}s; the server has $(have "$part") of $size bytes"
+    # The first $tries tries back to back; after that, only while the budget
+    # lasts, with a growing pause so a stalled line has time to recover.
+    if [ "$try" -ge "$tries" ]; then
+      [ $(( $(date +%s) + pause + limit )) -le "$deadline" ] || return 1
+      sleep "$pause"
+      [ "$pause" -ge 60 ] || pause=$((pause * 2))
+    fi
   done
-  return 1
 }
 start=$(date +%s)
 pids=()

@@ -102,5 +102,24 @@ echo "$out" | sed 's/^/    /'
 grep -qx "remote=v2.tar.gz" "$work/out3" && echo "ok    whole package answer" || { echo "FAIL  whole package answer: $(cat "$work/out3")"; fail=1; }
 [ "$(sha256sum < ~/"$dest/v2.tar.gz")" = "$(sha256sum < "$work/v2.tar.gz")" ] && echo "ok    whole package on the server" || { echo "FAIL  whole package differs"; fail=1; }
 
+# 4. A bad spell on the line: every piece stalls past its time limit for the
+# first seconds. The pieces must wait, go on and get there within the budget
+# instead of giving up after their first tries (r528 failed that way).
+shim=$work/shim
+mkdir "$shim"
+echo $(( $(date +%s) + 8 )) > "$work/slow-until"
+cat > "$shim/rsync" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in (*" --append-verify "*) [ "\$(date +%s)" -ge "\$(cat '$work/slow-until')" ] || exec sleep 30 >/dev/null 2>&1 </dev/null;; esac
+exec $(command -v rsync) "\$@"
+SHIM
+chmod +x "$shim/rsync"
+ssh panel "rm -f '$dest/v2.tar.gz'"
+out=$(cd "$work" && PATH="$shim:$PATH" UPLOAD_DELTA=0 UPLOAD_TRIES=1 UPLOAD_PART_TIMEOUT=3 UPLOAD_BUDGET=90 GITHUB_OUTPUT="$work/out4" bash "$here/upload-package.sh" "$work/v2.tar.gz" "$dest" 2>&1) || true
+echo "$out" | sed 's/^/    /'
+echo "$out" | grep -q "did not finish within 3s; the server has" && echo "ok    a stalled piece says how much the server has" || { echo "FAIL  no stall seen"; fail=1; }
+grep -qx "remote=v2.tar.gz" "$work/out4" 2>/dev/null && [ "$(sha256sum < ~/"$dest/v2.tar.gz")" = "$(sha256sum < "$work/v2.tar.gz")" ] \
+  && echo "ok    the pieces got there after the bad spell" || { echo "FAIL  upload gave up during the bad spell"; fail=1; }
+
 rm -rf ~/"$dest"
 exit "$fail"

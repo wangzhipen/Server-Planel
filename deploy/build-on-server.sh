@@ -15,7 +15,7 @@ cd "$ROOT"
 MIRROR=${MIRROR:-global}
 WORK="$ROOT/.build"
 OUT="$WORK/release"
-GO_SHA256=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec
+GO_SHA256=625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
 NODE_VERSION=v24.16.0
 NODE_SHA256=2faf6a387e9b62b888e21c54f01249fb27537ffecf1842f29f4c919d0a59a0ff
 
@@ -25,7 +25,7 @@ die() { printf 'build failed: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || die "only Linux x86_64 is supported"
 GO_VERSION=$(sed -n 's/^go \([0-9.]*\)\r\{0,1\}$/\1/p' go.mod)
-[ "$GO_VERSION" = 1.26.11 ] || die "go.mod asks for Go $GO_VERSION but the pinned checksum is for 1.26.11"
+[ "$GO_VERSION" = 1.26.12 ] || die "go.mod asks for Go $GO_VERSION but the pinned checksum is for 1.26.12"
 
 # --- what is being built ----------------------------------------------------
 PRODUCT_VERSION=$(tr -d ' \r\n' < VERSION)

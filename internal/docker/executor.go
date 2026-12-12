@@ -118,6 +118,11 @@ func (e *AgentDockerExecutor) request(ctx context.Context, request protocol.Dock
 			return protocol.DockerResponse{}, ErrAgentUnavailable
 		}
 		if !response.Success && response.Error != "" && strings.ToLower(strings.TrimSpace(request.Action)) != "status" {
+			// The Agent says so in words; the API answers it as a missing
+			// broker (503 with the reason), not as a failed operation.
+			if strings.TrimSpace(response.Error) == ErrBrokerUnavailable.Error() {
+				return response, ErrBrokerUnavailable
+			}
 			return response, errors.New(response.Error)
 		}
 		return response, nil

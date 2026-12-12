@@ -33,7 +33,9 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 			return response
 		}
 	}
-	if dockerbroker.IsMutation(request.Action) {
+	// Changes, and the managed projects (their files and policy live in the
+	// broker), need the broker; say that instead of an unknown action.
+	if dockerbroker.IsMutation(request.Action) || strings.HasPrefix(strings.ToLower(strings.TrimSpace(request.Action)), "project_") {
 		return protocol.DockerResponse{Error: "restricted Docker broker is unavailable"}
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "registry_mirrors") {

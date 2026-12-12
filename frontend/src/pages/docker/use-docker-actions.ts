@@ -22,6 +22,9 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
     if (!present && !(await runDockerAction("image_pull", { imageRef: wanted }, true))) return false;
     return runDockerAction("create", { ...spec, imageRef: wanted, commandProfile: "custom" }, true);
   }
+  // The policy lives in the restricted Docker broker: a host that cannot
+  // take changes (no broker yet) has none to read, and the page already
+  // says why containers cannot be created there.
   const containerPolicy = useV8Query(async signal => {
     const response = requireSuccess(await v8Api.dockerAction(activeHostId, {
       action: "project_policy_get", containerId: "", containerName: "", imageRef: "", commandProfile: "", cpuMilli: 0, memoryMiB: 0, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 0, confirm: false,
@@ -31,7 +34,7 @@ export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
     const policy = JSON.parse(envelope.docker.output) as { images: string[]; cpuMilli: number; memoryMiB: number; portMin: number; portMax: number };
     if (!Array.isArray(policy.images) || policy.images.some(image => typeof image !== "string") || !Number.isFinite(policy.cpuMilli) || !Number.isFinite(policy.memoryMiB)) throw new Error(translate("useDockerActions.theImageAndResource2"));
     return { hostId: activeHostId, policy };
-  }, [activeHostId, effectiveHostReady], { enabled: Boolean(activeHostId && effectiveHostReady), passSignal: true });
+  }, [activeHostId, effectiveHostReady, ctx.canMutateAny], { enabled: Boolean(activeHostId && effectiveHostReady && ctx.canMutateAny), passSignal: true });
   const createPolicy = containerPolicy.data?.hostId === activeHostId ? containerPolicy.data.policy : undefined;
   // Image updates: the registry's digest for each tag against the local one.
   const [imageUpdates, setImageUpdates] = useState<{ hostId: string; items: Record<string, { update: boolean; error?: string }> } | null>(null);

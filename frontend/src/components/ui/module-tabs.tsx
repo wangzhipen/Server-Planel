@@ -19,6 +19,23 @@ export function splitTabs<T extends string>(items: ModuleTab<T>[], value: T, max
   return [row, items.filter((item) => !row.includes(item))];
 }
 
+/** Rough width of a tab at text-sm: wide (CJK) characters about 14px,
+ * others about 7.5px, plus the tab's padding and the gap. */
+const tabWidth = (label: string) => [...label].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e7f ? 14 : 7.5), 0) + 28;
+
+/** How many tabs a phone row holds: at most four, and fewer when the labels
+ * are long, so the row never scrolls and hides the current tab. About 300px
+ * are free beside "More" on a 390px phone. */
+export function phoneTabCount<T extends string>(items: ModuleTab<T>[], value: T, max: number, room = 300): number {
+  let count = Math.min(max, 4);
+  while (count > 1) {
+    const [row, rest] = splitTabs(items, value, count);
+    if (row.reduce((sum, item) => sum + tabWidth(item.label), 0) <= (rest.length ? room : room + 46)) break;
+    count -= 1;
+  }
+  return count;
+}
+
 /** The main views of a module, at the top of its page: one underlined row,
  * the same in every module. More than `max` tabs go into a "More" menu. */
 export function ModuleTabs<T extends string>({ label, value, onValueChange, items, max = 7, className }: {
@@ -30,10 +47,10 @@ export function ModuleTabs<T extends string>({ label, value, onValueChange, item
   className?: string;
 }) {
   const { t } = useI18n();
-  // A phone row fits about four tabs before "More"; past that the row
-  // scrolls and cuts the last label in half.
+  // A phone row fits about four short tabs before "More"; past that the row
+  // scrolls, cuts the last label in half and can hide the current tab.
   const narrow = useNarrowScreen();
-  const [row, rest] = splitTabs(items, value, narrow ? Math.min(max, 4) : max);
+  const [row, rest] = splitTabs(items, value, narrow ? phoneTabCount(items, value, max) : max);
   return (
     <div className={cn("flex min-w-0 items-center border-b", className)}>
       <NavTabs label={label} className="gap-1">
