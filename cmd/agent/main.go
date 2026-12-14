@@ -500,6 +500,12 @@ func saveConfig(path string, config agentclient.Config) error {
 	}
 	temp := path + ".tmp"
 	if err = os.WriteFile(temp, body, 0600); err != nil {
+		// A Linux install keeps the config directory root-owned (the Agent
+		// user may only read it) while the file itself belongs to the Agent:
+		// no temporary file can be made beside it, so rewrite it in place.
+		if errors.Is(err, os.ErrPermission) {
+			return rewriteInPlace(path, body)
+		}
 		return err
 	}
 	if err = os.Chmod(temp, 0600); err != nil {
@@ -507,6 +513,22 @@ func saveConfig(path string, config agentclient.Config) error {
 	}
 	return os.Rename(temp, path)
 }
+// rewriteInPlace overwrites an existing config file the Agent may write but
+// whose directory it may not, then flushes it to disk.
+func rewriteInPlace(path string, body []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	if _, err = file.Write(body); err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
 func loadConfig(path string) (agentclient.Config, error) {
 	info, err := os.Stat(path)
 	if err != nil {

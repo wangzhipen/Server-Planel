@@ -12,6 +12,8 @@ describe("taskTitle", () => {
   it("translates the security center's names in English", () => {
     expect(englishServerMessage("安全中心 · 系统加固检查 · web03")).toBe("Security · Hardening check · web03");
     expect(englishServerMessage("安全中心 · 卸载 ClamAV（2 台主机）")).toBe("Security · Uninstall ClamAV (2 hosts)");
+    expect(englishServerMessage("审计：网站攻击 · 面板主机 (hcss-ecs-45fc)")).toBe("Audit: Website attack · 面板主机 (hcss-ecs-45fc)");
+    expect(englishServerMessage("审计：SSH 暴力破解（web02）")).toBe("Audit: SSH brute force (web02)");
   });
   it("keeps human names", () => {
     expect(taskTitle("备份 网站 a.com")).toBe("备份 网站 a.com");

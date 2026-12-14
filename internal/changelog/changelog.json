@@ -1,5 +1,15 @@
 [
   {
+    "release": 529,
+    "date": "2026-12-14",
+    "items": [
+      {"area": "agent", "zh": "Linux Agent 切换到 HTTPS 时，配置目录只读也能保存新地址：之前 web02、wordpress 每 30 分钟验证通过却保存失败，一直停在明文 HTTP", "en": "A Linux Agent moving to HTTPS saves the new address even though its config directory is read-only to it; before, hosts verified HTTPS every 30 minutes but failed to save and stayed on plain HTTP"},
+      {"area": "panel", "path": "/audit", "zh": "审计告警标题在英文界面显示英文（规则名和主机）", "en": "Audit alert titles read in English in the English interface (rule name and host)"},
+      {"area": "panel", "path": "/backup", "zh": "备份策略列表里「已启用」标签不再被挤成竖排", "en": "The Enabled badge in the backup policy list no longer wraps into a column"},
+      {"area": "panel", "zh": "删除从未使用的试用期主机守护代码（internal/trial/hostguard）", "en": "Removed the unused trial host guard code (internal/trial/hostguard)"}
+    ]
+  },
+  {
     "release": 528,
     "date": "2026-12-08",
     "items": [
