@@ -17,6 +17,7 @@ import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PlainButton } from "@/components/ui/plain-button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -1018,6 +1019,22 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     { id: "switchProject", label: t("ideMore.cmdSwitchProject"), run: () => void switchProject() },
   ];
 
+  // Focus that falls back to the page (the focused editor was closed, a dialog
+  // closed) goes to the editor, or the workbench without a file, so the editor
+  // keys keep working and Alt+← does not move the whole client back.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const refocus = useCallback(() => {
+    const root = rootRef.current;
+    const now = document.activeElement;
+    if (!root || (now && now !== document.body)) return;
+    (root.querySelector<HTMLElement>(".cm-content") ?? root).focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!visible || !focused) return;
+    const timer = window.setTimeout(refocus, 30);
+    return () => window.clearTimeout(timer);
+  }, [active, tabs.length, visible, focused, refocus]);
+
   // Keys that the editor or the browser would take otherwise, caught first:
   // Ctrl+Shift+P / F1 commands, Ctrl+G line, Ctrl+Shift+O symbol, Alt+←/→
   // back and forward, Ctrl+Shift+T reopen, Ctrl+Shift+V Markdown preview.
@@ -1139,18 +1156,30 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   const [searchFocus, setSearchFocus] = useState(0);
   const config = useMemo(() => (files ? configFiles(files) : null), [files]);
 
-  const sideItems: Array<{ key: Side; label: string; icon: typeof Files }> = [
-    { key: "files", label: t("ide.files"), icon: Files },
-    { key: "search", label: t("ide.search"), icon: Search },
-    { key: "git", label: t("ide.git"), icon: GitBranch },
-    { key: "outline", label: t("ide.outline"), icon: ListTree },
-    { key: "debug" as const, label: t("ide.debug"), icon: Bug },
-    { key: "settings", label: t("ide.settings"), icon: Settings2 },
-    { key: "ai", label: t("ide.ai"), icon: Bot },
+  // Each icon says what its panel is for and its key, shown at once on hover.
+  const sideItems: Array<{ key: Side; label: string; icon: typeof Files; hint: string; keys?: string }> = [
+    { key: "files", label: t("ide.files"), icon: Files, hint: t("ideMore.sideFiles"), keys: "Ctrl+P" },
+    { key: "search", label: t("ide.search"), icon: Search, hint: t("ideMore.sideSearch"), keys: "Ctrl+Shift+F" },
+    { key: "git", label: t("ide.git"), icon: GitBranch, hint: t("ideMore.sideGit") },
+    { key: "outline", label: t("ide.outline"), icon: ListTree, hint: t("ideMore.sideOutline"), keys: "Ctrl+Shift+O" },
+    { key: "debug" as const, label: t("ide.debug"), icon: Bug, hint: t("ideMore.sideDebug"), keys: "F5" },
+    { key: "settings", label: t("ide.settings"), icon: Settings2, hint: t("ideMore.sideSettings") },
+    { key: "ai", label: t("ide.ai"), icon: Bot, hint: t("ideMore.sideAI") },
   ];
+  const sideTip = (label: string, hint: string, keys?: string, extra?: string, open?: boolean) => (
+    <span className="block max-w-[16rem] space-y-0.5 py-0.5">
+      <span className="flex items-center gap-2 font-medium">
+        {label}
+        {keys && <kbd className="rounded bg-background/20 px-1 font-mono text-micro">{keys}</kbd>}
+      </span>
+      <span className="block opacity-80">{hint}</span>
+      {extra && <span className="block opacity-80">{extra}</span>}
+      {open && <span className="block opacity-60">{t("ideMore.sideToggleHint")}</span>}
+    </span>
+  );
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card" data-testid="ide-workbench" data-editor-keys>
+    <div ref={rootRef} tabIndex={-1} className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card outline-none" data-testid="ide-workbench" data-editor-keys>
       {confirmDialog}
       {promptDialog}
       {unsavedDialog}
@@ -1179,15 +1208,20 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       </header>
       <div className="relative flex min-h-0 flex-1">
         <nav className="flex w-10 shrink-0 flex-col items-center gap-1 border-r bg-muted/30 py-2" aria-label={t("ide.files")}>
-          {sideItems.map(({ key, label, icon: Icon }) => (
-            <PlainButton key={key} type="button" aria-pressed={side === key} title={label} aria-label={label} className={cn("relative rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", side === key && "bg-background text-foreground shadow-sm")} onClick={() => setSide((value) => (value === key ? null : key))} data-testid={`ide-side-${key}`}>
+          {sideItems.map(({ key, label, icon: Icon, hint, keys }) => (
+            <Tooltip key={key} side="right" delay={150} content={sideTip(label, hint, keys, key === "git" && git?.repo && git.files.length > 0 ? t("ideMore.sideGitChanged", { count: git.files.length }) : undefined, side === key)}>
+            <PlainButton type="button" aria-pressed={side === key} aria-label={label} className={cn("relative rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", side === key && "bg-background text-foreground shadow-sm")} onClick={() => setSide((value) => (value === key ? null : key))} data-testid={`ide-side-${key}`}>
               <Icon className="h-4 w-4" />
               {key === "ai" && changes.length > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />}
               {key === "debug" && debug.active && <span className={cn("absolute right-1 top-1 h-1.5 w-1.5 rounded-full", debug.state === "stopped" ? "bg-warning" : "bg-success")} aria-hidden />}
               {key === "git" && git?.repo && git.files.length > 0 && <span className="absolute -right-0.5 top-0.5 min-w-[1rem] rounded-full bg-primary px-0.5 text-center text-micro leading-4 text-primary-foreground" aria-hidden>{git.files.length > 99 ? "99+" : git.files.length}</span>}
             </PlainButton>
+            </Tooltip>
           ))}
-          <PlainButton type="button" aria-pressed={panelOpen} title={panelOpen ? t("ide.hidePanel") : t("ide.showPanel")} aria-label={panelOpen ? t("ide.hidePanel") : t("ide.showPanel")} className={cn("mt-auto rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", panelOpen && "text-foreground")} onClick={() => setPanelOpen((value) => !value)}><SquareTerminal className="h-4 w-4" /></PlainButton>
+          <span className="mt-auto" />
+          <Tooltip side="right" delay={150} content={sideTip(panelOpen ? t("ide.hidePanel") : t("ide.showPanel"), t("ideMore.sidePanel"), "Ctrl+J")}>
+            <PlainButton type="button" aria-pressed={panelOpen} aria-label={panelOpen ? t("ide.hidePanel") : t("ide.showPanel")} className={cn("rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", panelOpen && "text-foreground")} onClick={() => setPanelOpen((value) => !value)}><SquareTerminal className="h-4 w-4" /></PlainButton>
+          </Tooltip>
         </nav>
         {side && (
           <aside className="flex w-64 shrink-0 flex-col border-r max-md:absolute max-md:inset-y-0 max-md:left-10 max-md:z-10 max-md:w-[75%] max-md:bg-card max-md:shadow-lg lg:w-72">
@@ -1418,6 +1452,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
         onPick={(path) => void openFile(path)}
         onLine={(line, column) => jumpTo(line, column)}
         onSymbol={(line) => jumpTo(line)}
+        onClosed={() => window.setTimeout(refocus, 0)}
       />
       <GitDiff workspaceId={workspace.id} path={gitDiffPath} current={currentText} onClose={() => setGitDiffPath("")} />
       <ChangeDiff change={diff} onClose={() => setDiff(null)} readFile={readFile} />

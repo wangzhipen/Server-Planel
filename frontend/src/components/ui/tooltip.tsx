@@ -9,7 +9,8 @@ export function Tooltip({ content, children, side = "top", delay = 400, classNam
   content: ReactNode;
   /** One element that can take focus (a button, a link, an input). */
   children: ReactElement<Record<string, unknown>>;
-  side?: "top" | "bottom";
+  /** "right" suits icons in a vertical bar. */
+  side?: "top" | "bottom" | "right";
   delay?: number;
   className?: string;
 }) {
@@ -39,8 +40,9 @@ export function Tooltip({ content, children, side = "top", delay = 400, classNam
         role="tooltip"
         hidden={!open}
         className={cn(
-          "pointer-events-none absolute left-1/2 z-50 w-max max-w-xs -translate-x-1/2 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-elev2",
-          side === "top" ? "bottom-[calc(100%+0.375rem)]" : "top-[calc(100%+0.375rem)]",
+          "pointer-events-none absolute z-50 w-max max-w-xs rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-elev2",
+          side === "right" ? "left-[calc(100%+0.5rem)] top-1/2 -translate-y-1/2" : "left-1/2 -translate-x-1/2",
+          side === "top" ? "bottom-[calc(100%+0.375rem)]" : side === "bottom" ? "top-[calc(100%+0.375rem)]" : "",
           className,
         )}
       >

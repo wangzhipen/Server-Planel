@@ -16,8 +16,10 @@ export type QuickSymbol = { name: string; kind: string; line: number; depth: num
 
 type Row = { key: string; icon: typeof File; title: string; detail?: string; hint?: string; disabled?: boolean; pick: () => void };
 
-export function QuickOpen({ open, onOpenChange, initial = "", files, truncated, recent = [], commands = [], symbols = null, lineCount = null, onPick, onLine, onSymbol }: {
+export function QuickOpen({ open, onOpenChange, initial = "", files, truncated, recent = [], commands = [], symbols = null, lineCount = null, onPick, onLine, onSymbol, onClosed }: {
   open: boolean;
+  /** After the box closes, so focus can go back to the editor. */
+  onClosed?: () => void;
   onOpenChange: (open: boolean) => void;
   /** What the box starts with: "", ">", ":" or "@". */
   initial?: string;
@@ -86,7 +88,17 @@ export function QuickOpen({ open, onOpenChange, initial = "", files, truncated, 
   const prefix = asked.mode === "command" ? ">" : asked.mode === "line" ? ":" : asked.mode === "symbol" ? "@" : "";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl gap-2 p-3 sm:p-3" aria-describedby={undefined} data-testid="ide-quick-open">
+      <DialogContent
+        className="max-w-xl gap-2 p-3 sm:p-3"
+        aria-describedby={undefined}
+        data-testid="ide-quick-open"
+        // The editor it was opened from may be gone or not focusable as the
+        // dialog remembers it; focus left on the page loses the editor keys.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed?.();
+        }}
+      >
         <DialogHeader><DialogTitle className="text-sm">{title}</DialogTitle></DialogHeader>
         <Input
           autoFocus

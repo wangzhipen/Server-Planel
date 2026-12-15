@@ -90,6 +90,16 @@ const zh = {
   reopened: "已重新打开 {path}",
   nothingClosed: "没有刚关闭的文件",
   shortcutsMore: "Ctrl+Shift+P 命令 · Ctrl+G 跳到行 · Ctrl+Shift+O 跳到符号 · Alt+←/→ 后退/前进 · Ctrl+Shift+T 重新打开关闭的文件 · Ctrl+Shift+V Markdown 预览",
+  sideFiles: "浏览项目文件，新建、重命名、拖动移动、删除",
+  sideSearch: "在整个项目里搜内容，可以全部替换",
+  sideGit: "看改了哪些文件、对比、提交、拉取推送、切换分支",
+  sideGitChanged: "{count} 个文件有改动",
+  sideOutline: "当前文件里的类和函数，点一下跳过去",
+  sideDebug: "断点、单步、看变量（本机项目的 Go 和 Python）",
+  sideSettings: "运行配置、环境变量和编辑器设置（字号、自动保存等）",
+  sideAI: "让 AI 读当前文件、改代码；AI 改过的文件在这里看",
+  sidePanel: "终端、问题和输出",
+  sideToggleHint: "再点一下收起",
 };
 
 const en: typeof zh = {
@@ -170,6 +180,16 @@ const en: typeof zh = {
   reopened: "Reopened {path}",
   nothingClosed: "No file was closed just now",
   shortcutsMore: "Ctrl+Shift+P commands · Ctrl+G go to line · Ctrl+Shift+O go to symbol · Alt+←/→ back/forward · Ctrl+Shift+T reopen a closed file · Ctrl+Shift+V Markdown preview",
+  sideFiles: "Browse the project; create, rename, drag to move, delete",
+  sideSearch: "Search the whole project, with replace all",
+  sideGit: "See changed files, compare, commit, pull and push, switch branches",
+  sideGitChanged: "{count} changed files",
+  sideOutline: "Classes and functions in this file; click one to go there",
+  sideDebug: "Breakpoints, stepping and variables (Go and Python, projects on this PC)",
+  sideSettings: "Run configurations, environment variables and editor settings (font size, auto save…)",
+  sideAI: "Let the AI read this file and change code; files it changed are listed here",
+  sidePanel: "Terminals, problems and output",
+  sideToggleHint: "Click again to close it",
 };
 
 definePageMessages("ideMore", zh, en);
