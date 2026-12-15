@@ -323,7 +323,9 @@ export function MainLayout({
       const handled = () => { event.preventDefault(); event.stopPropagation(); };
       if (event.altKey || event.metaKey) return;
       const inEditor = isEditorKeysTarget(event.target);
-      if (inEditor && (event.key === "F5" || (event.ctrlKey && !event.shiftKey && (event.key === "Tab" || key === "w" || key === "b")))) return;
+      // The code editor has its own F1 (commands), Ctrl+/ (comment) and
+      // Ctrl+Shift+T (reopen a closed file).
+      if (inEditor && (event.key === "F5" || event.key === "F1" || (event.ctrlKey && !event.shiftKey && (event.key === "Tab" || key === "w" || key === "b" || key === "/")) || (event.ctrlKey && event.shiftKey && key === "t"))) return;
       if (event.key === "F11") { handled(); desktopPost({ t: "fullscreen" }); return; }
       if (event.key === "F5") { handled(); window.location.reload(); return; }
       if (event.key === "F1") { handled(); setShortcutsOpen((value) => !value); return; }

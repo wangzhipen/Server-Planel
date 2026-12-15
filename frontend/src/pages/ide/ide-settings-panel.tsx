@@ -116,8 +116,24 @@ export function IDESettingsPanel({ workspaceId, settings, suggested, onSaved, pr
           <span>{t("ide.aiInline")}<span className="block text-micro text-muted-foreground">{t("ide.aiInlineHint")}</span></span>
           <Switch size="sm" checked={prefs.aiInline} onCheckedChange={(aiInline) => onPrefs({ ...prefs, aiInline })} aria-label={t("ide.aiInline")} />
         </div>
+        <label className="flex items-center justify-between gap-2">
+          <span>{t("ideMore.autoSave")}<span className="block text-micro text-muted-foreground">{t("ideMore.autoSaveHint")}</span></span>
+          <Select value={prefs.autoSave} onChange={(event) => onPrefs({ ...prefs, autoSave: event.target.value as EditorPrefs["autoSave"] })} className="h-7 w-32 shrink-0 text-xs" aria-label={t("ideMore.autoSave")}>
+            <option value="off">{t("ideMore.autoSaveOff")}</option>
+            <option value="delay">{t("ideMore.autoSaveDelay")}</option>
+            <option value="focus">{t("ideMore.autoSaveFocus")}</option>
+          </Select>
+        </label>
+        <div className="flex items-center justify-between gap-2">
+          <span>{t("ideMore.trimTrailing")}</span>
+          <Switch size="sm" checked={prefs.trimTrailing} onCheckedChange={(trimTrailing) => onPrefs({ ...prefs, trimTrailing })} aria-label={t("ideMore.trimTrailing")} />
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span>{t("ideMore.finalNewline")}</span>
+          <Switch size="sm" checked={prefs.finalNewline} onCheckedChange={(finalNewline) => onPrefs({ ...prefs, finalNewline })} aria-label={t("ideMore.finalNewline")} />
+        </div>
         <p className="pt-1 text-micro font-medium">{t("ide.shortcuts")}</p>
-        <p className="text-micro leading-relaxed text-muted-foreground">{t("ide.shortcutsList")}</p>
+        <p className="text-micro leading-relaxed text-muted-foreground">{t("ide.shortcutsList")} · {t("ideMore.shortcutsMore")}</p>
       </section>
       <section className="space-y-1 border-t pt-4">
         <h3 className="text-xs font-semibold">{t("ide.projectFiles")}</h3>

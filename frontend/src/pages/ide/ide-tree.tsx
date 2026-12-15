@@ -2,7 +2,7 @@
 // own menu (new file or folder inside, rename or move, delete, copy path,
 // terminal here). Expanded folders are kept by the page, so a refresh keeps
 // them open.
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
 import { Bot, ChevronDown, ChevronRight, Copy, File, FilePlus2, Folder, FolderOpen, FolderPlus, Loader2, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,38 @@ export type TreeActions = {
   /** Only for a folder on this computer, in the Windows client. */
   reveal?: (path: string) => void;
   terminal: (dir: string) => void;
+  /** Drag and drop: the file or folder into the folder dir ("" the top). */
+  move?: (entry: TreeEntry, dir: string) => void;
 };
+
+// The row being dragged (one tree on the page at a time).
+let dragged: TreeEntry | null = null;
+const DROP = ["bg-primary/15", "outline", "outline-1", "outline-primary/50"];
+
+/** Drop handlers for a folder (or a file, which drops into its folder). */
+function dropTarget(actions: TreeActions, dir: string) {
+  if (!actions.move) return {};
+  const leave = (event: DragEvent<HTMLElement>) => event.currentTarget.classList.remove(...DROP);
+  return {
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (!dragged) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "move";
+      event.currentTarget.classList.add(...DROP);
+    },
+    onDragLeave: leave,
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      leave(event);
+      if (!dragged) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const entry = dragged;
+      dragged = null;
+      actions.move?.(entry, dir);
+    },
+  };
+}
 
 /** What to offer when the project's own folder cannot be listed (deleted or
  * moved, host offline): found by Joan, r518, where the tree only said
@@ -39,7 +70,7 @@ type RootFailure = { root: string; onSwitch: () => void; onForget?: () => void }
 
 export function FileTree({ workspaceId, root, version, active, expanded, marks, git, onToggle, onSwitch, onForget, actions }: { workspaceId: string; root: string; version: number; active: string; expanded: Set<string>; marks: Map<string, IDEChange>; git?: GitMarks; onToggle: (path: string) => void; onSwitch: () => void; onForget?: () => void; actions: TreeActions }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-3 text-xs" data-testid="ide-tree">
+    <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-3 text-xs" data-testid="ide-tree" {...dropTarget(actions, "")}>
       <TreeLevel workspaceId={workspaceId} dir="" depth={0} version={version} active={active} expanded={expanded} marks={marks} git={git} onToggle={onToggle} actions={actions} rootFailure={{ root, onSwitch, onForget }} />
     </div>
   );
@@ -105,7 +136,7 @@ function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, 
         ];
         return (
           <li key={entry.path} role="treeitem" aria-expanded={entry.dir ? open : undefined} aria-selected={active === entry.path}>
-            <div className={cn("group flex items-center rounded hover:bg-muted", active === entry.path && "bg-muted font-medium")}>
+            <div className={cn("group flex items-center rounded hover:bg-muted", active === entry.path && "bg-muted font-medium")} draggable={Boolean(actions.move)} onDragStart={(event) => { dragged = entry; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", entry.path); }} onDragEnd={() => { dragged = null; }} {...dropTarget(actions, entry.dir ? entry.path : dir)}>
               <PlainButton type="button" style={pad} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-0.5 text-left md:min-h-0" onClick={() => (entry.dir ? onToggle(entry.path) : actions.open(entry.path))} onDoubleClick={() => { if (!entry.dir) actions.pin?.(entry.path); }} onContextMenu={actions.menu ? (event) => actions.menu?.(event, entry.dir ? items : [{ label: t("ide.openPinned"), icon: <File />, onSelect: () => actions.pin?.(entry.path) }, { separator: true }, ...items]) : undefined} title={entry.path}>
                 {entry.dir ? (open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />) : <span className="w-3 shrink-0" />}
                 {entry.dir ? <Folder className="h-3.5 w-3.5 shrink-0 text-primary/70" /> : <File className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}

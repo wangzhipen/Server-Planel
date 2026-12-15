@@ -15,6 +15,8 @@ import { lspOffset, minimalChange } from "@/lib/ai-lsp";
 import { lspExtensions, relint, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import { inlineSuggest, type InlineFetcher } from "@/components/ai-workspace/inline-suggest";
 import { breakpointGutter, setDebugMarks } from "@/components/ai-workspace/breakpoints";
+import { gitGutter, setGitBase } from "@/components/ai-workspace/git-gutter";
+import { lineEnding, withLineEnding } from "@/lib/ide-nav";
 import { storedLanguage } from "@/i18n";
 import { CODEMIRROR_ZH } from "@/i18n/pages/codemirror-phrases";
 
@@ -198,7 +200,7 @@ function baseExtensions(readOnly: boolean): Extension[] {
  * With lsp (DA8) it underlines problems, shows types on hover and jumps to
  * definitions; revision changing (a save) asks for problems again, and
  * reveal moves the cursor to a line and column. */
-export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null, breakpoints, debugLine = null, onBreakpoint }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number; length?: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void; breakpoints?: number[]; debugLine?: number | null; onBreakpoint?: (line: number) => void }) {
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null, breakpoints, debugLine = null, onBreakpoint, gitBase, onGitMark }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number; length?: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void; breakpoints?: number[]; debugLine?: number | null; onBreakpoint?: (line: number) => void; /** The file in the last commit: lines changed since are marked. */ gitBase?: string | null; onGitMark?: (line: number) => void }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
@@ -219,6 +221,16 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
   const breakpointRef = useRef<((line: number) => void) | null>(onBreakpoint || null);
   breakpointRef.current = onBreakpoint || null;
   const canBreak = Boolean(onBreakpoint);
+  const gitOpen = useRef<((line: number) => void) | null>(onGitMark || null);
+  gitOpen.current = onGitMark || null;
+  // A file keeps its own line endings: the editor works in LF and a CRLF
+  // file's text is handed back with CRLF, so typing and pasting stay CRLF.
+  // (The editor used to give "\n" back for a CRLF file, which marked it
+  // changed on opening, added a blank line and saved it as LF.) Mixed
+  // files are shown with LF and saved so once edited.
+  const crlf = lineEnding(value) === "crlf";
+  const crlfRef = useRef(crlf);
+  crlfRef.current = crlf;
 
   useEffect(() => {
     if (!host.current) return;
@@ -236,9 +248,13 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
           intelligence.current.of(lspRef.current ? lspExtensions(lspRef) : []),
           readOnly ? [] : inlineSuggest(inlineRef),
           debugging.current.of(breakpointRef.current ? breakpointGutter(breakpointRef) : []),
+          readOnly ? [] : gitGutter(gitOpen),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) handlers.current.onChange(update.state.doc.toString());
+            if (update.docChanged) {
+              const text = update.state.doc.toString();
+              handlers.current.onChange(crlfRef.current ? withLineEnding(text, "crlf") : text);
+            }
             if (update.docChanged || update.selectionSet) extra.current.onCursor?.(cursorOf(update.state));
           }),
         ],
@@ -266,9 +282,14 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
     if (!editor) return;
     // Only what changed, so the cursor and the scroll stay (another pane
     // typing in the same file, a reload, formatting).
-    const change = minimalChange(editor.state.doc.toString(), value);
+    const change = minimalChange(editor.state.doc.toString(), withLineEnding(value, "lf"));
     if (change) editor.dispatch({ changes: change });
   }, [value]);
+
+  // The file in the last commit, for the change marks.
+  useEffect(() => {
+    if (!readOnly) view.current?.dispatch({ effects: setGitBase.of(gitBase ?? null) });
+  }, [gitBase, path, readOnly]);
 
   const lookKey = look ? `${look.fontSize}/${look.tabSize}/${look.wrap}` : "";
   useEffect(() => {

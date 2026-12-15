@@ -1,5 +1,18 @@
 [
   {
+    "release": 533,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "client", "zh": "代码编辑器：Ctrl+Shift+P / F1 命令面板，Ctrl+G 跳到行，Ctrl+Shift+O 跳到函数；Ctrl+P 什么都不输时列出最近打开的文件", "en": "Code editor: Ctrl+Shift+P / F1 opens a command list, Ctrl+G goes to a line and Ctrl+Shift+O to a function; Ctrl+P with nothing typed lists recent files"},
+      {"area": "client", "zh": "代码编辑器：路径栏显示文件夹和光标所在的函数；Alt+← / Alt+→ 回到跳转前的位置；Ctrl+Shift+T 重新打开刚关掉的文件", "en": "Code editor: a path bar shows the folders and the function at the cursor; Alt+← / Alt+→ go back and forward between places; Ctrl+Shift+T reopens a closed file"},
+      {"area": "client", "zh": "代码编辑器：行号旁标出和上次提交相比改过的行，点标记看对比；Markdown 文件可以在旁边实时预览", "en": "Code editor: marks beside the line numbers show lines changed since the last commit, and a click opens the diff; Markdown files have a live preview beside the text"},
+      {"area": "client", "zh": "代码编辑器：可选自动保存（停下打字后或切换文件时）、保存时删除行尾空格和保留末尾空行；文件树里可以拖动文件和文件夹来移动", "en": "Code editor: optional auto save (after a pause or when switching files), trimming trailing spaces and keeping a final newline on save; files and folders can be dragged to move them in the tree"},
+      {"area": "client", "zh": "代码编辑器打开 Windows 换行（CRLF）的文件时会多出一个空行并被标成已修改，保存后换行符也会变，已修复；状态栏可以在 LF 和 CRLF 之间转换", "en": "Code editor: a file with Windows line endings (CRLF) gained an extra blank line, showed as changed and lost its line endings on save; fixed, and the status bar can switch between LF and CRLF"},
+      {"area": "client", "zh": "代码编辑器重新打开项目时，有时恢复了标签页却没有显示任何文件，已修复；在编辑器里按 Ctrl+/ 切换注释不再打开客户端的快捷键列表", "en": "Code editor: reopening a project sometimes brought back its tabs but showed no file; fixed. Ctrl+/ in the editor toggles a comment instead of opening the client's shortcut list"},
+      {"area": "panel", "zh": "同时写了中英文的错误提示（如授权文件签名不对）只显示当前语言的那一半", "en": "Errors the server writes in both languages (such as a licence signature that does not match) show only the reader's language"}
+    ]
+  },
+  {
     "release": 532,
     "date": "2026-12-15",
     "items": [

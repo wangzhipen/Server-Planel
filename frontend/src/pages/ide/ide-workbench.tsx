@@ -7,9 +7,12 @@
 // running: completion, formatting (also on save), references, rename, the
 // outline and the project's problems; a second pane shows another file
 // side by side.
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { EditorView } from "@codemirror/view";
-import { AlertTriangle, Bot, Bug, Circle, Columns2, Copy, Download, GitBranch, GitCompare, FileSearch, Files, ListTree, Loader2, Pencil, Pin, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bot, Braces, Bug, ChevronRight, Circle, Columns2, Copy, Download, Eye, GitBranch, GitCompare, FileSearch, Files, ListTree, Loader2, Pencil, Pin, Play, Plus, RefreshCw, Repeat, Save, Search, Settings2, Sparkles, SquareTerminal, Wand2, X, XCircle } from "lucide-react";
+import { AIMessageContent } from "@/components/ai-message/message-content";
+import { addRecent, AUTO_SAVE_DELAY, cleanOnSave, crumbs, EMPTY_HISTORY, isMarkdown, lineEnding, loadRecent, navLeave, navMoved, navStep, pushClosed, saveRecent, symbolAt, withLineEnding, type NavHistory, type NavPlace } from "@/lib/ide-nav";
+import type { QuickCommand } from "@/pages/ide/ide-quick-open";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,7 +31,7 @@ import { closeTab, isDirty, languageName, languageOf, openTab, updateTab, type E
 import { copyText } from "@/lib/clipboard";
 import { registerEditorTarget } from "@/lib/ide-target";
 import { desktopPost, isDesktop } from "@/lib/desktop";
-import { clearDraft, configFiles, DEFAULT_PREFS, draftPaths, folderLabel, ideBase, joinPath, loadDraft, loadPrefs, loadSession, movedPath, newAIChanges, parseChanges, parseFileList, parseSettings, runFileCommand, saveDraft, savePrefs, saveSession, underPath, validName, type EditorPrefs, type IDEChange, type IDERun, type IDESettings, type IDEWorkspace } from "@/lib/ide";
+import { clearDraft, configFiles, DEFAULT_PREFS, draftPaths, folderLabel, ideBase, joinPath, loadDraft, loadPrefs, loadSession, movedPath, newAIChanges, parseChanges, parseFileList, parseSettings, runFileCommand, saveDraft, savePrefs, saveSession, simpleOutline, underPath, validName, type EditorPrefs, type IDEChange, type IDERun, type IDESettings, type IDEWorkspace } from "@/lib/ide";
 import { parseTerminals } from "@/lib/ai-side-panel";
 import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
 import { useContextMenu } from "@/pages/ide/ide-context-menu";
@@ -136,8 +139,18 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     return response.file;
   }, [base]);
 
-  type OpenOptions = { preview?: boolean; column?: number; length?: number; quiet?: boolean; background?: boolean };
+  // Back and forward (Alt+← / Alt+→): each jump to another file or line
+  // keeps where the cursor was.
+  const [nav, setNav] = useState<NavHistory>(EMPTY_HISTORY);
+  const placeRef = useRef<NavPlace | null>(null);
+  placeRef.current = active ? { path: active, line: cursor?.line || 1, column: cursor?.column || 1 } : null;
+
+  type OpenOptions = { preview?: boolean; column?: number; length?: number; quiet?: boolean; background?: boolean; noHistory?: boolean };
   const openFile = useCallback(async (path: string, line?: number, options: OpenOptions = {}) => {
+    if (!options.background && !options.noHistory && placeRef.current && (path !== placeRef.current.path || (line && Math.abs(line - placeRef.current.line) > 2))) {
+      const from = placeRef.current;
+      setNav((history) => navLeave(history, from));
+    }
     if (!options.background) setActive(path);
     if (line) setReveal({ path, line, column: options.column || 1, length: options.length, seq: Date.now() });
     if (tabsRef.current.some((tab) => tab.path === path)) {
@@ -191,17 +204,39 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       return;
     }
     void Promise.all(paths.map((path) => openFile(path, undefined, { quiet: true, background: true }))).then(() => {
+      // The active tab is picked once these tabs have rendered: tabsRef is
+      // not current yet here, and a stale one left no file showing.
+      restoreActive.current = session.active;
       setTabs((list) => [...list].sort((a, b) => (paths.indexOf(a.path) + 1 || 999) - (paths.indexOf(b.path) + 1 || 999)));
-      const want = session.active && tabsRef.current.some((tab) => tab.path === session.active) ? session.active : tabsRef.current[tabsRef.current.length - 1]?.path || "";
-      setActive((value) => value || want);
-      restoring.current = false;
     });
     // Once per project.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace.id]);
+  const restoreActive = useRef<string | null>(null);
+  useEffect(() => {
+    const want = restoreActive.current;
+    if (want === null) return;
+    restoreActive.current = null;
+    const pick = want && tabs.some((tab) => tab.path === want) ? want : tabs[tabs.length - 1]?.path || "";
+    setActive((value) => value || pick);
+    restoring.current = false;
+  }, [tabs]);
   useEffect(() => {
     if (!restoring.current) saveSession(workspace.id, { tabs: tabs.map((tab) => tab.path), active });
   }, [tabs, active, workspace.id]);
+  // Files opened lately (quick open with nothing typed) and closed lately
+  // (Ctrl+Shift+T).
+  const [recent, setRecent] = useState<string[]>(() => loadRecent(workspace.id));
+  useEffect(() => {
+    if (!active) return;
+    setRecent((list) => {
+      if (list[0] === active) return list;
+      const next = addRecent(list, active);
+      saveRecent(workspace.id, next);
+      return next;
+    });
+  }, [active, workspace.id]);
+  const closedRef = useRef<string[]>([]);
 
   // Unsaved edits are kept as drafts while typing; a saved or closed file's
   // draft goes. "Don't save" sets discarded so the last write is skipped.
@@ -566,14 +601,17 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   }, [readFile]);
 
   // Saving.
-  async function save(tab: EditorTab | undefined, overwrite = false): Promise<boolean> {
+  async function save(tab: EditorTab | undefined, overwrite = false, quiet = false): Promise<boolean> {
     if (!tab || tab.binary || (!isDirty(tab) && !overwrite && !tab.missing)) return true;
     setSaving(tab.path);
     try {
-      let content = tab.text;
-      if (prefs.formatOnSave) {
+      // Clean-up and formatting run on a save the person makes, not on auto
+      // save (it would take away the space just typed before a pause).
+      let content = quiet ? tab.text : cleanOnSave(tab.text, prefs);
+      if (prefs.formatOnSave && !quiet) {
         const formatted = await formatText(tab.path, content, true);
-        if (formatted !== null) content = formatted;
+        // A formatter answering with LF keeps a CRLF file CRLF.
+        if (formatted !== null) content = lineEnding(content) === "crlf" ? withLineEnding(formatted, "crlf") : formatted;
       }
       const response = await v8Api.call<{ file: { hash: string } }>("PUT", `${base}/file`, { path: tab.path, content, expectedHash: overwrite ? "" : tab.hash });
       // Typing during the save stays; the formatted text replaces only what was saved.
@@ -582,7 +620,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       setConflict((value) => (value === tab.path ? "" : value));
       if (tab.missing) setTreeVersion((value) => value + 1);
       clearDraft(workspace.id, tab.path);
-      toast(t("ide.saved", { path: tab.path }));
+      if (!quiet) toast(t("ide.saved", { path: tab.path }));
       return true;
     } catch (error) {
       const status = (error as { status?: number })?.status;
@@ -626,6 +664,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     let list = tabsRef.current;
     let shown = activeRef.current;
     for (const path of paths) ({ tabs: list, active: shown } = closeTab(list, path, shown));
+    closedRef.current = pushClosed(closedRef.current, paths.filter((path) => !tabsRef.current.find((tab) => tab.path === path)?.binary));
     setTabs(list);
     setActive(shown);
     if (paths.includes(previewRef.current)) setPreview("");
@@ -734,6 +773,29 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     void openTerminal({ cwd: run.cwd, name: run.name, command: run.command });
   }
 
+  /** Renames or moves a file or folder; open tabs, breakpoints and back and
+   * forward follow. False when it did not happen. */
+  async function moveEntry(from: string, to: string): Promise<boolean> {
+    const dirty = tabsRef.current.filter((tab) => underPath(tab.path, from) && isDirty(tab));
+    if (dirty.length > 0 && !(await confirm(t("ide.closeDirty", { path: dirty[0].path }), { confirmLabel: t("ide.discard"), destructive: true }))) return false;
+    try {
+      await v8Api.call("POST", `${base}/fs`, { op: "move", path: from, to });
+      setTabs((list) => list.map((tab) => (underPath(tab.path, from) ? { ...tab, path: movedPath(tab.path, from, to), text: tab.saved } : tab)));
+      setActive((value) => movedPath(value, from, to));
+      setPreview((value) => movedPath(value, from, to));
+      setSplitPath((value) => movedPath(value, from, to));
+      setTreeVersion((value) => value + 1);
+      debug.moved(from, to);
+      setNav((history) => navMoved(history, from, to));
+      closedRef.current = closedRef.current.map((path) => movedPath(path, from, to));
+      toast(t("ide.moved", { path: to }));
+      return true;
+    } catch (error) {
+      toast(t("ide.actionFailed"), errorMessage(error, t));
+      return false;
+    }
+  }
+
   // File operations from the tree.
   const actions: TreeActions = {
     open: (path) => void openFile(path, undefined, { preview: true }),
@@ -773,19 +835,14 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       const answer = await askText(t("ide.renamePrompt"), entry.path);
       if (!answer || answer === entry.path) return;
       if (!validName(answer)) return toast(t("ide.badName"));
-      const to = joinPath("", answer);
-      const dirty = tabsRef.current.filter((tab) => underPath(tab.path, entry.path) && isDirty(tab));
-      if (dirty.length > 0 && !(await confirm(t("ide.closeDirty", { path: dirty[0].path }), { confirmLabel: t("ide.discard"), destructive: true }))) return;
-      try {
-        await v8Api.call("POST", `${base}/fs`, { op: "move", path: entry.path, to });
-        setTabs((list) => list.map((tab) => (underPath(tab.path, entry.path) ? { ...tab, path: movedPath(tab.path, entry.path, to), text: tab.saved } : tab)));
-        setActive((value) => movedPath(value, entry.path, to));
-        setTreeVersion((value) => value + 1);
-        debug.moved(entry.path, to);
-        toast(t("ide.moved", { path: to }));
-      } catch (error) {
-        toast(t("ide.actionFailed"), errorMessage(error, t));
-      }
+      await moveEntry(entry.path, joinPath("", answer));
+    },
+    move: async (entry: TreeEntry, dir: string) => {
+      const parent = entry.path.includes("/") ? entry.path.slice(0, entry.path.lastIndexOf("/")) : "";
+      if (parent === dir) return toast(t("ideMore.dropSame"));
+      if (entry.dir && underPath(dir, entry.path)) return toast(t("ideMore.dropInto"));
+      const to = joinPath(dir, entry.name);
+      if ((await moveEntry(entry.path, to)) && dir) setExpanded((set) => new Set(set).add(dir));
     },
     remove: async (entry: TreeEntry) => {
       if (!(await confirm(t(entry.dir ? "ide.deleteFolderConfirm" : "ide.deleteConfirm", { path: entry.path }), { confirmLabel: t("ide.delete"), destructive: true }))) return;
@@ -796,6 +853,8 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
         setActive((value) => (underPath(value, entry.path) ? left[left.length - 1]?.path || "" : value));
         setTreeVersion((value) => value + 1);
         debug.moved(entry.path, null);
+        setNav((history) => navMoved(history, entry.path, null));
+        closedRef.current = closedRef.current.filter((path) => !underPath(path, entry.path));
         toast(t("ide.deleted", { path: entry.path }));
       } catch (error) {
         toast(t("ide.actionFailed"), errorMessage(error, t));
@@ -808,6 +867,186 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     // The client shows only what is inside a folder it was given.
     reveal: workspace.backend === "client" && isDesktop() ? (path) => desktopPost({ t: "aiReveal", path: `${workspace.root.replace(/[\\/]+$/, "")}/${path}` }) : undefined,
   };
+
+  // Back and forward through places.
+  function go(direction: "back" | "forward") {
+    const step = navStep(nav, placeRef.current, direction);
+    if (!step) return;
+    setNav(step.history);
+    void openFile(step.to.path, step.to.line, { column: step.to.column, noHistory: true });
+  }
+  function reopenClosed() {
+    const path = closedRef.current[closedRef.current.length - 1];
+    if (!path) {
+      toast(t("ideMore.nothingClosed"));
+      return;
+    }
+    closedRef.current = closedRef.current.slice(0, -1);
+    void openFile(path).then(() => toast(t("ideMore.reopened", { path })));
+  }
+
+  // Auto save: a second after typing stops, or when leaving the file or the
+  // window. A file with a save conflict or deleted on disk waits for the person.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
+  const autoSaveable = (tab: EditorTab | undefined): tab is EditorTab => Boolean(tab && !tab.binary && !tab.missing && isDirty(tab) && conflictRef.current !== tab.path);
+  const autoSaveAll = useCallback((paths?: string[]) => {
+    const list = tabsRef.current.filter((tab) => (!paths || paths.includes(tab.path)) && autoSaveable(tab));
+    for (const tab of list) void saveRef.current(tab, false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const dirtyKey = tabs.filter(isDirty).map((tab) => `${tab.path}:${tab.text.length}`).join("|");
+  useEffect(() => {
+    if (prefs.autoSave !== "delay" || !dirtyKey || saving) return;
+    const timer = window.setTimeout(() => autoSaveAll(), AUTO_SAVE_DELAY);
+    return () => window.clearTimeout(timer);
+  }, [prefs.autoSave, dirtyKey, saving, autoSaveAll]);
+  const leftRef = useRef(active);
+  useEffect(() => {
+    const left = leftRef.current;
+    leftRef.current = active;
+    if (prefs.autoSave === "focus" && left && left !== active) autoSaveAll([left]);
+  }, [active, prefs.autoSave, autoSaveAll]);
+  useEffect(() => {
+    if (prefs.autoSave !== "focus") return;
+    const away = () => autoSaveAll();
+    const hidden = () => { if (document.visibilityState === "hidden") autoSaveAll(); };
+    window.addEventListener("blur", away);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", away);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [prefs.autoSave, autoSaveAll]);
+  useEffect(() => {
+    // The client switched to another page: the editor is hidden.
+    if (prefs.autoSave === "focus" && !visible) autoSaveAll();
+  }, [visible, prefs.autoSave, autoSaveAll]);
+
+  // Lines changed since the last commit, beside the line numbers. A file
+  // git does not list is as committed (its saved text is the base); a new
+  // one is all added; a changed one is compared with its HEAD version.
+  const [headTexts, setHeadTexts] = useState<Record<string, string | null>>({});
+  useEffect(() => setHeadTexts({}), [git?.head, gitTick]);
+  const gitFile = git?.repo && currentPath ? git.files.find((file) => file.path === currentPath) : undefined;
+  const gitFileStatus = gitFile?.status;
+  const headKnown = currentPath in headTexts;
+  useEffect(() => {
+    if (!git?.repo || !currentPath || !gitFileStatus || gitFileStatus === "untracked" || gitFileStatus === "added" || headKnown) return;
+    let cancelled = false;
+    const path = currentPath;
+    gitCall<{ content?: string; binary?: boolean; exists?: boolean }>(workspace.id, { op: "head", path })
+      .then((head) => { if (!cancelled) setHeadTexts((map) => ({ ...map, [path]: head.binary ? null : head.exists === false ? "" : head.content || "" })); })
+      .catch(() => { if (!cancelled) setHeadTexts((map) => ({ ...map, [path]: null })); });
+    return () => { cancelled = true; };
+  }, [git?.repo, currentPath, gitFileStatus, headKnown, workspace.id]);
+  const gitBase = !git?.repo || !current || current.binary ? null
+    : !gitFileStatus ? current.saved
+    : gitFileStatus === "untracked" || gitFileStatus === "added" ? ""
+    : headTexts[currentPath] ?? null;
+
+  // Line endings of the open file.
+  const eol = current && !current.binary ? lineEnding(current.text) : null;
+  function setLineEnding(ending: "lf" | "crlf") {
+    if (!current || current.binary) return;
+    setTabs((list) => updateTab(list, current.path, { text: withLineEnding(current.text, ending) }));
+    toast(t("ideMore.eolChanged", { eol: ending.toUpperCase() }));
+  }
+
+  // Markdown preview beside the editor.
+  const [markdownShown, setMarkdownShown] = useState(false);
+  const markdown = Boolean(current && !current.binary && isMarkdown(current.path));
+  const previewText = useDeferredValue(markdown && markdownShown && current ? current.text : "");
+
+  // The open file's symbols, for the breadcrumbs and "@" in quick open.
+  const outlineText = useDeferredValue(current && !current.binary ? current.text : "");
+  const symbols = useMemo(() => (currentPath && outlineText ? simpleOutline(outlineText, languageOf(currentPath)) : []), [currentPath, outlineText]);
+  const symbolChain = cursor ? symbolAt(symbols, cursor.line) : [];
+  const symbolKind: Record<string, string> = { function: t("ide.symbolFunction"), class: t("ide.symbolClass"), method: t("ide.symbolMethod"), type: t("ide.symbolType"), heading: t("ide.symbolHeading") };
+
+  // Quick open in its four modes: "" files, ">" commands, ":" line, "@" symbol.
+  const [quickInitial, setQuickInitial] = useState("");
+  const openQuick = (prefix: string) => {
+    setQuickInitial(prefix);
+    setQuickOpenShown(true);
+  };
+  const jumpTo = (line: number, column = 1) => {
+    if (!currentPath) return;
+    const from = placeRef.current;
+    if (from) setNav((history) => navLeave(history, from));
+    setReveal({ path: currentPath, line, column, seq: Date.now() });
+  };
+  const textFile = Boolean(current && !current.binary);
+  const commands: QuickCommand[] = [
+    { id: "save", label: t("ideMore.cmdSave"), hint: "Ctrl+S", disabled: !current || !isDirty(current), run: () => void save(current) },
+    { id: "saveAll", label: t("ideMore.cmdSaveAll"), hint: "Ctrl+Alt+S", disabled: dirtyCount === 0, run: () => void saveAll() },
+    { id: "quickOpen", label: t("ideMore.cmdQuickOpen"), hint: "Ctrl+P", run: () => openQuick("") },
+    { id: "goLine", label: t("ideMore.cmdGoLine"), hint: "Ctrl+G", disabled: !textFile, run: () => openQuick(":") },
+    { id: "goSymbol", label: t("ideMore.cmdGoSymbol"), hint: "Ctrl+Shift+O", disabled: !textFile, run: () => openQuick("@") },
+    { id: "back", label: t("ideMore.cmdBack"), hint: "Alt+←", disabled: nav.back.length === 0, run: () => go("back") },
+    { id: "forward", label: t("ideMore.cmdForward"), hint: "Alt+→", disabled: nav.forward.length === 0, run: () => go("forward") },
+    { id: "find", label: t("ideMore.cmdFind"), hint: "Ctrl+F", disabled: !textFile, run: () => { const view = viewRef.current; if (view) void import("@codemirror/search").then(({ openSearchPanel }) => { openSearchPanel(view); }); } },
+    { id: "search", label: t("ideMore.cmdSearch"), hint: "Ctrl+Shift+F", run: () => { setSide("search"); setSearchFocus((value) => value + 1); } },
+    { id: "files", label: t("ideMore.cmdFiles"), run: () => setSide("files") },
+    { id: "git", label: t("ideMore.cmdGit"), run: () => setSide("git") },
+    { id: "outline", label: t("ideMore.cmdOutline"), run: () => setSide("outline") },
+    { id: "ai", label: t("ideMore.cmdAI"), run: () => setSide("ai") },
+    { id: "settings", label: t("ideMore.cmdSettings"), run: () => setSide("settings") },
+    { id: "sidebar", label: t("ideMore.cmdSidebar"), hint: "Ctrl+B", run: () => setSide((value) => (value ? null : "files")) },
+    { id: "panel", label: t("ideMore.cmdPanel"), hint: "Ctrl+J", run: () => setPanelOpen((value) => !value) },
+    { id: "terminal", label: t("ideMore.cmdTerminal"), hint: "Ctrl+`", run: () => void openTerminal({}) },
+    { id: "problems", label: t("ideMore.cmdProblems"), hint: "Ctrl+Shift+M", run: () => showPanel("problems") },
+    { id: "run", label: t("ideMore.cmdRun"), disabled: !run, run: () => void runNow() },
+    { id: "debug", label: t("ideMore.cmdDebug"), hint: "F5", run: () => startDebug() },
+    { id: "split", label: t("ideMore.cmdSplit"), hint: "Ctrl+\\", disabled: !textFile, run: () => toggleSplit() },
+    { id: "markdown", label: t("ideMore.cmdMarkdown"), hint: "Ctrl+Shift+V", disabled: !markdown, run: () => setMarkdownShown((value) => !value) },
+    { id: "format", label: t("ideMore.cmdFormat"), hint: "Shift+Alt+F", disabled: !textFile || !lspRunning, run: () => current && void formatTab(current.path) },
+    { id: "rename", label: t("ideMore.cmdRename"), hint: "F2", disabled: !textFile || !lspRunning, run: () => { const view = viewRef.current; if (current && view) void renameSymbol(current.path, cursor?.line || 1, cursor?.column || 1, wordAt(view.state.doc, view.state.selection.main.head).text); } },
+    { id: "gitDiff", label: t("ideMore.cmdGitDiff"), disabled: !textFile || !git?.repo, run: () => current && setGitDiffPath(current.path) },
+    { id: "eolLF", label: t("ideMore.cmdEolLF"), disabled: !textFile || eol === "lf", run: () => setLineEnding("lf") },
+    { id: "eolCRLF", label: t("ideMore.cmdEolCRLF"), disabled: !textFile || eol === "crlf", run: () => setLineEnding("crlf") },
+    { id: "wrap", label: t("ideMore.cmdWrap"), run: () => setPrefs({ ...prefs, wrap: !prefs.wrap }) },
+    { id: "newFile", label: t("ideMore.cmdNewFile"), run: () => void actions.newFile("") },
+    { id: "newFolder", label: t("ideMore.cmdNewFolder"), run: () => void actions.newFolder("") },
+    { id: "reveal", label: t("ideMore.cmdRevealInTree"), disabled: !current, run: () => current && revealInTree(current.path) },
+    { id: "copyPath", label: t("ideMore.cmdCopyPath"), disabled: !current, run: () => current && actions.copyPath(current.path) },
+    { id: "close", label: t("ideMore.cmdClose"), hint: "Ctrl+W", disabled: !current, run: () => current && void close(current.path) },
+    { id: "closeAll", label: t("ideMore.cmdCloseAll"), disabled: tabs.length === 0, run: () => void closeMany(allPaths()) },
+    { id: "reopen", label: t("ideMore.cmdReopen"), hint: "Ctrl+Shift+T", run: () => reopenClosed() },
+    { id: "switchProject", label: t("ideMore.cmdSwitchProject"), run: () => void switchProject() },
+  ];
+
+  // Keys that the editor or the browser would take otherwise, caught first:
+  // Ctrl+Shift+P / F1 commands, Ctrl+G line, Ctrl+Shift+O symbol, Alt+←/→
+  // back and forward, Ctrl+Shift+T reopen, Ctrl+Shift+V Markdown preview.
+  const keyActions = { openQuick, go, reopenClosed, markdown, toggleMarkdown: () => setMarkdownShown((value) => !value) };
+  const keyRef = useRef(keyActions);
+  keyRef.current = keyActions;
+  useEffect(() => {
+    if (!visible || !focused) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.target as HTMLElement | null)?.closest?.("[data-editor-keys]")) return;
+      const key = event.key.toLowerCase();
+      const ctrl = event.ctrlKey || event.metaKey;
+      let handled = true;
+      if ((ctrl && event.shiftKey && key === "p") || (event.key === "F1" && !ctrl && !event.altKey)) keyRef.current.openQuick(">");
+      else if (ctrl && !event.shiftKey && !event.altKey && key === "g") keyRef.current.openQuick(":");
+      else if (ctrl && event.shiftKey && key === "o") keyRef.current.openQuick("@");
+      else if (event.altKey && !ctrl && !event.shiftKey && event.key === "ArrowLeft") keyRef.current.go("back");
+      else if (event.altKey && !ctrl && !event.shiftKey && event.key === "ArrowRight") keyRef.current.go("forward");
+      else if (ctrl && event.shiftKey && key === "t") keyRef.current.reopenClosed();
+      else if (ctrl && event.shiftKey && key === "v" && keyRef.current.markdown) keyRef.current.toggleMarkdown();
+      else handled = false;
+      if (handled) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [visible, focused]);
 
   // Keys: Ctrl+P quick open, Ctrl+Shift+F search, Ctrl+` terminals.
   useEffect(() => {
@@ -847,7 +1086,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       }
       if (key === "p" && !event.shiftKey) {
         event.preventDefault();
-        setQuickOpenShown(true);
+        keyRef.current.openQuick("");
       } else if (key === "f" && event.shiftKey) {
         event.preventDefault();
         setSide("search");
@@ -934,7 +1173,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
           <Button size="sm" className="h-7" disabled={!run || starting} loading={starting} title={run ? `${run.command}${fileRun && run === fileRun && current && isDirty(current) ? ` · ${t("ide.runSavesFirst")}` : ""}` : t("ide.runNone")} onClick={() => void runNow()} data-testid="ide-run"><Play className="h-3.5 w-3.5" />{t("ide.run")}</Button>
           <Button size="sm" variant="outline" className="h-7" disabled={debug.busy === "start"} title={`${t("ide.debugStart")} (F5)`} onClick={() => (debug.state === "stopped" ? void debug.control("continue") : debug.active ? setSide("debug") : startDebug())} data-testid="ide-debug-button"><Bug className="h-3.5 w-3.5" /><span className="max-sm:hidden">{debug.active ? t("ide.debugging") : t("ide.debugShort")}</span></Button>
           <Button size="sm" variant="outline" className="h-7" disabled={starting} onClick={() => void openTerminal({})}><SquareTerminal className="h-3.5 w-3.5" /><span className="max-sm:hidden">{t("ide.newTerminal")}</span></Button>
-          <Button size="sm" variant="ghost" className="h-7" title={t("ide.quickOpen")} aria-label={t("ide.quickOpen")} onClick={() => setQuickOpenShown(true)}><FileSearch className="h-3.5 w-3.5" /></Button>
+          <Button size="sm" variant="ghost" className="h-7" title={`${t("ide.quickOpen")} (Ctrl+P) · ${t("ideMore.commandsTitle")} (Ctrl+Shift+P)`} aria-label={t("ide.quickOpen")} onClick={() => openQuick("")}><FileSearch className="h-3.5 w-3.5" /></Button>
           <Button size="sm" variant="ghost" className="h-7" onClick={() => void switchProject()}><Repeat className="h-3.5 w-3.5" /><span className="max-sm:hidden">{t("ide.switchProject")}</span></Button>
         </div>
       </header>
@@ -1022,6 +1261,27 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
               <Button size="sm" variant="ghost" className={cn("h-7 shrink-0", !activeLanguage && "ml-auto")} disabled={(!isDirty(current) && !current.missing) || Boolean(saving)} loading={saving === current.path} onClick={() => void save(current)} title="Ctrl+S"><Save className="h-3.5 w-3.5" />{t("ide.save")}</Button>
             )}
           </div>
+          {current && (
+            <div className="flex shrink-0 items-center gap-0.5 border-b px-1 py-0.5 text-micro text-muted-foreground" aria-label={t("ideMore.crumbsLabel")} data-testid="ide-crumbs">
+              <PlainButton type="button" className="rounded p-0.5 hover:bg-muted hover:text-foreground disabled:opacity-40 md:min-h-0 md:min-w-0" disabled={nav.back.length === 0} title={t("ideMore.back")} aria-label={t("ideMore.back")} onClick={() => go("back")} data-testid="ide-back"><ArrowLeft className="h-3.5 w-3.5" /></PlainButton>
+              <PlainButton type="button" className="rounded p-0.5 hover:bg-muted hover:text-foreground disabled:opacity-40 md:min-h-0 md:min-w-0" disabled={nav.forward.length === 0} title={t("ideMore.forward")} aria-label={t("ideMore.forward")} onClick={() => go("forward")} data-testid="ide-forward"><ArrowRight className="h-3.5 w-3.5" /></PlainButton>
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden pl-1">
+                {crumbs(current.path).map((crumb, index) => (
+                  <span key={crumb.path} className="flex min-w-0 shrink items-center gap-0.5">
+                    {index > 0 && <ChevronRight className="h-3 w-3 shrink-0 opacity-60" aria-hidden />}
+                    <PlainButton type="button" className={cn("truncate rounded px-0.5 hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0", !crumb.dir && "text-foreground")} title={crumb.path} onClick={() => (crumb.dir ? revealInTree(`${crumb.path}/.`) : revealInTree(crumb.path))}>{crumb.name}</PlainButton>
+                  </span>
+                ))}
+                {symbolChain.map((symbol) => (
+                  <span key={`${symbol.line}:${symbol.name}`} className="flex min-w-0 shrink items-center gap-0.5">
+                    <ChevronRight className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
+                    <PlainButton type="button" className="flex min-w-0 items-center gap-0.5 truncate rounded px-0.5 hover:bg-muted hover:text-foreground md:min-h-0 md:min-w-0" title={t("ideMore.crumbSymbols")} onClick={() => openQuick("@")}><Braces className="h-3 w-3 shrink-0" /><span className="truncate">{symbol.name}</span></PlainButton>
+                  </span>
+                ))}
+              </div>
+              {markdown && <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-micro" aria-pressed={markdownShown} title={`${markdownShown ? t("ideMore.markdownHide") : t("ideMore.markdownPreview")} (Ctrl+Shift+V)`} onClick={() => setMarkdownShown((value) => !value)} data-testid="ide-markdown-toggle"><Eye className="h-3.5 w-3.5" />{markdownShown ? t("ideMore.markdownHide") : t("ideMore.markdownPreview")}</Button>}
+            </div>
+          )}
           {current && conflict === current.path && (
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-2 text-xs" role="alert">
               <span className="flex-1">{t("ide.conflict")} {isDirty(current) ? t("ide.reloadLoses") : ""}</span>
@@ -1038,7 +1298,8 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
               <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">
                 <div className="space-y-2">
                   <p>{t("ide.noFile")}</p>
-                  <Button size="sm" variant="outline" onClick={() => setQuickOpenShown(true)}><FileSearch className="h-3.5 w-3.5" />{t("ide.quickOpen")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => openQuick("")}><FileSearch className="h-3.5 w-3.5" />{t("ide.quickOpen")}</Button>
+                  <p className="text-micro">{t("ideMore.shortcutsMore")}</p>
                 </div>
               </div>
             ) : current.binary ? (
@@ -1059,10 +1320,17 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
                 breakpoints={debug.points[current.path]}
                 debugLine={debugFrame && debugFrame.path === current.path ? debugFrame.line : null}
                 onBreakpoint={debugLanguageOf(current.path) ? (line) => void debug.toggleBreakpoint(current.path, line) : undefined}
+                gitBase={gitBase}
+                onGitMark={() => setGitDiffPath(current.path)}
               />
             )}
             </div>
-            {splitPath && (
+            {markdown && markdownShown && current && (
+              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto border-l p-4 text-sm max-md:hidden" data-testid="ide-markdown-preview">
+                {previewText.trim() ? <AIMessageContent content={previewText} bare /> : <p className="text-muted-foreground">{t("ideMore.markdownEmpty")}</p>}
+              </div>
+            )}
+            {splitPath && !(markdown && markdownShown) && (
               <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l max-md:hidden" data-testid="ide-split">
                 <div className="flex shrink-0 items-center gap-1 border-b px-1 py-0.5">
                   <Select value={splitTab?.path || ""} onChange={(event) => setSplitPath(event.target.value)} className="h-7 flex-1 text-xs" aria-label={t("ide.splitPick")}>
@@ -1111,9 +1379,12 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
             {current && !current.binary ? (
               <>
                 <span>{languageName(languageOf(current.path))}</span>
-                {cursor && <span>{t("ide.statusLine", { line: cursor.line, column: cursor.column })}{cursor.selected > 0 ? ` ${t("ide.statusSelected", { n: cursor.selected })}` : ""}</span>}
+                {cursor && <PlainButton type="button" className="rounded px-1 hover:bg-muted md:min-h-0" title={`${t("ideMore.cmdGoLine")} (Ctrl+G)`} onClick={() => openQuick(":")}>{t("ide.statusLine", { line: cursor.line, column: cursor.column })}{cursor.selected > 0 ? ` ${t("ide.statusSelected", { n: cursor.selected })}` : ""}</PlainButton>}
                 <span>{t("ide.spaces", { n: prefs.tabSize })}</span>
                 <span>UTF-8</span>
+                {eol && (
+                  <PlainButton type="button" className="rounded px-1 hover:bg-muted md:min-h-0" title={eol === "mixed" ? t("ideMore.eolMixedHint") : t("ideMore.eolTitle", { eol: eol.toUpperCase(), other: eol === "crlf" ? "LF" : "CRLF" })} onClick={() => setLineEnding(eol === "crlf" ? "lf" : "crlf")} data-testid="ide-eol">{eol === "mixed" ? t("ideMore.eolMixed") : eol.toUpperCase()}</PlainButton>
+                )}
               </>
             ) : <span>{name}</span>}
             {dirtyCount > 0 && <span className="text-warning">{t("ide.unsaved")} · {dirtyCount}</span>}
@@ -1134,7 +1405,20 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
           </footer>
         </section>
       </div>
-      <QuickOpen open={quickOpenShown} onOpenChange={setQuickOpenShown} files={files} truncated={filesTruncated} onPick={(path) => void openFile(path)} />
+      <QuickOpen
+        open={quickOpenShown}
+        onOpenChange={setQuickOpenShown}
+        initial={quickInitial}
+        files={files}
+        truncated={filesTruncated}
+        recent={recent.filter((path) => path !== active)}
+        commands={commands}
+        symbols={textFile ? symbols.map((symbol) => ({ ...symbol, kind: symbolKind[symbol.kind] || symbol.kind })) : null}
+        lineCount={textFile && current ? current.text.split("\n").length : null}
+        onPick={(path) => void openFile(path)}
+        onLine={(line, column) => jumpTo(line, column)}
+        onSymbol={(line) => jumpTo(line)}
+      />
       <GitDiff workspaceId={workspace.id} path={gitDiffPath} current={currentText} onClose={() => setGitDiffPath("")} />
       <ChangeDiff change={diff} onClose={() => setDiff(null)} readFile={readFile} />
       <DiskCompare path={compare} mine={tabs.find((tab) => tab.path === compare)?.text ?? ""} readFile={readFile} onClose={() => setCompare("")} />

@@ -4,6 +4,7 @@
 // runs and configures it, with the assistant working in the same folder. The
 // last project opens again by itself.
 import "@/i18n/pages/ide";
+import "@/i18n/pages/ide-more";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, ChevronRight, Clock, Eye, EyeOff, File, Folder, FolderGit2, FolderOpen, FolderPlus, Globe, House, Loader2, Monitor, RefreshCw, Server, X } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";

@@ -1,12 +1,14 @@
 // The code editor (IDE): helpers kept free of React and CodeMirror for
 // testing. Files, saves and terminals go through /api/v8/ide/workspaces.
 
+import type { AutoSave } from "@/lib/ide-nav";
+
 export type IDEWorkspace = { id: string; hostId: string; root: string; owner: string; backend: string; deviceId?: string; usedAt?: string; git?: boolean };
 export type IDERun = { name: string; command: string; cwd?: string };
 export type IDEEnv = { name: string; value: string };
 export type IDESettings = { runs: IDERun[]; env: IDEEnv[] };
 export type SearchHit = { path: string; line: number; text: string };
-export type EditorPrefs = { fontSize: number; tabSize: number; wrap: boolean; formatOnSave: boolean; aiInline: boolean };
+export type EditorPrefs = { fontSize: number; tabSize: number; wrap: boolean; formatOnSave: boolean; aiInline: boolean; autoSave: AutoSave; trimTrailing: boolean; finalNewline: boolean };
 
 export const ideBase = (id: string) => `/api/v8/ide/workspaces/${encodeURIComponent(id)}`;
 
@@ -156,7 +158,7 @@ export function configFiles(files: string[]): string[] {
 }
 
 const PREFS_KEY = "sp.ide.prefs";
-export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, tabSize: 2, wrap: false, formatOnSave: false, aiInline: false };
+export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, tabSize: 2, wrap: false, formatOnSave: false, aiInline: false, autoSave: "off", trimTrailing: false, finalNewline: false };
 
 export function cleanPrefs(value: unknown): EditorPrefs {
   const item = record(value);
@@ -168,6 +170,9 @@ export function cleanPrefs(value: unknown): EditorPrefs {
     wrap: typeof item.wrap === "boolean" ? item.wrap : DEFAULT_PREFS.wrap,
     formatOnSave: typeof item.formatOnSave === "boolean" ? item.formatOnSave : DEFAULT_PREFS.formatOnSave,
     aiInline: typeof item.aiInline === "boolean" ? item.aiInline : DEFAULT_PREFS.aiInline,
+    autoSave: item.autoSave === "delay" || item.autoSave === "focus" ? item.autoSave : "off",
+    trimTrailing: typeof item.trimTrailing === "boolean" ? item.trimTrailing : DEFAULT_PREFS.trimTrailing,
+    finalNewline: typeof item.finalNewline === "boolean" ? item.finalNewline : DEFAULT_PREFS.finalNewline,
   };
 }
 

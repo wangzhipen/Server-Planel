@@ -209,6 +209,10 @@ export function errorMessage(error: unknown, t: Translator) {
   );
   if (!reason || reason === generic || /^request timed out after \d+ms$/.test(reason)) return generic;
   const cjk = /[一-鿿]/;
+  // Some server errors come in both languages, "中文 / English" (the licence,
+  // the K8s fixes): only the reader's half is shown.
+  const pair = reason.match(/^(.*[一-鿿].*?) \/ ([A-Za-z][^一-鿿]*)$/s);
+  if (pair) return cjk.test(generic) ? pair[1] : pair[2];
   // Known English phrases from the Agents and the Docker broker read in Chinese
   // in the Chinese interface (found in acceptance, r390).
   const shown = cjk.test(generic) ? chineseErrorPhrases(reason) : reason;
