@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/gin-gonic/gin"
@@ -445,15 +446,21 @@ func (r *failureRecorder) message() string {
 		Message string `json:"message"`
 		Error   string `json:"error"`
 	}
-	if json.Unmarshal(r.failed.Bytes(), &body) != nil {
-		return ""
+	message := ""
+	if json.Unmarshal(r.failed.Bytes(), &body) == nil {
+		message = strings.TrimSpace(body.Message)
+		if message == "" {
+			message = strings.TrimSpace(body.Error)
+		}
+	} else if text := strings.TrimSpace(r.failed.String()); utf8.ValidString(text) && !strings.HasPrefix(text, "<") {
+		// Plain-text errors (http.Error in the WebSocket and terminal paths,
+		// a refused upgrade) keep their first line, so a failure is never
+		// recorded without its reason.
+		message, _, _ = strings.Cut(text, "\n")
+		message = strings.TrimSpace(message)
 	}
-	message := strings.TrimSpace(body.Message)
-	if message == "" {
-		message = strings.TrimSpace(body.Error)
-	}
-	if len(message) > 300 {
-		message = message[:300]
+	if runes := []rune(message); len(runes) > 300 {
+		message = string(runes[:300])
 	}
 	return message
 }

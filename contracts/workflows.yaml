@@ -261,6 +261,11 @@ routes:
     path: /api/v8/audit/compliance-pack
     response: binary
     permission: admin
+  - name: auditkeep.hotspots
+    method: GET
+    path: /api/v8/audit/error-hotspots
+    response: V8AuditHotspots
+    permission: admin
   - name: auditkeep.health
     method: GET
     path: /api/v8/audit/health
@@ -697,6 +702,10 @@ schema:
     fields:
       success: boolean
       health: object
+  V8AuditHotspots:
+    fields:
+      success: boolean
+      hotspots: object
   V8AuditSeals:
     fields:
       success: boolean

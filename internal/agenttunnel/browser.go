@@ -173,6 +173,18 @@ func fileAuditTarget(request protocol.FileRequest) string {
 	return name
 }
 
+// agentFileReason is the Agent's own error for a failed file operation.
+func agentFileReason(frame protocol.TunnelFrame) string {
+	var result struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(frame.Payload, &result) == nil {
+		return audit.Reason(firstNonEmpty(result.Error, result.Message), 200)
+	}
+	return audit.Reason(string(frame.Payload), 200)
+}
+
 func agentFileOutcome(frame protocol.TunnelFrame) string {
 	if frame.Type == "error" {
 		return "failed"
@@ -382,6 +394,9 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 					message := "agent file operation completed"
 					if outcome == "failed" {
 						message = "agent file operation failed"
+						if reason := agentFileReason(frame); reason != "" {
+							message += ": " + reason
+						}
 					}
 					audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: pending.action, HostID: hostID, Target: firstNonEmpty(pending.target, session.ID), Outcome: outcome, Message: message})
 				}

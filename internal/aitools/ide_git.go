@@ -249,9 +249,21 @@ func (d *Deps) gitEditorStatus(ctx context.Context, w workspaceCall) (any, error
 	}, "\n")
 	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
 	if err != nil {
+		// A Windows computer without Git for Windows cannot run git at all:
+		// answer "no git" so the editor stops asking, instead of failing
+		// every status poll.
+		if noWindowsGit(err) {
+			return map[string]any{"git": false, "repo": false, "windowsGit": true}, nil
+		}
 		return forPerson(nil, err)
 	}
 	return parseGitStatus(result.output, result.size > commandOutputBytes), nil
+}
+
+// noWindowsGit reports the client's answer when Git for Windows is missing.
+func noWindowsGit(err error) bool {
+	text := err.Error()
+	return strings.Contains(text, "Git for Windows") || strings.Contains(text, "git-scm.com")
 }
 
 func parseGitStatus(output string, cut bool) map[string]any {

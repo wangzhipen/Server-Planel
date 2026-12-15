@@ -18,7 +18,15 @@ export type GitStatus = {
   operation?: "merge" | "rebase" | "cherry-pick";
   /** How many sets of changes are stashed. */
   stashes?: number;
+  /** Git is missing because this Windows computer has no Git for Windows. */
+  windowsGit?: boolean;
 };
+
+/** The client's answer when Git for Windows is not installed. */
+export function gitMissing(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  return /Git for Windows|git-scm\.com/i.test(text);
+}
 export type GitStash = { ref: string; when: string; message: string };
 export type GitBranches = { current: string; local: string[]; remote: string[] };
 export type GitMarks = { files: Map<string, GitFileStatus>; dirs: Map<string, GitFileStatus> };
@@ -35,6 +43,7 @@ export function parseGitStatus(value: unknown): GitStatus {
   return {
     git: item.git !== false,
     repo: item.repo === true,
+    windowsGit: item.windowsGit === true || undefined,
     branch: text("branch"),
     head: text("head"),
     upstream: text("upstream") || undefined,

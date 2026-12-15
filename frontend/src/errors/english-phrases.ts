@@ -46,6 +46,7 @@ const phrases: Array<[string, string]> = [
   ["agent tunnel is unavailable", "主机 Agent 隧道已断开，请检查主机或重启 Agent"],
   ["docker network is in use; disconnect containers before removal", "这个 Docker 网络还有容器在用，请先断开再删除"],
   ["docker network was not found", "找不到这个 Docker 网络"],
+  ["docker operation failed: ", "Docker 操作失败："],
   ["docker operation failed", "Docker 操作失败（主机上的 Docker 可能没装或没在运行）"],
   ["host service operation unavailable", "主机暂时无法执行这项服务操作"],
   ["host service unavailable", "主机服务暂时无法读取"],

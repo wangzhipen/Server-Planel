@@ -37,7 +37,7 @@ import { parseTerminals } from "@/lib/ai-side-panel";
 import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
 import { useContextMenu } from "@/pages/ide/ide-context-menu";
 import { useUnsavedChoice } from "@/pages/ide/ide-unsaved";
-import { gitMarks, parseGitStatus, type GitStatus } from "@/lib/ide-git";
+import { gitMarks, gitMissing, parseGitStatus, type GitStatus } from "@/lib/ide-git";
 import { base64ToBytes, fileToBase64, formatBytes, pickFiles, saveBytes, TRANSFER_LIMIT } from "@/lib/ide-transfer";
 import { IDEBinaryView, SvgPreview } from "@/pages/ide/ide-image";
 import { cn } from "@/lib/utils";
@@ -609,8 +609,23 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
         try {
           const status = parseGitStatus(await gitCall(workspace.id, { op: "status" }));
           if (!cancelled) setGit(status);
-        } catch {
-          // Keep what was shown.
+          // No Git for Windows: nothing changes until it is installed, so
+          // wait for Check again instead of asking every 15 seconds.
+          if (status.windowsGit) {
+            if (!cancelled) setGitLoading(false);
+            return;
+          }
+        } catch (error) {
+          // Without Git for Windows the client cannot run git at all: say so
+          // once and stop asking until the person refreshes.
+          if (gitMissing(error)) {
+            if (!cancelled) {
+              setGit({ git: false, repo: false, files: [], windowsGit: true });
+              setGitLoading(false);
+            }
+            return;
+          }
+          // Otherwise keep what was shown.
         } finally {
           if (!cancelled) setGitLoading(false);
         }

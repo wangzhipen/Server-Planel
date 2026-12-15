@@ -1,5 +1,16 @@
 [
   {
+    "release": 537,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "panel", "zh": "设置 → 系统新增「错误热点」：把最近 1、7、30 天反复出现的失败按「做了什么、为什么失败」归类，显示次数、主机、操作人和起止时间，后台任务的失败也算在内；每一条都能一键跳到审计日志里对应的记录", "en": "Settings → System has Error hotspots: failures from the last 1, 7 or 30 days grouped by what was done and why it failed, with counts, hosts, people and first and last time, background jobs included; each one opens the matching audit records"},
+      {"area": "client", "zh": "代码编辑器：电脑上没装 Git for Windows 时，源代码管理只提示一次怎么装，不再每 15 秒报一次错；装好后点「重新检测」", "en": "Code editor: without Git for Windows, source control says once how to install it instead of failing every 15 seconds; click Check again once it is installed"},
+      {"area": "panel", "zh": "Docker 操作失败时显示主机给出的真实原因（例如连不上 Docker 守护进程），不再只说「Docker 服务当前不可用」", "en": "A failed Docker operation shows the host's own reason (for example that the Docker daemon cannot be reached) instead of only \"unavailable\""},
+      {"area": "panel", "zh": "审计日志记下每次失败的原因：终端和 WebSocket 连接被拒、Agent 文件操作失败时也写明为什么，不再只有状态码", "en": "The audit log keeps the reason for every failure: refused terminal and WebSocket connections and failed Agent file operations now say why, not just a status code"},
+      {"area": "panel", "zh": "持续集成里下载 QEMU 的测试在官方网站连不上时跳过，不再因为外网超时挡住发布；校验和或安装出错仍然算失败", "en": "The CI test that downloads QEMU is skipped when the official site cannot be reached, so a network timeout no longer blocks a release; a wrong checksum or a failed install still fails"}
+    ]
+  },
+  {
     "release": 536,
     "date": "2026-12-15",
     "items": [

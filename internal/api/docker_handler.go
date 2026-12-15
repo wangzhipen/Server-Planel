@@ -8,6 +8,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	core "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/service/docker"
@@ -117,7 +118,8 @@ func mapDockerSnapshot(snapshot core.Snapshot) generated.V8DockerSnapshot {
 
 func writeDockerServiceError(c *gin.Context, err error) {
 	status := http.StatusBadGateway
-	message := "docker operation unavailable"
+	// Say what went wrong: a bare "unavailable" left nobody able to act on it.
+	message := dockerFailure(err)
 	switch {
 	case errors.Is(err, hosts.ErrDenied), errors.Is(err, core.ErrDenied):
 		status, message = http.StatusForbidden, "host access denied"
@@ -137,4 +139,14 @@ func writeDockerServiceError(c *gin.Context, err error) {
 		status, message = http.StatusServiceUnavailable, "docker access unavailable"
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})
+}
+
+// dockerFailure is the host's own reason, first line only, secrets hidden and
+// short enough for the page to show it.
+func dockerFailure(err error) string {
+	reason := audit.Reason(err.Error(), 140)
+	if reason == "" {
+		return "docker operation failed"
+	}
+	return "docker operation failed: " + reason
 }

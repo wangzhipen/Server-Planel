@@ -40,6 +40,7 @@ type AuditKeepHandler struct {
 }
 
 func RegisterAuditKeepRoutes(group *gin.RouterGroup, handler *AuditKeepHandler) {
+	group.GET(generated.GinPath("auditkeep.hotspots"), handler.Hotspots)
 	group.GET(generated.GinPath("auditkeep.health"), handler.HealthGet)
 	group.POST(generated.GinPath("auditkeep.health.run"), handler.HealthRun)
 	group.GET(generated.GinPath("auditkeep.seals"), handler.SealList)
@@ -94,6 +95,26 @@ func (h *AuditKeepHandler) health(c *gin.Context, full bool) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "health": value})
+}
+
+// Hotspots groups the failures of the last days (?days=1..90, default 7) so
+// the problems that keep happening stand out: what failed, why, how often and
+// where, background engines included.
+func (h *AuditKeepHandler) Hotspots(c *gin.Context) {
+	if _, ok := h.gate(c, true); !ok {
+		return
+	}
+	if h.Audit == nil {
+		unavailable(c, "audit")
+		return
+	}
+	days, _ := strconv.Atoi(c.Query("days"))
+	value, err := h.Audit.Hotspots(c.Request.Context(), days, h.HostName)
+	if err != nil {
+		unavailable(c, "audit")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hotspots": value})
 }
 
 // HealthGet returns the last full check with its quick parts refreshed.

@@ -1,6 +1,7 @@
 package aitools
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -125,5 +126,14 @@ func TestGitEditorConflictsAndStash(t *testing.T) {
 	}
 	if _, err := gitStashCommand("stash-drop", "", "stash@{0}; rm -rf /"); err == nil {
 		t.Fatal("a made-up stash name must be refused")
+	}
+}
+
+func TestNoWindowsGitIsRecognised(t *testing.T) {
+	if !noWindowsGit(errors.New("这一步要用 Git for Windows（…）需要时从 git-scm.com 安装后重试 / this step needs Git for Windows")) {
+		t.Fatal("the client's no-Git answer was not recognised")
+	}
+	if noWindowsGit(errors.New("workspace root is missing")) {
+		t.Fatal("an unrelated error was taken for missing Git")
 	}
 }

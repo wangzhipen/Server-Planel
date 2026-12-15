@@ -163,6 +163,14 @@ export function IDEGit({ workspaceId, status, loading, unsaved, onRefresh, onOpe
 
   const note = (text: string) =><p className="px-3 text-xs text-muted-foreground">{text}</p>;
   if (!status) return <p className="flex items-center gap-2 px-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("ide.loading")}</p>;
+  if (!status.git && status.windowsGit) {
+    return (
+      <div className="grid gap-2 px-3 text-xs" data-testid="ide-git-nowindowsgit">
+        <p className="text-muted-foreground">{t("ideMore.gitNoWindowsGit")}</p>
+        <Button type="button" size="sm" variant="outline" className="h-7 justify-self-start" loading={loading} onClick={onRefresh} data-testid="ide-git-recheck"><RefreshCw className="h-3.5 w-3.5" />{t("ideMore.gitRecheck")}</Button>
+      </div>
+    );
+  }
   if (!status.git) return note(t("ide.gitNoGit"));
   if (!status.repo) {
     return (

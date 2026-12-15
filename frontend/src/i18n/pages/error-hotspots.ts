@@ -1,0 +1,40 @@
+// Copy for pages/error-hotspots.tsx.
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "errorHotspots",
+  {
+    title: "错误热点",
+    description: "最近一段时间里反复出现的失败，按「做了什么、为什么失败」归成一类，次数最多的在前。后台任务（探测、升级、巡检）的失败也算在内，方便发现没人注意的问题。",
+    lastDays: "最近 {n} 天",
+    refresh: "刷新",
+    summary: "{failed} 次失败，{kinds} 类",
+    partial: "失败太多，只统计了最近 1 万次",
+    none: "这段时间没有失败，一切正常。",
+    times: "{n} 次",
+    background: "后台",
+    backgroundHint: "只有面板自己的后台任务遇到，没有人在操作",
+    where: "主机：{hosts}",
+    who: "操作人：{users}",
+    span: "{first} – {last}",
+    noReason: "没有记录原因",
+    openAudit: "在审计日志里查看",
+  },
+  {
+    title: "Error hotspots",
+    description: "Failures that keep happening lately, grouped by what was done and why it failed, most frequent first. Background jobs (probes, upgrades, checks) count too, so problems nobody is watching show up.",
+    lastDays: "Last {n} days",
+    refresh: "Refresh",
+    summary: "{failed} failures in {kinds} kinds",
+    partial: "Too many failures: only the latest 10,000 are counted",
+    none: "No failures in this period.",
+    times: "{n}×",
+    background: "Background",
+    backgroundHint: "Only the panel's own background jobs hit this; nobody was at the controls",
+    where: "Hosts: {hosts}",
+    who: "By: {users}",
+    span: "{first} – {last}",
+    noReason: "No reason recorded",
+    openAudit: "Show in the audit log",
+  },
+);

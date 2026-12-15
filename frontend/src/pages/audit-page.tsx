@@ -152,6 +152,20 @@ export function ProductAuditPage() {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [search]);
+  // A link from the error hotspots (/audit?q=…&outcome=failed&system=1&range=7d)
+  // opens the list already filtered to that failure.
+  useEffect(() => {
+    const linked = new URLSearchParams(window.location.search);
+    const q = linked.get("q");
+    if (q === null) return;
+    setView("operations");
+    setSearch(q);
+    setCategory("");
+    setOutcome(linked.get("outcome") || "");
+    if (linked.get("system") === "1") setSystem(true);
+    const span = linked.get("range");
+    if (span) setRange(span);
+  }, [setView, setSearch, setCategory, setOutcome, setSystem, setRange]);
   useEffect(() => setPages(1), [range, category, outcome, hostId, query, system, userId, sensitive]);
   const params = new URLSearchParams({ limit: String(pageSize * pages), summary: "1" });
   if (range) params.set("since", range);

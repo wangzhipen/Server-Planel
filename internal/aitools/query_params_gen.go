@@ -264,6 +264,7 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"auditkeep.holds":                        {{Name: "released"}},
 	"auditkeep.holds.create":                 {},
 	"auditkeep.holds.release":                {},
+	"auditkeep.hotspots":                     {{Name: "days"}},
 	"auditkeep.seal.download":                {},
 	"auditkeep.seal.verify":                  {},
 	"auditkeep.seals":                        {{Name: "limit"}},
