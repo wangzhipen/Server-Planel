@@ -22,6 +22,8 @@ export const namedActions: Record<string, Pair> = {
   "wireguard.peer.add": ["添加 WireGuard 客户端", "Add a WireGuard client"],
   "wireguard.peer.remove": ["移除 WireGuard 客户端", "Remove a WireGuard client"],
   "wireguard.adopt": ["接管已有 WireGuard 接口", "Adopt an existing WireGuard interface"],
+  "settings.license.install": ["安装授权文件", "Install a licence file"],
+  "settings.license.remove": ["移除授权", "Remove the licence"],
   "docker.build": ["构建 Docker 镜像", "Build a Docker image"],
   "docker.save": ["导出 Docker 镜像", "Export a Docker image"],
   "docker.load": ["导入 Docker 镜像", "Import Docker images"],

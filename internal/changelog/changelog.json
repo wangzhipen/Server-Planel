@@ -1,5 +1,13 @@
 [
   {
+    "release": 532,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "panel", "path": "/settings/system", "zh": "授权：「设置 → 系统」新增授权卡片，可以导入离线签名的授权文件，查看版本、授权对象和有效期，或移除授权。没有授权时面板按免费版运行，主机、用户数量不限，所有功能可用；授权到期后同样按免费版运行", "en": "Licence: Settings → System has a licence card to install an offline-signed licence file, see its edition, licensee and expiry, or remove it. Without a licence the panel runs as the free edition with no host, user or feature limits, and an expired licence falls back to it"},
+      {"area": "panel", "zh": "使用手册补充授权、Git 部署的 Compose 方式、DDNS、WireGuard、知识库导入和模型对比", "en": "The manual now covers the licence, Compose deploys, DDNS, WireGuard, knowledge import and model comparison"}
+    ]
+  },
+  {
     "release": 531,
     "date": "2026-12-15",
     "items": [

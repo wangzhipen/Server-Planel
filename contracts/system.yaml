@@ -17,6 +17,22 @@ routes:
     path: /api/v8/settings/system/update-check
     response: V8UpdateCheck
     permission: admin
+  - name: settings.license
+    method: GET
+    path: /api/v8/settings/license
+    response: V8LicenseStatus
+    permission: admin
+  - name: settings.license.install
+    method: PUT
+    path: /api/v8/settings/license
+    request: V8LicenseInput
+    response: V8LicenseStatus
+    permission: admin
+  - name: settings.license.remove
+    method: DELETE
+    path: /api/v8/settings/license
+    response: V8LicenseStatus
+    permission: admin
   - name: settings.system.login
     method: GET
     path: /api/v8/settings/login-page
@@ -276,6 +292,13 @@ schema:
   V8SystemSettingsInput:
     fields:
       system: object
+  V8LicenseStatus:
+    fields:
+      success: boolean
+      license: object
+  V8LicenseInput:
+    fields:
+      text: string
   V8LoginPageSettings:
     fields:
       success: boolean

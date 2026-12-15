@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,8 @@ type SystemHandler struct {
 	HostProfiles *hostprofile.Store
 	// ClientAddress resolves the caller's address (trusted-proxy aware).
 	ClientAddress func(*http.Request) string
+	// LicenseKeys replaces the built-in licence keys (tests).
+	LicenseKeys []ed25519.PublicKey
 }
 
 func NewSystemHandler(settingsService *settings.Service, authService *auth.Service, aiService *ai.Service, channels *notification.Channels, portMap *portmap.Service, auditService *audit.Service, runtime func() map[string]any) *SystemHandler {
@@ -64,6 +67,9 @@ func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
 	group.GET(generated.GinPath("settings.system"), h.System)
 	group.PUT(generated.GinPath("settings.system.update"), h.SaveSystem)
 	group.POST(generated.GinPath("settings.system.update-check"), h.UpdateCheck)
+	group.GET(generated.GinPath("settings.license"), h.License)
+	group.PUT(generated.GinPath("settings.license.install"), h.SaveLicense)
+	group.DELETE(generated.GinPath("settings.license.remove"), h.DeleteLicense)
 	group.GET(generated.GinPath("settings.system.login"), h.LoginPage)
 	group.PUT(generated.GinPath("settings.system.login.update"), h.SaveLoginPage)
 	group.GET(generated.GinPath("settings.ai"), h.AI)

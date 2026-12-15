@@ -58,6 +58,7 @@ Web 终端的字体、配色、光标、滚动缓冲和复制粘贴行为。
 管理员专用：
 
 - **首次设置向导**：随时重新打开。
+- **授权**：见下面的「授权」。
 - **运行信息**：对外地址、Relay（Agent 在面板端口不通时经 443 连接）、端口映射范围、配置导入导出。
 - **面板访问与 HTTPS**：查看证书指纹，上传证书，或用 DNS 验证自动申请 Let's Encrypt 证书（到期前 30 天自动续期）；浏览器跳转到 HTTPS。
 - **面板数据备份**：每日自动备份，立即备份，加密下载；桌面客户端可以每天自动把加密的备份保存到自己的电脑。见《备份与恢复》。
@@ -67,6 +68,17 @@ Web 终端的字体、配色、光标、滚动缓冲和复制粘贴行为。
 - **面板日志**：按级别和关键字过滤面板最近的日志，可以跟随刷新。
 - **面板自检与诊断包**：数据库、Prometheus、磁盘、内存、Agent 连接、证书的只读检查；诊断包会隐去密码和密钥。
 - **升级自检**：上次升级后每台主机的检查结果。
+
+## 授权 {#settings-license}
+
+面板不需要授权就能完整使用：没有授权时是**免费版**，主机、用户数量不限，所有功能可用。授权文件只标明版本（个人版、专业版或企业版）、授权给谁和有效期。
+
+- **导入**：「设置 → 系统 → 授权」点「导入授权文件」，粘贴授权内容（以 `SPL1.` 开头）或选择 `.lic` 文件，点「安装」。面板用内置的公钥离线校验签名，不联网；内容被改过或不是为本面板签发的文件会被拒绝。已经过期的授权不能导入。
+- **查看**：授权给、版本、有效期和剩余天数、授权编号、签发时间、数量限制。剩 30 天以内会提示。
+- **到期**：到期后面板按免费版运行，功能不受影响，卡片上会说明。
+- **更换和移除**：导入新文件会替换旧的；「移除授权」后面板回到免费版。导入和移除都记在审计日志里。
+
+Licence: the panel works fully without one (free edition: no host, user or feature limits). A licence file states the edition, who it is licensed to and how long it runs. Install it in Settings → System → Licence by pasting it or picking the .lic file; the signature is checked offline. When it expires the panel runs as the free edition and nothing is locked.
 
 ## AI 服务 {#settings-ai}
 

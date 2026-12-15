@@ -23,6 +23,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
@@ -45,14 +46,12 @@ func (s *Server) recordAudit(ctx context.Context, user auth.User, action, hostID
 }
 
 func (s *Server) validateLicenseCapacity(ctx context.Context, agents, users int) error {
-	if s.services.License == nil {
+	// The licence file (internal/license) only limits when it sets limits;
+	// the free edition has none.
+	if s.services.Settings == nil {
 		return nil
 	}
-	item, err := s.services.License.Get(ctx)
-	if err != nil {
-		return nil // no configured license preserves existing V4 behavior
-	}
-	return item.Validate(time.Now().UTC(), agents, users)
+	return (&license.Files{Store: s.services.Settings}).Capacity(ctx, agents, users)
 }
 
 // hostAPI keeps every host mutation on the Go control plane. It deliberately

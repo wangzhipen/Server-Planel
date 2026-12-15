@@ -24,6 +24,7 @@ import { field, productVersion, text } from "@/pages/system/shared";
 import { PanelHTTPSCard } from "@/pages/system/panel-https";
 import { PanelBackupCard } from "@/pages/system/panel-backup";
 import { ClientDiagnosticsCard } from "@/pages/system/client-diagnostics";
+import { LicenseCard } from "@/pages/system/license-card";
 import { Field } from "@/components/ui/field";
 import "@/i18n/pages/system-section";
 
@@ -84,6 +85,7 @@ export function SystemSection() {
           <Info label={t("systemSection.portMappingListener")} value={`${runtime.portMapListenHost || "0.0.0.0"} : ${runtime.portRange?.min ?? ""}–${runtime.portRange?.max ?? ""}`} mono />
         </CardContent>
       </Card>
+      <LicenseCard />
       <PanelHTTPSCard />
       <PanelBackupCard />
       <ClientDiagnosticsCard />
