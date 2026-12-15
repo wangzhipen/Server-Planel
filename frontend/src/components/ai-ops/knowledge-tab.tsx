@@ -30,7 +30,7 @@ export function KnowledgeTab() {
   const [draft, setDraft] = useState({ problem: "", analysis: "", solution: "" });
   const [adding, setAdding] = useState(false);
   const [importingOpen, setImportingOpen] = useState(false);
-  const [importDraft, setImportDraft] = useState({ title: "", content: "" });
+  const [importDraft, setImportDraft] = useState({ title: "", content: "", url: "", pdfBase64: "", pdfName: "" });
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -38,23 +38,31 @@ export function KnowledgeTab() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > 512 * 1024) {
-      toast(t("knowledgeImport.failed"), t("knowledgeImport.fileTooLarge"));
+    const pdf = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+    if (file.size > (pdf ? 8 * 1024 * 1024 : 512 * 1024)) {
+      toast(t("knowledgeImport.failed"), t(pdf ? "knowledgeImport.pdfTooLarge" : "knowledgeImport.fileTooLarge"));
+      return;
+    }
+    const baseTitle = file.name.replace(/\.(md|markdown|txt|pdf)$/i, "");
+    if (pdf) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+      setImportDraft((prev) => ({ title: prev.title.trim() || baseTitle, content: "", url: "", pdfBase64: btoa(binary), pdfName: file.name }));
       return;
     }
     const text = await file.text();
-    const baseTitle = file.name.replace(/\.(md|markdown|txt)$/i, "");
-    setImportDraft((prev) => ({ title: prev.title.trim() || baseTitle, content: text }));
+    setImportDraft((prev) => ({ title: prev.title.trim() || baseTitle, content: text, url: "", pdfBase64: "", pdfName: "" }));
   }
   async function submitImport() {
     setImporting(true);
     try {
-      const res = await v8Api.call<{ imported: number; skipped: number }>("POST", "/api/v8/ai/knowledge/import", importDraft);
+      const res = await v8Api.call<{ imported: number; skipped: number }>("POST", "/api/v8/ai/knowledge/import", { title: importDraft.title, content: importDraft.content, url: importDraft.url, pdfBase64: importDraft.pdfBase64 });
       const msg = res.skipped > 0
         ? t("knowledgeImport.successSkipped", { imported: res.imported, skipped: res.skipped })
         : t("knowledgeImport.success", { imported: res.imported });
       toast(msg);
-      setImportDraft({ title: "", content: "" });
+      setImportDraft({ title: "", content: "", url: "", pdfBase64: "", pdfName: "" });
       setImportingOpen(false);
       knowledge.reload();
     } catch (error) {
@@ -103,13 +111,15 @@ export function KnowledgeTab() {
               <p className="text-sm font-medium">{t("knowledgeImport.title")}</p>
               <p className="text-xs text-muted-foreground">{t("knowledgeImport.hint")}</p>
             </div>
-            <Input ref={fileInputRef} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" className="hidden" onChange={(e) => void handleFileSelect(e)} />
+            <Input ref={fileInputRef} type="file" accept=".md,.markdown,.txt,.pdf,text/markdown,text/plain,application/pdf" className="hidden" onChange={(e) => void handleFileSelect(e)} />
             <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}><FileUp className="h-3.5 w-3.5" />{t("knowledgeImport.pickFile")}</Button>
           </div>
           <Input className={`w-auto ${cn(field, "w-full")}`} placeholder={t("knowledgeImport.docTitlePlaceholder")} value={importDraft.title} onChange={(event) => setImportDraft({ ...importDraft, title: event.target.value })} />
-          <Textarea className="min-h-28 w-full rounded-lg border bg-background p-2.5 font-mono text-xs" placeholder={t("knowledgeImport.contentPlaceholder")} value={importDraft.content} onChange={(event) => setImportDraft({ ...importDraft, content: event.target.value })} />
+          <Input className={`w-auto ${cn(field, "w-full font-mono text-xs")}`} placeholder={t("knowledgeImport.urlPlaceholder")} value={importDraft.url} disabled={Boolean(importDraft.content.trim() || importDraft.pdfBase64)} onChange={(event) => setImportDraft({ ...importDraft, url: event.target.value })} />
+          {importDraft.pdfName && <p className="flex items-center gap-2 text-xs text-muted-foreground">{t("knowledgeImport.pdfChosen", { name: importDraft.pdfName })}<Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setImportDraft({ ...importDraft, pdfBase64: "", pdfName: "" })}>{t("common.cancel")}</Button></p>}
+          <Textarea className="min-h-28 w-full rounded-lg border bg-background p-2.5 font-mono text-xs" disabled={Boolean(importDraft.url.trim() || importDraft.pdfBase64)} placeholder={t("knowledgeImport.contentPlaceholder")} value={importDraft.content} onChange={(event) => setImportDraft({ ...importDraft, content: event.target.value })} />
           <div className="flex justify-end">
-            <Button size="sm" onClick={() => void submitImport()} disabled={importing || !importDraft.content.trim()}>
+            <Button size="sm" onClick={() => void submitImport()} disabled={importing || (!importDraft.content.trim() && !importDraft.url.trim() && !importDraft.pdfBase64)}>
               {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
               {importing ? t("knowledgeImport.importing") : t("knowledgeImport.submit")}
             </Button>

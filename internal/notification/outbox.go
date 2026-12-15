@@ -189,6 +189,7 @@ func (c *Channels) deliver(parent context.Context, job deliveryJob) {
 	err := json.Unmarshal([]byte(c.open(job.Payload)), &message)
 	var channel Channel
 	terminal := err != nil
+	skipped := false
 	if err == nil {
 		var items []Channel
 		items, err = c.load(ctx)
@@ -208,12 +209,23 @@ func (c *Channels) deliver(parent context.Context, job deliveryJob) {
 	if err == nil {
 		err = c.send(ctx, channel, message)
 	}
+	// A repeat the SMS and voice guard held back is not a failure: no retry,
+	// no fallback, and the channel keeps its last real outcome.
+	if errors.Is(err, ErrPhoneRepeat) {
+		err = nil
+		skipped = true
+	}
 	finish, stop := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
 	defer stop()
-	c.record(finish, job.ChannelID, err)
+	if !skipped {
+		c.record(finish, job.ChannelID, err)
+	}
 	// The log keeps the outcome: sent, or failed once the retries are over.
 	if err == nil || terminal || job.Attempt >= 4 {
 		entry := Delivery{ChannelID: job.ChannelID, ChannelName: channel.Name, Kind: message.Kind, Title: message.Title, Level: message.Level, Status: "sent", Attempt: job.Attempt, Payload: job.Payload}
+		if skipped {
+			entry.Status, entry.Error = "skipped", ErrPhoneRepeat.Error()
+		}
 		if err != nil {
 			entry.Status, entry.Error = "failed", err.Error()
 		}

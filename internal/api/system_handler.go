@@ -281,6 +281,10 @@ func (h *SystemHandler) AI(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "ai": value, "usage": usage})
 }
 
+// DefaultModelChanged is told when an admin picks a new default model
+// (the panel starts an evaluation run of it).
+var DefaultModelChanged func(userID, providerID, model string)
+
 func (h *SystemHandler) SaveAI(c *gin.Context) {
 	p, ok := h.principal(c)
 	if !ok {
@@ -293,15 +297,22 @@ func (h *SystemHandler) SaveAI(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI settings"})
 		return
 	}
+	before, _ := h.settings.AISettings(c.Request.Context())
 	value, err := h.settings.SaveAISettings(c.Request.Context(), input.AI)
 	if err != nil {
 		writeSettingsError(c, err)
 		return
 	}
+	// A new default model is checked with the evaluation set at once, so a
+	// worse model shows up before it answers many questions.
+	if DefaultModelChanged != nil && value.DefaultProviderID != "" && (value.DefaultProviderID != before.DefaultProviderID || value.DefaultModel != before.DefaultModel) {
+		DefaultModelChanged(p.ID, value.DefaultProviderID, value.DefaultModel)
+	}
 	ai.SetToolRounds(value.ToolRounds)
 	ai.SetMaxRuns(value.MaxRuns)
 	ApplyAIPermissions(value)
 	ai.SetLightModel(value.LightProviderID, value.LightModel)
+	ai.SetLightChat(value.LightChat)
 		ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
 	ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 	h.record(c, p, "settings.ai.update", "assistant settings saved")
@@ -394,6 +405,7 @@ func (h *SystemHandler) Import(c *gin.Context) {
 		ai.SetMaxRuns(input.Document.AI.MaxRuns)
 		ApplyAIPermissions(input.Document.AI)
 		ai.SetLightModel(input.Document.AI.LightProviderID, input.Document.AI.LightModel)
+		ai.SetLightChat(input.Document.AI.LightChat)
 		ai.SetAgentModel(input.Document.AI.AgentProviderID, input.Document.AI.AgentModel)
 		ai.SetDefaultModel(input.Document.AI.DefaultProviderID, input.Document.AI.DefaultModel)
 		if h.auth != nil {

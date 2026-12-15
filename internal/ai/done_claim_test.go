@@ -35,3 +35,18 @@ func TestRunRecorderCountsTheStreamUsageEvent(t *testing.T) {
 		t.Fatalf("tokens %d", r.tokens)
 	}
 }
+
+func TestRunRecorderKeepsWhyAToolFailed(t *testing.T) {
+	r := &runRecorder{open: map[string]int{}, steps: []RunStep{{Seq: 1, Tool: "host_query", Status: "failed"}}}
+	event, ok := parseRunFrame([]byte(`data: {"type":"tool_result","toolName":"host_query","status":"failed","result":{"error":"MCP tool invocation failed","errorCode":"host_offline","detail":"agent is offline","status":"failed"}}`))
+	if !ok {
+		t.Fatal("frame not parsed")
+	}
+	r.apply(event)
+	if got := r.steps[0].Summary; got != "host_offline: agent is offline" {
+		t.Fatalf("summary %q", got)
+	}
+	if summarizeFailure([]byte(`not json`)) != "failed" {
+		t.Fatal("unreadable result")
+	}
+}

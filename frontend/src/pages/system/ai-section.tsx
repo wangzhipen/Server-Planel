@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Bot, CheckCircle2, Loader2 } from "lucide-react";
 import { v8Api, selectAIProvider } from "@/api/v8";
 import { AIPrivacyCard } from "@/pages/ai-privacy";
+import { AICompareCard } from "@/pages/system/ai-compare-card";
 import { AIEvalCard } from "@/pages/system/ai-eval-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,7 +27,7 @@ import "@/i18n/pages/ai-section";
 
 /* ---------------- AI ---------------- */
 
-interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string; agentProviderId?: string; agentModel?: string; maxRuns?: number; disableAutoMode?: boolean; permissionRules?: SystemRule[] }
+interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string; lightChat?: boolean; agentProviderId?: string; agentModel?: string; maxRuns?: number; disableAutoMode?: boolean; permissionRules?: SystemRule[] }
 
 interface UsageRow { providerId: string; model: string; purpose?: string; requests: number; failures: number; tokens: number; avgLatencyMs: number; users: number }
 
@@ -82,6 +83,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiSection.defaultModel")}</span>
             <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-default-models" value={value.defaultModel} onChange={(e) => setValue({ ...value, defaultModel: e.target.value })} placeholder={t("aiSection.emptyProviderDefault")} />
             <datalist id="ai-default-models">{providerModels(selected || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
+            <span className="block text-xs text-muted-foreground">{t("aiSection.defaultModelEval")}</span>
           </label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiSection.maxToolStepsPer")}</span>
             <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
@@ -104,6 +106,13 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
                 <datalist id="ai-light-models">{providerModels(lightProvider || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
               </label>
             </div>
+            <label className="flex items-start gap-3 text-sm">
+              <Switch checked={value.lightChat === true} disabled={!isAdmin || !value.lightModel} onCheckedChange={(checked) => setValue({ ...value, lightChat: checked })} aria-label={t("aiModelUsage.light.chat")} />
+              <span className="min-w-0">
+                <span className="block">{t("aiModelUsage.light.chat")}</span>
+                <span className="block text-xs text-muted-foreground">{t("aiModelUsage.light.chatHint")}</span>
+              </span>
+            </label>
           </div>
           <div className="space-y-2 rounded-lg border border-dashed p-3 md:col-span-3" data-testid="ai-agent-model">
             <p className="text-sm font-medium">{t("aiTask.agentModelTitle")}</p>
@@ -145,6 +154,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
       </Card>
       {isAdmin && <AIPrivacyCard />}
       {isAdmin && <AIEvalCard providers={providers.map((item) => ({ id: providerID(item), name: String(item.name || providerID(item)) }))} defaults={{ providerId: value.defaultProviderId, model: value.defaultModel }} />}
+      {isAdmin && <AICompareCard providers={providers.map((item) => ({ id: providerID(item), name: String(item.name || providerID(item)) }))} defaults={{ providerId: value.defaultProviderId, model: value.defaultModel }} />}
       {isAdmin && <Card>
         <CardHeader>
           <CardTitle>{t("aiSection.usageLast30Days")}</CardTitle>

@@ -3,6 +3,8 @@ package hostjob
 import (
 	"errors"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -81,6 +83,53 @@ func TestJobRuns(t *testing.T) {
 			return
 		}
 		exec.Command(sh, "-c", "sleep 0.1").Run()
+	}
+	t.Fatal("the job did not end")
+}
+
+// TestLogIsReadInChunks follows a job by offset: every byte arrives once and
+// the end comes with the state.
+func TestLogIsReadInChunks(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no shell")
+	}
+	if output, err := exec.Command(sh, "-n", "-c", LogScript(NewID(), 10)).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, output)
+	}
+	dir := filepath.ToSlash(t.TempDir())
+	if runtime.GOOS == "windows" && len(dir) > 2 && dir[1] == ':' {
+		dir = "/" + strings.ToLower(dir[:1]) + dir[2:]
+	}
+	run := func(script string) string {
+		output, _ := exec.Command(sh, "-c", strings.ReplaceAll(script, "/var/tmp/", dir+"/")).CombinedOutput()
+		return string(output)
+	}
+	id := NewID()
+	body := "i=0; while [ $i -lt 3000 ]; do echo \"line $i of the build with some padding to cross a chunk\"; i=$((i+1)); done; sleep 0.3; echo last"
+	if output := run(StartScript(id, "", body)); !strings.Contains(output, "__STARTED__") {
+		t.Fatal(output)
+	}
+	var log strings.Builder
+	from := int64(0)
+	for range 200 {
+		status := ParseLog(run(LogScript(id, from)), from)
+		log.WriteString(status.Log)
+		if status.Next < from {
+			t.Fatalf("went back from %d to %d", from, status.Next)
+		}
+		from = status.Next
+		if status.State != "running" {
+			if status.State != "done" {
+				t.Fatal(status.State, status.Log)
+			}
+			text := log.String()
+			if strings.Count(text, " a chunk\n") != 3000 || !strings.Contains(text, "line 2999 of the build with some padding to cross a chunk\nlast\n") || strings.Contains(text, "__EXIT__") {
+				t.Fatalf("%d lines, end %q", strings.Count(text, "\n"), text[max(0, len(text)-80):])
+			}
+			return
+		}
+		exec.Command(sh, "-c", "sleep 0.05").Run()
 	}
 	t.Fatal("the job did not end")
 }

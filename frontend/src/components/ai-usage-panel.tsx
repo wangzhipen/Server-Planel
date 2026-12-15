@@ -339,7 +339,7 @@ function AnswerRatings({ open }: { open: boolean }) {
               <p className="text-xs text-muted-foreground">{t("aiUsagePanel.latestUnhelpfulAnswers")}</p>
               {stats.recent.slice(0, 8).map((item) => (
                 <div key={item.messageId} className="rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs">
-                  <div className="flex justify-between gap-2"><span className="truncate font-medium">{item.title || t("aiUsagePanel.conversationDeleted")}</span><span className="shrink-0 text-muted-foreground">{item.model}</span></div>
+                  <div className="flex justify-between gap-2">{item.title ? <a className="truncate font-medium hover:text-primary hover:underline" href={`/app/ai?conversation=${encodeURIComponent(item.conversationId)}`} title={t("aiUsagePanel.openConversation")}>{item.title}</a> : <span className="truncate font-medium">{t("aiUsagePanel.conversationDeleted")}</span>}<span className="shrink-0 text-muted-foreground">{item.model}</span></div>
                   {item.note && <p className="mt-0.5 text-muted-foreground">{item.note}</p>}
                 </div>
               ))}

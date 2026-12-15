@@ -82,3 +82,14 @@ func TestScriptsReadAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAddVisitKeepsTheLatest(t *testing.T) {
+	var share Share
+	start := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < MaxVisits+5; i++ {
+		share.AddVisit("203.0.113.1", strings.Repeat("a", 300), "downloaded", start.Add(time.Duration(i)*time.Minute))
+	}
+	if len(share.Visits) != MaxVisits || share.Visits[0].At != start.Add(time.Duration(MaxVisits+4)*time.Minute).Format(time.RFC3339) || len(share.Visits[0].Agent) != 120 {
+		t.Fatalf("%d visits, first %+v", len(share.Visits), share.Visits[0])
+	}
+}

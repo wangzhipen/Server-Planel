@@ -249,6 +249,7 @@ export function statusLabel(status: string, tx: Tx) {
     context_prepare: ["准备上下文", "Preparing context"],
     memory_loading: ["读取记忆", "Loading memory"],
     provider_resolving: ["选择模型", "Selecting the model"],
+    light_model: ["简单问题，改用轻量模型回答", "A simple question: the light model answers"],
     fallback: ["主模型不可用，已切换备用模型", "Main model unavailable; using the backup model"],
     reconnecting: ["连接中断，正在接回。任务仍在面板上继续", "Connection dropped, reattaching. The task keeps running on the panel"],
     collecting_context: ["收集面板数据", "Collecting panel data"],

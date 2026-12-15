@@ -259,10 +259,15 @@ func (r *runRecorder) apply(event runEvent) {
 			r.todo = append(json.RawMessage(nil), event.Result...)
 			r.dirty = true
 		}
-		if event.Status == "success" {
+		if event.Status == "success" || event.Status == "failed" {
 			for index := len(r.steps) - 1; index >= 0; index-- {
 				if r.steps[index].Tool == event.ToolName && r.steps[index].Summary == "" {
-					r.steps[index].Summary = summarizeResult(event.Result)
+					if event.Status == "failed" {
+						r.steps[index].Summary = summarizeFailure(event.Result)
+					} else {
+						r.steps[index].Summary = summarizeResult(event.Result)
+					}
+					r.dirty = true
 					break
 				}
 			}
@@ -320,6 +325,25 @@ func summarizeResult(raw json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+// summarizeFailure keeps why a tool failed (its error code and detail), so
+// failed steps can be counted and fixed by cause.
+func summarizeFailure(raw json.RawMessage) string {
+	var object map[string]any
+	if json.Unmarshal(raw, &object) != nil {
+		return "failed"
+	}
+	parts := []string{}
+	for _, key := range []string{"errorCode", "detail", "error", "message"} {
+		if text, ok := object[key].(string); ok && strings.TrimSpace(text) != "" && text != "MCP tool invocation failed" {
+			parts = append(parts, strings.TrimSpace(text))
+		}
+	}
+	if len(parts) == 0 {
+		return "failed"
+	}
+	return truncate(strings.Join(parts, ": "), 200)
 }
 
 // mergeFrames joins consecutive answer and reasoning pieces so a long

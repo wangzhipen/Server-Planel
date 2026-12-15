@@ -54,7 +54,10 @@ func sameChat(configured string, id int64, username string) bool {
 	return configured == strconv.FormatInt(id, 10)
 }
 
-// RunTelegramAck polls until stop closes.
+// RunTelegramAck polls until stop closes. Channels that share a bot token
+// share one poll: Telegram allows a single getUpdates per bot (a second
+// gets 409 and they steal each other's updates), and a press is handed to
+// the channel whose chat it came from.
 func (c *Channels) RunTelegramAck(stop <-chan struct{}, ack AckFunc) {
 	if c == nil || ack == nil {
 		return
@@ -69,13 +72,17 @@ func (c *Channels) RunTelegramAck(stop <-chan struct{}, ack AckFunc) {
 		}
 		items, _ := c.load(context.Background())
 		polled := 0
-		for _, item := range items {
-			if !item.Enabled || item.Type != "telegram" || !item.AckButton || time.Now().Before(resting[item.ID]) {
+		for token, group := range telegramAckGroups(items, c.open) {
+			if time.Now().Before(resting[token]) {
 				continue
 			}
 			polled++
-			if err := c.pollTelegram(stop, item, offsets, ack); err != nil {
-				resting[item.ID] = time.Now().Add(time.Minute)
+			err := c.pollTelegram(stop, token, group, offsets, ack)
+			for _, item := range group {
+				c.setAckError(item.ID, err)
+			}
+			if err != nil {
+				resting[token] = time.Now().Add(time.Minute)
 			}
 		}
 		if polled == 0 {
@@ -88,6 +95,43 @@ func (c *Channels) RunTelegramAck(stop <-chan struct{}, ack AckFunc) {
 	}
 }
 
+// telegramAckGroups is the enabled Telegram channels with the button, by
+// API address and bot token.
+func telegramAckGroups(items []Channel, open func(string) string) map[string][]Channel {
+	groups := map[string][]Channel{}
+	for _, item := range items {
+		if !item.Enabled || item.Type != "telegram" || !item.AckButton || strings.TrimSpace(item.Secret) == "" {
+			continue
+		}
+		key := strings.TrimRight(open(item.URL), "/") + "|" + open(item.Secret)
+		groups[key] = append(groups[key], item)
+	}
+	return groups
+}
+
+// ErrTelegramWebhook means the bot delivers updates to a webhook, so the
+// panel cannot read button presses with getUpdates.
+var ErrTelegramWebhook = errors.New("this bot has a webhook set, so the panel cannot read button presses; remove it (deleteWebhook) or use another bot / 这个 bot 设置了 webhook，面板读不到按钮点击；请删除 webhook（deleteWebhook）或换一个 bot")
+
+func (c *Channels) setAckError(id string, err error) {
+	c.ackMu.Lock()
+	defer c.ackMu.Unlock()
+	if c.ackErrors == nil {
+		c.ackErrors = map[string]string{}
+	}
+	if err == nil {
+		delete(c.ackErrors, id)
+		return
+	}
+	c.ackErrors[id] = err.Error()
+}
+
+func (c *Channels) ackError(id string) string {
+	c.ackMu.Lock()
+	defer c.ackMu.Unlock()
+	return c.ackErrors[id]
+}
+
 func (c *Channels) telegramBase(item Channel) string {
 	base := strings.TrimRight(c.open(item.URL), "/")
 	if base == "" {
@@ -96,7 +140,7 @@ func (c *Channels) telegramBase(item Channel) string {
 	return base + "/bot" + c.open(item.Secret)
 }
 
-func (c *Channels) pollTelegram(stop <-chan struct{}, item Channel, offsets map[string]int64, ack AckFunc) error {
+func (c *Channels) pollTelegram(stop <-chan struct{}, token string, group []Channel, offsets map[string]int64, ack AckFunc) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	go func() {
@@ -106,8 +150,8 @@ func (c *Channels) pollTelegram(stop <-chan struct{}, item Channel, offsets map[
 		case <-ctx.Done():
 		}
 	}()
-	base := c.telegramBase(item)
-	body, _ := json.Marshal(map[string]any{"offset": offsets[item.ID], "timeout": 25, "limit": 20, "allowed_updates": []string{"callback_query"}})
+	base := c.telegramBase(group[0])
+	body, _ := json.Marshal(map[string]any{"offset": offsets[token], "timeout": 25, "limit": 20, "allowed_updates": []string{"callback_query"}})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/getUpdates", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -125,19 +169,43 @@ func (c *Channels) pollTelegram(stop <-chan struct{}, item Channel, offsets map[
 	defer response.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	var reply struct {
-		OK     bool             `json:"ok"`
-		Result []telegramUpdate `json:"result"`
+		OK          bool             `json:"ok"`
+		Description string           `json:"description"`
+		Result      []telegramUpdate `json:"result"`
 	}
-	if json.Unmarshal(raw, &reply) != nil || !reply.OK {
+	_ = json.Unmarshal(raw, &reply)
+	if response.StatusCode == http.StatusConflict {
+		if strings.Contains(strings.ToLower(reply.Description), "webhook") {
+			return ErrTelegramWebhook
+		}
+		return errors.New("another program is reading this bot's updates (getUpdates 409) / 另一个程序正在读取这个 bot 的更新")
+	}
+	if !reply.OK {
+		if reply.Description != "" {
+			return errors.New("telegram refused getUpdates: " + truncate(reply.Description, 160))
+		}
 		return errors.New("telegram refused getUpdates")
 	}
 	for _, update := range reply.Result {
-		if update.UpdateID >= offsets[item.ID] {
-			offsets[item.ID] = update.UpdateID + 1
+		if update.UpdateID >= offsets[token] {
+			offsets[token] = update.UpdateID + 1
 		}
-		c.handleTelegramPress(ctx, base, item, update, ack)
+		c.handleTelegramPress(ctx, base, telegramChannelFor(group, update), update, ack)
 	}
 	return nil
+}
+
+// telegramChannelFor is the channel of the chat a press came from; the
+// first channel (which then refuses it) when no channel posts there.
+func telegramChannelFor(group []Channel, update telegramUpdate) Channel {
+	if press := update.Callback; press != nil && press.Message != nil {
+		for _, item := range group {
+			if sameChat(item.ChatID, press.Message.Chat.ID, press.Message.Chat.Username) {
+				return item
+			}
+		}
+	}
+	return group[0]
 }
 
 func (c *Channels) handleTelegramPress(ctx context.Context, base string, item Channel, update telegramUpdate, ack AckFunc) {

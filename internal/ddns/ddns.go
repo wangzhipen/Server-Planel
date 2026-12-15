@@ -40,6 +40,38 @@ type Entry struct {
 	LastChanged string `json:"lastChanged,omitempty"`
 	LastChecked string `json:"lastChecked,omitempty"`
 	LastError   string `json:"lastError,omitempty"`
+	// Extra are more names in the same zone pointed at the same address,
+	// updated together from one lookup ("www", "api", "@"...).
+	Extra []string `json:"extra,omitempty"`
+	// History is the latest address changes, newest first.
+	History []Change `json:"history,omitempty"`
+}
+
+// Change is one time the address moved.
+type Change struct {
+	At   string `json:"at"`
+	From string `json:"from,omitempty"`
+	To   string `json:"to"`
+}
+
+// MaxHistory is how many changes an entry keeps; MaxExtra how many more
+// names it may update.
+const (
+	MaxHistory = 10
+	MaxExtra   = 10
+)
+
+// Names is the entry's name and its extra names.
+func (e Entry) Names() []string {
+	return append([]string{e.Name}, e.Extra...)
+}
+
+// AddChange records that the address moved from one IP to another.
+func (e *Entry) AddChange(from, to string, now time.Time) {
+	e.History = append([]Change{{At: now.UTC().Format(time.RFC3339), From: from, To: to}}, e.History...)
+	if len(e.History) > MaxHistory {
+		e.History = e.History[:MaxHistory]
+	}
 }
 
 const (
@@ -75,6 +107,24 @@ func Normalize(entry Entry) (Entry, error) {
 		_, reason, _ := strings.Cut(err.Error(), ": ")
 		return entry, Problem(reason)
 	}
+	extra := []string{}
+	seen := map[string]bool{strings.ToLower(entry.Name): true}
+	for _, name := range entry.Extra {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[strings.ToLower(name)] {
+			continue
+		}
+		if err := dnsprovider.CheckRecord(dnsprovider.DNSRecord{Name: name, Type: entry.Type, Value: placeholder(entry.Type)}); err != nil {
+			_, reason, _ := strings.Cut(err.Error(), ": ")
+			return entry, Problem(name + "：" + reason)
+		}
+		seen[strings.ToLower(name)] = true
+		extra = append(extra, name)
+	}
+	if len(extra) > MaxExtra {
+		return entry, Problem("一条 DDNS 最多再带 10 个名字")
+	}
+	entry.Extra = extra
 	if entry.Source == SourcePanel {
 		entry.HostID = ""
 	}
@@ -173,17 +223,31 @@ type Records interface {
 	SaveRecord(ctx context.Context, zone string, record dnsprovider.DNSRecord) (string, error)
 }
 
-// Sync points the entry's record at ip. It reports whether it changed
-// anything; a missing record is created.
+// Sync points the entry's records (its name and extra names) at ip, reading
+// the zone once. It reports whether it changed anything; a missing record
+// is created. Every name is tried; the first failure is returned.
 func Sync(ctx context.Context, client Records, entry Entry, ip string) (bool, error) {
 	records, err := client.Records(ctx, entry.Zone)
 	if err != nil {
 		return false, err
 	}
+	changed := false
+	var first error
+	for _, name := range entry.Names() {
+		did, err := syncName(ctx, client, records, entry, name, ip)
+		changed = changed || did
+		if err != nil && first == nil {
+			first = fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return changed, first
+}
+
+func syncName(ctx context.Context, client Records, records []dnsprovider.DNSRecord, entry Entry, name, ip string) (bool, error) {
 	var found *dnsprovider.DNSRecord
 	for index := range records {
 		record := records[index]
-		if strings.EqualFold(record.Name, entry.Name) && strings.EqualFold(record.Type, entry.Type) {
+		if strings.EqualFold(record.Name, name) && strings.EqualFold(record.Type, entry.Type) {
 			if record.Value == ip {
 				return false, nil
 			}
@@ -192,10 +256,10 @@ func Sync(ctx context.Context, client Records, entry Entry, ip string) (bool, er
 			}
 		}
 	}
-	record := dnsprovider.DNSRecord{Name: entry.Name, Type: entry.Type, Value: ip, TTL: 600}
+	record := dnsprovider.DNSRecord{Name: name, Type: entry.Type, Value: ip, TTL: 600}
 	if found != nil {
 		record.ID, record.TTL, record.Proxied = found.ID, found.TTL, found.Proxied
 	}
-	_, err = client.SaveRecord(ctx, entry.Zone, record)
+	_, err := client.SaveRecord(ctx, entry.Zone, record)
 	return err == nil, err
 }

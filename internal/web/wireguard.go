@@ -24,6 +24,9 @@ func registerWireGuardRoutes(group *gin.RouterGroup, exec func(context.Context, 
 			Create    wgadmin.NewInterface `json:"create"`
 			Peer      wgadmin.NewPeer      `json:"peer"`
 			PublicKey string               `json:"publicKey"`
+			// Endpoint and DNS adopt an existing interface.
+			Endpoint string `json:"endpoint"`
+			DNS      string `json:"dns"`
 		}
 		principal, ok := adminInput(c, exec != nil, &input)
 		if !ok {
@@ -94,6 +97,15 @@ func registerWireGuardRoutes(group *gin.RouterGroup, exec func(context.Context, 
 			}
 			recordAdmin(c, auditing, principal, "wireguard.peer.add", hostID, iface.Name+" "+input.Peer.Name+" "+address.String(), err)
 			answer(c, gin.H{"config": config}, err)
+		case "adopt":
+			script, err := wgadmin.AdoptScript(input.Interface, input.Endpoint, input.DNS)
+			if errors.As(err, &problem) {
+				answer(c, nil, userProblem(string(problem)))
+				return
+			}
+			_, err = wireGuardChange(run(script))
+			recordAdmin(c, auditing, principal, "wireguard.adopt", hostID, input.Interface+" "+input.Endpoint, err)
+			answer(c, gin.H{}, err)
 		case "removePeer":
 			script, err := wgadmin.RemovePeerScript(input.Interface, input.PublicKey)
 			if errors.As(err, &problem) {

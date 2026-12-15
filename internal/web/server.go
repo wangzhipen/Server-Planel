@@ -676,6 +676,7 @@ func NewServer(services Services) *Server {
 			ai.SetMaxRuns(value.MaxRuns)
 			api.ApplyAIPermissions(value)
 			ai.SetLightModel(value.LightProviderID, value.LightModel)
+			ai.SetLightChat(value.LightChat)
 			ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
 			ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 		}

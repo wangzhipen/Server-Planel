@@ -99,6 +99,12 @@ routes:
     request: V8AIEvalStart
     response: V8AIEvalResult
     permission: admin
+  - name: ai.compare
+    method: POST
+    path: /api/v8/ai/compare
+    request: V8AICompareInput
+    response: V8AICompareResult
+    permission: admin
   - name: ai.eval.detail
     method: GET
     path: /api/v8/ai/evals/{evalId}
@@ -1073,6 +1079,14 @@ schema:
       success: boolean
       runs: object[]
       tasks: integer
+  V8AICompareInput:
+    fields:
+      question: string
+      targets: object[]
+  V8AICompareResult:
+    fields:
+      success: boolean
+      answers: object[]?
   V8AIEvalStart:
     fields:
       providerId: string?
@@ -1284,7 +1298,9 @@ schema:
   V8AIKnowledgeImportInput:
     fields:
       title: string?
-      content: string
+      content: string?
+      url: string?
+      pdfBase64: string?
   V8AIKnowledgeImportResult:
     fields:
       success: boolean

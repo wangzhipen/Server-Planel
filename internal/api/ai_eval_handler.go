@@ -1,9 +1,13 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
+	core "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aieval"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/gin-gonic/gin"
@@ -82,4 +86,34 @@ func (h *AIExtraHandler) Eval(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "run": run})
+}
+
+// Compare sends one question to two or three models at once and returns
+// their answers side by side.
+func (h *AIExtraHandler) Compare(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Question string               `json:"question"`
+		Targets  []core.CompareTarget `json:"targets"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || h.Core == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "对比参数无效"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 4*time.Minute)
+	defer cancel()
+	answers, err := h.Core.CompareModels(ctx, principal.ID, input.Question, input.Targets)
+	names := make([]string, 0, len(input.Targets))
+	for _, target := range input.Targets {
+		names = append(names, target.ProviderID+"/"+target.Model)
+	}
+	h.record(c, principal, "ai.compare", strings.Join(names, ", "), err)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "answers": answers})
 }

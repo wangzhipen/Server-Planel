@@ -111,6 +111,12 @@ type PublicChannel struct {
 	HasURL          bool   `json:"hasUrl"`
 	HasSecret       bool   `json:"hasSecret"`
 	HasSMTPPassword bool   `json:"hasSmtpPassword"`
+	// AckError is why the panel cannot read this Telegram channel's button
+	// presses (a webhook on the bot, for one).
+	AckError string `json:"ackError,omitempty"`
+	// MonthSent is how many SMS or calls (one per number) the channel sent
+	// this calendar month (UTC).
+	MonthSent int `json:"monthSent,omitempty"`
 }
 
 // Message is one notification.
@@ -155,6 +161,13 @@ type Channels struct {
 	startOnce  sync.Once
 	active     map[string]bool
 	callbacks  map[string]func(string, string, error)
+	// ackErrors is why a Telegram channel's button presses cannot be read.
+	ackErrors map[string]string
+	ackMu     sync.Mutex
+	// phones keeps one alert from ringing the same numbers twice in ten
+	// minutes; countMu guards the monthly SMS and voice count.
+	phones  phoneLimiter
+	countMu sync.Mutex
 	retryDelay func(int) time.Duration
 }
 
@@ -216,8 +229,9 @@ func (c *Channels) List(ctx context.Context) ([]PublicChannel, error) {
 		return nil, err
 	}
 	out := make([]PublicChannel, 0, len(items))
+	counts := c.phoneCounts(ctx, time.Now())
 	for _, item := range items {
-		public := PublicChannel{Channel: item, HasURL: item.URL != "", HasSecret: item.Secret != "", HasSMTPPassword: item.SMTPPassword != ""}
+		public := PublicChannel{Channel: item, HasURL: item.URL != "", HasSecret: item.Secret != "", HasSMTPPassword: item.SMTPPassword != "", AckError: c.ackError(item.ID), MonthSent: counts[item.ID]}
 		if plain := c.open(item.URL); plain != "" {
 			if parsed, err := url.Parse(plain); err == nil {
 				public.URLHint = parsed.Scheme + "://" + parsed.Host + parsed.EscapedPath()
@@ -677,7 +691,16 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 		}
 		return c.post(ctx, base, map[string]any{"topic": topic, "title": title, "message": truncate(message.Text, 4000), "priority": priority, "tags": []string{"server-panel"}}, headers, nil)
 	case "sms", "voice":
-		return c.sendPhone(ctx, item, message)
+		now := time.Now()
+		if !c.phones.allow(item, message, now) {
+			return ErrPhoneRepeat
+		}
+		if err := c.sendPhone(ctx, item, message); err != nil {
+			c.phones.forget(item, message)
+			return err
+		}
+		c.countPhone(ctx, item, now)
+		return nil
 	case "email":
 		return c.sendMail(ctx, item, title, message)
 	case "serverchan":

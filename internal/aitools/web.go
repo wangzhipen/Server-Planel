@@ -129,7 +129,11 @@ func webAttr(node *html.Node, key string) string {
 var webSpaces = regexp.MustCompile(`[ \t\r\f\v\x{00a0}\x{3000}]+`)
 var webBlankLines = regexp.MustCompile(`\n\s*\n\s*`)
 
-func webNodeText(node *html.Node) string {
+func webNodeText(node *html.Node) string { return webText(node, false) }
+
+// webText is a node's readable text; with headings, h1 to h3 start a
+// Markdown "## " line so a document can be split by section.
+func webText(node *html.Node, headings bool) string {
 	var out strings.Builder
 	var walk func(*html.Node)
 	walk = func(current *html.Node) {
@@ -137,7 +141,14 @@ func webNodeText(node *html.Node) string {
 			switch current.Data {
 			case "script", "style", "noscript", "svg", "template", "iframe", "nav", "footer", "form", "head":
 				return
-			case "p", "div", "li", "tr", "br", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "pre", "blockquote", "table", "ul", "ol", "header", "main":
+			case "h1", "h2", "h3":
+				if headings {
+					// The heading on one line, whatever spacing it had.
+					out.WriteString("\n## " + strings.Join(strings.Fields(webText(current, false)), " ") + "\n")
+					return
+				}
+				out.WriteString("\n")
+			case "p", "div", "li", "tr", "br", "h4", "h5", "h6", "section", "article", "pre", "blockquote", "table", "ul", "ol", "header", "main":
 				out.WriteString("\n")
 			case "td", "th":
 				out.WriteString(" | ")
@@ -201,6 +212,45 @@ func readablePage(body []byte, base string) (title, text string, links []map[str
 		links = append(links, map[string]string{"text": truncate(label, 80), "url": target.String()})
 	})
 	return title, text, links
+}
+
+// FetchDocument reads a public web page as Markdown-like text (its h1 to
+// h3 become "## " sections) for the knowledge base, through the same
+// address checks as the assistant's web_fetch: no private or metadata
+// addresses.
+func FetchDocument(ctx context.Context, address string) (title, text string, err error) {
+	address = strings.TrimSpace(address)
+	if !strings.Contains(address, "://") {
+		address = "https://" + address
+	}
+	if len(address) > webURLLimit {
+		return "", "", errors.New("the address is too long")
+	}
+	body, final, contentType, status, err := fetchWeb(ctx, webClient(webAddressAllowed), address)
+	if err != nil {
+		return "", "", err
+	}
+	if status >= 400 {
+		return "", "", fmt.Errorf("the page answered %d", status)
+	}
+	lowered := strings.ToLower(contentType)
+	switch {
+	case strings.Contains(lowered, "html") || contentType == "":
+		root, parseErr := html.Parse(strings.NewReader(string(body)))
+		if parseErr != nil {
+			return "", string(body), nil
+		}
+		webFind(root, func(node *html.Node) bool { return node.Data == "title" }, func(node *html.Node) {
+			if title == "" {
+				title = strings.TrimSpace(webNodeText(node))
+			}
+		})
+		_ = final
+		return title, webText(root, true), nil
+	case strings.HasPrefix(lowered, "text/"):
+		return "", string(body), nil
+	}
+	return "", "", fmt.Errorf("this address returns %s, which is not a web page or text", contentType)
 }
 
 func (d *Deps) webFetch(ctx context.Context, call ai.LocalCall) (any, error) {

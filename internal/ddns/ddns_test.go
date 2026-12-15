@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,5 +81,43 @@ func TestSync(t *testing.T) {
 	fake = &fakeRecords{}
 	if changed, err := Sync(context.Background(), fake, entry, "203.0.113.2"); !changed || err != nil || fake.saved[0].ID != "" {
 		t.Fatal("a missing record is created")
+	}
+}
+
+type memoryRecords struct {
+	records []dnsprovider.DNSRecord
+	saved   []string
+}
+
+func (m *memoryRecords) Records(context.Context, string) ([]dnsprovider.DNSRecord, error) {
+	return m.records, nil
+}
+
+func (m *memoryRecords) SaveRecord(_ context.Context, _ string, record dnsprovider.DNSRecord) (string, error) {
+	m.saved = append(m.saved, record.Name+"="+record.Value)
+	return "id", nil
+}
+
+func TestSyncUpdatesExtraNamesAndKeepsHistory(t *testing.T) {
+	entry, err := Normalize(Entry{Account: "a", Zone: "example.com", Name: "@", Type: "A", Source: SourcePanel, Extra: []string{"www", " WWW ", "", "api"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(entry.Names(), ",") != "@,www,api" {
+		t.Fatalf("names %v", entry.Names())
+	}
+	client := &memoryRecords{records: []dnsprovider.DNSRecord{{ID: "1", Name: "@", Type: "A", Value: "203.0.113.9"}, {ID: "2", Name: "www", Type: "A", Value: "203.0.113.10"}}}
+	changed, err := Sync(context.Background(), client, entry, "203.0.113.9")
+	if err != nil || !changed || strings.Join(client.saved, " ") != "www=203.0.113.9 api=203.0.113.9" {
+		t.Fatalf("changed %v err %v saved %v", changed, err, client.saved)
+	}
+	if _, err := Normalize(Entry{Account: "a", Zone: "example.com", Name: "@", Type: "A", Source: SourcePanel, Extra: []string{"bad name!"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad extra name accepted: %v", err)
+	}
+	for i := 0; i < MaxHistory+3; i++ {
+		entry.AddChange("203.0.113.1", "203.0.113.2", time.Unix(int64(i), 0))
+	}
+	if len(entry.History) != MaxHistory || entry.History[0].At != time.Unix(int64(MaxHistory+2), 0).UTC().Format(time.RFC3339) {
+		t.Fatalf("history %+v", entry.History)
 	}
 }

@@ -167,12 +167,14 @@ func (s *Server) fileShareDownload(writer http.ResponseWriter, request *http.Req
 	code := request.URL.Query().Get("code")
 	if share.HasCode && !share.CodeMatches(code) {
 		if code != "" && !noteWrongCode(token) {
+			s.noteShareVisit(ctx, request, token, "locked")
 			sharePage(writer, http.StatusTooManyRequests, "提取码错误次数太多，请 15 分钟后再试", "Too many wrong codes; try again in 15 minutes.", "")
 			return
 		}
 		message := ""
 		if code != "" {
 			message = "提取码不对 · Wrong code"
+			s.noteShareVisit(ctx, request, token, "wrong_code")
 		}
 		sharePage(writer, http.StatusOK, "请输入提取码", "Enter the access code", `<form method="get"><input name="code" autocomplete="off" autofocus maxlength="16" placeholder="提取码 / code"> <button>确定 / OK</button></form><p class="bad">`+html.EscapeString(message)+`</p>`)
 		return
@@ -187,6 +189,23 @@ func (s *Server) fileShareDownload(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	s.streamShare(writer, request, share)
+}
+
+// noteShareVisit adds a refused attempt to the link's visits.
+func (s *Server) noteShareVisit(ctx context.Context, request *http.Request, token, result string) {
+	shareGuard.Lock()
+	defer shareGuard.Unlock()
+	shares, err := loadShares(ctx, s.services.Settings)
+	if err != nil {
+		return
+	}
+	for index := range shares {
+		if shares[index].Token == token {
+			shares[index].AddVisit(s.services.ProxyPolicy.ClientAddress(request), request.UserAgent(), result, time.Now())
+			_ = s.services.Settings.SetJSON(ctx, fileSharesKey, shares)
+			return
+		}
+	}
 }
 
 func noteWrongCode(token string) bool {
@@ -245,6 +264,7 @@ func (s *Server) streamShare(writer http.ResponseWriter, request *http.Request, 
 		for index := range shares {
 			if shares[index].Token == share.Token && shares[index].Usable(time.Now()) == "" {
 				shares[index].Downloads++
+				shares[index].AddVisit(s.services.ProxyPolicy.ClientAddress(request), request.UserAgent(), "downloaded", time.Now())
 				allowed = true
 			}
 		}

@@ -21,7 +21,7 @@ import { DnsAccountsDialog, kindLabel, useDnsAccounts } from "@/pages/website-ss
 import "@/i18n/pages/dns-manage";
 
 export type DnsRecord = { id: string; name: string; type: string; value: string; ttl: number; priority?: number; proxied?: boolean; enabled: boolean };
-type DdnsEntry = { id: string; account: string; zone: string; name: string; type: "A" | "AAAA"; source: "host" | "panel"; hostId?: string; minutes: number; enabled: boolean; lastIp?: string; lastChanged?: string; lastChecked?: string; lastError?: string };
+type DdnsEntry = { id: string; account: string; zone: string; name: string; type: "A" | "AAAA"; source: "host" | "panel"; hostId?: string; minutes: number; enabled: boolean; lastIp?: string; lastChanged?: string; lastChecked?: string; lastError?: string; extra?: string[]; extraText?: string; history?: { at: string; from?: string; to: string }[] };
 type HostRow = { id: string; name?: string; address?: string; os?: string; enabled?: boolean };
 
 const field = "h-9 rounded-md border bg-background px-3 text-sm";
@@ -109,7 +109,7 @@ export function DnsManagerDialog({ open, onOpenChange }: { open: boolean; onOpen
     if (!entry) return;
     setBusy(true);
     try {
-      setEntries((await ddnsCall({ action: "save", entry: { ...entry, minutes: Number(entry.minutes) || 5 } })).entries);
+      setEntries((await ddnsCall({ action: "save", entry: { ...entry, extraText: undefined, minutes: Number(entry.minutes) || 5 } })).entries);
       toast(t("dnsManage.saved"));
       setEntry(null);
     } catch (error) {
@@ -147,11 +147,11 @@ export function DnsManagerDialog({ open, onOpenChange }: { open: boolean; onOpen
     </span> },
   ];
   const ddnsColumns: DataColumn<DdnsEntry>[] = [
-    { key: "name", header: t("dnsManage.name"), required: true, value: (item) => `${item.name}.${item.zone}`, cell: (item) => <span><span className="font-mono">{item.name === "@" ? item.zone : `${item.name}.${item.zone}`}</span> <span className="text-xs text-muted-foreground">{item.type} · {accountName(item.account)}{item.enabled ? "" : ` · ${t("dnsManage.disabled")}`}</span></span> },
+    { key: "name", header: t("dnsManage.name"), required: true, value: (item) => `${item.name}.${item.zone}`, cell: (item) => <span><span className="font-mono">{item.name === "@" ? item.zone : `${item.name}.${item.zone}`}</span>{item.extra?.length ? <span className="font-mono text-xs text-muted-foreground" title={item.extra.join(", ")}> +{item.extra.length}</span> : null} <span className="text-xs text-muted-foreground">{item.type} · {accountName(item.account)}{item.enabled ? "" : ` · ${t("dnsManage.disabled")}`}</span></span> },
     { key: "source", header: t("dnsManage.source"), value: (item) => (item.source === "panel" ? t("dnsManage.sourcePanel") : hostName(item.hostId)), cell: (item) => <span className="text-xs">{item.source === "panel" ? t("dnsManage.sourcePanel") : hostName(item.hostId)} · {item.minutes} min</span> },
     { key: "lastIp", header: t("dnsManage.lastIp"), value: (item) => item.lastIp || "", cell: (item) => <span className="font-mono text-xs">{item.lastIp || "—"}{item.lastError && <span className="block max-w-[18rem] truncate font-sans text-destructive" title={said(item.lastError)}>{t("dnsManage.error")}: {said(item.lastError)}</span>}</span> },
     { key: "lastChecked", header: t("dnsManage.lastChecked"), value: (item) => item.lastChecked || "", cell: (item) => <span className="text-xs">{item.lastChecked ? formatTimestamp(item.lastChecked) : t("dnsManage.never")}</span> },
-    { key: "lastChanged", header: t("dnsManage.lastChanged"), value: (item) => item.lastChanged || "", cell: (item) => <span className="text-xs">{item.lastChanged ? formatTimestamp(item.lastChanged) : t("dnsManage.never")}</span> },
+    { key: "lastChanged", header: t("dnsManage.lastChanged"), value: (item) => item.lastChanged || "", cell: (item) => <span className="text-xs" title={(item.history || []).map((change) => `${formatTimestamp(change.at)}  ${change.from || "—"} → ${change.to}`).join("\n") || undefined}>{item.lastChanged ? formatTimestamp(item.lastChanged) : t("dnsManage.never")}{item.history?.length ? <span className="block text-muted-foreground">{t("dnsManage.historyCount", { n: item.history.length })}</span> : null}</span> },
     { key: "actions", header: "", align: "right", cell: (item) => <span className="whitespace-nowrap">
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => void entryAction("run", item)}>{t("dnsManage.runNow")}</Button>
       <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("dnsManage.edit")} title={t("dnsManage.edit")} onClick={() => setEntry({ ...item })}><Pencil className="h-3.5 w-3.5" /></Button>
@@ -245,6 +245,7 @@ export function DnsManagerDialog({ open, onOpenChange }: { open: boolean; onOpen
             <label className="space-y-1"><span className="text-muted-foreground">{t("dnsManage.zone")}</span><Select className={`${field} w-full`} value={entry.zone} onChange={(event) => setEntry({ ...entry, zone: event.target.value })}><option value="">—</option>{entryZones.map((item) => <option key={item}>{item}</option>)}</Select></label>
             <label className="space-y-1"><span className="text-muted-foreground">{t("dnsManage.name")}</span><Input className="h-9 font-mono" value={entry.name} onChange={(event) => setEntry({ ...entry, name: event.target.value })} /></label>
             <label className="space-y-1"><span className="text-muted-foreground">{t("dnsManage.type")}</span><Select className={`${field} w-full`} value={entry.type} onChange={(event) => setEntry({ ...entry, type: event.target.value as DdnsEntry["type"] })}><option>A</option><option>AAAA</option></Select></label>
+            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{t("dnsManage.extraNames")}</span><Input className="h-9 font-mono" value={entry.extraText ?? (entry.extra || []).join(", ")} placeholder="www, api" onChange={(event) => setEntry({ ...entry, extraText: event.target.value, extra: event.target.value.split(/[,，\s]+/).filter(Boolean) })} /><span className="block text-xs text-muted-foreground">{t("dnsManage.extraNamesHint")}</span></label>
             <label className="space-y-1"><span className="text-muted-foreground">{t("dnsManage.source")}</span><Select className={`${field} w-full`} value={entry.source} onChange={(event) => setEntry({ ...entry, source: event.target.value as DdnsEntry["source"] })}><option value="host">{t("dnsManage.sourceHost")}</option><option value="panel">{t("dnsManage.sourcePanel")}</option></Select></label>
             {entry.source === "host" && <label className="space-y-1"><span className="text-muted-foreground">{t("dnsManage.host")}</span><Select className={`${field} w-full`} value={entry.hostId || ""} onChange={(event) => setEntry({ ...entry, hostId: event.target.value })}><option value="">—</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</Select></label>}
             <label className="space-y-1"><span className="text-muted-foreground">{t("dnsManage.minutes")}</span><Input className="h-9" inputMode="numeric" value={entry.minutes || ""} onChange={(event) => setEntry({ ...entry, minutes: Number(event.target.value.replace(/\D/g, "")) })} /></label>

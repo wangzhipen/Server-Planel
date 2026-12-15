@@ -303,6 +303,7 @@ func run(args []string) {
 	}
 }
 func runAgent(ctx context.Context, configPath string, interval time.Duration) error {
+	takeNotifyEnv()
 	if err := protectAgentProcess(); err != nil {
 		return errors.New("unable to protect Agent process boundary")
 	}
@@ -372,7 +373,12 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	// Desktop provisioning is an explicit, audited operation. Heartbeat and
 	// bootstrap paths must never install software or change a host firewall.
 	provision := agentclient.ProvisionResult{State: "requires_confirmation"}
-	lastTunnelStatus := tunnel.Status()
+	// Tunnel changes are logged as they happen, counted from
+	// "disconnected": on a busy host the tunnel is often up before the log
+	// shipping and black box above have started, and reading the status only
+	// then hid the "connected" line the upgrade waits for, so good upgrades
+	// were rolled back.
+	go logTunnelStatus(ctx, tunnel, agentclient.TunnelDisconnected, 2*time.Second)
 	var lastHTTPSAttempt time.Time
 	report := func() bool {
 		// Keep the report deadline above the combined identity and metrics
@@ -446,13 +452,6 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 			return nil
 		case <-ticker.C:
 			alive()
-			if status := tunnel.Status(); status != lastTunnelStatus {
-				log.Printf("agent tunnel status: %s", status)
-				if err := tunnel.LastError(); err != "" {
-					log.Printf("agent tunnel error: %s", err)
-				}
-				lastTunnelStatus = status
-			}
 			if report() {
 				return errors.New("restarting for HTTPS migration")
 			}
@@ -513,6 +512,7 @@ func saveConfig(path string, config agentclient.Config) error {
 	}
 	return os.Rename(temp, path)
 }
+
 // rewriteInPlace overwrites an existing config file the Agent may write but
 // whose directory it may not, then flushes it to disk.
 func rewriteInPlace(path string, body []byte) error {
@@ -594,5 +594,29 @@ func ensureWindowsSystemPath() {
 	}
 	if len(missing) > 0 {
 		_ = os.Setenv("PATH", strings.Join(missing, ";")+";"+path)
+	}
+}
+
+// logTunnelStatus logs every change of the tunnel's status from last (and
+// the tunnel's last error) until ctx ends.
+func logTunnelStatus(ctx context.Context, tunnel interface {
+	Status() agentclient.TunnelStatus
+	LastError() string
+}, last agentclient.TunnelStatus, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if status := tunnel.Status(); status != last {
+				log.Printf("agent tunnel status: %s", status)
+				if err := tunnel.LastError(); err != "" {
+					log.Printf("agent tunnel error: %s", err)
+				}
+				last = status
+			}
+		}
 	}
 }

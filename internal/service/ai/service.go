@@ -106,6 +106,19 @@ func (s *Service) CreateConversation(ctx context.Context, actor hosts.User, titl
 	return s.engine.CreateConversation(ctx, actor.ID, title, hostID)
 }
 
+type conversationSearcher interface {
+	SearchConversations(ctx context.Context, userID, query string, limit int) ([]core.Conversation, error)
+}
+
+// SearchConversations finds the actor's conversations by title or text.
+func (s *Service) SearchConversations(ctx context.Context, actor hosts.User, query string, limit int) ([]core.Conversation, error) {
+	engine, ok := s.engine.(conversationSearcher)
+	if s == nil || !ok {
+		return nil, core.ErrUnavailable
+	}
+	return engine.SearchConversations(ctx, actor.ID, query, limit)
+}
+
 func (s *Service) ListConversations(ctx context.Context, actor hosts.User, limit, offset int) ([]core.Conversation, int, error) {
 	if s == nil || s.engine == nil {
 		return nil, 0, core.ErrUnavailable

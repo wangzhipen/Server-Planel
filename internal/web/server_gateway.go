@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/aiprompts"
+	"github.com/dapenginfo/server-panel-v4/internal/aitools"
 	"github.com/dapenginfo/server-panel-v4/internal/sitestage"
 	"io"
 	"net/http"
@@ -690,7 +691,13 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sExportRoutes(gateway.API(), &v8api.K8sExportHandler{K8s: s.services.K8s, Keep: k8sExportKeep(&s.services)})
 	v8api.RegisterDutyRoutes(gateway.API(), &v8api.DutyHandler{Duty: s.services.Duty, Audit: s.services.Audit, CanHost: s.dutyCanHost, Handovers: dutyHandovers(&s.services)})
 	v8api.RegisterBlackboxRoutes(gateway.API(), &v8api.BlackboxHandler{Store: s.blackboxStore(), Hosts: s.services.Hosts, RequestSeal: s.requestBlackboxSeal})
-	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
+	if s.services.AIEvals != nil {
+		evals := s.services.AIEvals
+		v8api.DefaultModelChanged = func(userID, providerID, model string) {
+			_, _ = evals.Start(context.Background(), userID, providerID, model)
+		}
+	}
+	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, FetchDocument: aitools.FetchDocument, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
 	aiWorkspaces := &v8api.AIWorkspaceHandler{Core: s.services.AI, Files: s.services.AIWorkspaceFiles, Audit: s.services.Audit}
 	v8api.RegisterAIWorkspaceRoutes(gateway.API(), aiWorkspaces)
 	// The code editor works on the same workspaces (when they are available).

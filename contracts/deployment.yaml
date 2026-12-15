@@ -347,7 +347,9 @@ schema:
       branch: string?
       dir: string?
       build: string?
-      deploy: string
+      deploy: string?
+      mode: string?
+      composeFile: string?
       healthUrl: string?
       healthSeconds: integer?
       keep: integer?

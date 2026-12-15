@@ -14,7 +14,10 @@ import { Input } from "@/components/ui/input";
 import "@/i18n/pages/docker-jobs";
 
 export type DockerJobKind = { kind: "build" } | { kind: "load" } | { kind: "save"; image: string };
-type JobStatus = { state: "running" | "done" | "failed"; log: string };
+type JobStatus = { state: "running" | "done" | "failed"; log: string; next?: number; partial?: boolean };
+
+// The dialog keeps at most this much of the log on screen.
+const keepLog = 400_000;
 
 export function DockerJobDialog({ hostId, job: kind, onClose, onDone }: { hostId: string; job: DockerJobKind; onClose: () => void; onDone: () => void }) {
   const { t, language } = useI18n();
@@ -39,8 +42,18 @@ export function DockerJobDialog({ hostId, job: kind, onClose, onDone }: { hostId
   useEffect(() => {
     if (!job || status?.state === "done" || status?.state === "failed") return;
     const timer = window.setTimeout(() => {
-      v8Api.call<{ status: JobStatus }>("POST", endpoint, { action: "status", id: job.id })
-        .then((result) => { setStatus(result.status); if (result.status.state === "done") finished.current(); })
+      v8Api.call<{ status: JobStatus }>("POST", endpoint, { action: "status", id: job.id, from: status?.next ?? 0 })
+        .then((result) => {
+          const piece = result.status;
+          // Hosts on an older panel answer with the log's end instead of
+          // the new part.
+          setStatus((previous) => {
+            if (!piece.partial) return piece;
+            const log = ((previous?.log || "") + piece.log).slice(-keepLog);
+            return { ...piece, log, next: piece.next ?? previous?.next ?? 0 };
+          });
+          if (piece.state === "done") finished.current();
+        })
         .catch((error) => setProblem(errorMessage(error, t)));
     }, status ? 2000 : 700);
     return () => window.clearTimeout(timer);

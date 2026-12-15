@@ -376,6 +376,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
                       <span className="truncate">{String(row.title || tx("未命名会话", "Untitled"))}</span>
                       <SessionDot state={active && sessionStates.get(id) !== "running" ? undefined : sessionStates.get(id)} className="ml-auto" />
                     </span>
+                    {row.match ? <span className="mt-0.5 block truncate text-micro text-muted-foreground">{String(row.match)}</span> : null}
                   </PlainButton>
                   <PlainButton type="button" className="rounded p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground group-hover:opacity-100" aria-label={tx("重命名", "Rename")} onClick={() => setRenaming({ id, title: String(row.title || "") })}><Pencil className="h-3 w-3" /></PlainButton>
                   <PlainButton type="button" className="rounded p-1 text-destructive opacity-0 transition hover:bg-background group-hover:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => void removeConversation(id)}><Trash2 className="h-3 w-3" /></PlainButton>

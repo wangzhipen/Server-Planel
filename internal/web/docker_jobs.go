@@ -31,6 +31,8 @@ func registerDockerJobRoutes(group *gin.RouterGroup, exec func(context.Context, 
 			Directory  string `json:"directory"`
 			Name       string `json:"name"`
 			File       string `json:"file"`
+			// From asks for the log from this byte on (incremental).
+			From *int64 `json:"from"`
 		}
 		principal, ok := adminInput(c, exec != nil, &input)
 		if !ok {
@@ -43,6 +45,15 @@ func registerDockerJobRoutes(group *gin.RouterGroup, exec func(context.Context, 
 		if input.Action == "status" {
 			if !hostjob.ValidID(input.ID) {
 				answer(c, nil, userProblem("invalid id"))
+				return
+			}
+			if input.From != nil {
+				result, err := exec(ctx, user, hostID, wrapRoot(hostjob.LogScript(input.ID, *input.From)), 30*time.Second)
+				if err != nil {
+					answer(c, nil, err)
+					return
+				}
+				answer(c, gin.H{"status": hostjob.ParseLog(result.Output, *input.From)}, nil)
 				return
 			}
 			result, err := exec(ctx, user, hostID, wrapRoot(hostjob.StatusScript(input.ID)), 30*time.Second)

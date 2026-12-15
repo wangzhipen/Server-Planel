@@ -29,8 +29,8 @@ import "@/i18n/pages/git-deploy";
 /* Deploy from Git: clone → build → switch "current" → deploy → health
    check, rolling back on failure; push webhooks; versioned variables. */
 
-export type DeployRun = { id: string; appId: string; hostId: string; trigger: string; user: string; status: string; commit?: string; message?: string; release?: string; rolledTo?: string; envVersion: number; started: number; finished?: number; error?: string; log?: string; appName?: string };
-export type DeployApp = PreviewSettingsFields & { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; preDeploy?: string; deploy: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
+export type DeployRun = { id: string; appId: string; hostId: string; trigger: string; user: string; status: string; commit?: string; message?: string; release?: string; rolledTo?: string; envVersion: number; started: number; finished?: number; error?: string; log?: string; appName?: string; needs?: string };
+export type DeployApp = PreviewSettingsFields & { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; preDeploy?: string; deploy: string; mode?: string; composeFile?: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
 type Release = { name: string; current: boolean; commit?: string };
 type MaskedVar = { key: string; value: string; secret: boolean };
 type EnvRow = { key: string; value: string; secret: boolean; keep: boolean };
@@ -157,6 +157,7 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
                 <Badge variant="outline">{hostName(app.hostId)}</Badge>
                 {app.lastRun && <Badge variant="outline" className={runTone(app.lastRun.status)}>{app.lastRun.status === "running" && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}{statusText(app.lastRun.status, tx)}</Badge>}
                 {app.envVersion > 0 && <Badge variant="outline">{t("gitDeploy.vars")} v{app.envVersion}</Badge>}
+                {app.mode === "compose" && <Badge variant="outline">{t("gitDeployExtra.composeBadge")}</Badge>}
               </div>
               <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={app.repo}>{app.repo} · {app.branch} → {app.dir}</p>
               {app.lastRun && <p className="mt-0.5 truncate text-xs text-muted-foreground">{when(app.lastRun.started)}{app.lastRun.commit ? ` · ${app.lastRun.commit} ${app.lastRun.message || ""}` : ""}{app.lastRun.error ? ` · ${message(app.lastRun.error)}` : ""}</p>}
@@ -218,6 +219,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
       setBusy(false);
     }
   };
+  const compose = draft.mode === "compose";
   const label = (text: string, hint?: string) => <span className="text-xs font-medium">{text}{hint && <span className="ml-1 font-normal text-muted-foreground">{hint}</span>}</span>;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -233,9 +235,12 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
           <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.repository"))}<Input className={`w-auto ${mono}`} value={draft.repo} onChange={(event) => set({ repo: event.target.value })} placeholder="https://github.com/team/web.git" /></label>
           <label className="space-y-1">{label(t("gitDeploy.branch"))}<Input className={`w-auto ${mono}`} value={draft.branch} onChange={(event) => set({ branch: event.target.value })} /></label>
           <label className="space-y-1">{label(t("gitDeploy.directory"), t("gitDeploy.blankOptAppsName"))}<Input className={`w-auto ${mono}`} value={draft.dir} onChange={(event) => set({ dir: event.target.value })} placeholder="/opt/apps/web" /></label>
-          <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.buildCommand"), t("gitDeploy.optional"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
+          <label className="space-y-1">{label(t("gitDeployExtra.mode"))}<Select className={`w-auto ${field}`} value={draft.mode || ""} onChange={(event) => set({ mode: event.target.value })}><option value="">{t("gitDeployExtra.modeCommands")}</option><option value="compose">{t("gitDeployExtra.modeCompose")}</option></Select></label>
+          {compose ? <label className="space-y-1">{label(t("gitDeployExtra.composeFile"))}<Input className={`w-auto ${mono}`} value={draft.composeFile || ""} onChange={(event) => set({ composeFile: event.target.value })} placeholder="compose.yaml" /></label> : <span className="hidden sm:block" />}
+          {compose && <p className="text-xs text-muted-foreground sm:col-span-2">{t("gitDeployExtra.modeComposeHint")} {t("gitDeployExtra.composeFileHint")}</p>}
+          <label className="space-y-1 sm:col-span-2">{label(compose ? t("gitDeployExtra.beforeBuild") : t("gitDeploy.buildCommand"), t("gitDeploy.optional"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
           <label className="space-y-1 sm:col-span-2">{label(t("gitDeployExtra.preDeployLabel"), t("gitDeployExtra.preDeployHint"))}<Textarea className="min-h-14 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.preDeploy || ""} onChange={(event) => set({ preDeploy: event.target.value })} placeholder={t("gitDeployExtra.preDeployPlaceholder")} /></label>
-          <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.deployCommand"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder="docker compose up -d --build   # systemctl restart web" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(compose ? t("gitDeployExtra.afterStart") : t("gitDeploy.deployCommand"), compose ? t("gitDeploy.optional") : undefined)}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder={compose ? "curl -fsS http://127.0.0.1:8080/warmup" : "docker compose up -d --build   # systemctl restart web"} /></label>
           <label className="space-y-1 sm:col-span-2">{label(t("gitDeploy.healthCheckUrl"), t("gitDeploy.optionalFetchedOnThe"))}<Input className={`w-auto ${mono}`} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
           <label className="space-y-1">{label(t("gitDeploy.healthCheckWaitS"))}<Input className={`w-auto ${field}`} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
           <label className="space-y-1">{label(t("gitDeploy.releasesKept"))}<Input className={`w-auto ${field}`} type="number" min={1} max={20} value={draft.keep} onChange={(event) => set({ keep: Number(event.target.value) })} /></label>
@@ -243,7 +248,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={() => void save()} disabled={busy || !draft.name || !draft.repo || !draft.deploy || !draft.hostId}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t("gitDeploy.save")}</Button>
+          <Button onClick={() => void save()} disabled={busy || !draft.name || !draft.repo || (!compose && !draft.deploy) || !draft.hostId}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t("gitDeploy.save")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -352,6 +357,7 @@ function RunsDialog({ app, message, onClose }: { app: DeployApp; message: (text?
                 {current.envVersion > 0 && <span className="text-xs text-muted-foreground">{t("gitDeploy.vars")} v{current.envVersion}</span>}
               </div>
               {current.error && <p className="text-sm text-destructive">{message(current.error)}</p>}
+              {current.needs && <p className="text-sm">{t(current.needs === "docker-start" ? "gitDeployExtra.needsDockerStart" : current.needs === "compose" ? "gitDeployExtra.needsCompose" : "gitDeployExtra.needsDocker")} <a className="text-primary underline-offset-2 hover:underline" href={`/app/hosts/${encodeURIComponent(current.hostId)}/docker`}>{t("gitDeployExtra.openDocker")}</a></p>}
               <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{current.log || (current.status === "running" ? t("gitDeploy.deploying") : "—")}</pre>
             </> : <p className="text-sm text-muted-foreground">—</p>}
           </div>

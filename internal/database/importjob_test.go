@@ -58,3 +58,10 @@ func TestImportState(t *testing.T) {
 		t.Fatal(detail)
 	}
 }
+
+func TestImportFailureNamesTheLine(t *testing.T) {
+	state, detail := ImportState("pre-restore snapshot: /var/tmp/x\nERROR 1064 (42000) at line 42: You have an error\n__LINE__ 42\n__SQL__ INSERT INTO t VALUES (1,\n__EXIT__ 1\n")
+	if state != "failed" || !strings.Contains(detail, "line 42") || !strings.Contains(detail, "INSERT INTO t VALUES (1,") || strings.Contains(detail, "__") {
+		t.Fatalf("%s: %q", state, detail)
+	}
+}

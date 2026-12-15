@@ -1,5 +1,21 @@
 [
   {
+    "release": 530,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "panel", "path": "/deployments", "zh": "Git 部署新增 Docker Compose 方式：面板构建并启动仓库里的 Compose 项目，每个版本的镜像单独打标签，回滚直接启动旧镜像；主机缺 Docker 或 Compose v2 时会说明并给出入口", "en": "Git deploy has a Docker Compose mode: the panel builds and starts the repository's Compose project, tags each release's images and rolls back by starting the old images; a host without Docker or Compose v2 says so and links to its Docker page"},
+      {"area": "panel", "path": "/ai", "zh": "AI 助手：简单的查看类问题可改用轻量模型、回答更快；对话列表能搜索问答内容；换默认模型后自动跑一遍评测；「没帮上忙」的回答可直接打开原对话；失败的工具步骤记下具体原因", "en": "AI assistant: short look-up questions can use the light model and answer faster; the conversation list searches questions and answers; changing the default model runs the evaluation set; unhelpful answers link to their conversation; failed tool steps keep the reason they failed"},
+      {"area": "panel", "path": "/ai", "zh": "知识库可以从网址或 PDF 导入（按标题和页面分节），AI 设置里新增「模型对比」：同一个问题同时问最多 3 个模型，比较回答、耗时和用量", "en": "The knowledge base imports from a web address or a PDF (split by heading and page), and AI settings gain Compare models: ask up to 3 models the same question and compare answers, time and tokens"},
+      {"area": "panel", "path": "/settings/notifications", "zh": "Telegram：同一个机器人只轮询一次，多个渠道共用；机器人设置了 Webhook 时显示明确提示。短信和语音：同一事件 10 分钟内不重复发送，渠道显示本月已发条数", "en": "Telegram: one poll per bot shared by its channels, with a clear message when the bot has a webhook. SMS and voice: the same event is not sent again within 10 minutes, and channels show this month's count"},
+      {"area": "panel", "path": "/database", "zh": "数据库导入前先检查磁盘空间，不够时说明需要和剩余的大小；导入出错时指出第几行和那一行的 SQL", "en": "Database import checks disk space first and says how much it needs and has; a failed import names the line and its SQL"},
+      {"area": "panel", "path": "/files", "zh": "分享链接记录最近 20 次访问（下载、密码错误、被锁定），在分享列表里查看", "en": "Share links keep their last 20 visits (downloads, wrong codes, lockouts), shown in the share list"},
+      {"area": "panel", "zh": "DDNS 一条可以同时更新同一域名下的多个名字（例如 @、www、api），并记录最近 10 次 IP 变化；支持 IPv6（AAAA）", "en": "One DDNS entry can update several names in the same zone (such as @, www, api) and keeps its last 10 address changes; IPv6 (AAAA) supported"},
+      {"area": "panel", "path": "/network", "zh": "WireGuard：可以接管主机上已有的接口（如自己写的 wg0.conf）后添加客户端；新接口支持 IPv4+IPv6 双栈；打开「实时」后每个客户端显示流量速率小图和失联标记", "en": "WireGuard: adopt an existing interface (such as your own wg0.conf) to add clients to it; new interfaces can be dual stack IPv4+IPv6; Live draws each client's traffic rate and marks clients that stopped handshaking"},
+      {"area": "panel", "path": "/apps/containers", "zh": "Docker 构建、导出、导入的日志改为增量读取，长日志不再只看到最后一段", "en": "Docker build, save and load logs are read incrementally, so a long log is shown in full instead of only its end"},
+      {"area": "agent", "zh": "Agent 在较慢的主机上启动时也会记录「隧道已连接」，升级不再因等不到这一行而回滚；子进程不再收到 systemd 通知变量，日志里不再刷「Got notification message」", "en": "The Agent logs that its tunnel connected even on slow hosts, so upgrades no longer roll back waiting for that line; child processes no longer inherit systemd's notify variables, ending the \"Got notification message\" log spam"}
+    ]
+  },
+  {
     "release": 529,
     "date": "2026-12-14",
     "items": [

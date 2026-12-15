@@ -256,11 +256,29 @@ export function useAIState(props: AIAssistantPageProps) {
     setAtBottom(true);
     node?.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
   }
+  // Two characters or more also search inside the questions and answers
+  // (on the panel); until that answers, titles are filtered here.
+  const [textHits, setTextHits] = useState<{ needle: string; rows: Array<Record<string, unknown>> } | null>(null);
+  useEffect(() => {
+    const needle = search.trim();
+    if ([...needle].length < 2) {
+      setTextHits(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      v8Api.call<{ conversations?: Array<Record<string, unknown>> }>("GET", "/api/v8/ai/conversations", undefined, { query: { q: needle, limit: 30 }, signal: controller.signal })
+        .then((response) => setTextHits({ needle, rows: response.conversations || [] }))
+        .catch(() => undefined);
+    }, 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [search]);
   const conversationGroups = useMemo(() => {
     const rows = (conversations.data?.conversations || []) as Array<Record<string, unknown>>;
     const needle = search.trim().toLowerCase();
+    if (needle && textHits && textHits.needle.toLowerCase() === needle) return groupByDate(textHits.rows);
     return groupByDate(rows.filter((row) => !needle || String(row.title || "").toLowerCase().includes(needle)));
-  }, [conversations.data, search]);
+  }, [conversations.data, search, textHits]);
   const bucketTitle: Record<DateBucket, string> = {
     today: t("useAiState.today"),
     yesterday: t("useAiState.yesterday"),

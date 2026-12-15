@@ -1,7 +1,7 @@
 // File share links (internal/web/file_share.go) and downloading a URL to a
 // folder on the host (internal/web/file_fetch.go).
-import { useEffect, useRef, useState } from "react";
-import { Copy, Loader2, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Copy, History, Loader2, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -19,7 +19,7 @@ import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/file-share";
 
-type Share = { token: string; hostId: string; path: string; name: string; size: number; createdAt: string; expiresAt: string; maxDownloads?: number; downloads: number; hasCode: boolean };
+type Share = { token: string; hostId: string; path: string; name: string; size: number; createdAt: string; expiresAt: string; maxDownloads?: number; downloads: number; hasCode: boolean; visits?: { at: string; ip: string; agent?: string; result: string }[] };
 type FetchStatus = { state: "running" | "done" | "failed"; bytes: number; total: number; detail?: string };
 
 const field = "h-9 rounded-md border bg-background px-3 text-sm";
@@ -83,6 +83,7 @@ export function SharesDialog({ hostName, onClose }: { hostName: (id: string) => 
   const [problem, setProblem] = useState("");
   useEffect(() => { shares({ action: "list" }).then((result) => setList(result.shares || [])).catch((error) => { setList([]); setProblem(errorMessage(error, t)); }); }, [t]);
 
+  const [openVisits, setOpenVisits] = useState("");
   async function revoke(share: Share) {
     if (!await confirm(t("fileShare.revokeConfirm", { name: share.name }), { destructive: true, confirmLabel: t("fileShare.revoke") })) return;
     try {
@@ -104,15 +105,28 @@ export function SharesDialog({ hostName, onClose }: { hostName: (id: string) => 
             {list === null && <TableStateRow colSpan={4} loading />}
             {list?.map((share) => {
               const ended = Date.parse(share.expiresAt) <= now || (Boolean(share.maxDownloads) && share.downloads >= (share.maxDownloads || 0));
-              return <TableRow key={share.token} className={ended ? "text-muted-foreground" : undefined}>
+              const visits = share.visits || [];
+              return <Fragment key={share.token}><TableRow className={ended ? "text-muted-foreground" : undefined}>
                 <TableCell><p className="break-all font-mono text-xs">{share.path}</p><p className="text-xs text-muted-foreground">{hostName(share.hostId)} · {formatBytes(share.size)}{share.hasCode ? " · 🔑" : ""}</p></TableCell>
                 <TableCell className="whitespace-nowrap text-xs">{ended ? t("fileShare.expired") : formatTimestamp(share.expiresAt)}</TableCell>
                 <TableCell className="text-right tabular-nums">{share.downloads}{share.maxDownloads ? ` / ${share.maxDownloads}` : ""}</TableCell>
                 <TableCell className="whitespace-nowrap text-right">
+                  <Button size="icon" variant="ghost" className="h-7 w-7" disabled={!visits.length} aria-expanded={openVisits === share.token} aria-label={t("fileShare.visits", { n: visits.length })} title={t("fileShare.visits", { n: visits.length })} onClick={() => setOpenVisits(openVisits === share.token ? "" : share.token)}><History className="h-3.5 w-3.5" /></Button>
                   {!ended && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("fileShare.copy")} title={t("fileShare.copy")} onClick={() => { void copyText(shareLink(share.token)); toast(t("fileShare.copied")); }}><Copy className="h-3.5 w-3.5" /></Button>}
                   <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" aria-label={t("fileShare.revoke")} title={t("fileShare.revoke")} onClick={() => void revoke(share)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </TableCell>
-              </TableRow>;
+              </TableRow>
+              {openVisits === share.token && <TableRow data-testid="share-visits"><TableCell colSpan={4} className="bg-muted/40">
+                <ul className="space-y-1 text-xs">
+                  {visits.map((visit, index) => <li key={index} className="flex flex-wrap gap-x-3">
+                    <span className="tabular-nums">{formatTimestamp(visit.at)}</span>
+                    <span className={visit.result === "downloaded" ? "text-success" : "text-destructive"}>{t(`fileShare.visit.${visit.result}`)}</span>
+                    <span className="font-mono">{visit.ip}</span>
+                    {visit.agent && <span className="min-w-0 truncate text-muted-foreground" title={visit.agent}>{visit.agent}</span>}
+                  </li>)}
+                </ul>
+              </TableCell></TableRow>}
+              </Fragment>;
             })}
             {list && !list.length && <TableStateRow colSpan={4} title={t("fileShare.noShares")} />}
           </TableBody>

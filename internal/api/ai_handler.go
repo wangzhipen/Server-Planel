@@ -244,6 +244,16 @@ func (h *AIHandler) Conversations(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// ?q= searches titles and the questions and answers inside.
+	if query := strings.TrimSpace(c.Query("q")); query != "" {
+		found, err := h.service.SearchConversations(c.Request.Context(), actor, query, queryIntValue(c.Query("limit"), 30))
+		if err != nil {
+			writeAIServiceError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "conversations": found, "total": len(found)})
+		return
+	}
 	items, total, err := h.service.ListConversations(c.Request.Context(), actor, queryIntValue(c.Query("limit"), 50), queryIntValue(c.Query("offset"), 0))
 	if err != nil {
 		writeAIServiceError(c, err)

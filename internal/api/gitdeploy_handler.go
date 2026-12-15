@@ -95,7 +95,7 @@ func appView(app gitdeploy.App) gin.H {
 	if count := len(app.EnvVersions); count > 0 {
 		version = app.EnvVersions[count-1].Version
 	}
-	return gin.H{"id": app.ID, "name": app.Name, "hostId": app.HostID, "repo": app.Repo, "branch": app.Branch, "dir": app.Dir, "build": app.Build, "preDeploy": app.PreDeploy, "deploy": app.Deploy, "healthUrl": app.HealthURL, "healthSeconds": app.HealthSeconds, "keep": app.Keep, "previews": app.Previews, "previewDeploy": app.PreviewDeploy, "previewStop": app.PreviewStop, "previewPort": app.PreviewPort, "previewUrl": app.PreviewURL, "owner": app.Owner, "createdAt": app.CreatedAt, "updatedAt": app.UpdatedAt, "envVersion": version, "webhookPath": "/hooks/deploy/" + app.ID}
+	return gin.H{"id": app.ID, "name": app.Name, "hostId": app.HostID, "repo": app.Repo, "branch": app.Branch, "dir": app.Dir, "build": app.Build, "preDeploy": app.PreDeploy, "deploy": app.Deploy, "mode": app.Mode, "composeFile": app.ComposeFile, "healthUrl": app.HealthURL, "healthSeconds": app.HealthSeconds, "keep": app.Keep, "previews": app.Previews, "previewDeploy": app.PreviewDeploy, "previewStop": app.PreviewStop, "previewPort": app.PreviewPort, "previewUrl": app.PreviewURL, "owner": app.Owner, "createdAt": app.CreatedAt, "updatedAt": app.UpdatedAt, "envVersion": version, "webhookPath": "/hooks/deploy/" + app.ID}
 }
 
 func (h *GitDeployHandler) Apps(c *gin.Context) {

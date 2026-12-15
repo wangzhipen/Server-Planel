@@ -41,6 +41,7 @@ var (
 	branchRule  = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
 	dirRule     = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,200}$`)
 	keyRule     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	composeRule = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$`)
 	secretKey   = regexp.MustCompile(`(?i)(pass|secret|token|key|credential|auth|cookie|session|private|dsn|database_url)`)
 	releaseRule = regexp.MustCompile(`^\d{14}$`)
 	healthRule  = regexp.MustCompile(`^https?://[^\s'"\x60\\]+$`)
@@ -91,15 +92,21 @@ type EnvVersion struct {
 
 // App is one application deployed from Git.
 type App struct {
-	ID            string       `json:"id"`
-	Name          string       `json:"name"`
-	HostID        string       `json:"hostId"`
-	Repo          string       `json:"repo"`
-	Branch        string       `json:"branch"`
-	Dir           string       `json:"dir"`
-	Build         string       `json:"build"`
-	PreDeploy     string       `json:"preDeploy,omitempty"`
-	Deploy        string       `json:"deploy"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	HostID    string `json:"hostId"`
+	Repo      string `json:"repo"`
+	Branch    string `json:"branch"`
+	Dir       string `json:"dir"`
+	Build     string `json:"build"`
+	PreDeploy string `json:"preDeploy,omitempty"`
+	Deploy    string `json:"deploy"`
+	// Mode "compose" builds and starts the repository's Docker Compose
+	// project itself: every release tags its images, so a rollback starts
+	// the old images again without building. Build and Deploy then run
+	// before the Compose build and after the start, and may be empty.
+	Mode          string       `json:"mode,omitempty"`
+	ComposeFile   string       `json:"composeFile,omitempty"`
 	HealthURL     string       `json:"healthUrl"`
 	HealthSeconds int          `json:"healthSeconds"`
 	Keep          int          `json:"keep"`
@@ -134,6 +141,9 @@ type Run struct {
 	Finished   int64  `json:"finished,omitempty"`
 	Error      string `json:"error,omitempty"`
 	Log        string `json:"log,omitempty"`
+	// Needs names what the host lacks for a Compose deploy: docker,
+	// docker-start or compose.
+	Needs string `json:"needs,omitempty"`
 	// AppName is filled in only by Recent.
 	AppName string `json:"appName,omitempty"`
 }
@@ -235,6 +245,10 @@ func normalize(app App) (App, error) {
 	app.Name, app.HostID, app.Repo = strings.TrimSpace(app.Name), strings.TrimSpace(app.HostID), strings.TrimSpace(app.Repo)
 	app.Branch, app.Dir = strings.TrimSpace(app.Branch), strings.TrimRight(strings.TrimSpace(app.Dir), "/")
 	app.Build, app.PreDeploy, app.Deploy, app.HealthURL = strings.TrimSpace(app.Build), strings.TrimSpace(app.PreDeploy), strings.TrimSpace(app.Deploy), strings.TrimSpace(app.HealthURL)
+	app.Mode, app.ComposeFile = strings.TrimSpace(app.Mode), strings.Trim(strings.TrimSpace(app.ComposeFile), "/")
+	if app.Mode != ModeCompose {
+		app.ComposeFile = ""
+	}
 	if app.Branch == "" {
 		app.Branch = "main"
 	}
@@ -252,7 +266,11 @@ func normalize(app App) (App, error) {
 		return app, invalid("分支名无效")
 	case !dirRule.MatchString(app.Dir) || strings.Contains(app.Dir, "..") || strings.Count(app.Dir, "/") < 2:
 		return app, invalid("部署目录需为至少两级的绝对路径，例如 /opt/apps/web")
-	case app.Deploy == "":
+	case app.Mode != "" && app.Mode != ModeCompose:
+		return app, invalid("部署方式无效")
+	case app.Mode == ModeCompose && app.ComposeFile != "" && (!composeRule.MatchString(app.ComposeFile) || strings.Contains(app.ComposeFile, "..")):
+		return app, invalid("Compose 文件需为仓库里的相对路径，例如 deploy/compose.yaml")
+	case app.Mode != ModeCompose && app.Deploy == "":
 		return app, invalid("请填写部署命令")
 	case strings.ContainsAny(app.Build+app.PreDeploy+app.Deploy, "\x00") || len(app.Build) > 2000 || len(app.PreDeploy) > 2000 || len(app.Deploy) > 2000:
 		return app, invalid("构建或部署命令太长")
@@ -719,12 +737,16 @@ func envFile(vars []EnvVar) string {
 // deployScript is the whole run on the host. It always exits 0 and reports
 // through marker lines that the output parser reads at line starts.
 func deployScript(app App, envB64 string, release string) string {
+	build, deploy, compose := app.Build, app.Deploy, ""
+	if app.Mode == ModeCompose {
+		build, deploy, compose = composeBuild(app.Build), composeDeploy(app.Deploy), composeSetup(app)
+	}
 	health := "0"
 	if app.HealthURL != "" {
 		health = "1"
 	}
 	fetch := `command -v git >/dev/null 2>&1 || { echo "__FAILED__ 主机没有安装 git"; exit 0; }
-N=$(date +%Y%m%d%H%M%S); T="$R/$N"
+N=$(date +%Y%m%d%H%M%S); T="$R/$N"; export SP_RELEASE="$N"
 echo "==> git clone $REPO ($BRANCH)"
 GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "$BRANCH" "$REPO" "$T" 2>&1 || { rm -rf "$T"; echo "__FAILED__ 拉取代码失败（检查仓库地址、分支和主机上的访问凭据）"; exit 0; }
 echo "__COMMIT__ $(cd "$T" && git rev-parse --short HEAD) $(cd "$T" && git log -1 --pretty=%s | tr -d '\r' | head -c 200)"
@@ -742,12 +764,13 @@ fi
 	}
 	return `set -u
 D=` + shellQuote(app.Dir) + `; R="$D/releases"; REPO=` + shellQuote(app.Repo) + `; BRANCH=` + shellQuote(app.Branch) + `
-BUILD=` + shellQuote(app.Build) + `; PREDEPLOY=` + shellQuote(app.PreDeploy) + `; DEPLOY=` + shellQuote(app.Deploy) + `; HEALTH=` + shellQuote(app.HealthURL) + `; HT=` + strconv.Itoa(app.HealthSeconds) + `; KEEP=` + strconv.Itoa(app.Keep) + `
+BUILD=` + shellQuote(build) + `; PREDEPLOY=` + shellQuote(app.PreDeploy) + `; DEPLOY=` + shellQuote(deploy) + `; HEALTH=` + shellQuote(app.HealthURL) + `; HT=` + strconv.Itoa(app.HealthSeconds) + `; KEEP=` + strconv.Itoa(app.Keep) + `
 ENVB64=` + shellQuote(envB64) + `
 mkdir -p "$R" || { echo "__FAILED__ 无法创建 $R"; exit 0; }
 if [ -e "$D/current" ] && [ ! -L "$D/current" ]; then echo "__FAILED__ $D/current 已存在且不是符号链接，请先移走它"; exit 0; fi
 P=$(readlink "$D/current" 2>/dev/null || true)
-` + fetch + `switch() { ln -sfn "$1" "$D/current.sp-new" && mv -Tf "$D/current.sp-new" "$D/current"; }
+untag() { :; }
+` + compose + fetch + `switch() { ln -sfn "$1" "$D/current.sp-new" && mv -Tf "$D/current.sp-new" "$D/current"; }
 deploy() { ( cd "$D/current" && set -a && . ./.env && set +a && sh -c "$DEPLOY" ) 2>&1; }
 check() {
   [ ` + health + ` = 1 ] || return 0
@@ -771,7 +794,7 @@ fi
 switch "$T" || { echo "__FAILED__ 无法把 current 指向新版本"; exit 0; }
 echo "==> deploy"
 if deploy && check; then
-  ls -1d "$R"/*/ 2>/dev/null | sort -r | tail -n +"$((KEEP+1))" | while read -r old; do [ "${old%/}" = "${T%/}" ] || [ "${old%/}" = "${P%/}" ] || rm -rf "$old"; done
+  ls -1d "$R"/*/ 2>/dev/null | sort -r | tail -n +"$((KEEP+1))" | while read -r old; do [ "${old%/}" = "${T%/}" ] || [ "${old%/}" = "${P%/}" ] || { untag "${old%/}"; rm -rf "$old"; }; done
   echo "__RELEASE__ $N"
   exit 0
 fi
@@ -791,6 +814,68 @@ fi
 exit 0`
 }
 
+// ModeCompose deploys the repository's Docker Compose project.
+const ModeCompose = "compose"
+
+// composeSetup checks Docker before anything is fetched and defines the
+// helpers the build, deploy and cleanup share. Images are tagged
+// <repository>:sp-<release> so a release can start its own images again.
+func composeSetup(app App) string {
+	file := ""
+	if app.ComposeFile != "" {
+		file = "-f " + app.ComposeFile // composeRule: no spaces or quotes
+	}
+	return `command -v docker >/dev/null 2>&1 || { echo "__NEEDS__ docker"; echo "__FAILED__ 主机没有安装 Docker"; exit 0; }
+docker info >/dev/null 2>&1 || { echo "__NEEDS__ docker-start"; echo "__FAILED__ Docker 没有运行"; exit 0; }
+docker compose version >/dev/null 2>&1 || { echo "__NEEDS__ compose"; echo "__FAILED__ 主机没有 Docker Compose v2（docker compose 命令）"; exit 0; }
+export SP_APP=` + shellQuote(app.Name) + `; export SP_CF=` + shellQuote(file) + `
+untag() { [ -f "$1/.sp-images" ] || return 0; n=$(basename "$1"); while read -r img; do case "$img" in ""|*@*) continue;; esac; case "${img##*/}" in *:*) repo="${img%:*}";; *) repo="$img";; esac; docker rmi "$repo:sp-$n" >/dev/null 2>&1 || true; done < "$1/.sp-images"; }
+`
+}
+
+// composeHelpers is shared by the build and deploy steps (each runs in its
+// own sh -c).
+const composeHelpers = `sp_repo() { case "${1##*/}" in *:*) echo "${1%:*}";; *) echo "$1";; esac; }
+dc() { docker compose -p "$SP_APP" $SP_CF "$@"; }
+`
+
+// composeBuild runs the user's build, builds the Compose images, pulls the
+// others and tags them all for this release.
+func composeBuild(user string) string {
+	out := "set -e\n" + composeHelpers
+	if strings.TrimSpace(user) != "" {
+		out += user + "\n"
+	}
+	return out + `echo "==> docker compose build"
+dc build
+dc pull --ignore-buildable --ignore-pull-failures >/dev/null 2>&1 || dc pull --ignore-pull-failures >/dev/null 2>&1 || true
+dc config --images > .sp-images
+while read -r img; do case "$img" in ""|*@*) continue;; esac; docker image inspect "$img" >/dev/null 2>&1 && docker tag "$img" "$(sp_repo "$img"):sp-$SP_RELEASE"; done < .sp-images
+echo "tagged images for release $SP_RELEASE"
+`
+}
+
+// composeDeploy puts this release's tagged images back under their names
+// and starts the project without building; when a tag is missing (images
+// cleaned up by hand) it builds instead. The user's deploy runs after.
+func composeDeploy(user string) string {
+	out := "set -e\n" + composeHelpers + `R=$(basename "$(pwd -P)"); missing=0
+if [ -f .sp-images ]; then
+  while read -r img; do case "$img" in ""|*@*) continue;; esac
+    if docker image inspect "$(sp_repo "$img"):sp-$R" >/dev/null 2>&1; then docker tag "$(sp_repo "$img"):sp-$R" "$img"; else missing=1; fi
+  done < .sp-images
+else
+  missing=1
+fi
+echo "==> docker compose up ($R)"
+if [ "$missing" = 1 ]; then dc up -d --build --remove-orphans; else dc up -d --no-build --remove-orphans; fi
+`
+	if strings.TrimSpace(user) != "" {
+		out += user + "\n"
+	}
+	return out
+}
+
 func lineMarker(output, name string) (string, bool) {
 	for _, line := range strings.Split(output, "\n") {
 		if line = strings.TrimLeft(line, "\r"); strings.HasPrefix(line, name) {
@@ -805,6 +890,9 @@ func readResult(run *Run, output string) {
 	run.Log = output
 	if len(run.Log) > maxLog {
 		run.Log = "…" + run.Log[len(run.Log)-maxLog:]
+	}
+	if needs, ok := lineMarker(output, "__NEEDS__"); ok {
+		run.Needs = needs
 	}
 	if commit, ok := lineMarker(output, "__COMMIT__"); ok {
 		hash, message, _ := strings.Cut(commit, " ")

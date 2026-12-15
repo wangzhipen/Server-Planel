@@ -40,6 +40,31 @@ type Share struct {
 	Downloads    int    `json:"downloads"`
 	CodeHash     string `json:"codeHash,omitempty"`
 	HasCode      bool   `json:"hasCode"`
+	// Visits are the latest downloads and refused attempts, newest first.
+	Visits []Visit `json:"visits,omitempty"`
+}
+
+// Visit is one use of a link: who (address and browser) and what happened.
+type Visit struct {
+	At     string `json:"at"`
+	IP     string `json:"ip"`
+	Agent  string `json:"agent,omitempty"`
+	Result string `json:"result"` // downloaded, wrong_code, locked
+}
+
+// MaxVisits is how many visits a link keeps.
+const MaxVisits = 20
+
+// AddVisit puts a visit first and keeps the latest MaxVisits.
+func (s *Share) AddVisit(ip, agent, result string, now time.Time) {
+	if len(agent) > 120 {
+		agent = agent[:120]
+	}
+	visit := Visit{At: now.UTC().Format(time.RFC3339), IP: ip, Agent: strings.ToValidUTF8(agent, ""), Result: result}
+	s.Visits = append([]Visit{visit}, s.Visits...)
+	if len(s.Visits) > MaxVisits {
+		s.Visits = s.Visits[:MaxVisits]
+	}
 }
 
 const (

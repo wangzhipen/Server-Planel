@@ -176,3 +176,80 @@ func TestPeerScriptsRun(t *testing.T) {
 		t.Fatal(string(written))
 	}
 }
+
+func TestDualStack(t *testing.T) {
+	status := ParseStatus(sample)
+	create := NewInterface{Name: "wg1", Address: "10.7.0.1/24 , fd42:7::1/64", Port: 51821, Endpoint: "vpn.example.com:51821", NAT: true}
+	if err := create.Check(status); err != nil || create.Address != "10.7.0.1/24, fd42:7::1/64" {
+		t.Fatal(create.Address, err)
+	}
+	if script := CreateScript(create); !strings.Contains(script, "ip6tables -t nat -A POSTROUTING -s fd42:7::/64") || !strings.Contains(script, "net.ipv6.conf.all.forwarding") {
+		t.Fatal(script)
+	}
+	var problem Problem
+	for _, bad := range []string{"10.7.0.1/24, 10.9.0.1/24", "10.7.0.1/24, fd42:7::/64", "10.7.0.1/24, fd42:7::1/120"} {
+		item := NewInterface{Name: "wg1", Address: bad, Port: 51821, Endpoint: "a.b:1"}
+		if err := item.Check(status); !errors.As(err, &problem) {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
+	iface := Interface{Name: "wg1", Address: create.Address, Endpoint: "vpn.example.com:51821"}
+	v6, ok := PeerV6(iface, netip.MustParseAddr("10.7.0.5"))
+	if !ok || v6.String() != "fd42:7::5" {
+		t.Fatal(v6, ok)
+	}
+	if _, ok := PeerV6(Interface{Address: "10.7.0.1/24"}, netip.MustParseAddr("10.7.0.5")); ok {
+		t.Fatal("an IPv4-only interface has no IPv6 for peers")
+	}
+}
+
+func TestDualStackPeerAndAdoptRun(t *testing.T) {
+	sh := shell(t)
+	dir := t.TempDir()
+	posix := filepath.ToSlash(dir)
+	if runtime.GOOS == "windows" && len(posix) > 2 && posix[1] == ':' {
+		posix = "/" + strings.ToLower(posix[:1]) + posix[2:]
+	}
+	bin := filepath.Join(dir, "bin")
+	_ = os.Mkdir(bin, 0o755)
+	fake := "#!/bin/sh\ncase \"$1\" in genkey) echo " + clientKey + ";; pubkey) cat >/dev/null; echo " + serverKey + ";; genpsk) echo " + clientKey + ";; *) exit 1;; esac\n"
+	_ = os.WriteFile(filepath.Join(bin, "wg"), []byte(fake), 0o755)
+	_ = os.WriteFile(filepath.Join(bin, "wg-quick"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	conf := filepath.Join(dir, "wg0.conf")
+	_ = os.WriteFile(conf, []byte("[Interface]\nAddress = 10.8.0.1/24, fd42:8::1/64\nListenPort = 51820\nPrivateKey = "+serverKey+"\n"), 0o600)
+	run := func(script string) string {
+		script = strings.ReplaceAll(script, "/etc/wireguard/", posix+"/")
+		command := exec.Command(sh, "-c", "PATH='"+posix+"/bin':$PATH; "+script)
+		output, _ := command.CombinedOutput()
+		return string(output)
+	}
+	adopt, err := AdoptScript("wg0", "vpn.example.com:51820", "1.1.1.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output := run(adopt); !strings.Contains(output, "__OK__") {
+		t.Fatal(output)
+	}
+	if output := run(adopt); !strings.Contains(output, "__OK__") {
+		t.Fatal(output)
+	}
+	written, _ := os.ReadFile(conf)
+	if strings.Count(string(written), "# SP-Endpoint = vpn.example.com:51820") != 1 || !strings.HasPrefix(string(written), "[Interface]\n# SP-Endpoint = vpn.example.com:51820\n# SP-DNS = 1.1.1.1\nAddress") {
+		t.Fatalf("%q", written)
+	}
+	iface := ParseStatus("__CONF__ wg0\n" + strings.ReplaceAll(string(written), "PrivateKey = "+serverKey, "") + "__DUMP__\n").Interfaces[0]
+	if iface.Endpoint != "vpn.example.com:51820" {
+		t.Fatalf("%+v", iface)
+	}
+	output := run(AddPeerScript(iface, NewPeer{Interface: "wg0", Name: "phone", AllTraffic: true}, netip.MustParseAddr("10.8.0.2")))
+	config, ok := ClientConfig(output)
+	if !ok || !strings.Contains(config, "Address = 10.8.0.2/32, fd42:8::2/128") || !strings.Contains(config, "AllowedIPs = 0.0.0.0/0, ::/0") {
+		t.Fatal(output)
+	}
+	if again := run(AddPeerScript(iface, NewPeer{Interface: "wg0", Name: "other"}, netip.MustParseAddr("10.8.0.2"))); !strings.Contains(again, "这个地址已被使用") {
+		t.Fatal(again)
+	}
+	if _, err := AdoptScript("wg0", "not an endpoint", ""); err == nil {
+		t.Fatal("bad endpoint accepted")
+	}
+}

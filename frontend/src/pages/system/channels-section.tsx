@@ -29,7 +29,7 @@ export interface Channel extends PhoneChannel {
   id: string; type: string; name: string; enabled: boolean; events: string[];
   url?: string; secret?: string; chatId?: string; minLevel?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
   quietFrom?: string; quietTo?: string; quietZone?: string; template?: string;
-  urlHint?: string; hasUrl?: boolean; hasSecret?: boolean; hasSmtpPassword?: boolean; lastStatus?: string; lastError?: string; lastAt?: string;
+  urlHint?: string; hasUrl?: boolean; hasSecret?: boolean; hasSmtpPassword?: boolean; lastStatus?: string; lastError?: string; lastAt?: string; ackError?: string; monthSent?: number;
   fallback?: boolean; failStreak?: number;
 }
 
@@ -120,6 +120,7 @@ export function ChannelsSection() {
             <label className="flex items-center gap-1 text-sm"><Checkbox checked={item.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />{t("channelsSection.enabled")}</label>
             {item.lastStatus ? <Badge variant={item.lastStatus === "success" ? "success" : "danger"} title={item.lastError}>{item.lastStatus === "success" ? t("channelsSection.lastSendOk") : (item.failStreak || 0) > 1 ? t("channelsSection.sendsFailedInA", { n: item.failStreak || 0 }) : t("channelsSection.lastSendFailed")} · {formatTimestamp(item.lastAt)}</Badge> : item.id ? <Badge variant="warning">{t("channelsSection.untested")}</Badge> : null}
             {item.fallback && <Badge variant="secondary">{t("channelsSection.backupChannel")}</Badge>}
+            {(item.type === "sms" || item.type === "voice") && item.id && <Badge variant="outline" title={t("channelsSection.monthSentHint")} data-testid="channel-month-sent">{t("channelsSection.monthSent", { n: item.monthSent || 0 })}</Badge>}
             <div className="ml-auto flex gap-1">
               <Button size="sm" variant="outline" disabled={!item.id || busy !== ""} title={!item.id ? t("channelsSection.saveBeforeTesting") : undefined} onClick={async () => {
                 setBusy(item.id);
@@ -129,6 +130,7 @@ export function ChannelsSection() {
             </div>
           </div>
           {item.lastStatus === "failed" && item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
+          {item.type === "telegram" && item.ackButton && item.ackError && <p className="text-xs text-warning" data-testid="channel-ack-error">{t("channelsSection.ackError", { error: item.ackError })}</p>}
           {item.type === "webpush" ? <p className="text-sm text-muted-foreground">{t("webPush.channelHint")}</p> : phoneChannelTypes.includes(item.type) ? <PhoneChannelFields item={item} update={(patch) => update(index, patch)} /> : item.type !== "email" ? (
             <div className="grid gap-2 md:grid-cols-2">
               <Field label={<>{item.type === "telegram" ? t("channelsSection.apiUrlOptionalOfficial") : item.type === "serverchan" ? t("channelsSection.serverUrlOptionalOfficial") : item.type === "gotify" ? t("channelsSection.gotifyServerUrl") : t("channelsSection.url")} {item.hasUrl && <span className="text-xs">（{t("channelsSection.saved")}: {item.urlHint}，{t("channelsSection.leaveEmptyToKeep")}）</span>}</>}><Input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></Field>

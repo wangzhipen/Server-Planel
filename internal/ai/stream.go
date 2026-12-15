@@ -294,6 +294,14 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if err = s.emitStatus(ctx, output, started, "provider_resolving"); err != nil {
 		return err
 	}
+	// A short read-only question goes to the light model when the settings
+	// say so and the person did not pick another model or deep mode.
+	if routedProvider, routedModel, ok := s.lightChatTarget(ctx, input, providerID, lastUserMessage.Content); ok {
+		providerID, input.Model = routedProvider, routedModel
+		if err = s.emitStatus(ctx, output, started, "light_model"); err != nil {
+			return err
+		}
+	}
 	baseURL, apiKey, defaultModel, providerReasoning, resolveErr := s.resolveProvider(ctx, providerID)
 	if resolveErr != nil || strings.TrimSpace(apiKey) == "" || strings.TrimSpace(baseURL) == "" {
 		return ErrProviderUnavailable

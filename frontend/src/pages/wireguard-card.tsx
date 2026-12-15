@@ -1,7 +1,7 @@
 // WireGuard interfaces and their clients on a Linux host
 // (internal/web/wireguard.go).
-import { useState } from "react";
-import { Loader2, Plus, RefreshCw, Shield } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Activity, Loader2, Plus, RefreshCw, Shield } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -27,6 +27,33 @@ import "@/i18n/pages/wireguard";
 type Peer = { name: string; publicKey: string; allowedIps: string; endpoint?: string; latestHandshake?: number; rx?: number; tx?: number };
 type Iface = { name: string; address: string; listenPort?: number; endpoint?: string; dns?: string; publicKey?: string; active: boolean; enabled: boolean; peers: Peer[] };
 type Status = { installed: boolean; interfaces: Iface[] };
+type Sample = { at: number; rx: number; tx: number; handshake: number };
+
+// PeerSpark draws a client's traffic rate between samples taken while the
+// card watches live, and marks samples whose last handshake is over three
+// minutes old (the client is probably gone).
+function PeerSpark({ samples }: { samples: Sample[] }) {
+  const { t } = useI18n();
+  if (samples.length < 2) return <span className="text-xs text-muted-foreground">{t("wireguard.sparkWaiting")}</span>;
+  const rates = samples.slice(1).map((sample, index) => {
+    const before = samples[index];
+    const seconds = Math.max(1, (sample.at - before.at) / 1000);
+    return { at: sample.at, rate: Math.max(0, (sample.rx - before.rx + sample.tx - before.tx) / seconds), stale: !sample.handshake || sample.at / 1000 - sample.handshake > 180 };
+  });
+  const top = Math.max(1, ...rates.map((item) => item.rate));
+  const width = 120;
+  const height = 24;
+  const step = rates.length > 1 ? width / (rates.length - 1) : width;
+  const points = rates.map((item, index) => `${(index * step).toFixed(1)},${(height - 2 - (item.rate / top) * (height - 4)).toFixed(1)}`).join(" ");
+  const last = rates[rates.length - 1];
+  return <span className="inline-flex items-center gap-1.5" title={t("wireguard.sparkHint")}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="text-primary" aria-hidden="true">
+      {rates.map((item, index) => item.stale ? <rect key={item.at} x={Math.max(0, index * step - step / 2)} y={0} width={step} height={height} className="fill-warning/15" /> : null)}
+      <polyline points={points} fill="none" stroke="currentColor" strokeWidth={1.5} />
+    </svg>
+    <span className="text-xs text-muted-foreground">{formatBytes(last.rate)}/s</span>
+  </span>;
+}
 
 export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAddress?: string }) {
   const { t, language } = useI18n();
@@ -38,6 +65,30 @@ export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAdd
   const [creating, setCreating] = useState(false);
   const [adding, setAdding] = useState<Iface | null>(null);
   const [config, setConfig] = useState<{ name: string; text: string } | null>(null);
+  const [adopting, setAdopting] = useState<Iface | null>(null);
+  const [live, setLive] = useState(false);
+  const samples = useRef(new Map<string, Sample[]>());
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!live) return;
+    const timer = window.setInterval(() => status.reload(), 15000);
+    return () => window.clearInterval(timer);
+  }, [live, status.reload]);
+  useEffect(() => {
+    if (!status.data) return;
+    const now = Date.now();
+    for (const iface of status.data.interfaces) {
+      for (const peer of iface.peers) {
+        const key = `${iface.name}/${peer.publicKey}`;
+        const list = samples.current.get(key) || [];
+        const sample = { at: now, rx: peer.rx || 0, tx: peer.tx || 0, handshake: peer.latestHandshake || 0 };
+        const previous = list[list.length - 1];
+        const next = previous && (sample.rx < previous.rx || sample.tx < previous.tx) ? [sample] : [...list, sample].slice(-40);
+        samples.current.set(key, next);
+      }
+    }
+    setTick((value) => value + 1);
+  }, [status.data]);
   const said = (text: string) => (language === "en-US" ? englishServerMessage(text) || text : text);
 
   async function act(key: string, body: object, after?: (result: { warnings?: string[]; config?: string }) => void) {
@@ -67,6 +118,7 @@ export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAdd
             <CardDescription>{t("wireguard.description")}</CardDescription>
           </div>
           <div className="flex gap-2">
+            {data?.interfaces.some((item) => item.peers.length > 0) && <Button size="sm" variant={live ? "default" : "outline"} onClick={() => setLive(!live)} title={t("wireguard.liveHint")}><Activity className="h-4 w-4" />{live ? t("wireguard.liveOn") : t("wireguard.live")}</Button>}
             <Button size="sm" variant="outline" disabled={status.loading} onClick={() => status.reload()}>{status.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{t("wireguard.refresh")}</Button>
             {data?.installed && <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{t("wireguard.newInterface")}</Button>}
           </div>
@@ -85,6 +137,7 @@ export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAdd
                 {item.enabled && <Badge variant="outline">{t("wireguard.autostart")}</Badge>}
                 <span className="font-mono text-xs text-muted-foreground">{item.address}{item.listenPort ? ` · UDP ${item.listenPort}` : ""}{item.endpoint ? ` · ${item.endpoint}` : ""}</span>
                 {!item.endpoint && <span className="text-xs text-muted-foreground">{t("wireguard.notPanel")}</span>}
+                {!item.endpoint && <Button size="sm" variant="link" className="h-auto p-0 text-xs" disabled={Boolean(busy)} onClick={() => setAdopting(item)}>{t("wireguard.adopt")}</Button>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {item.endpoint && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setAdding(item)}><Plus className="h-4 w-4" />{t("wireguard.addPeer")}</Button>}
@@ -113,8 +166,8 @@ export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAdd
                     <TableRow key={peer.publicKey}>
                       <TableCell><div className="font-medium">{peer.name || "—"}</div><div className="font-mono text-xs text-muted-foreground">{peer.publicKey.slice(0, 16)}…</div></TableCell>
                       <TableCell className="font-mono text-xs">{peer.allowedIps}{peer.endpoint ? <div className="text-muted-foreground">{peer.endpoint}</div> : null}</TableCell>
-                      <TableCell className="text-xs">{peer.latestHandshake ? formatTimestamp(peer.latestHandshake * 1000) : <span className="text-muted-foreground">{t("wireguard.never")}</span>}</TableCell>
-                      <TableCell className="text-xs">{formatBytes(peer.rx || 0)} / {formatBytes(peer.tx || 0)}</TableCell>
+                      <TableCell className="text-xs">{peer.latestHandshake ? formatTimestamp(new Date(peer.latestHandshake * 1000).toISOString()) : <span className="text-muted-foreground">{t("wireguard.never")}</span>}</TableCell>
+                      <TableCell className="text-xs"><div>{formatBytes(peer.rx || 0)} / {formatBytes(peer.tx || 0)}</div>{live && <PeerSpark samples={samples.current.get(`${item.name}/${peer.publicKey}`) || []} />}</TableCell>
                       <TableCell>{item.endpoint && <Button size="sm" variant="ghost" className="text-destructive" disabled={Boolean(busy)} onClick={async () => {
                         if (await confirm(t("wireguard.removeConfirm", { name: peer.name || peer.publicKey.slice(0, 16) }), { destructive: true, confirmLabel: t("wireguard.remove") })) void act(`remove-${peer.publicKey}`, { action: "removePeer", interface: item.name, publicKey: peer.publicKey });
                       }}>{t("wireguard.remove")}</Button>}</TableCell>
@@ -131,6 +184,7 @@ export function WireGuardCard({ hostId, hostAddress }: { hostId: string; hostAdd
         await act("addPeer", { action: "addPeer", peer: { ...peer, interface: adding.name } }, (result) => { if (result.config) { setConfig({ name: peer.name, text: result.config }); setAdding(null); } });
       }} />}
       {config && <ConfigDialog name={config.name} text={config.text} onClose={() => setConfig(null)} />}
+      {adopting && <AdoptDialog iface={adopting} hostAddress={hostAddress} busy={busy === "adopt"} onClose={() => setAdopting(null)} onAdopt={async (body) => { if (await act("adopt", { action: "adopt", interface: adopting.name, ...body })) { toast(t("wireguard.adopted", { name: adopting.name })); setAdopting(null); } }} />}
     </Card>
   );
 }
@@ -166,6 +220,7 @@ function CreateDialog({ hostAddress, existing, busy, onClose, onCreate }: { host
           {field(t("wireguard.port"), port, (value) => { setPort(value); if (hostAddress && peerEndpoint.startsWith(`${hostAddress}:`)) setPeerEndpoint(`${hostAddress}:${value}`); })}
         </div>
         {field(t("wireguard.address"), address, setAddress, "10.8.0.1/24")}
+        <p className="-mt-2 text-xs text-muted-foreground">{t("wireguard.ipv6Hint")}</p>
         {field(t("wireguard.endpoint"), peerEndpoint, setPeerEndpoint, "vpn.example.com:51820")}
         {field(t("wireguard.dns"), dns, setDns)}
         <label className="flex items-center gap-2"><Checkbox checked={nat} onChange={(event) => setNat(event.target.checked)} />{t("wireguard.nat")}</label>
@@ -194,6 +249,25 @@ function AddPeerDialog({ iface, busy, onClose, onAdd }: { iface: Iface; busy: bo
       <DialogFooter>
         <Button variant="outline" disabled={busy} onClick={onClose}>{t("wireguard.close")}</Button>
         <Button disabled={busy || !name.trim()} onClick={() => onAdd({ name: name.trim(), address: address.trim(), allTraffic })}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("wireguard.add")}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
+
+function AdoptDialog({ iface, hostAddress, busy, onClose, onAdopt }: { iface: Iface; hostAddress?: string; busy: boolean; onClose: () => void; onAdopt: (body: { endpoint: string; dns: string }) => void }) {
+  const { t } = useI18n();
+  const [connect, setConnect] = useState(hostAddress && iface.listenPort ? `${hostAddress}:${iface.listenPort}` : "");
+  const [dns, setDns] = useState("");
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <DialogContent className="max-w-md">
+      <DialogHeader><DialogTitle>{t("wireguard.adoptTitle", { name: iface.name })}</DialogTitle><DialogDescription>{t("wireguard.adoptHint")}</DialogDescription></DialogHeader>
+      <DialogBody className="space-y-3 text-sm">
+        <label className="block space-y-1"><span className="text-muted-foreground">{t("wireguard.endpoint")}</span><Input className="h-9 font-mono" value={connect} placeholder="vpn.example.com:51820" onChange={(event) => setConnect(event.target.value)} /></label>
+        <label className="block space-y-1"><span className="text-muted-foreground">{t("wireguard.dns")}</span><Input className="h-9 font-mono" value={dns} placeholder="1.1.1.1" onChange={(event) => setDns(event.target.value)} /></label>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="outline" disabled={busy} onClick={onClose}>{t("wireguard.close")}</Button>
+        <Button disabled={busy || !connect.trim()} onClick={() => onAdopt({ endpoint: connect.trim(), dns: dns.trim() })}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("wireguard.adoptConfirm")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

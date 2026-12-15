@@ -89,6 +89,8 @@ type AI struct {
 	// wizard and field drafts) when set; empty means the work's own model (plan A10).
 	LightProviderID string `json:"lightProviderId"`
 	LightModel      string `json:"lightModel"`
+	// LightChat sends short read-only questions to the light model too.
+	LightChat bool `json:"lightChat,omitempty"`
 	// AgentProviderID and AgentModel take sub-agents that name no model of
 	// their own (DA11); empty means the conversation's model.
 	AgentProviderID string `json:"agentProviderId,omitempty"`

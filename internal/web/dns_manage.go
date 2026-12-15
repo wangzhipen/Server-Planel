@@ -166,13 +166,13 @@ func (m *dnsManager) save(ctx context.Context, entry ddns.Entry) ([]ddns.Entry, 
 	for index, item := range items {
 		if entry.ID != "" && item.ID == entry.ID {
 			at = index
-		} else if item.Zone == entry.Zone && strings.EqualFold(item.Name, entry.Name) && item.Type == entry.Type {
+		} else if item.Zone == entry.Zone && item.Type == entry.Type && sharesName(item, entry) {
 			return nil, userProblem("这个域名已经有 DDNS 了")
 		}
 	}
 	if at >= 0 {
 		old := items[at]
-		entry.LastIP, entry.LastChanged, entry.LastChecked, entry.LastError = old.LastIP, old.LastChanged, old.LastChecked, old.LastError
+		entry.LastIP, entry.LastChanged, entry.LastChecked, entry.LastError, entry.History = old.LastIP, old.LastChanged, old.LastChecked, old.LastError, old.History
 		items[at] = entry
 	} else {
 		if len(items) >= ddns.MaxEntries {
@@ -275,6 +275,7 @@ func (m *dnsManager) runOne(ctx context.Context, id string) error {
 		}
 		if changed {
 			item.LastChanged = now
+			item.AddChange(entry.LastIP, ip, time.Now())
 		}
 	}
 	m.saving.Lock()
@@ -292,9 +293,21 @@ func (m *dnsManager) runOne(ctx context.Context, id string) error {
 		return err
 	}
 	if changed && m.audit != nil {
-		audit.RecordBestEffort(ctx, m.audit, audit.Event{UserID: ddnsUser.ID, Username: "ddns", Role: "system", Action: "dns.ddns.update", HostID: entry.HostID, Target: entry.Name + "." + entry.Zone + " → " + ip, Outcome: "success"})
+		audit.RecordBestEffort(ctx, m.audit, audit.Event{UserID: ddnsUser.ID, Username: "ddns", Role: "system", Action: "dns.ddns.update", HostID: entry.HostID, Target: strings.Join(entry.Names(), ",") + "." + entry.Zone + " → " + ip, Outcome: "success"})
 	}
 	return nil
+}
+
+// sharesName says whether two entries update a name in common.
+func sharesName(a, b ddns.Entry) bool {
+	for _, left := range a.Names() {
+		for _, right := range b.Names() {
+			if strings.EqualFold(left, right) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *dnsManager) sync(ctx context.Context, entry ddns.Entry) (ip string, changed bool, err error) {

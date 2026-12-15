@@ -9,6 +9,8 @@ const zh = {
     sameProvider: "与对话相同",
     model: "轻量模型",
     modelPlaceholder: "留空则不启用",
+    chat: "简单问题也用轻量模型",
+    chatHint: "不超过 120 字、只是查看情况的问题（例如「web02 磁盘用了多少」）改用轻量模型，回答更快；要修改、排查、分析，或选了深度思考和其他模型时，仍用对话的模型。",
   },
   purpose: {
     title: "用途",
@@ -39,6 +41,8 @@ const en = {
     sameProvider: "Same as the conversation",
     model: "Light model",
     modelPlaceholder: "Empty = off",
+    chat: "Simple questions use the light model too",
+    chatHint: "Short questions that only look something up (120 characters or less, such as \"how full is web02's disk\") go to the light model and answer faster; changes, troubleshooting, analysis, deep thinking or another chosen model stay on the conversation's model.",
   },
   purpose: {
     title: "Purpose",

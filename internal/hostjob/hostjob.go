@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -53,10 +54,62 @@ func StatusScript(id string) string {
 	return "L='" + base(id) + "'; [ -f \"$L.log\" ] || { echo __GONE__; exit 0; }; O=$(tail -c 6000 \"$L.log\"); printf '%s\n' \"$O\"; case \"$(printf '%s\n' \"$O\" | tail -n 1)\" in '__EXIT__ '*) rm -f \"$L.log\";; esac; exit 0"
 }
 
+// ChunkLimit is the most log one LogScript call returns.
+const ChunkLimit = 65536
+
+// LogScript prints job id's log from byte offset from on, at most
+// ChunkLimit bytes, after a "__NEXT__ <offset>" line saying where the next
+// call starts. A chunk cut short ends at a line break, so the last line
+// (__EXIT__) is never split. A finished job's log is removed once its end
+// is read.
+func LogScript(id string, from int64) string {
+	if from < 0 {
+		from = 0
+	}
+	return "L='" + base(id) + "'; [ -f \"$L.log\" ] || { echo __GONE__; exit 0; }; F=" + strconv.FormatInt(from, 10) +
+		"; S=$(wc -c < \"$L.log\" | tr -d ' '); [ \"$S\" -lt \"$F\" ] && F=0; N=$((S - F)); [ \"$N\" -gt " + strconv.Itoa(ChunkLimit) + " ] && { N=" + strconv.Itoa(ChunkLimit) + "; K=$(tail -c +$((F + 1)) \"$L.log\" | head -c \"$N\" | sed '$d' | wc -c | tr -d ' '); [ \"$K\" -gt 0 ] && N=$K; }" +
+		"; echo \"__NEXT__ $((F + N))\"; tail -c +$((F + 1)) \"$L.log\" | head -c \"$N\"; printf '\n__END__\n'; [ $((F + N)) -ge \"$S\" ] && case \"$(head -c \"$S\" \"$L.log\" | tail -n 1)\" in '__EXIT__ '*) rm -f \"$L.log\";; esac; exit 0"
+}
+
+// ParseLog reads LogScript's output: the new log text, where the next call
+// starts, and the state (running, done or failed).
+func ParseLog(output string, from int64) Status {
+	head, rest, _ := strings.Cut(output, "\n")
+	head = strings.TrimSpace(head)
+	if head == "__GONE__" {
+		return Status{State: "failed", Log: "没有找到这个任务（可能已经结束）", Next: from}
+	}
+	next, err := strconv.ParseInt(strings.TrimPrefix(head, "__NEXT__ "), 10, 64)
+	if err != nil {
+		return Status{State: "running", Next: from}
+	}
+	end := strings.LastIndex(rest, "\n__END__")
+	if end < 0 {
+		return Status{State: "running", Next: from}
+	}
+	rest = rest[:end]
+	body := strings.TrimRight(rest, "\r\n")
+	cut := strings.LastIndex(body, "\n") + 1
+	code, finished := strings.CutPrefix(strings.TrimSpace(body[cut:]), "__EXIT__ ")
+	if !finished {
+		return Status{State: "running", Log: rest, Next: next, Partial: true}
+	}
+	log := body[:cut]
+	state := "failed"
+	if strings.TrimSpace(code) == "0" {
+		state = "done"
+	}
+	return Status{State: state, Log: log, Next: next, Partial: true}
+}
+
 // Status is where a job stands.
 type Status struct {
 	State string `json:"state"` // running, done or failed
 	Log   string `json:"log"`
+	// Next and Partial come with LogScript: Log is only the text after
+	// the offset asked for, and Next is where to ask from next time.
+	Next    int64 `json:"next,omitempty"`
+	Partial bool  `json:"partial,omitempty"`
 }
 
 // ParseStatus reads StatusScript's output.

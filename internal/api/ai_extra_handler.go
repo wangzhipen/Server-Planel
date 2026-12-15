@@ -3,6 +3,8 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"mime"
@@ -43,6 +45,8 @@ type AIExtraHandler struct {
 	Hosts aiservice.HostAccess
 	// Evals runs model evaluations (plan A8).
 	Evals *aieval.Runner
+	// FetchDocument reads a public web page for a knowledge import by link.
+	FetchDocument func(ctx context.Context, address string) (title, text string, err error)
 }
 
 func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
@@ -89,6 +93,7 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.evals"), h.ListEvals)
 	group.POST(generated.GinPath("ai.eval.start"), h.StartEval)
 	group.GET(generated.GinPath("ai.eval.detail"), h.Eval)
+	group.POST(generated.GinPath("ai.compare"), h.Compare)
 	group.GET(generated.GinPath("mcp.tokens"), h.Tokens)
 	group.POST(generated.GinPath("mcp.token.create"), h.CreateToken)
 	group.DELETE(generated.GinPath("mcp.token.delete"), h.DeleteToken)
@@ -527,8 +532,44 @@ func (h *AIExtraHandler) KnowledgeImport(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid document payload"})
 		return
 	}
-	added, skipped, err := h.Knowledge.ImportMarkdown(input.Title, input.Content)
-	h.record(c, principal, "ai.knowledge.import", strings.TrimSpace(input.Title), err)
+	title, content, subject := input.Title, input.Content, strings.TrimSpace(input.Title)
+	// A link instead of text: the page is read here, its headings become
+	// sections like a Markdown document's.
+	if address := strings.TrimSpace(input.Url); address != "" && strings.TrimSpace(content) == "" {
+		if h.FetchDocument == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "importing from a link is unavailable"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+		pageTitle, text, fetchErr := h.FetchDocument(ctx, address)
+		cancel()
+		if fetchErr != nil {
+			h.record(c, principal, "ai.knowledge.import", address, fetchErr)
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "could not read the page: " + fetchErr.Error()})
+			return
+		}
+		if strings.TrimSpace(title) == "" {
+			title = pageTitle
+		}
+		content, subject = text, address
+	}
+	// A PDF: its text, one section per page.
+	if encoded := strings.TrimSpace(input.PdfBase64); encoded != "" && strings.TrimSpace(content) == "" {
+		raw, decodeErr := base64.StdEncoding.DecodeString(encoded)
+		if decodeErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "the PDF is not valid base64"})
+			return
+		}
+		text, pdfErr := aiops.PDFToMarkdown(raw)
+		if pdfErr != nil {
+			h.record(c, principal, "ai.knowledge.import", title, pdfErr)
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "could not read the PDF: " + pdfErr.Error()})
+			return
+		}
+		content = text
+	}
+	added, skipped, err := h.Knowledge.ImportMarkdown(title, content)
+	h.record(c, principal, "ai.knowledge.import", subject, err)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "document is empty, exceeds 512 KB, or could not be parsed"})
 		return

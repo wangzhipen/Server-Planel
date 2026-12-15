@@ -124,6 +124,7 @@ schema:
       directory: string?
       name: string?
       file: string?
+      from: number?
   V8DockerJobResult:
     fields:
       success: boolean

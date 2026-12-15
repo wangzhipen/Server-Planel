@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
 )
@@ -131,5 +134,24 @@ func TestNormalizeTokenHandlesWhitespaceCRLFAndBOM(t *testing.T) {
 		if got := normalizeToken(in); got != want {
 			t.Fatalf("normalizeToken(%q)=%q want %q", in, got, want)
 		}
+	}
+}
+
+type fakeTunnel struct{ status agentclient.TunnelStatus }
+
+func (f fakeTunnel) Status() agentclient.TunnelStatus { return f.status }
+func (f fakeTunnel) LastError() string               { return "" }
+
+// A tunnel already up when logging starts is still logged as connected: the
+// upgrade waits for that line.
+func TestTunnelAlreadyConnectedIsLogged(t *testing.T) {
+	var out bytes.Buffer
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	logTunnelStatus(ctx, fakeTunnel{agentclient.TunnelConnected}, agentclient.TunnelDisconnected, 10*time.Millisecond)
+	if !strings.Contains(out.String(), "agent tunnel status: connected") {
+		t.Fatalf("log %q", out.String())
 	}
 }

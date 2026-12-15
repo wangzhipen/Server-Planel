@@ -236,9 +236,23 @@ func (n *NewInterface) Check(status Status) error {
 	if _, exists := status.Find(n.Name); exists {
 		return Problem("已有同名接口")
 	}
-	prefix, err := netip.ParsePrefix(n.Address)
+	v4, v6, _ := strings.Cut(n.Address, ",")
+	prefix, err := netip.ParsePrefix(strings.TrimSpace(v4))
 	if err != nil || !prefix.Addr().Is4() || prefix.Bits() < 16 || prefix.Bits() > 30 || prefix.Addr() == prefix.Masked().Addr() {
 		return Problem("地址需写成服务端地址加网段，例如 10.8.0.1/24（/16 到 /30）")
+	}
+	n.Address = prefix.String()
+	if v6 = strings.TrimSpace(v6); v6 != "" {
+		six, err := netip.ParsePrefix(v6)
+		if err != nil || !six.Addr().Is6() || six.Addr().Is4In6() || six.Bits() < 48 || six.Bits() > 96 || six.Addr() == six.Masked().Addr() {
+			return Problem("IPv6 地址段需写成服务端地址加网段，例如 fd42:8::1/64（/48 到 /96），放在 IPv4 之后用逗号分开")
+		}
+		for _, other := range status.Interfaces {
+			if existing, ok := secondPrefix(other.Address); ok && existing.Masked().Overlaps(six.Masked()) {
+				return Problem("这个 IPv6 网段与接口 " + other.Name + " 重叠")
+			}
+		}
+		n.Address += ", " + six.String()
 	}
 	for _, other := range status.Interfaces {
 		if existing, err := netip.ParsePrefix(firstAddress(other.Address)); err == nil && existing.Masked().Overlaps(prefix.Masked()) {
@@ -265,10 +279,38 @@ func firstAddress(value string) string {
 	return strings.TrimSpace(first)
 }
 
+// secondPrefix is an interface's IPv6 network, when it has one.
+func secondPrefix(value string) (netip.Prefix, bool) {
+	for _, part := range strings.Split(value, ",") {
+		if prefix, err := netip.ParsePrefix(strings.TrimSpace(part)); err == nil && prefix.Addr().Is6() && !prefix.Addr().Is4In6() {
+			return prefix, true
+		}
+	}
+	return netip.Prefix{}, false
+}
+
+// PeerV6 is the IPv6 address a client with IPv4 address v4 gets: the same
+// host number in the interface's IPv6 network.
+func PeerV6(iface Interface, v4 netip.Addr) (netip.Addr, bool) {
+	six, ok := secondPrefix(iface.Address)
+	four, err := netip.ParsePrefix(firstAddress(iface.Address))
+	if !ok || err != nil || !v4.Is4() {
+		return netip.Addr{}, false
+	}
+	a, n := v4.As4(), four.Masked().Addr().As4()
+	offset := (uint32(a[0])<<24 | uint32(a[1])<<16 | uint32(a[2])<<8 | uint32(a[3])) - (uint32(n[0])<<24 | uint32(n[1])<<16 | uint32(n[2])<<8 | uint32(n[3]))
+	raw := six.Masked().Addr().As16()
+	value := uint32(raw[12])<<24 | uint32(raw[13])<<16 | uint32(raw[14])<<8 | uint32(raw[15])
+	value += offset
+	raw[12], raw[13], raw[14], raw[15] = byte(value>>24), byte(value>>16), byte(value>>8), byte(value)
+	address := netip.AddrFrom16(raw)
+	return address, six.Contains(address)
+}
+
 // CreateScript writes and starts a new interface. It prints __OK__, maybe
 // __WARN__ lines, or __FAILED__ and a reason.
 func CreateScript(n NewInterface) string {
-	prefix := netip.MustParsePrefix(n.Address)
+	prefix := netip.MustParsePrefix(firstAddress(n.Address))
 	subnet := prefix.Masked().String()
 	conf := "/etc/wireguard/" + n.Name + ".conf"
 	var b strings.Builder
@@ -291,10 +333,20 @@ func CreateScript(n NewInterface) string {
 		b.WriteString(`    echo "PostUp = iptables -t nat -A POSTROUTING -s ` + subnet + ` -o $OUT -j MASQUERADE; iptables -I FORWARD -i %i -j ACCEPT; iptables -I FORWARD -o %i -j ACCEPT"` + "\n")
 		b.WriteString(`    echo "PostDown = iptables -t nat -D POSTROUTING -s ` + subnet + ` -o $OUT -j MASQUERADE; iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACCEPT"` + "\n")
 		b.WriteString("  fi\n")
+		if six, ok := secondPrefix(n.Address); ok {
+			subnet6 := six.Masked().String()
+			b.WriteString(`  if [ -n "$OUT" ] && command -v ip6tables >/dev/null 2>&1; then` + "\n")
+			b.WriteString(`    echo "PostUp = ip6tables -t nat -A POSTROUTING -s ` + subnet6 + ` -o $OUT -j MASQUERADE; ip6tables -I FORWARD -i %i -j ACCEPT; ip6tables -I FORWARD -o %i -j ACCEPT"` + "\n")
+			b.WriteString(`    echo "PostDown = ip6tables -t nat -D POSTROUTING -s ` + subnet6 + ` -o $OUT -j MASQUERADE; ip6tables -D FORWARD -i %i -j ACCEPT; ip6tables -D FORWARD -o %i -j ACCEPT"` + "\n")
+			b.WriteString("  fi\n")
+		}
 	}
 	b.WriteString(`} > "$C" && chmod 600 "$C" || { rm -f "$C"; echo '__FAILED__ 写入配置失败'; exit 0; }` + "\n")
 	if n.NAT {
 		b.WriteString(`printf 'net.ipv4.ip_forward = 1\n' > /etc/sysctl.d/99-sp-wireguard.conf; sysctl -q -w net.ipv4.ip_forward=1 >/dev/null 2>&1` + "\n")
+		if _, ok := secondPrefix(n.Address); ok {
+			b.WriteString(`printf 'net.ipv6.conf.all.forwarding = 1\n' >> /etc/sysctl.d/99-sp-wireguard.conf; sysctl -q -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1` + "\n")
+		}
 		b.WriteString(`[ -n "$OUT" ] || echo '__WARN__ 没有找到默认路由的网卡，未设置转发上网'` + "\n")
 		b.WriteString(`if [ -n "$OUT" ] && ! command -v iptables >/dev/null 2>&1; then if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then firewall-cmd -q --permanent --add-masquerade; firewall-cmd -q --add-masquerade; else echo '__WARN__ 主机上没有 iptables，未设置转发上网'; fi; fi` + "\n")
 	}
@@ -406,21 +458,34 @@ func AddPeerScript(iface Interface, peer NewPeer, address netip.Addr) string {
 	if prefix, err := netip.ParsePrefix(allowed); err == nil {
 		allowed = prefix.Masked().String()
 	}
+	v6, dual := PeerV6(iface, address)
+	if dual {
+		if six, ok := secondPrefix(iface.Address); ok {
+			allowed += ", " + six.Masked().String()
+		}
+	}
 	if peer.AllTraffic {
 		allowed = "0.0.0.0/0"
+		if dual {
+			allowed += ", ::/0"
+		}
 	}
-	ip := address.String() + "/32"
+	v4 := address.String() + "/32"
+	ip := v4
+	if dual {
+		ip += ", " + v6.String() + "/128"
+	}
 	var b strings.Builder
 	b.WriteString(needWG + "\n")
 	b.WriteString("C=" + quote("/etc/wireguard/"+iface.Name+".conf") + "; N=" + quote(iface.Name) + "\n")
 	b.WriteString(`[ -f "$C" ] || { echo '__FAILED__ 没有这个接口'; exit 0; }` + "\n")
-	b.WriteString(`grep -q '^[[:space:]]*AllowedIPs[[:space:]]*=[[:space:]]*` + regexp.QuoteMeta(ip) + `[[:space:]]*$' "$C" && { echo '__FAILED__ 这个地址已被使用'; exit 0; }` + "\n")
+	b.WriteString(`grep -Eq '^[[:space:]]*AllowedIPs[[:space:]]*=[[:space:]]*` + regexp.QuoteMeta(v4) + `[[:space:]]*(,|$)' "$C" && { echo '__FAILED__ 这个地址已被使用'; exit 0; }` + "\n")
 	b.WriteString("umask 077\n")
 	b.WriteString(`SK=$(sed -n 's/^[[:space:]]*PrivateKey[[:space:]]*=[[:space:]]*//p' "$C" | head -1); SP=$(printf '%s' "$SK" | wg pubkey)` + "\n")
 	b.WriteString(`CK=$(wg genkey); CP=$(printf '%s' "$CK" | wg pubkey); PSK=$(wg genpsk)` + "\n")
 	b.WriteString(`[ -n "$SP" ] && [ -n "$CP" ] && [ -n "$PSK" ] || { echo '__FAILED__ 生成密钥失败'; exit 0; }` + "\n")
 	b.WriteString(`printf '\n[Peer]\n# Name = %s\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s\n' ` + quote(peer.Name) + ` "$CP" "$PSK" ` + quote(ip) + ` >> "$C" || { echo '__FAILED__ 写入配置失败'; exit 0; }` + "\n")
-	b.WriteString(`if wg show "$N" >/dev/null 2>&1; then P=$(mktemp); printf '%s\n' "$PSK" > "$P"; wg set "$N" peer "$CP" preshared-key "$P" allowed-ips ` + quote(ip) + `; rm -f "$P"; fi` + "\n")
+	b.WriteString(`if wg show "$N" >/dev/null 2>&1; then P=$(mktemp); printf '%s\n' "$PSK" > "$P"; wg set "$N" peer "$CP" preshared-key "$P" allowed-ips ` + quote(strings.ReplaceAll(ip, " ", "")) + `; rm -f "$P"; fi` + "\n")
 	b.WriteString("echo __CLIENT__\n")
 	b.WriteString(`printf '[Interface]\nPrivateKey = %s\nAddress = %s\n' "$CK" ` + quote(ip) + "\n")
 	if iface.DNS != "" {
@@ -428,6 +493,31 @@ func AddPeerScript(iface Interface, peer NewPeer, address netip.Addr) string {
 	}
 	b.WriteString(`printf '\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = %s\nPersistentKeepalive = 25\n' "$SP" "$PSK" ` + quote(iface.Endpoint) + " " + quote(allowed) + "\n")
 	return b.String()
+}
+
+// AdoptScript lets the panel manage an interface it did not create (an
+// existing wg0.conf): it records the address clients connect to, and
+// optionally their DNS, as comments in the [Interface] section, which is
+// all adding clients needs. Nothing else in the file changes.
+func AdoptScript(name, connect, dns string) (string, error) {
+	connect, dns = strings.TrimSpace(connect), strings.TrimSpace(dns)
+	switch {
+	case !ifaceName.MatchString(name):
+		return "", Problem("接口名不正确")
+	case !endpoint.MatchString(connect):
+		return "", Problem("连接地址需写成 域名或IP:端口，例如 1.2.3.4:51820")
+	case dns != "" && !dnsList.MatchString(dns):
+		return "", Problem("DNS 需是用逗号分开的 IP 地址")
+	}
+	lines := "# SP-Endpoint = " + connect
+	if dns != "" {
+		lines += "\\n# SP-DNS = " + dns
+	}
+	return needWG + "\nC=" + quote("/etc/wireguard/"+name+".conf") + "\n" +
+		`[ -f "$C" ] || { echo '__FAILED__ 没有这个接口'; exit 0; }` + "\n" +
+		`grep -qi '^[[:space:]]*\[Interface\]' "$C" || { echo '__FAILED__ 配置里没有 [Interface] 段'; exit 0; }` + "\n" +
+		`cp -p "$C" "$C.sp-before-adopt" && T=$(mktemp "$C.XXXXXX") || { echo '__FAILED__ 无法备份配置'; exit 0; }` + "\n" +
+		`awk -v add=` + quote(lines) + ` 'BEGIN{IGNORECASE=1} /^[[:space:]]*#[[:space:]]*SP-(Endpoint|DNS)[[:space:]]*=/{next} {print} !done && /^[[:space:]]*\[Interface\]/{print add; done=1}' "$C" > "$T" && chmod 600 "$T" && mv -f "$T" "$C" && echo __OK__ || { rm -f "$T"; echo '__FAILED__ 写入配置失败'; }` + "\n", nil
 }
 
 // ClientConfig reads AddPeerScript's output.

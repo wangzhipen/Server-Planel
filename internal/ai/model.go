@@ -20,6 +20,8 @@ type Conversation struct {
 	UpdatedAt     time.Time `json:"updatedAt"`
 	// Tokens is what the whole conversation has used so far.
 	Tokens int64 `json:"tokens,omitempty"`
+	// Match is the text that matched a search, when not the title.
+	Match string `json:"match,omitempty"`
 }
 
 type Message struct {
