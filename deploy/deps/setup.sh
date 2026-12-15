@@ -217,7 +217,7 @@ ln -sf "$SECRETS" "$TARGET/.env"
 # hand out exactly that content.
 image_for() {
   case "$1" in
-    postgres) echo "library/postgres 16.4-alpine postgres:16.4-alpine sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c" ;;
+    postgres) echo "library/postgres 16.16-alpine postgres:16.16-alpine sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6" ;;
     guacd) echo "guacamole/guacd 1.5.5 guacamole/guacd:1.5.5 sha256:38232cae271361ef53db46faf5c49fe64049a1320a05b82c597425b69d6ce77e" ;;
     prometheus) echo "prom/prometheus v2.53.2 prom/prometheus:v2.53.2 sha256:cafe963e591c872d38f3ea41ff8eb22cee97917b7c97b5c0ccd43a419f11f613" ;;
   esac

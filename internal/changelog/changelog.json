@@ -1,5 +1,15 @@
 [
   {
+    "release": 540,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "panel", "zh": "正式版本 v1.3.0：汇总 v1.2.0 以来约 100 次更新的版本说明发布在 GitHub Releases", "en": "Release v1.3.0: notes covering about 100 updates since v1.2.0 are published on GitHub Releases"},
+      {"area": "panel", "zh": "新安装的面板使用 PostgreSQL 16.16（安全修复，数据格式不变）；已有安装不会自动更换数据库版本", "en": "New installs use PostgreSQL 16.16 (security fixes, same data format); existing installs keep their database version"},
+      {"area": "panel", "zh": "前端依赖升级到各自当前大版本内的最新版（编辑器、对话框、标签页等组件）", "en": "Frontend packages updated to their latest releases within the current major versions (editor, dialogs, tabs and others)"},
+      {"area": "panel", "zh": "手册里几处按钮名称和界面对齐：OneDrive 的「登录 OneDrive」、AI 修复的「升级建议的条件」、系统用户的 sudo 选项", "en": "The manual now uses the on-screen names for the OneDrive sign-in button, the AI fix promotion conditions and the system user sudo options"}
+    ]
+  },
+  {
     "release": 539,
     "date": "2026-12-15",
     "items": [

@@ -4,7 +4,7 @@
 
 | 组件 | 用途 | 容器镜像（已固定版本） |
 |---|---|---|
-| PostgreSQL | 面板业务数据 | `postgres:16.4-alpine` |
+| PostgreSQL | 面板业务数据 | `postgres:16.16-alpine` |
 | guacd | 浏览器远程桌面（RDP/VNC） | `guacamole/guacd:1.5.5`（内置 FreeRDP 2，官方测试组合） |
 | Prometheus | 监控历史 | `prom/prometheus:v2.53.2` |
 

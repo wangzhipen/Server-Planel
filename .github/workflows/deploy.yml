@@ -487,6 +487,13 @@ jobs:
           fi
           number=${VERSION##*-r}
           {
+            # The first release of a new product version opens with its
+            # version notes (docs/release-notes/<x.y.z>.md), when written.
+            product=${PRODUCT_VERSION%%-*}
+            case "$previous" in
+              ("v$product-"*) ;;
+              (*) if [ -f "docs/release-notes/$product.md" ]; then cat "docs/release-notes/$product.md"; echo; fi ;;
+            esac
             echo "## 部署结果"
             echo
             echo "- 版本：\`$VERSION\`"

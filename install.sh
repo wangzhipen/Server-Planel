@@ -399,7 +399,7 @@ examine_network() {
   local work images=0 image group sites url host best name any=0 failed=""
   if [ -e "$BASE/current" ] && [ ! -f "$INCOMPLETE" ] && [ "$KIND" = release ]; then return 0; fi
   if ! has curl; then warn "$(m '没有 curl，跳过网络检测（安装时会先装上）' 'there is no curl, so the network was not tested (it is installed first)')"; return 0; fi
-  for image in postgres:16.4-alpine $([ "$LITE" = 1 ] || echo guacamole/guacd:1.5.5 prom/prometheus:v2.53.2); do
+  for image in postgres:16.16-alpine $([ "$LITE" = 1 ] || echo guacamole/guacd:1.5.5 prom/prometheus:v2.53.2); do
     has docker && docker image inspect "$image" >/dev/null 2>&1 || images=1
   done
   group=()
