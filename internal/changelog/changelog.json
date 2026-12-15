@@ -1,5 +1,12 @@
 [
   {
+    "release": 536,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "client", "zh": "代码编辑器的补全列表跟随面板主题和字体：深色和浅色都用面板的颜色、等宽字体和编辑器字号，每种提示用彩色小字母标出类型", "en": "Code editor: the suggestion list follows the panel theme and font — panel colours in light and dark, the panel's monospace face at the editor's font size, and a small coloured letter for each kind of suggestion"}
+    ]
+  },
+  {
     "release": 535,
     "date": "2026-12-15",
     "items": [

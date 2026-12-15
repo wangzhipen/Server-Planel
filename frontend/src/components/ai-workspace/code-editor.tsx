@@ -28,9 +28,38 @@ function phrases(): Extension {
 
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
 
+/** The panel's monospace face (tailwind font-mono), so code and its pop-ups match the rest of the panel. */
+const MONO = '"JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Sarasa Mono SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", ui-monospace, SFMono-Regular, Menlo, monospace';
+
+// Completion kinds as small coloured letters instead of CodeMirror's symbols and emoji.
+const KIND_ICONS: Record<string, [string, string]> = {
+  keyword: ["K", "primary-2"], function: ["ƒ", "primary"], method: ["ƒ", "primary"], class: ["C", "warning"], interface: ["I", "warning"],
+  type: ["T", "warning"], enum: ["E", "warning"], variable: ["x", "info"], constant: ["c", "info"], property: ["p", "info"],
+  namespace: ["{}", "muted-foreground"], text: ["ab", "muted-foreground"],
+};
+const kindIconRules = Object.fromEntries(Object.entries(KIND_ICONS).map(([kind, [glyph, tone]]) => [
+  `.cm-completionIcon-${kind}`, { color: color(tone), backgroundColor: color(tone, 0.14), "&:after": { content: `'${glyph}'`, fontSize: "inherit", verticalAlign: "baseline" } },
+]));
+
 const panelTheme = EditorView.theme({
   "&": { height: "100%", backgroundColor: color("card"), color: color("foreground"), fontSize: "13px" },
-  ".cm-scroller": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", lineHeight: "1.55" },
+  ".cm-scroller": { fontFamily: MONO, lineHeight: "1.55" },
+  // Pop-ups (completion list, its details, hover): panel colours and fonts in light and dark.
+  ".cm-tooltip": { backgroundColor: color("card"), color: color("card-foreground"), border: `1px solid ${color("border")}`, borderRadius: "8px", boxShadow: "0 6px 20px rgb(0 0 0 / 0.18)" },
+  ".cm-tooltip.cm-tooltip-autocomplete": { padding: "4px", overflow: "hidden" },
+  "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: MONO, fontSize: "var(--cm-complete-size, 13px)", maxHeight: "16em", minWidth: "220px", scrollbarWidth: "thin", scrollbarColor: `${color("muted-foreground", 0.35)} transparent` },
+  "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li": { display: "flex", alignItems: "center", gap: "8px", padding: "3px 8px", lineHeight: "1.5", borderRadius: "5px", color: color("foreground") },
+  "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: color("primary", 0.16), color: color("foreground") },
+  "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete-disabled > ul > li[aria-selected]": { backgroundColor: color("muted") },
+  "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > completion-section": { borderBottom: `1px solid ${color("border")}`, color: color("muted-foreground"), fontFamily: "inherit", padding: "2px 8px" },
+  ".cm-completionIcon": { flex: "none", width: "18px", height: "18px", padding: "0", boxSizing: "border-box", borderRadius: "4px", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: "600", opacity: "1", lineHeight: "1" },
+  ...kindIconRules,
+  ".cm-completionLabel": { flex: "1 1 auto", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis" },
+  ".cm-completionMatchedText": { textDecoration: "none", color: color("primary"), fontWeight: "600" },
+  ".cm-completionDetail": { flex: "none", marginLeft: "auto", paddingLeft: "12px", fontStyle: "normal", fontFamily: "inherit", fontSize: "0.85em", color: color("muted-foreground") },
+  ".cm-tooltip.cm-completionInfo": { padding: "6px 10px", fontSize: "12px", lineHeight: "1.5", maxWidth: "380px", marginLeft: "4px" },
+  ".cm-completionListIncompleteTop:before, .cm-completionListIncompleteBottom:after": { color: color("muted-foreground") },
+  ".cm-snippetField": { backgroundColor: color("primary", 0.14), borderRadius: "2px" },
   ".cm-content": { caretColor: color("foreground") },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: color("foreground") },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: color("primary", 0.22) },
@@ -156,7 +185,8 @@ export type EditorLook = { fontSize: number; tabSize: number; wrap: boolean };
 function lookExtensions(look?: EditorLook): Extension[] {
   if (!look) return [];
   return [
-    EditorView.theme({ "& .cm-scroller": { fontSize: `${look.fontSize}px` } }),
+    // The completion list follows the editor's font size.
+    EditorView.theme({ "& .cm-scroller": { fontSize: `${look.fontSize}px` }, "&": { "--cm-complete-size": `${look.fontSize}px` } }),
     EditorState.tabSize.of(look.tabSize),
     indentUnit.of(" ".repeat(look.tabSize)),
     look.wrap ? EditorView.lineWrapping : [],

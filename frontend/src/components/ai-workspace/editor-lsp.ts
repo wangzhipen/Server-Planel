@@ -68,9 +68,8 @@ function completionSource(lsp: { current: EditorLSP | null }) {
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
 
 const lspTheme = EditorView.theme({
-  ".cm-tooltip": { backgroundColor: color("card"), color: color("card-foreground"), border: `1px solid ${color("border")}`, borderRadius: "6px", boxShadow: "0 4px 16px rgb(0 0 0 / 0.12)" },
   ".cm-tooltip-hover": { maxWidth: "min(640px, 90vw)" },
-  ".cm-lsp-hover": { margin: "0", padding: "6px 10px", maxHeight: "320px", overflow: "auto", whiteSpace: "pre-wrap", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "12px", lineHeight: "1.5" },
+  ".cm-lsp-hover": { margin: "0", padding: "6px 10px", maxHeight: "320px", overflow: "auto", whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: "12px", lineHeight: "1.5" },
   ".cm-diagnostic": { padding: "4px 10px", fontSize: "12px" },
   ".cm-diagnostic-error": { borderLeft: `3px solid ${color("destructive")}` },
   ".cm-diagnostic-warning": { borderLeft: `3px solid ${color("warning")}` },
