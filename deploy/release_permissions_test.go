@@ -79,7 +79,7 @@ func TestUpgradeSupportsPersistentReleaseStorageOnRequiredMount(t *testing.T) {
 		`PANEL_RELEASES_DIR=$RELEASES_DIR`,
 		`PANEL_RELEASES_MOUNT=$RELEASES_MOUNT`,
 	} {
-		if ! strings.Contains(script, required) {
+		if !strings.Contains(script, required) {
 			t.Errorf("upgrade.sh is missing persistent release storage invariant %q", required)
 		}
 	}

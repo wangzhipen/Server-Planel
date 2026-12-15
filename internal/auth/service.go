@@ -84,7 +84,7 @@ type Service struct {
 	policySource   PolicySource
 	OnRevokeTokens func(context.Context, string)
 	pendingMu      sync.Mutex
-	pending      map[string]pendingMFA
+	pending        map[string]pendingMFA
 	// totpSteps is the last time step each account signed in with, so a
 	// code seen once (by a phishing proxy, say) cannot be used again.
 	totpMu    sync.Mutex
@@ -93,8 +93,8 @@ type Service struct {
 	// at sign-in or by Reauthenticate. Sensitive actions need it recent.
 	verifiedMu sync.Mutex
 	verified   map[string]verification
-	touchMu      sync.Mutex
-	touched      map[string]time.Time
+	touchMu    sync.Mutex
+	touched    map[string]time.Time
 	// policyCache keeps the per-request flag computation off the settings
 	// table; InvalidatePolicy drops it after a save.
 	policyCache    *Policy

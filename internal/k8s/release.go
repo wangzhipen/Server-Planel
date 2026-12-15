@@ -77,10 +77,10 @@ type Release struct {
 	OldImage  string `json:"oldImage"`
 	Strategy  string `json:"strategy"`
 	// Controller is the ingress controller the canary is written for.
-	Controller   string `json:"controller,omitempty"`
-	TraefikGroup string `json:"traefikGroup,omitempty"`
-	Service      string `json:"service"`
-	Ingress      string `json:"ingress,omitempty"`
+	Controller   string   `json:"controller,omitempty"`
+	TraefikGroup string   `json:"traefikGroup,omitempty"`
+	Service      string   `json:"service"`
+	Ingress      string   `json:"ingress,omitempty"`
 	Hosts        []string `json:"hosts,omitempty"`
 	Port         int      `json:"port,omitempty"`
 	// Selector is the Service's own selector, put back after blue-green.
@@ -92,11 +92,11 @@ type Release struct {
 	Step        int `json:"step"`
 	// Weight is the share of traffic on the new version now; Pending the
 	// share it gets once enough new pods are ready.
-	Weight   int    `json:"weight"`
-	Pending  int    `json:"pending,omitempty"`
-	State    string `json:"state"`
-	Reason   string `json:"reason,omitempty"`
-	ReasonEN string `json:"reasonEn,omitempty"`
+	Weight   int                       `json:"weight"`
+	Pending  int                       `json:"pending,omitempty"`
+	State    string                    `json:"state"`
+	Reason   string                    `json:"reason,omitempty"`
+	ReasonEN string                    `json:"reasonEn,omitempty"`
 	Verdict  *healthwatch.Verdict      `json:"verdict,omitempty"`
 	Samples  map[string]*releaseSeries `json:"samples,omitempty"`
 	Counters map[string]float64        `json:"counters,omitempty"`
@@ -126,9 +126,15 @@ func shortName(name string, room int) string {
 
 // NextName is the new version's Deployment; NextService its Service;
 // RouteName the canary Ingress, IngressRoute and TraefikService.
-func (r Release) NextName() string    { return shortName(r.Workload, 63-len(releaseSuffix)) + releaseSuffix }
-func (r Release) NextService() string { return shortName(r.Service, 63-len(releaseSuffix)) + releaseSuffix }
-func (r Release) RouteName() string   { return shortName(r.Service, 63-len("-sp-route-tls")) + "-sp-route" }
+func (r Release) NextName() string {
+	return shortName(r.Workload, 63-len(releaseSuffix)) + releaseSuffix
+}
+func (r Release) NextService() string {
+	return shortName(r.Service, 63-len(releaseSuffix)) + releaseSuffix
+}
+func (r Release) RouteName() string {
+	return shortName(r.Service, 63-len("-sp-route-tls")) + "-sp-route"
+}
 
 func (r Release) user() hosts.User { return hosts.User{ID: r.CreatedBy, Role: r.CreatedRole} }
 
@@ -143,11 +149,11 @@ type ReleaseInput struct {
 	Weights     []int
 	StepMinutes int
 	// ID is the id the preview gave; the start reuses it so the objects match.
-	ID          string
-	Preview     bool
-	Digest      string
-	Confirmed   []string
-	TakeOver    bool
+	ID        string
+	Preview   bool
+	Digest    string
+	Confirmed []string
+	TakeOver  bool
 }
 
 // ReleaseStart is a preview (Plan and Options) or the started release.

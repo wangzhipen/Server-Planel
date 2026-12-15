@@ -53,11 +53,11 @@ type Spec struct {
 	Target string `json:"target"` // URL (http/ws/grpc), host (ping/dns/ssl/trace/tcp/udp/domain)
 	Port   int    `json:"port,omitempty"`
 	// HTTP / WS
-	Method             string   `json:"method,omitempty"`             // GET | HEAD | POST | PUT | PATCH | DELETE | OPTIONS
-	Headers            []string `json:"headers,omitempty"`            // "Name: value"
-	Body               string   `json:"body,omitempty"`               // request body or WS/UDP probe payload
-	NoRedirect         bool     `json:"noRedirect,omitempty"`         // judge the first response
-	ExpectStatus       string   `json:"expectStatus,omitempty"`       // "2xx,3xx" (default) or codes "200,301"
+	Method             string   `json:"method,omitempty"`       // GET | HEAD | POST | PUT | PATCH | DELETE | OPTIONS
+	Headers            []string `json:"headers,omitempty"`      // "Name: value"
+	Body               string   `json:"body,omitempty"`         // request body or WS/UDP probe payload
+	NoRedirect         bool     `json:"noRedirect,omitempty"`   // judge the first response
+	ExpectStatus       string   `json:"expectStatus,omitempty"` // "2xx,3xx" (default) or codes "200,301"
 	Keyword            string   `json:"keyword,omitempty"`
 	KeywordAbsent      bool     `json:"keywordAbsent,omitempty"`      // fail when the keyword IS present
 	InsecureSkipVerify bool     `json:"insecureSkipVerify,omitempty"` // allow self-signed TLS certs

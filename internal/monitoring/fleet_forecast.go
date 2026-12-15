@@ -20,11 +20,11 @@ type HostCapacityItem struct {
 
 // FleetCapacitySummary aggregates risk counts across visible hosts.
 type FleetCapacitySummary struct {
-	TotalHosts     int `json:"totalHosts"`
-	CriticalCount  int `json:"criticalCount"`
-	WarningCount   int `json:"warningCount"`
-	IdleCount      int `json:"idleCount"`
-	HealthyCount   int `json:"healthyCount"`
+	TotalHosts    int `json:"totalHosts"`
+	CriticalCount int `json:"criticalCount"`
+	WarningCount  int `json:"warningCount"`
+	IdleCount     int `json:"idleCount"`
+	HealthyCount  int `json:"healthyCount"`
 }
 
 // FleetCapacityReport is returned by GET /api/v8/monitoring/capacity.

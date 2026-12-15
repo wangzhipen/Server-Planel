@@ -38,7 +38,9 @@ func VerifyDump(ctx context.Context, dsn, dump string, options postgres.RestoreO
 	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
 		return VerifyReport{}, fmt.Errorf("无法创建临时校验数据库（数据库账号需要 CREATEDB 权限）：%w", err)
 	}
-	defer func() { _, _ = admin.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)") }()
+	defer func() {
+		_, _ = admin.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+	}()
 	scratch := *parsed
 	scratch.Path = "/" + name
 	q := scratch.Query()

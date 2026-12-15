@@ -129,7 +129,7 @@ func panelLocation(ctx context.Context) (IPInfo, bool) {
 	if err == nil {
 		var row struct {
 			Status, Country, CountryCode, RegionName, City, ISP, Org, AS, Query string
-			Lat, Lon                                              float64
+			Lat, Lon                                                            float64
 		}
 		_ = json.NewDecoder(io.LimitReader(response.Body, 1<<16)).Decode(&row)
 		response.Body.Close()

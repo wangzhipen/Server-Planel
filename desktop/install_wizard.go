@@ -31,10 +31,10 @@ const (
 	wizardClassName = "ServerPanelSetupWizard"
 
 	// Control IDs
-	idWizTitle     = 1001
-	idWizSubtitle  = 1002
-	idWizBody      = 1003
-	idWizWebView   = 1004
+	idWizTitle      = 1001
+	idWizSubtitle   = 1002
+	idWizBody       = 1003
+	idWizWebView    = 1004
 	idWizDirLabel   = 1005
 	idWizDirEdit    = 1006
 	idWizBrowse     = 1007
@@ -96,10 +96,10 @@ type setupWizard struct {
 	whiteBrush  uintptr
 	headerBrush uintptr
 
-	hTitle     uintptr
-	hSubtitle  uintptr
-	hBody      uintptr
-	hWebView   uintptr
+	hTitle      uintptr
+	hSubtitle   uintptr
+	hBody       uintptr
+	hWebView    uintptr
 	hDirLabel   uintptr
 	hDirEdit    uintptr
 	hBrowse     uintptr

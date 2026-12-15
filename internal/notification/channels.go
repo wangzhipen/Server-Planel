@@ -151,23 +151,23 @@ type Sealer struct {
 
 // Channels stores and dispatches external notifications.
 type Channels struct {
-	Store      SettingStore
-	Sealer     Sealer
-	Client     *http.Client
-	mu         sync.Mutex
-	logMu      sync.Mutex
-	vapidMu    sync.Mutex
-	wake       chan struct{}
-	startOnce  sync.Once
-	active     map[string]bool
-	callbacks  map[string]func(string, string, error)
+	Store     SettingStore
+	Sealer    Sealer
+	Client    *http.Client
+	mu        sync.Mutex
+	logMu     sync.Mutex
+	vapidMu   sync.Mutex
+	wake      chan struct{}
+	startOnce sync.Once
+	active    map[string]bool
+	callbacks map[string]func(string, string, error)
 	// ackErrors is why a Telegram channel's button presses cannot be read.
 	ackErrors map[string]string
 	ackMu     sync.Mutex
 	// phones keeps one alert from ringing the same numbers twice in ten
 	// minutes; countMu guards the monthly SMS and voice count.
-	phones  phoneLimiter
-	countMu sync.Mutex
+	phones     phoneLimiter
+	countMu    sync.Mutex
 	retryDelay func(int) time.Duration
 }
 

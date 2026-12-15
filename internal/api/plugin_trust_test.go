@@ -22,7 +22,10 @@ func pluginTrustEngine(t *testing.T, role string) (*gin.Engine, ed25519.PrivateK
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	engine.Use(func(c *gin.Context) { c.Set("server.panel.principal", server.Principal{ID: "u1", Role: role}); c.Next() })
+	engine.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "u1", Role: role})
+		c.Next()
+	})
 	service := pluginservice.NewService(pluginregistry.NewService(nil), pluginHandlerMCP{}, nil)
 	RegisterPluginRoutes(engine.Group("/api/v8"), NewPluginHandler(service).WithTrust(settings.NewService(memorySettings{}), nil))
 	key := ed25519.NewKeyFromSeed([]byte(strings.Repeat("k", ed25519.SeedSize)))
@@ -125,7 +128,10 @@ func TestPluginTrustIsAdminOnly(t *testing.T) {
 func TestPluginInstallWithoutTrustStoreStaysUnsigned(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	engine.Use(func(c *gin.Context) { c.Set("server.panel.principal", server.Principal{ID: "u1", Role: "admin"}); c.Next() })
+	engine.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "u1", Role: "admin"})
+		c.Next()
+	})
 	RegisterPluginRoutes(engine.Group("/api/v8"), NewPluginHandler(pluginservice.NewService(pluginregistry.NewService(nil), pluginHandlerMCP{}, nil)))
 	if got := pluginCall(engine, http.MethodPost, "/api/v8/plugins", gin.H{"manifestText": trustManifest}); got.Code != http.StatusCreated {
 		t.Fatalf("install = %d %s", got.Code, got.Body.String())

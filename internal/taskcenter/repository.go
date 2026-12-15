@@ -508,7 +508,7 @@ func (s *SQLiteStore) Transition(ctx context.Context, id string, status Status, 
 	}
 	// A task finishes once: mirroring it again (on every start, for software
 	// tasks) must not move its finish time to now (2026-11 inspection).
-	if (status == Success || status == Failed || status == Cancelled || status == Interrupted) {
+	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
 		finished = now.UTC()
 	}
 	// Bind either a real time.Time or NULL. This is accepted by PostgreSQL
@@ -578,7 +578,7 @@ func (s *SQLiteStore) UpdateFields(ctx context.Context, id string, status Status
 	}
 	// A task finishes once: mirroring it again (on every start, for software
 	// tasks) must not move its finish time to now (2026-11 inspection).
-	if (status == Success || status == Failed || status == Cancelled || status == Interrupted) {
+	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
 		finished = now.UTC()
 	}
 	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,progress=?,message=?,error_message=?,updated_at=?,started_at=COALESCE(?,started_at),finished_at=COALESCE(finished_at,?) WHERE id=? AND status=?`, status, progress, message, errorMessage, now.Format(time.RFC3339Nano), started, finished, id, current.Status)

@@ -111,7 +111,9 @@ func buildSSHKeyAudit(hosts []HostRef, reports map[string]SSHReport, checked map
 		}
 		return a.Fingerprint < b.Fingerprint
 	})
-	sort.Slice(audit.Hosts, func(i, j int) bool { return strings.ToLower(audit.Hosts[i].HostName) < strings.ToLower(audit.Hosts[j].HostName) })
+	sort.Slice(audit.Hosts, func(i, j int) bool {
+		return strings.ToLower(audit.Hosts[i].HostName) < strings.ToLower(audit.Hosts[j].HostName)
+	})
 	return audit
 }
 

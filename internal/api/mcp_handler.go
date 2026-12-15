@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	aicore "github.com/dapenginfo/server-panel-v4/internal/ai"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	core "github.com/dapenginfo/server-panel-v4/internal/mcp"
-	aicore "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	mcpservice "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 	"github.com/gin-gonic/gin"

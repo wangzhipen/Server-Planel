@@ -449,8 +449,8 @@ func (d *Deps) projectTools(operator bool) []ai.LocalTool {
 			"files":   map[string]any{"type": "array", "description": "这次写入或改动的文件", "items": file},
 		}, "project", "files"), Run: d.projectWrite},
 		{Name: "project_read", ReadOnly: true, Description: "查看项目：不带 path 列出文件，带 path 读取文件内容。修改已有项目前先读。", Parameters: object(map[string]any{
-			"project": str("项目名或 id"),
-			"path":    str("要读取的文件（可选）"),
+			"project":   str("项目名或 id"),
+			"path":      str("要读取的文件（可选）"),
 			"startLine": integer("大文件按行读：从第几行开始（从 1 起，可选）"),
 			"lines":     integer("和 startLine 一起用：读多少行，默认 400"),
 		}, "project"), Run: d.projectRead},

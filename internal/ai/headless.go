@@ -135,7 +135,7 @@ type eventCollector struct {
 	// unless it wrote nothing after that.
 	earlier string
 	tools   []string
-	err    string
+	err     string
 	// onEvent sees each event (a sub-agent's progress, DA5).
 	onEvent func(streamEvent)
 }

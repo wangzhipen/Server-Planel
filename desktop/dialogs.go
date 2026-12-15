@@ -35,8 +35,8 @@ var (
 	iidFileOpenDialog   = windows.GUID{Data1: 0xd57c7288, Data2: 0xd4ad, Data3: 0x4768, Data4: [8]byte{0xbe, 0x02, 0x9d, 0x96, 0x95, 0x32, 0xd9, 0x60}}
 	iidShellItem        = windows.GUID{Data1: 0x43826d1e, Data2: 0xe718, Data3: 0x42ee, Data4: [8]byte{0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe}}
 
-	procCoUninitialize           = ole32.NewProc("CoUninitialize")
-	procSHCreateItemFromParsing  = shell32.NewProc("SHCreateItemFromParsingName")
+	procCoUninitialize          = ole32.NewProc("CoUninitialize")
+	procSHCreateItemFromParsing = shell32.NewProc("SHCreateItemFromParsingName")
 )
 
 const (

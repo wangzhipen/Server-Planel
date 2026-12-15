@@ -162,7 +162,9 @@ func TestBriefAsksToConfirmKnowledgeAndWarnsOnTheAIBudget(t *testing.T) {
 func TestTheFirstBriefOfTheMonthCarriesTheCapacityReview(t *testing.T) {
 	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	service := &Service{Store: memoryStore{}, Location: time.UTC, Now: func() time.Time { return now }, Sources: Sources{
-		Budgets:  func(context.Context) []Budget { return []Budget{{Name: "shop", Target: 99.9, Remaining: -20}, {Name: "blog", Target: 99, Remaining: 80}} },
+		Budgets: func(context.Context) []Budget {
+			return []Budget{{Name: "shop", Target: 99.9, Remaining: -20}, {Name: "blog", Target: 99, Remaining: 80}}
+		},
 		Capacity: func(context.Context) ([]string, []string) { return []string{"web01"}, []string{"lab"} },
 	}}
 	brief := service.Brief(context.Background())

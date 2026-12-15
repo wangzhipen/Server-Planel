@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"fmt"
@@ -504,4 +504,3 @@ func generatedClient(hash string) string {
 	}
 	return client
 }
-

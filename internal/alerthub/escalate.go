@@ -134,11 +134,11 @@ type StatDay struct {
 }
 
 type StatAlert struct {
-	Source string `json:"source"`
-	Title  string `json:"title"`
-	HostID string `json:"hostId,omitempty"`
-	Events int    `json:"events"`
-	Repeats int   `json:"repeats"`
+	Source  string `json:"source"`
+	Title   string `json:"title"`
+	HostID  string `json:"hostId,omitempty"`
+	Events  int    `json:"events"`
+	Repeats int    `json:"repeats"`
 	// MTTR is the mean seconds its occurrences took to resolve.
 	MTTR int64 `json:"mttr"`
 }

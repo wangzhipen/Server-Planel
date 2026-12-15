@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 )
 
 // A file in another encoding comes back with its raw bytes; UTF-8 text does

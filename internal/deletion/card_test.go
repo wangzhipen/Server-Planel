@@ -156,7 +156,10 @@ func TestDatabaseDeleteCard(t *testing.T) {
 	}
 	asked := time.Time{}
 	deps := Deps{
-		Event: func(_ context.Context, id string) (logaudit.Event, bool, error) { event, ok := events[id]; return event, ok, nil },
+		Event: func(_ context.Context, id string) (logaudit.Event, bool, error) {
+			event, ok := events[id]
+			return event, ok, nil
+		},
 		PITR: func(_ context.Context, hostID, engine, database string, when time.Time) bool {
 			asked = when
 			return hostID == "h1" && database == "shop"

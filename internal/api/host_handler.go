@@ -31,7 +31,7 @@ type HostHandler struct {
 	platforms    *softwareservice.PlatformSnapshotCache
 	store        softwareservice.PlatformSnapshotStore
 	// hidden hosts (restore drill machines) leave the list unless ?all=1.
-	hidden func(hostID string) bool
+	hidden  func(hostID string) bool
 	sshKeys *SSHHostKeys
 }
 

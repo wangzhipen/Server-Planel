@@ -42,9 +42,9 @@ type Service struct {
 	// restartStamps holds the time of each restart under review.
 	restartStamps sync.Map
 	Store         Store
-	Hosts     HostAccess
-	Exec      HostExec
-	DialAgent AgentDialer
+	Hosts         HostAccess
+	Exec          HostExec
+	DialAgent     AgentDialer
 	// Seal and Open encrypt the server-panel token with the panel key.
 	Seal, Open func(string) (string, error)
 	// UserName resolves a panel user ID to its login name for the
@@ -76,8 +76,8 @@ type Service struct {
 	// (1 up, 0 down; false when no probe watches them). Both may be nil.
 	ReleaseChanged func(ctx context.Context, release Release)
 	// Recovery keeps a recovery point before a delete (log-audit design LA7).
-	Recovery RecoveryHook
-	ReleaseProbe   func(ctx context.Context, hosts []string, since time.Time) (float64, bool)
+	Recovery     RecoveryHook
+	ReleaseProbe func(ctx context.Context, hosts []string, since time.Time) (float64, bool)
 	// RequestCert, RemoveCert and CertStates reach the website module's
 	// certificates for sites published through the panel's Nginx.
 	RequestCert func(ctx context.Context, user hosts.User, hostID, domain string, forceHTTPS bool) error
@@ -92,7 +92,7 @@ type Service struct {
 	// SealBlackbox, when set, requests an immediate blackbox seal on a
 	// managed host (KC5: triggered when a K8s node becomes NotReady).
 	SealBlackbox func(ctx context.Context, hostID, detail string) error
-	Now        func() time.Time
+	Now          func() time.Time
 
 	mu      sync.Mutex
 	clients map[string]*Client

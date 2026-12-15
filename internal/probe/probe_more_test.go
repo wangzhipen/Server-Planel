@@ -328,7 +328,9 @@ func fakeDNS(t *testing.T, address string, answers ...string) {
 
 func TestPollutionDetection(t *testing.T) {
 	savedSilent, savedForeign, savedDomestic, savedPort := silentAddresses, foreignDNS, domesticDNS, dnsPort
-	defer func() { silentAddresses, foreignDNS, domesticDNS, dnsPort = savedSilent, savedForeign, savedDomestic, savedPort }()
+	defer func() {
+		silentAddresses, foreignDNS, domesticDNS, dnsPort = savedSilent, savedForeign, savedDomestic, savedPort
+	}()
 	probeConn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Skip(err)
@@ -353,7 +355,9 @@ func TestPollutionDetection(t *testing.T) {
 
 func TestCleanDomainIsNotPolluted(t *testing.T) {
 	savedSilent, savedForeign, savedDomestic, savedPort := silentAddresses, foreignDNS, domesticDNS, dnsPort
-	defer func() { silentAddresses, foreignDNS, domesticDNS, dnsPort = savedSilent, savedForeign, savedDomestic, savedPort }()
+	defer func() {
+		silentAddresses, foreignDNS, domesticDNS, dnsPort = savedSilent, savedForeign, savedDomestic, savedPort
+	}()
 	probeConn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Skip(err)

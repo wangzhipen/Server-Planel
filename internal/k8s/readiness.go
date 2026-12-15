@@ -295,7 +295,9 @@ func (s *Service) Readiness(ctx context.Context, user hosts.User, clusterID stri
 	var services, classes, issuers, daemonsets, nodes, namespaces list
 	var classesErr, issuersErr error
 	fetches := []func(){
-		func() { _ = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"2000"}}}, &services) },
+		func() {
+			_ = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"2000"}}}, &services)
+		},
 		func() {
 			classesErr = client.Do(ctx, Request{Path: "/apis/storage.k8s.io/v1/storageclasses"}, &classes)
 		},

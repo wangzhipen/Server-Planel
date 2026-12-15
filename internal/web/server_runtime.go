@@ -143,4 +143,3 @@ func (s *Server) currentRuntimeMetadata() runtimecontract.Metadata {
 	meta.ProviderCapabilityHash = s.currentProviderCapabilityHash()
 	return meta
 }
-

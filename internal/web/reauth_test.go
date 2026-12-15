@@ -90,7 +90,9 @@ func TestWithReauth(t *testing.T) {
 	if err := check(context.Background(), principal, ai); !errors.Is(err, v8server.ErrReauthRequired) {
 		t.Fatalf("the assistant must send the user to the page: %v", err)
 	}
-	denied := s.withReauth(func(context.Context, v8server.Principal, *http.Request) error { return errors.New("admin access required") })
+	denied := s.withReauth(func(context.Context, v8server.Principal, *http.Request) error {
+		return errors.New("admin access required")
+	})
 	if err := denied(context.Background(), principal, request("stale-token", "")); err == nil || errors.Is(err, v8server.ErrReauthRequired) {
 		t.Fatalf("permission comes first: %v", err)
 	}

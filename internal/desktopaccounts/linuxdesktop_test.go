@@ -50,7 +50,7 @@ func TestDesktopInstallReconnectsTheAgent(t *testing.T) {
 	if restart < 0 || xrdp < 0 || restart < xrdp || restart > done {
 		t.Fatalf("restart at %d, xrdp at %d, done at %d", restart, xrdp, done)
 	}
-	if strings.Contains(agentReconnect, " &\n") || strings.Contains(agentReconnect, ") &") ||strings.Contains(agentReconnect, "sleep") {
+	if strings.Contains(agentReconnect, " &\n") || strings.Contains(agentReconnect, ") &") || strings.Contains(agentReconnect, "sleep") {
 		t.Fatalf("a background restart is killed with the job's unit: %q", agentReconnect)
 	}
 }

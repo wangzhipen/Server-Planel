@@ -28,7 +28,7 @@ var (
 	ErrClientOffline = errors.New("这台电脑上的客户端没有连接到面板：请打开 Server Panel 客户端并保持登录")
 	// ErrClientGone: the connection dropped while an operation was running;
 	// the operation may or may not have finished on the computer.
-	ErrClientGone = errors.New("客户端在执行过程中断开了连接，这一步可能没有完成，请检查后再继续")
+	ErrClientGone   = errors.New("客户端在执行过程中断开了连接，这一步可能没有完成，请检查后再继续")
 	errClientDevice = errors.New("设备标识无效")
 	errClientBusy   = errors.New("客户端正在执行的操作太多，请稍后再试")
 )

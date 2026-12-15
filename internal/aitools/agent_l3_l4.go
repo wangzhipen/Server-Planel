@@ -20,8 +20,8 @@ import (
 func (d *Deps) agentL3L4Tools() []ai.LocalTool {
 	return []ai.LocalTool{
 		{
-			Name:     "panel_world_model",
-			ReadOnly: true,
+			Name:        "panel_world_model",
+			ReadOnly:    true,
 			Description: "获取实时环境世界模型（主机 ↔ K8s 集群 ↔ 备份策略的依赖图谱）并计算改动任意节点（focusId，如 host:<id> 或 k8s:<id>）的影响半径与备份覆盖告警，避免重复探测。",
 			Parameters: object(map[string]any{
 				"focusId": str("可选：节点 ID（如 host:<hostId> 或 k8s:<clusterId>），提供时计算改动影响半径"),
@@ -29,8 +29,8 @@ func (d *Deps) agentL3L4Tools() []ai.LocalTool {
 			Run: d.runWorldModel,
 		},
 		{
-			Name:     "panel_incident_investigate",
-			ReadOnly: true,
+			Name:        "panel_incident_investigate",
+			ReadOnly:    true,
 			Description: "启动事件驱动 Incident Agent 自动调查闭环：针对告警、K8s 节点失联、面板外改动、拨测失败或备份失败，聚合证据链、生成根因假设、判断是否满足 L2 自动止血条件，并输出复盘草稿。",
 			Parameters: object(map[string]any{
 				"source":    map[string]any{"type": "string", "enum": []string{"alert", "k8s_node_not_ready", "k8s_external_drift", "probe_down", "backup_failed"}},

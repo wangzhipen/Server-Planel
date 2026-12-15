@@ -19,42 +19,42 @@ import (
 // and generates a safe Strategic Merge Patch through Plan -> Apply.
 
 type RightSizingReport struct {
-	ClusterID           string                      `json:"clusterId"`
-	Namespace           string                      `json:"namespace,omitempty"`
-	Source              string                      `json:"source"` // prometheus-7d | metrics-api | none
-	GeneratedAt         time.Time                   `json:"generatedAt"`
-	Items               []RightSizingRecommendation `json:"items"`
-	Overprovisioned     int                         `json:"overprovisioned"`
-	Underprovisioned    int                         `json:"underprovisioned"`
-	Idle                int                         `json:"idle"`
-	Optimal             int                         `json:"optimal"`
-	SavingsCPUMilli     int64                       `json:"savingsCpuMilli"`
-	SavingsMemoryBytes  int64                       `json:"savingsMemoryBytes"`
-	NoteZh              string                      `json:"noteZh,omitempty"`
-	NoteEn              string                      `json:"noteEn,omitempty"`
+	ClusterID          string                      `json:"clusterId"`
+	Namespace          string                      `json:"namespace,omitempty"`
+	Source             string                      `json:"source"` // prometheus-7d | metrics-api | none
+	GeneratedAt        time.Time                   `json:"generatedAt"`
+	Items              []RightSizingRecommendation `json:"items"`
+	Overprovisioned    int                         `json:"overprovisioned"`
+	Underprovisioned   int                         `json:"underprovisioned"`
+	Idle               int                         `json:"idle"`
+	Optimal            int                         `json:"optimal"`
+	SavingsCPUMilli    int64                       `json:"savingsCpuMilli"`
+	SavingsMemoryBytes int64                       `json:"savingsMemoryBytes"`
+	NoteZh             string                      `json:"noteZh,omitempty"`
+	NoteEn             string                      `json:"noteEn,omitempty"`
 }
 
 type RightSizingRecommendation struct {
-	Kind                   string `json:"kind"` // Deployment | StatefulSet | DaemonSet
-	Namespace              string `json:"namespace"`
-	Name                   string `json:"name"`
-	Container              string `json:"container"`
-	Replicas               int    `json:"replicas"`
-	Status                 string `json:"status"` // overprovisioned | underprovisioned | idle | optimal
-	CurrentCPURequest      string `json:"currentCpuRequest,omitempty"`
-	CurrentCPULimit        string `json:"currentCpuLimit,omitempty"`
-	CurrentMemoryRequest   string `json:"currentMemoryRequest,omitempty"`
-	CurrentMemoryLimit     string `json:"currentMemoryLimit,omitempty"`
-	P95CPUMilli            int64  `json:"p95CpuMilli"`
-	P95MemoryBytes         int64  `json:"p95MemoryBytes"`
-	RecommendedCPURequest  string `json:"recommendedCpuRequest"`
-	RecommendedCPULimit    string `json:"recommendedCpuLimit"`
-	RecommendedMemRequest  string `json:"recommendedMemoryRequest"`
-	RecommendedMemLimit    string `json:"recommendedMemoryLimit"`
-	SavingsCPUMilli        int64  `json:"savingsCpuMilli"`
-	SavingsMemoryBytes     int64  `json:"savingsMemoryBytes"`
-	ReasonZh               string `json:"reasonZh"`
-	ReasonEn               string `json:"reasonEn"`
+	Kind                  string `json:"kind"` // Deployment | StatefulSet | DaemonSet
+	Namespace             string `json:"namespace"`
+	Name                  string `json:"name"`
+	Container             string `json:"container"`
+	Replicas              int    `json:"replicas"`
+	Status                string `json:"status"` // overprovisioned | underprovisioned | idle | optimal
+	CurrentCPURequest     string `json:"currentCpuRequest,omitempty"`
+	CurrentCPULimit       string `json:"currentCpuLimit,omitempty"`
+	CurrentMemoryRequest  string `json:"currentMemoryRequest,omitempty"`
+	CurrentMemoryLimit    string `json:"currentMemoryLimit,omitempty"`
+	P95CPUMilli           int64  `json:"p95CpuMilli"`
+	P95MemoryBytes        int64  `json:"p95MemoryBytes"`
+	RecommendedCPURequest string `json:"recommendedCpuRequest"`
+	RecommendedCPULimit   string `json:"recommendedCpuLimit"`
+	RecommendedMemRequest string `json:"recommendedMemoryRequest"`
+	RecommendedMemLimit   string `json:"recommendedMemoryLimit"`
+	SavingsCPUMilli       int64  `json:"savingsCpuMilli"`
+	SavingsMemoryBytes    int64  `json:"savingsMemoryBytes"`
+	ReasonZh              string `json:"reasonZh"`
+	ReasonEn              string `json:"reasonEn"`
 }
 
 type RightSizingApplyInput struct {
@@ -102,9 +102,15 @@ func (s *Service) ResourceRecommendations(ctx context.Context, user hosts.User, 
 		return base + "/" + resource
 	}
 	concurrently(
-		func() { depErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "deployments"), Query: q, As: as}, &deployments) },
-		func() { stsErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "statefulsets"), Query: q, As: as}, &statefulSets) },
-		func() { dsErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "daemonsets"), Query: q, As: as}, &daemonSets) },
+		func() {
+			depErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "deployments"), Query: q, As: as}, &deployments)
+		},
+		func() {
+			stsErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "statefulsets"), Query: q, As: as}, &statefulSets)
+		},
+		func() {
+			dsErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "daemonsets"), Query: q, As: as}, &daemonSets)
+		},
 		func() { _ = client.Do(ctx, Request{Path: pathFor("/api/v1", "pods"), Query: q, As: as}, &pods) },
 	)
 	if depErr != nil && stsErr != nil && dsErr != nil {

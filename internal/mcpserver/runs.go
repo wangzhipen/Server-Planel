@@ -155,4 +155,3 @@ func (f *flushWriter) Flush() {
 		flusher.Flush()
 	}
 }
-

@@ -455,7 +455,9 @@ func (f *Fingerprinter) firewall() map[string]string {
 		return hex.EncodeToString(sum[:])[:16], len(lines)
 	}
 	if text := f.run("nft", "list", "ruleset"); strings.TrimSpace(text) != "" {
-		hash, count := normalize(text, func(line string) bool { return line != "}" && !strings.HasPrefix(line, "table ") && !strings.HasPrefix(line, "chain ") })
+		hash, count := normalize(text, func(line string) bool {
+			return line != "}" && !strings.HasPrefix(line, "table ") && !strings.HasPrefix(line, "chain ")
+		})
 		out["nftables"] = hash + " rules:" + strconv.Itoa(count)
 	}
 	if text := f.run("iptables-save"); strings.TrimSpace(text) != "" {
@@ -467,7 +469,9 @@ func (f *Fingerprinter) firewall() map[string]string {
 		out["firewalld"] = hash + " rules:" + strconv.Itoa(count)
 	}
 	if text := f.run("ufw", "status"); strings.Contains(text, "Status: active") {
-		hash, count := normalize(text, func(line string) bool { return !strings.HasPrefix(line, "Status:") && !strings.HasPrefix(line, "To ") && !strings.HasPrefix(line, "--") })
+		hash, count := normalize(text, func(line string) bool {
+			return !strings.HasPrefix(line, "Status:") && !strings.HasPrefix(line, "To ") && !strings.HasPrefix(line, "--")
+		})
 		out["ufw"] = hash + " rules:" + strconv.Itoa(count)
 	}
 	return out

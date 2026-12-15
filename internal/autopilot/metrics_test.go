@@ -12,8 +12,10 @@ func TestMetricsPickTheCertificateThatMattersMost(t *testing.T) {
 	certificates := []Certificate{{Domain: "late.example", NotAfter: now.Add(60 * 24 * time.Hour)}, {Domain: "soon.example", NotAfter: now.Add(5 * 24 * time.Hour)}}
 	service := &Service{Store: memoryStore{}, Now: func() time.Time { return now }, Sources: Sources{
 		Certificates: func(context.Context) []Certificate { return certificates },
-		Availability: func(context.Context) (Availability, bool) { return Availability{Checks: 2, Percent24: 99.5, Percent7d: 99.9}, true },
-		Security:     func(context.Context) (SecuritySummary, bool) { return SecuritySummary{Score: 90}, true },
+		Availability: func(context.Context) (Availability, bool) {
+			return Availability{Checks: 2, Percent24: 99.5, Percent7d: 99.9}, true
+		},
+		Security: func(context.Context) (SecuritySummary, bool) { return SecuritySummary{Score: 90}, true },
 	}}
 	metrics := service.Metrics(ctx)
 	if metrics.Certificate == nil || metrics.Certificate.Domain != "soon.example" || metrics.Certificates != 2 {

@@ -48,13 +48,13 @@ func (h *VMLabDesktopHandler) Report(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Name     string                 `json:"name"`
-		Client   string                 `json:"client"`
-		Machines []vmlabdesktop.Machine `json:"machines"`
-		Results  []vmlabdesktop.Result  `json:"results"`
-		LabReady     bool `json:"labReady"`
-		OnBattery    bool `json:"onBattery"`
-		DrillAllowed bool `json:"drillAllowed"`
+		Name         string                 `json:"name"`
+		Client       string                 `json:"client"`
+		Machines     []vmlabdesktop.Machine `json:"machines"`
+		Results      []vmlabdesktop.Result  `json:"results"`
+		LabReady     bool                   `json:"labReady"`
+		OnBattery    bool                   `json:"onBattery"`
+		DrillAllowed bool                   `json:"drillAllowed"`
 	}
 	dec := json.NewDecoder(io.LimitReader(c.Request.Body, 1<<20))
 	dec.DisallowUnknownFields()

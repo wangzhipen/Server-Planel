@@ -551,7 +551,7 @@ func boolParameterOrdinals(query string, known map[string]struct{}) map[int]bool
 }
 
 // extractInsertColumnsAndValues parses INSERT INTO tbl (c1, c2) VALUES (v1, v2)
-// with parenthesis and quote tracking so SQL functions like COALESCE($3, '')
+// with parenthesis and quote tracking so SQL functions like COALESCE($3, ”)
 // inside VALUES do not truncate the list.
 func extractInsertColumnsAndValues(query string) ([]string, []string, bool) {
 	lower := strings.ToLower(query)

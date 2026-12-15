@@ -25,7 +25,7 @@ var (
 type execRecorderDriver struct{}
 type execRecorderConn struct{}
 
-func (execRecorderDriver) Open(string) (driver.Conn, error) { return execRecorderConn{}, nil }
+func (execRecorderDriver) Open(string) (driver.Conn, error)  { return execRecorderConn{}, nil }
 func (execRecorderConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("unused") }
 func (execRecorderConn) Close() error                        { return nil }
 func (execRecorderConn) Begin() (driver.Tx, error)           { return nil, errors.New("unused") }

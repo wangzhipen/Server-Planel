@@ -832,4 +832,3 @@ type providerToolCall struct {
 	Name      string
 	Arguments map[string]any
 }
-

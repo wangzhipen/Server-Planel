@@ -786,4 +786,3 @@ func containerStarted(pod map[string]any, name string) bool {
 	}
 	return false
 }
-

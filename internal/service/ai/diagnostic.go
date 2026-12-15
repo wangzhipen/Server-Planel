@@ -1,12 +1,12 @@
 package ai
 
 import (
-	"io"
 	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 

@@ -32,7 +32,9 @@ func TestPlanRunsStepsInOrderAfterOneConfirmation(t *testing.T) {
 		return "active", nil
 	}}
 	read := LocalTool{Name: "read", ReadOnly: true, Parameters: params, Run: restart.Run}
-	service.SetLocalTools(func(context.Context, string, string, string, string) []LocalTool { return []LocalTool{edit, restart, read} })
+	service.SetLocalTools(func(context.Context, string, string, string, string) []LocalTool {
+		return []LocalTool{edit, restart, read}
+	})
 	input := ChatRequest{UserID: "u1", UserRole: "admin", HostID: "web01"}
 	tools := service.localTools(ctx, input)
 	plan := func(steps ...map[string]any) map[string]any {

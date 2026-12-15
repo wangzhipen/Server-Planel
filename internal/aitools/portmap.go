@@ -27,7 +27,7 @@ func (d *Deps) portMapTools(admin bool) []ai.LocalTool {
 		portRange = fmt.Sprintf("%d–%d", low, high)
 	}
 	if admin {
-		tools = append(tools, ai.LocalTool{Name: "port_mapping_create", ReadOnly: false, Risk: "L2", Description: "新建内网穿透：面板监听一个端口，把连接转发到主机本机（127.0.0.1）或其内网私有 IP 上的服务。必须提供允许访问的来源 IP/CIDR（向用户确认，不要自行使用 0.0.0.0/0）。需要用户确认。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "targetHost": str("目标地址：127.0.0.1 或主机内网中的私有 IP"), "targetPort": integer("目标端口"), "protocol": str("tcp（默认）或 udp；UDP 仅支持 Agent 主机"), "name": str("名称，可选"), "allowFrom": str("允许连接的来源 IP 或 CIDR，多个用逗号分隔"), "listenPort": integer("面板监听端口，可选，默认在 "+portRange+" 里自动分配；指定时也必须在这个范围内")}, "targetPort", "allowFrom"), Summary: func(arguments map[string]any) string {
+		tools = append(tools, ai.LocalTool{Name: "port_mapping_create", ReadOnly: false, Risk: "L2", Description: "新建内网穿透：面板监听一个端口，把连接转发到主机本机（127.0.0.1）或其内网私有 IP 上的服务。必须提供允许访问的来源 IP/CIDR（向用户确认，不要自行使用 0.0.0.0/0）。需要用户确认。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "targetHost": str("目标地址：127.0.0.1 或主机内网中的私有 IP"), "targetPort": integer("目标端口"), "protocol": str("tcp（默认）或 udp；UDP 仅支持 Agent 主机"), "name": str("名称，可选"), "allowFrom": str("允许连接的来源 IP 或 CIDR，多个用逗号分隔"), "listenPort": integer("面板监听端口，可选，默认在 " + portRange + " 里自动分配；指定时也必须在这个范围内")}, "targetPort", "allowFrom"), Summary: func(arguments map[string]any) string {
 			target := arg(arguments, "targetHost")
 			if target == "" {
 				target = "127.0.0.1"

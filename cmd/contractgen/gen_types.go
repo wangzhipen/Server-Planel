@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"strings"
@@ -358,7 +358,6 @@ func generatedTypes(source contractSource) string {
 	return b.String()
 }
 
-
 func tsType(value string) string {
 	value = normalizedType(value)
 	if strings.HasSuffix(value, "[]") {
@@ -377,4 +376,3 @@ func tsType(value string) string {
 		return value
 	}
 }
-

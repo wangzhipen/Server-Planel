@@ -50,7 +50,9 @@ func TestWeeklyReportSections(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC)
 	service := &Service{Location: time.UTC, Now: func() time.Time { return now }, Sources: Sources{
-		Security: func(context.Context) (SecuritySummary, bool) { return SecuritySummary{Score: 82, Open: 5, Serious: 2}, true },
+		Security: func(context.Context) (SecuritySummary, bool) {
+			return SecuritySummary{Score: 82, Open: 5, Serious: 2}, true
+		},
 		Backups: func(context.Context) (BackupSummary, bool) {
 			return BackupSummary{Policies: 3, Behind: []string{"db", "db", "site"}}, true
 		},

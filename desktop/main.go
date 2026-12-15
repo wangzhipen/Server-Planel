@@ -63,16 +63,16 @@ var agentTitle = "Server Panel Agent"
 // App owns everything that outlives one window. All of its fields are touched
 // on the UI thread only; other goroutines go through ui().
 type App struct {
-	config           *Config
-	windows          map[uintptr]*Window
-	order            []*Window
-	gateways         map[string]*Gateway
-	failingOver      map[string]bool
-	lastFailover     map[string]time.Time
-	lastDiagnostics  string
+	config          *Config
+	windows         map[uintptr]*Window
+	order           []*Window
+	gateways        map[string]*Gateway
+	failingOver     map[string]bool
+	lastFailover    map[string]time.Time
+	lastDiagnostics string
 	// gatewayCause is set once the self-check has been shown for a local
 	// gateway that would not start, so a window that retries is not asked again.
-	gatewayCause bool
+	gatewayCause     bool
 	home             *Gateway
 	agent            uintptr
 	tray             *Tray

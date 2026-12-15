@@ -484,4 +484,3 @@ func writeToolResultEvent(output io.Writer, now time.Time, input ChatRequest, to
 func writeLifecycleEvent(output io.Writer, ctx context.Context, started time.Time, toolName, eventType, status string) error {
 	return writeEvent(output, streamEvent{Type: eventType, ToolName: toolName, Status: status, RequestID: requestID(ctx), ElapsedMS: time.Since(started).Milliseconds()})
 }
-

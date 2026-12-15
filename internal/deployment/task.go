@@ -47,8 +47,8 @@ type Task struct {
 	// preserve the persisted version across an in-memory state transition so
 	// Update can atomically compare-and-swap the old row before writing the new
 	// status and timestamp.
-	expectedStatus         Status
-	expectedUpdatedAt      time.Time
+	expectedStatus    Status
+	expectedUpdatedAt time.Time
 }
 
 type Log struct {

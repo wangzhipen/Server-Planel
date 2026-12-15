@@ -13,7 +13,7 @@ type Runtime struct {
 	Name    string          `json:"name"`
 	Current string          `json:"current"` // the path in use
 	Version string          `json:"version"`
-	Manual  bool            `json:"manual"` // chosen by hand, not the highest priority
+	Manual  bool            `json:"manual"`  // chosen by hand, not the highest priority
 	Managed bool            `json:"managed"` // registered with alternatives, so it can switch
 	Options []RuntimeOption `json:"options"`
 }

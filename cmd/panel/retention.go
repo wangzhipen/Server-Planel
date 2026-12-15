@@ -14,11 +14,11 @@ import (
 )
 
 type retentionWorker struct {
-	database   *sql.DB
-	settings   *settings.Service
-	tasks      *taskcenter.Service
-	logs       *logcenter.Service
-	artifacts  *software.ArtifactManager
+	database  *sql.DB
+	settings  *settings.Service
+	tasks     *taskcenter.Service
+	logs      *logcenter.Service
+	artifacts *software.ArtifactManager
 }
 
 // run applies the settings page's retention days and the fixed limits.

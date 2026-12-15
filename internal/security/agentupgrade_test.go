@@ -63,7 +63,7 @@ func TestStartAgentUpgradeGuardsAndFollowsTheHost(t *testing.T) {
 			if strings.Contains(script, "cat > ") {
 				uploaded = ""
 			}
-			uploaded += script[strings.Index(script, "printf '%s' '")+len("printf '%s' '"):strings.Index(script, "' | $S sh")]
+			uploaded += script[strings.Index(script, "printf '%s' '")+len("printf '%s' '") : strings.Index(script, "' | $S sh")]
 			return "__OK__\n", 0, nil
 		case strings.Contains(script, "base64 -d ") && strings.Contains(script, ".part"):
 			decoded, _ := base64.StdEncoding.DecodeString(uploaded)

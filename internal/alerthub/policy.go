@@ -100,11 +100,11 @@ type PolicySet struct {
 // DefaultPolicySet returns sensible defaults.
 func DefaultPolicySet() PolicySet {
 	return PolicySet{
-		Routes:   []RouteRule{},
-		Inhibits: []InhibitRule{},
-		Flap:     FlapConfig{Enabled: true, WindowMinutes: 15, Threshold: 4},
+		Routes:    []RouteRule{},
+		Inhibits:  []InhibitRule{},
+		Flap:      FlapConfig{Enabled: true, WindowMinutes: 15, Threshold: 4},
 		Schedules: []OnCallSchedule{},
-		Inbound:  InboundConfig{Enabled: false, Token: ""},
+		Inbound:   InboundConfig{Enabled: false, Token: ""},
 	}
 }
 

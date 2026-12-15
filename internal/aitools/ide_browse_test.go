@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,6 +15,9 @@ import (
 // TestIDEBrowse lists a host folder to pick a project from (found by Joan,
 // r518: opening a host project meant typing a path blind).
 func TestIDEBrowse(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("browses a Linux host's folders (/etc, /proc, absolute Linux paths); runs on Linux CI")
+	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

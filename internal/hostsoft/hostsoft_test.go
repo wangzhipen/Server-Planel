@@ -69,7 +69,9 @@ func TestHistoryAndInputs(t *testing.T) {
 	if len(changes) != 2 || changes[0].Name != "curl" || changes[1].From != "1.18" {
 		t.Fatalf("%+v", changes)
 	}
-	s := &Service{Run: func(context.Context, hosts.User, string, string, time.Duration) (string, int, error) { return "", 0, nil }}
+	s := &Service{Run: func(context.Context, hosts.User, string, string, time.Duration) (string, int, error) {
+		return "", 0, nil
+	}}
 	if _, err := s.Upgrade(context.Background(), hosts.User{}, "h", []string{"nginx; rm -rf /"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad name: %v", err)
 	}

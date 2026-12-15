@@ -197,6 +197,7 @@ func (s *Server) ready(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ready"})
 }
+
 // metricsAllowed admits a local scraper (a loopback peer that no proxy
 // relayed) or a caller presenting the panel credential: the Relay listens
 // on a public port and its counters are not for everyone.

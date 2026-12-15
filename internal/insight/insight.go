@@ -204,9 +204,9 @@ type Host struct {
 
 // Analyzer checks every host every Interval (30 minutes by default).
 type Analyzer struct {
-	History  func(ctx context.Context, hostID string, window monitoring.HistoryRange, now time.Time) ([]monitoring.HistoryPoint, error)
-	Hosts    func(ctx context.Context) []Host
-	Fire     func(ctx context.Context, signal Signal)
+	History func(ctx context.Context, hostID string, window monitoring.HistoryRange, now time.Time) ([]monitoring.HistoryPoint, error)
+	Hosts   func(ctx context.Context) []Host
+	Fire    func(ctx context.Context, signal Signal)
 	// OpenKeys lists the analyzer's alerts still open from an earlier run,
 	// so the first check after a restart can resolve the ones that ended.
 	OpenKeys func(ctx context.Context) []string

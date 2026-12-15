@@ -338,4 +338,3 @@ func saveDestination(rootID, relativeDir, name string) (string, error) {
 	}
 	return "", errors.New("too many files with this name")
 }
-

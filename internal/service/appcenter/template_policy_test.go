@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	coreapp "github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	coreapp "github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	coredeployment "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )

@@ -109,6 +109,7 @@ func TestNextShortProfileStaysConservative(t *testing.T) {
 		t.Fatal("long history compacted without summary")
 	}
 }
+
 // Connection retries inside the transport and the run's own retries share
 // one bounded budget: a provider that never answers ends the run.
 func TestNextSharedRetryBudgetBoundsTransportAndHTTP(t *testing.T) {
@@ -143,6 +144,7 @@ func TestNextUncertainOutcomeNeverFallsBack(t *testing.T) {
 		t.Fatal("canceled request still reached transport")
 	}
 }
+
 // A request whose answer never came (the client gave up after sending it)
 // is asked again: a model request changes nothing by itself (AG1).
 func TestNextClientDeadlineAfterSendIsAskedAgain(t *testing.T) {
@@ -180,6 +182,7 @@ func TestNextSummaryAndScopeKeepFullInstructions(t *testing.T) {
 		t.Fatal("summary/safety boundary lost", err, result.Profile)
 	}
 }
+
 // A stream that broke off runs nothing; the model is asked to go on from
 // what it already wrote, which stays on screen once.
 func TestNextIncompleteStreamResumesWithoutInvoking(t *testing.T) {

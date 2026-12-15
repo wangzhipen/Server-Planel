@@ -231,11 +231,13 @@ func TestHandoverFactsMatchFeedAndDropInventedNarration(t *testing.T) {
 	service := fixedService(&now, staticSource("a", item))
 	saved, pushed := 0, 0
 	hooks := HandoverHooks{
-		Config:  func(context.Context) HandoverConfig { return HandoverConfig{Enabled: true, Hour: 8} },
-		Narrate: func(context.Context, string) (string, error) { return "web-01 expires in 3 days; db-07 is also down.", nil },
-		Save:    func(context.Context, Handover) (string, error) { saved++; return "r1", nil },
-		Latest:  func(context.Context) ([]time.Time, error) { return nil, nil },
-		Push:    func(string, string) int { pushed++; return 1 },
+		Config: func(context.Context) HandoverConfig { return HandoverConfig{Enabled: true, Hour: 8} },
+		Narrate: func(context.Context, string) (string, error) {
+			return "web-01 expires in 3 days; db-07 is also down.", nil
+		},
+		Save:   func(context.Context, Handover) (string, error) { saved++; return "r1", nil },
+		Latest: func(context.Context) ([]time.Time, error) { return nil, nil },
+		Push:   func(string, string) int { pushed++; return 1 },
 	}
 	handover, sent, err := service.RunHandover(context.Background(), hooks, true)
 	if err != nil || sent != 1 || saved != 1 || pushed != 1 || handover.ID != "r1" {

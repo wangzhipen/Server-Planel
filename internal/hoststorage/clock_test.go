@@ -110,7 +110,9 @@ func TestClockChangesReportTheHost(t *testing.T) {
 	if _, err := host.service().SetNTP(ctx, admin, "h1", NTPChange{Enabled: true}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("no time service: %v", err)
 	}
-	host = &fakeHost{answer: func(script string) (string, int, error) { return "__FAILED__ 主机上没有时区 Mars/Base\n", 0, nil }}
+	host = &fakeHost{answer: func(script string) (string, int, error) {
+		return "__FAILED__ 主机上没有时区 Mars/Base\n", 0, nil
+	}}
 	if _, err := host.service().SetTimezone(ctx, admin, "h1", "Mars/Base"); !errors.Is(err, ErrFailed) {
 		t.Fatalf("unknown zone: %v", err)
 	}

@@ -16,3 +16,5 @@ deploy/** text eol=lf
 *.sh text eol=lf
 # The commit an archive was made from (git archive, GitHub downloads).
 deploy/SOURCE export-subst
+# Node scripts with a #! line: vitest cannot load them with CRLF.
+frontend/scripts/*.mjs text eol=lf

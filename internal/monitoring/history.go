@@ -56,10 +56,10 @@ type HistoryRepository interface {
 
 // Service makes Current and History consume exactly one normalized MonitoringSample model.
 type Service struct {
-	Collector     Collector
-	HistoryDB     HistoryRepository
+	Collector Collector
+	HistoryDB HistoryRepository
 	// Top keeps each host's busiest processes over time; optional.
-	Top           *TopHistory
+	Top *TopHistory
 	// Rollup keeps hourly averages for long views; optional.
 	Rollup        *Rollup
 	Alerts        AlertSink

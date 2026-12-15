@@ -27,14 +27,14 @@ func archive(t *testing.T, files map[string]string) []byte {
 func demoChart(t *testing.T) *Chart {
 	t.Helper()
 	db := archive(t, map[string]string{
-		"db/Chart.yaml":            "apiVersion: v2\nname: db\nversion: 1.0.0\n",
-		"db/values.yaml":           "port: 5432\nglobal:\n  tier: default\n",
-		"db/templates/svc.yaml":    "apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}-{{ .Chart.Name }}\n  labels:\n    tier: {{ .Values.global.tier }}\nspec:\n  ports:\n  - port: {{ .Values.port }}\n",
+		"db/Chart.yaml":             "apiVersion: v2\nname: db\nversion: 1.0.0\n",
+		"db/values.yaml":            "port: 5432\nglobal:\n  tier: default\n",
+		"db/templates/svc.yaml":     "apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}-{{ .Chart.Name }}\n  labels:\n    tier: {{ .Values.global.tier }}\nspec:\n  ports:\n  - port: {{ .Values.port }}\n",
 		"db/templates/_helpers.tpl": "{{- define \"db.x\" -}}x{{- end -}}",
 	})
 	files := map[string]string{
-		"app/Chart.yaml": "apiVersion: v2\nname: app\nversion: 0.1.0\nappVersion: \"2.0\"\ndependencies:\n- name: db\n  version: 1.0.0\n  repository: https://example.com\n  condition: db.enabled\n- name: db\n  alias: cache\n  version: 1.0.0\n  repository: https://example.com\n  condition: cache.enabled\n",
-		"app/values.yaml": "replicas: 2\nimage: nginx\nport: 80\nlabels:\n  a: \"1\"\n  b: \"2\"\nglobal:\n  tier: gold\ndb:\n  enabled: true\ncache:\n  enabled: false\n",
+		"app/Chart.yaml":             "apiVersion: v2\nname: app\nversion: 0.1.0\nappVersion: \"2.0\"\ndependencies:\n- name: db\n  version: 1.0.0\n  repository: https://example.com\n  condition: db.enabled\n- name: db\n  alias: cache\n  version: 1.0.0\n  repository: https://example.com\n  condition: cache.enabled\n",
+		"app/values.yaml":            "replicas: 2\nimage: nginx\nport: 80\nlabels:\n  a: \"1\"\n  b: \"2\"\nglobal:\n  tier: gold\ndb:\n  enabled: true\ncache:\n  enabled: false\n",
 		"app/templates/_helpers.tpl": "{{- define \"app.name\" -}}{{ .Release.Name }}-{{ .Chart.Name }}{{- end -}}",
 		"app/templates/deploy.yaml": `apiVersion: apps/v1
 kind: Deployment

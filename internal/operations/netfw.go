@@ -15,7 +15,9 @@ var networkToolActions = map[string]bool{"ping": true, "traceroute": true, "look
 
 // IsNetworkTool reports whether a network action is a read-only diagnostic
 // that runs with the connection's own (unprivileged) identity.
-func IsNetworkTool(action string) bool { return networkToolActions[strings.ToLower(strings.TrimSpace(action))] }
+func IsNetworkTool(action string) bool {
+	return networkToolActions[strings.ToLower(strings.TrimSpace(action))]
+}
 
 // safeTarget accepts a hostname, IPv4 or IPv6 address.
 func safeTarget(value string) bool {

@@ -23,7 +23,7 @@ func (d *Deps) drillTools(admin bool) []ai.LocalTool {
 			Parameters: object(map[string]any{"policyId": str("可选，备份策略 ID"), "drillId": str("可选，演练 ID")}), Run: d.drillStatus},
 		{Name: "backup_drill_run", ReadOnly: false, Risk: "L2", AlwaysAsk: true,
 			Description: "对一个备份策略做一次还原验证。mode=vm（默认）：在服务器 KVM 或客户端实验室里建一台临时虚拟机，切断外网后还原最新备份并检查表、行数、文件哈希和站点首页，结束后删除虚拟机；一次只跑一个，最长 60 分钟，进度在任务中心。mode=archive：只检查归档文件，不写入任何主机。需要用户确认；不能运行时会返回跳过原因。",
-			Parameters: object(map[string]any{"policyId": str("备份策略 ID（backup_status 返回）"), "mode": enum("演练方式", "vm", "archive")}, "policyId"),
+			Parameters:  object(map[string]any{"policyId": str("备份策略 ID（backup_status 返回）"), "mode": enum("演练方式", "vm", "archive")}, "policyId"),
 			Summary: func(arguments map[string]any) string {
 				if arg(arguments, "mode") == "archive" {
 					return "归档演练（不写入主机）：" + arg(arguments, "policyId")

@@ -10,18 +10,18 @@ import (
 // DATABASE/TABLE, TRUNCATE, ALTER DROP COLUMN).
 
 type SQLRiskFinding struct {
-	Code     string `json:"code"`
-	Severity string `json:"severity"` // high | medium
+	Code      string `json:"code"`
+	Severity  string `json:"severity"` // high | medium
 	MessageZh string `json:"messageZh"`
 	MessageEn string `json:"messageEn"`
 }
 
 type SQLRiskReport struct {
-	Safe                bool             `json:"safe"`
-	RequiresConfirm     bool             `json:"requiresConfirm"`
-	HighestSeverity     string           `json:"highestSeverity"` // none | medium | high
-	StatementCount      int              `json:"statementCount"`
-	Findings            []SQLRiskFinding `json:"findings"`
+	Safe            bool             `json:"safe"`
+	RequiresConfirm bool             `json:"requiresConfirm"`
+	HighestSeverity string           `json:"highestSeverity"` // none | medium | high
+	StatementCount  int              `json:"statementCount"`
+	Findings        []SQLRiskFinding `json:"findings"`
 }
 
 var (

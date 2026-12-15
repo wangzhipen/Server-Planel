@@ -479,6 +479,8 @@ func safeName(text string) string {
 	return name
 }
 
-func (s *Store) abs(relative string) string { return filepath.Join(s.Dir, filepath.FromSlash(relative)) }
+func (s *Store) abs(relative string) string {
+	return filepath.Join(s.Dir, filepath.FromSlash(relative))
+}
 
 func itoa(value int64) string { return strconv.FormatInt(value, 10) }

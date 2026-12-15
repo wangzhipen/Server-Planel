@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -35,13 +36,19 @@ func runScript(t *testing.T, withTrivy bool, image string) string {
 		}
 	}
 	args := filepath.Join(dir, "args")
+	// The shell sees Git Bash paths on Windows (/c/Users/...).
+	shellDir := filepath.ToSlash(dir)
+	if runtime.GOOS == "windows" && len(shellDir) > 2 && shellDir[1] == ':' {
+		shellDir = "/" + strings.ToLower(shellDir[:1]) + shellDir[2:]
+	}
+	shellArgs := "'" + shellDir + "/args'"
 	write("docker", `[ "$1" = info ] && exit 0
-echo "$@" > `+args+`
+echo "$@" > `+shellArgs+`
 cat <<'EOF'
 `+trivyLines+`EOF
 `)
 	if withTrivy {
-		write("trivy", `echo "$@" > `+args+`
+		write("trivy", `echo "$@" > `+shellArgs+`
 cat <<'EOF'
 `+trivyLines+`EOF
 `)
@@ -51,7 +58,7 @@ cat <<'EOF'
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", "-c", command)
-	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir}
+	cmd.Env = []string{"PATH=" + shellDir + ":/usr/bin:/bin", "HOME=" + dir}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -141,7 +148,9 @@ func TestImageScanRunsInTheBackgroundAndIsKept(t *testing.T) {
 	service := &Service{Hosts: fakeHosts{}, ScanStore: store, Exec: func(_ context.Context, _ hosts.User, _ string, command string, _ time.Duration) (hostexec.Result, error) {
 		<-release
 		return hostexec.Result{Output: "SCANNER trivy\n      2 COUNT HIGH fix\nV|CVE-1|a|1|2|HIGH\nV|CVE-2|b|1|2|HIGH\nSCANDONE\n"}, nil
-	}, Record: func(_ hosts.User, _ string, action, target string, _ error) { audited = append(audited, action+" "+target) }}
+	}, Record: func(_ hosts.User, _ string, action, target string, _ error) {
+		audited = append(audited, action+" "+target)
+	}}
 	user := hosts.User{ID: "u", Role: "admin"}
 	ctx := context.Background()
 

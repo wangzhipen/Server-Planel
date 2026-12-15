@@ -142,9 +142,9 @@ var (
 )
 
 type Service struct {
-	Sources []Source
+	Sources       []Source
 	ViewerSources []ViewerSource
-	State   StateStore
+	State         StateStore
 	// Profile is the usage profile (personal, studio, business).
 	Profile  func(ctx context.Context) string
 	Now      func() time.Time

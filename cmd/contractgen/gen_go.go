@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"sort"
@@ -116,7 +116,6 @@ func goType(value string) string {
 	}
 }
 
-
 func normalizedType(value string) string {
 	value = strings.TrimSpace(value)
 	return strings.TrimSuffix(value, "?")
@@ -159,4 +158,3 @@ func goName(value string) string {
 		return string(runes)
 	}
 }
-

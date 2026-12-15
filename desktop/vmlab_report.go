@@ -40,16 +40,16 @@ type labReportMachine struct {
 }
 
 type labPanelAction struct {
-	ID        string `json:"id"`
-	MachineID string `json:"machineId"`
-	Action    string `json:"action"`
+	ID        string            `json:"id"`
+	MachineID string            `json:"machineId"`
+	Action    string            `json:"action"`
 	Params    map[string]string `json:"params,omitempty"`
 }
 
 type labActionResult struct {
-	ID    string `json:"id"`
-	OK    bool   `json:"ok"`
-	Error string `json:"error"`
+	ID        string `json:"id"`
+	OK        bool   `json:"ok"`
+	Error     string `json:"error"`
 	MachineID string `json:"machineId,omitempty"`
 }
 

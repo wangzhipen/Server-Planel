@@ -223,7 +223,9 @@ func (s *Service) ListImageScans(ctx context.Context, user hosts.User, clusterID
 	var deployments, statefulSets, daemonSets list
 	concurrently(
 		func() { _ = client.Do(ctx, Request{Path: "/apis/apps/v1/deployments", Query: q, As: as}, &deployments) },
-		func() { _ = client.Do(ctx, Request{Path: "/apis/apps/v1/statefulsets", Query: q, As: as}, &statefulSets) },
+		func() {
+			_ = client.Do(ctx, Request{Path: "/apis/apps/v1/statefulsets", Query: q, As: as}, &statefulSets)
+		},
 		func() { _ = client.Do(ctx, Request{Path: "/apis/apps/v1/daemonsets", Query: q, As: as}, &daemonSets) },
 	)
 

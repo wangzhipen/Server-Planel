@@ -1,8 +1,17 @@
 [
   {
+    "release": 531,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "panel", "zh": "维护：在 Windows 上也能完整跑通的测试、统一代码格式、清理已合并的旧分支", "en": "Maintenance: tests that pass on Windows too, consistent code formatting, and merged branches cleaned up"}
+    ]
+  },
+  {
     "release": 530,
     "date": "2026-12-15",
     "items": [
+      {"area": "panel", "path": "/network", "zh": "WireGuard 客户端的「最近握手」时间恢复显示（之前一直显示「—」）", "en": "WireGuard clients show their last handshake time again (it always showed \"—\")"},
+      {"area": "panel", "zh": "DDNS「同时更新的其他名字」可以正常输入逗号；模型对比卡片单独打开时不再显示未翻译的文字", "en": "The DDNS \"more names\" field accepts commas while typing, and the model comparison card no longer shows untranslated labels when opened on its own"},
       {"area": "panel", "path": "/deployments", "zh": "Git 部署新增 Docker Compose 方式：面板构建并启动仓库里的 Compose 项目，每个版本的镜像单独打标签，回滚直接启动旧镜像；主机缺 Docker 或 Compose v2 时会说明并给出入口", "en": "Git deploy has a Docker Compose mode: the panel builds and starts the repository's Compose project, tags each release's images and rolls back by starting the old images; a host without Docker or Compose v2 says so and links to its Docker page"},
       {"area": "panel", "path": "/ai", "zh": "AI 助手：简单的查看类问题可改用轻量模型、回答更快；对话列表能搜索问答内容；换默认模型后自动跑一遍评测；「没帮上忙」的回答可直接打开原对话；失败的工具步骤记下具体原因", "en": "AI assistant: short look-up questions can use the light model and answer faster; the conversation list searches questions and answers; changing the default model runs the evaluation set; unhelpful answers link to their conversation; failed tool steps keep the reason they failed"},
       {"area": "panel", "path": "/ai", "zh": "知识库可以从网址或 PDF 导入（按标题和页面分节），AI 设置里新增「模型对比」：同一个问题同时问最多 3 个模型，比较回答、耗时和用量", "en": "The knowledge base imports from a web address or a PDF (split by heading and page), and AI settings gain Compare models: ask up to 3 models the same question and compare answers, time and tokens"},

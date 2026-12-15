@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -34,14 +35,19 @@ func TestPanelBackupPicksNewestPgDump(t *testing.T) {
 		}
 	}
 	block := script[start:end]
+	// The shell sees Git Bash paths on Windows (/c/Users/...).
+	shellRoot := filepath.ToSlash(root)
+	if runtime.GOOS == "windows" && len(shellRoot) > 2 && shellRoot[1] == ':' {
+		shellRoot = "/" + strings.ToLower(shellRoot[:1]) + shellRoot[2:]
+	}
 	for _, prefix := range []string{"/opt/server-panel/", "/usr/pgsql-", "/usr/lib/postgresql/"} {
-		block = strings.ReplaceAll(block, prefix, root+prefix)
+		block = strings.ReplaceAll(block, prefix, shellRoot+prefix)
 	}
 	output, err := exec.Command("sh", "-c", block+"printf '%s' \"$PG_BIN\"\n").CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, output)
 	}
-	if want := filepath.Join(root, "opt/server-panel/deps/postgresql/16/bin"); string(output) != want {
+	if want := shellRoot + "/opt/server-panel/deps/postgresql/16/bin"; string(output) != want {
 		t.Fatalf("picked %q, want %q", output, want)
 	}
 }

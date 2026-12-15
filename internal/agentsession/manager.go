@@ -69,6 +69,7 @@ type Manager struct {
 func New(hosts hostAuthorizer, agents agentReader) *Manager {
 	return &Manager{hosts: hosts, agents: agents, now: time.Now, timeout: 10 * time.Minute, sessions: map[string]Session{}, generations: map[string]uint64{}}
 }
+
 // Authorize applies Open's purpose and host-access checks without creating a
 // session, so callers can reject a forbidden host before other lookups.
 func (m *Manager) Authorize(user hosts.User, hostID string, purpose Purpose) error {

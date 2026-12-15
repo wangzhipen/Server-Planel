@@ -57,6 +57,7 @@ func (c *MetricsCache) get(store map[string]cacheItem, key string) ([]byte, bool
 	}
 	return append([]byte(nil), item.value...), true
 }
+
 const maxMetricsCacheEntries = 2000
 
 func (c *MetricsCache) set(store map[string]cacheItem, key string, value []byte, ttl time.Duration) {

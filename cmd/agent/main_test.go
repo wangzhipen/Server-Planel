@@ -140,7 +140,7 @@ func TestNormalizeTokenHandlesWhitespaceCRLFAndBOM(t *testing.T) {
 type fakeTunnel struct{ status agentclient.TunnelStatus }
 
 func (f fakeTunnel) Status() agentclient.TunnelStatus { return f.status }
-func (f fakeTunnel) LastError() string               { return "" }
+func (f fakeTunnel) LastError() string                { return "" }
 
 // A tunnel already up when logging starts is still logged as connected: the
 // upgrade waits for that line.

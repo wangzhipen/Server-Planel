@@ -88,11 +88,19 @@ func (s *Service) AvailabilityAudit(ctx context.Context, user hosts.User, cluste
 	var deployments, statefulSets, pods, pdbs, pvcs, nodes list
 	var depErr, stsErr error
 	concurrently(
-		func() { depErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "deployments"), Query: q, As: as}, &deployments) },
-		func() { stsErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "statefulsets"), Query: q, As: as}, &statefulSets) },
+		func() {
+			depErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "deployments"), Query: q, As: as}, &deployments)
+		},
+		func() {
+			stsErr = client.Do(ctx, Request{Path: pathFor("/apis/apps/v1", "statefulsets"), Query: q, As: as}, &statefulSets)
+		},
 		func() { _ = client.Do(ctx, Request{Path: pathFor("/api/v1", "pods"), Query: q, As: as}, &pods) },
-		func() { _ = client.Do(ctx, Request{Path: pathFor("/apis/policy/v1", "poddisruptionbudgets"), Query: q, As: as}, &pdbs) },
-		func() { _ = client.Do(ctx, Request{Path: pathFor("/api/v1", "persistentvolumeclaims"), Query: q, As: as}, &pvcs) },
+		func() {
+			_ = client.Do(ctx, Request{Path: pathFor("/apis/policy/v1", "poddisruptionbudgets"), Query: q, As: as}, &pdbs)
+		},
+		func() {
+			_ = client.Do(ctx, Request{Path: pathFor("/api/v1", "persistentvolumeclaims"), Query: q, As: as}, &pvcs)
+		},
 		func() { _ = client.Do(ctx, Request{Path: "/api/v1/nodes", Query: q, As: as}, &nodes) },
 	)
 	if depErr != nil && stsErr != nil {

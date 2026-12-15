@@ -34,6 +34,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 type dbTarget struct {
 	sqlitePath     string
 	databaseURL    string

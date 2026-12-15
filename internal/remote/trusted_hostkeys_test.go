@@ -198,7 +198,6 @@ func TestScanHostKeyReadsTheServerKeyWithoutCredentials(t *testing.T) {
 	}
 }
 
-
 func TestSSHConnectReportsTheRefusedKeysFingerprint(t *testing.T) {
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

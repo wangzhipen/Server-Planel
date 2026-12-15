@@ -150,7 +150,7 @@ type PanelDrills struct {
 	// Computers reports whether a Windows client keeps a recent copy on its
 	// computer, which counts as off-site.
 	Computers func(ctx context.Context) bool
-	Now    func() time.Time
+	Now       func() time.Time
 
 	owner   string
 	once    sync.Once

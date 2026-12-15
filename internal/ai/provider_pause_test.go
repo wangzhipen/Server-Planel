@@ -222,7 +222,9 @@ func TestBackupTakesOverAtSecondPause(t *testing.T) {
 		Tools: func(context.Context) []MCPTool {
 			return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 		},
-		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) { return map[string]any{"ok": true}, nil },
+		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+			return map[string]any{"ok": true}, nil
+		},
 	})
 	box, _ := NewSecretBox(testKey())
 	store := NewProviderStoreWithPolicy(db, box, true, true)

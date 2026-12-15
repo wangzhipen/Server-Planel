@@ -16,15 +16,15 @@ import (
 // covering projects, workloads, domains, storage, backups, and rollback steps.
 
 type HandoverDocument struct {
-	ClusterID     string    `json:"clusterId"`
-	ClusterName   string    `json:"clusterName"`
-	GeneratedAt   time.Time `json:"generatedAt"`
-	NodeCount     int       `json:"nodeCount"`
-	NamespaceCount int      `json:"namespaceCount"`
-	WorkloadCount int       `json:"workloadCount"`
-	DomainCount   int       `json:"domainCount"`
-	VolumeCount   int       `json:"volumeCount"`
-	Markdown      string    `json:"markdown"`
+	ClusterID      string    `json:"clusterId"`
+	ClusterName    string    `json:"clusterName"`
+	GeneratedAt    time.Time `json:"generatedAt"`
+	NodeCount      int       `json:"nodeCount"`
+	NamespaceCount int       `json:"namespaceCount"`
+	WorkloadCount  int       `json:"workloadCount"`
+	DomainCount    int       `json:"domainCount"`
+	VolumeCount    int       `json:"volumeCount"`
+	Markdown       string    `json:"markdown"`
 }
 
 // GenerateHandoverDocument builds a structured handover & escape guide for a cluster.
@@ -48,8 +48,12 @@ func (s *Service) GenerateHandoverDocument(ctx context.Context, user hosts.User,
 		func() { _ = client.Do(ctx, Request{Path: "/api/v1/nodes", Query: q, As: as}, &nodes) },
 		func() { _ = client.Do(ctx, Request{Path: "/api/v1/namespaces", Query: q, As: as}, &namespaces) },
 		func() { _ = client.Do(ctx, Request{Path: "/apis/apps/v1/deployments", Query: q, As: as}, &deployments) },
-		func() { _ = client.Do(ctx, Request{Path: "/apis/apps/v1/statefulsets", Query: q, As: as}, &statefulsets) },
-		func() { _ = client.Do(ctx, Request{Path: "/apis/networking.k8s.io/v1/ingresses", Query: q, As: as}, &ingresses) },
+		func() {
+			_ = client.Do(ctx, Request{Path: "/apis/apps/v1/statefulsets", Query: q, As: as}, &statefulsets)
+		},
+		func() {
+			_ = client.Do(ctx, Request{Path: "/apis/networking.k8s.io/v1/ingresses", Query: q, As: as}, &ingresses)
+		},
 		func() { _ = client.Do(ctx, Request{Path: "/api/v1/persistentvolumeclaims", Query: q, As: as}, &pvcs) },
 	)
 

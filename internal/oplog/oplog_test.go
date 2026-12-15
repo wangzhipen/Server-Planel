@@ -189,7 +189,9 @@ func TestFollowReturnsNewLinesInTimeOrder(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	h.sources(t, "host-1", Source{Kind: "service", Target: "a"}, Source{Kind: "service", Target: "b"})
-	at := func(minute int) string { return h.clock.Add(time.Duration(minute) * time.Minute).Format(time.RFC3339Nano) }
+	at := func(minute int) string {
+		return h.clock.Add(time.Duration(minute) * time.Minute).Format(time.RFC3339Nano)
+	}
 	batch := []protocol.LogEvent{
 		{Source: "service:a", Seq: 1, Time: at(-5), Message: "a1"},
 		{Source: "service:b", Seq: 1, Time: at(-4), Message: "b1"},

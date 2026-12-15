@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -45,7 +46,12 @@ type fakeHosts struct {
 func (f *fakeHosts) dir(hostID string) string { return filepath.Join(f.root, hostID) }
 
 func (f *fakeHosts) exec(_ context.Context, hostID, script string, _ time.Duration) (string, error) {
-	script = strings.ReplaceAll(script, "'/srv", "'"+f.dir(hostID)+"/srv")
+	// The shell sees Git Bash paths on Windows (/c/Users/...).
+	dir := filepath.ToSlash(f.dir(hostID))
+	if runtime.GOOS == "windows" && len(dir) > 2 && dir[1] == ':' {
+		dir = "/" + strings.ToLower(dir[:1]) + dir[2:]
+	}
+	script = strings.ReplaceAll(script, "'/srv", "'"+dir+"/srv")
 	cmd := exec.Command("sh", "-c", script)
 	out, err := cmd.CombinedOutput()
 	return string(out), err

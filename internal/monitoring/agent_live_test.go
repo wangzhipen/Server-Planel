@@ -62,7 +62,9 @@ func TestAgentCollectorSamplesLiveOnlyWhenRequested(t *testing.T) {
 	}
 
 	// A failing live sample falls back to the heartbeat sample.
-	collector.Live = func(context.Context, hosts.User, string, string) (string, error) { return "", errors.New("tunnel down") }
+	collector.Live = func(context.Context, hosts.User, string, string) (string, error) {
+		return "", errors.New("tunnel down")
+	}
 	sample, err = collector.Collect(WithLive(context.Background()), user, host.ID)
 	if err != nil || sample.Hostname != "heartbeat" {
 		t.Fatalf("fallback: sample=%q err=%v", sample.Hostname, err)

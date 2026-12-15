@@ -92,10 +92,10 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	}
 	payload := protocol.RegisterRequest{Envelope: envelope(c), RegistrationToken: token, Identity: identity}
 	var response struct {
-		Success         bool   `json:"success"`
-		AgentID         string `json:"agentId"`
-		HostID          string `json:"hostId"`
-		Credential      string `json:"credential"`
+		Success         bool     `json:"success"`
+		AgentID         string   `json:"agentId"`
+		HostID          string   `json:"hostId"`
+		Credential      string   `json:"credential"`
 		RelayCredential string   `json:"relayCredential"`
 		RelayEndpoints  []string `json:"relayEndpoints"`
 		TrustedCAPEM    string   `json:"trustedCaPem"`
@@ -254,6 +254,7 @@ func Inventory(ctx context.Context, client *http.Client, c Config, items []proto
 	}
 	return nil
 }
+
 // Logs ships one batch of host events and source states (log audit LA1).
 func Logs(ctx context.Context, client *http.Client, c Config, sources []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, error) {
 	var response protocol.LogsResponse

@@ -55,7 +55,6 @@ func envelopeWith(t *testing.T, key, plain string) string {
 	return string(raw)
 }
 
-
 func TestRotateMovesEverySecretAndNothingElse(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", ":memory:")

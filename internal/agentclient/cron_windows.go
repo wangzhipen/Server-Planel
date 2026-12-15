@@ -26,7 +26,7 @@ import (
 
 var cronFileMu sync.Mutex
 
-func cronDir() string { return filepath.Join(os.Getenv("ProgramData"), "ServerPanel", "Agent") }
+func cronDir() string  { return filepath.Join(os.Getenv("ProgramData"), "ServerPanel", "Agent") }
 func cronPath() string { return filepath.Join(cronDir(), "crontab") }
 func cronLogPath(name string) string {
 	return filepath.Join(cronDir(), "cron-logs", name+".log")
@@ -265,4 +265,3 @@ func StartWindowsCron(ctx context.Context) {
 		}
 	}()
 }
-

@@ -30,7 +30,10 @@ func TestAuditVerifyIsForAdministratorsAndReportsABreak(t *testing.T) {
 	handler := NewWorkflowHandler(nil, nil, nil, nil, nil, service, nil)
 	call := func(role string) (int, map[string]any) {
 		engine := gin.New()
-		engine.Use(func(c *gin.Context) { c.Set("server.panel.principal", server.Principal{ID: "u1", Role: role}); c.Next() })
+		engine.Use(func(c *gin.Context) {
+			c.Set("server.panel.principal", server.Principal{ID: "u1", Role: role})
+			c.Next()
+		})
 		engine.GET("/api/v8/audit/verify", handler.VerifyAudit)
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v8/audit/verify", nil))

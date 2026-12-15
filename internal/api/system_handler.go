@@ -313,7 +313,7 @@ func (h *SystemHandler) SaveAI(c *gin.Context) {
 	ApplyAIPermissions(value)
 	ai.SetLightModel(value.LightProviderID, value.LightModel)
 	ai.SetLightChat(value.LightChat)
-		ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
+	ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
 	ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 	h.record(c, p, "settings.ai.update", "assistant settings saved")
 	c.JSON(http.StatusOK, gin.H{"success": true, "ai": value, "usage": []ai.UsageBreakdown{}})

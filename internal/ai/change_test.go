@@ -42,7 +42,9 @@ func newChangeFixture(t *testing.T) *changeFixture {
 	once := LocalTool{Name: "wipe", Risk: "L3", Run: func(context.Context, LocalCall) (any, error) { return map[string]any{"ok": true}, nil }, NoVerify: "nothing to read back", NoUndo: "deleted data cannot come back"}
 	reverting := LocalTool{Name: "mapping", Risk: "L2", Run: func(context.Context, LocalCall) (any, error) { return map[string]any{"id": "m1"}, nil },
 		Verify: func(context.Context, LocalCall, any) Verification { return Verification{OK: true} },
-		Undo:   func(LocalCall, any) UndoPlan { return UndoPlan{Arguments: map[string]any{"id": "m1"}, Summary: "remove m1"} },
+		Undo: func(LocalCall, any) UndoPlan {
+			return UndoPlan{Arguments: map[string]any{"id": "m1"}, Summary: "remove m1"}
+		},
 		Revert: func(_ context.Context, call LocalCall) (any, error) {
 			f.reverted++
 			return map[string]any{"removed": call.Arguments["id"]}, nil

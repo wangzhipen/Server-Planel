@@ -59,8 +59,8 @@ type Service struct {
 	inflight  map[string]bool
 	escalated map[string]time.Time
 	started   bool
-	token    *string
-	alertMu  sync.Mutex
+	token     *string
+	alertMu   sync.Mutex
 	// flaps tracks checks that keep going down and back (flap.go).
 	flapMu sync.Mutex
 	flaps  map[string]*flapState

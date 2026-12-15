@@ -223,7 +223,9 @@ func normalize(input Input) (Config, error) {
 }
 
 func checkAuth(method string, auth Auth) error {
-	clean := func(value string) bool { return value != "" && len(value) <= 4096 && !strings.ContainsAny(value, "\r\n\x00") }
+	clean := func(value string) bool {
+		return value != "" && len(value) <= 4096 && !strings.ContainsAny(value, "\r\n\x00")
+	}
 	switch method {
 	case "token":
 		if !clean(auth.Token) {

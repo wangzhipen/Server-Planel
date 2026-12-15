@@ -106,7 +106,7 @@ func main() {
 		Transport: &http.Transport{
 			MaxIdleConns:        *concurrency * 2,
 			MaxIdleConnsPerHost: *concurrency * 2,
-			DisableCompression:  true, // measure wire vs decoded gzip explicitly
+			DisableCompression:  true,                                       // measure wire vs decoded gzip explicitly
 			TLSClientConfig:     &tls.Config{InsecureSkipVerify: *insecure}, //nolint:gosec
 		},
 	}

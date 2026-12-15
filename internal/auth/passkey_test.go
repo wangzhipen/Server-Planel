@@ -373,10 +373,10 @@ func TestPasskeyRPFor(t *testing.T) {
 	}
 	for base, want := range map[string]error{
 		"https://203.0.113.10:8443": ErrPasskeyNeedsDomain,
-		"https://[2001:db8::1]":       ErrPasskeyNeedsDomain,
-		"https://panel":               ErrPasskeyNeedsDomain,
-		"":                            ErrPasskeyNeedsDomain,
-		"http://panel.example.com":    ErrPasskeyNeedsHTTPS,
+		"https://[2001:db8::1]":     ErrPasskeyNeedsDomain,
+		"https://panel":             ErrPasskeyNeedsDomain,
+		"":                          ErrPasskeyNeedsDomain,
+		"http://panel.example.com":  ErrPasskeyNeedsHTTPS,
 	} {
 		if _, err := PasskeyRPFor(base); !errors.Is(err, want) {
 			t.Errorf("%s: %v, want %v", base, err, want)

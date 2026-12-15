@@ -10,14 +10,14 @@ import (
 // regression over recent history points.
 
 type MetricForecast struct {
-	Metric          string  `json:"metric"` // disk | memory
-	CurrentPercent  float64 `json:"currentPercent"`
-	SlopePerDay     float64 `json:"slopePerDay"`
-	DaysUntilFull   float64 `json:"daysUntilFull"` // -1 when stable or decreasing
-	Warning7Days    bool    `json:"warning7Days"`
-	SampleCount     int     `json:"sampleCount"`
-	SummaryZh       string  `json:"summaryZh"`
-	SummaryEn       string  `json:"summaryEn"`
+	Metric         string  `json:"metric"` // disk | memory
+	CurrentPercent float64 `json:"currentPercent"`
+	SlopePerDay    float64 `json:"slopePerDay"`
+	DaysUntilFull  float64 `json:"daysUntilFull"` // -1 when stable or decreasing
+	Warning7Days   bool    `json:"warning7Days"`
+	SampleCount    int     `json:"sampleCount"`
+	SummaryZh      string  `json:"summaryZh"`
+	SummaryEn      string  `json:"summaryEn"`
 }
 
 type CapacityForecastReport struct {

@@ -62,7 +62,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
-	"github.com/dapenginfo/server-panel-v4/internal/secretstore"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostcompare"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
@@ -94,6 +93,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/secnotice"
+	"github.com/dapenginfo/server-panel-v4/internal/secretstore"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	agentv8service "github.com/dapenginfo/server-panel-v4/internal/service/agent"
@@ -167,10 +167,10 @@ type Services struct {
 	PanelTLS        *paneltls.Manager
 	AgentTransports *paneltls.Transports
 	// Smoke is the post-upgrade gate upgrade.sh calls on loopback.
-	Smoke           *smoke.Runner
-	SiteSSL         *sitessl.Service
-	CronLogs        *cronlog.Service
-	GitDeploy       *gitdeploy.Service
+	Smoke     *smoke.Runner
+	SiteSSL   *sitessl.Service
+	CronLogs  *cronlog.Service
+	GitDeploy *gitdeploy.Service
 	// SecretStores reads deploy secrets from Vault or Infisical (plan P-23).
 	SecretStores    *secretstore.Service
 	DockerStats     *dockerstats.Service

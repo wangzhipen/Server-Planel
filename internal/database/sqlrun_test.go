@@ -10,7 +10,7 @@ import (
 
 func TestSQLStatementIsOneStatement(t *testing.T) {
 	for text, want := range map[string]string{
-		"select 1;":                               "select",
+		"select 1;": "select",
 		"  -- note\nSELECT ';' AS a, \"x;\" ;;  ": "select",
 		"/* a; */ (select 1) union (select 2)":    "select",
 		"select 'it''s; fine', `a;b` from t":      "select",

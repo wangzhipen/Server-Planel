@@ -1097,4 +1097,3 @@ func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequ
 	defer cancel()
 	_, _, _ = s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID+"#"+callID, "tool"), Role: "tool", Content: string(encoded), HostID: input.HostID, ContextType: input.ContextType})
 }
-

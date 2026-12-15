@@ -79,9 +79,10 @@ func TestDAPScripts(t *testing.T) {
 	if err := exec.Command("sh", "-n", "-c", run).Run(); err != nil {
 		t.Fatalf("%v\n%s", err, run)
 	}
-	if out, err := exec.Command("python3", "-c", "import ast,sys; ast.parse(sys.argv[1])", lspSocketBridge).CombinedOutput(); err != nil {
-		if _, missing := exec.LookPath("python3"); missing == nil {
-			t.Fatalf("bridge: %s", out)
+	// Windows may have only the Store's python3 alias, which runs nothing.
+	if probe, _ := exec.Command("python3", "-c", "print(1)").Output(); strings.TrimSpace(string(probe)) == "1" {
+		if out, err := exec.Command("python3", "-c", "import ast,sys; ast.parse(sys.argv[1])", lspSocketBridge).CombinedOutput(); err != nil {
+			t.Fatalf("bridge: %v %s", err, out)
 		}
 	}
 }

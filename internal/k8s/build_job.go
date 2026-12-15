@@ -198,7 +198,6 @@ func pushName(source BuildSource, tag string) (push, pull string) {
 	return source.Image + ":" + tag, source.Image + ":" + tag
 }
 
-
 // cloneScript clones the repository at its ref, reports the commit and,
 // without a Dockerfile, writes the template's.
 func cloneScript(source BuildSource) string {

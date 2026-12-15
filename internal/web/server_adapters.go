@@ -157,4 +157,3 @@ func directCapabilityNames(services Services) []string {
 	}
 	return capabilities
 }
-

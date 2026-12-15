@@ -164,7 +164,7 @@ func mergeEnv(old string, entries []EnvEntry) (string, error) {
 func parseComposePs(output string) []ComposeService {
 	type row struct {
 		Service, Name, Image, State, Health, Status, Ports string
-		Publishers                                          []struct {
+		Publishers                                         []struct {
 			URL           string
 			TargetPort    int
 			PublishedPort int

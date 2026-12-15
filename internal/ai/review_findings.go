@@ -70,8 +70,8 @@ func (s *Service) reviewTool() LocalTool {
 		"fix":      map[string]any{"type": "string", "description": "具体怎么改"},
 	}, "required": []string{"severity", "title"}}
 	return LocalTool{
-		Name:     reviewToolName,
-		ReadOnly: true,
+		Name:        reviewToolName,
+		ReadOnly:    true,
 		Description: "代码审查的结论：审查完（/review、审查分支或 PR 时）调用一次，列出发现的问题，每条带严重程度、位置和修改建议。页面会按严重程度列出，用户可以逐条点「修这一条」。没有发现问题时 findings 传空数组并在 summary 里说明。只记录结论，不改任何东西。",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"scope":    map[string]any{"type": "string", "description": "审查了什么：未提交的改动、分支 x 相对 main、PR #12 等"},

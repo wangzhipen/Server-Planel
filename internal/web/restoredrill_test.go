@@ -78,9 +78,9 @@ func TestDrillItemsReachTheDutyFeed(t *testing.T) {
 		kinds[item.Key] = item.Kind + "/" + string(item.Group)
 	}
 	want := map[string]string{
-		"drill:drill-a":         duty.KindDrillFailed + "/" + string(duty.GroupDecide),
-		"drill-cleanup:drill-a": duty.KindDrillCleanup + "/" + string(duty.GroupDecide),
-		"drill:drill-b":         duty.KindDrillPassed + "/" + string(duty.GroupHandled),
+		"drill:drill-a":             duty.KindDrillFailed + "/" + string(duty.GroupDecide),
+		"drill-cleanup:drill-a":     duty.KindDrillCleanup + "/" + string(duty.GroupDecide),
+		"drill:drill-b":             duty.KindDrillPassed + "/" + string(duty.GroupHandled),
 		"drill-skip:pol-c:drill-s0": duty.KindDrillSkipped + "/" + string(duty.GroupDecide),
 	}
 	if len(kinds) != len(want) {

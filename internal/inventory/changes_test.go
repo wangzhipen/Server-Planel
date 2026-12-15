@@ -139,7 +139,7 @@ func TestSQLChangeLogRoundTripAndTrim(t *testing.T) {
 	if err != nil || len(rows) != MaxChangesPerHost {
 		t.Fatalf("kept %d rows: %v", len(rows), err)
 	}
-	if !rows[0].ChangedAt.Equal(base.Add(time.Duration(MaxChangesPerHost+2) * time.Second)) || rows[0].Before != "a" || rows[0].HostID != "h1" {
+	if !rows[0].ChangedAt.Equal(base.Add(time.Duration(MaxChangesPerHost+2)*time.Second)) || rows[0].Before != "a" || rows[0].HostID != "h1" {
 		t.Fatalf("newest row: %+v", rows[0])
 	}
 	if other, _ := changeLog.List(ctx, "h2", 10); len(other) != 1 || other[0].After != "4" {

@@ -77,9 +77,9 @@ type Action struct {
 }
 
 type Result struct {
-	ID    string `json:"id"`
-	OK    bool   `json:"ok"`
-	Error string `json:"error"`
+	ID        string `json:"id"`
+	OK        bool   `json:"ok"`
+	Error     string `json:"error"`
 	MachineID string `json:"machineId,omitempty"`
 }
 
@@ -230,7 +230,9 @@ func (r *Registry) List(user string, admin bool) []Computer {
 		copied.Actions = append([]Action{}, computer.Actions...)
 		out = append(out, copied)
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name || (out[a].Name == out[b].Name && out[a].ID < out[b].ID) })
+	sort.Slice(out, func(a, b int) bool {
+		return out[a].Name < out[b].Name || (out[a].Name == out[b].Name && out[a].ID < out[b].ID)
+	})
 	return out
 }
 

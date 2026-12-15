@@ -39,17 +39,17 @@ type ExternalDriftReport struct {
 }
 
 var ignoredDriftManagers = map[string]bool{
-	"server-panel":            true,
-	"kube-controller-manager": true,
-	"kube-scheduler":          true,
-	"kubelet":                 true,
-	"kube-apiserver":          true,
-	"k3s":                     true,
-	"k3s-supervisor":          true,
-	"agent":                   true,
-	"cert-manager-controller": true,
+	"server-panel":             true,
+	"kube-controller-manager":  true,
+	"kube-scheduler":           true,
+	"kubelet":                  true,
+	"kube-apiserver":           true,
+	"k3s":                      true,
+	"k3s-supervisor":           true,
+	"agent":                    true,
+	"cert-manager-controller":  true,
 	"nginx-ingress-controller": true,
-	"traefik":                 true,
+	"traefik":                  true,
 }
 
 var sensitiveDriftKinds = map[string]bool{
