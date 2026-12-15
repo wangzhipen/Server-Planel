@@ -53,9 +53,11 @@ describe("ide helpers", () => {
 
   it("finds config files and cleans prefs", () => {
     expect(configFiles(["package.json", "src/a.ts", ".env", "deploy/nginx.conf", "a/b/c/d.conf"])).toEqual([".env", "package.json", "deploy/nginx.conf"]);
-    expect(cleanPrefs({ fontSize: 40, tabSize: 3, wrap: true })).toEqual({ fontSize: 13, tabSize: 2, wrap: true, formatOnSave: false, aiInline: false, autoSave: "off", trimTrailing: false, finalNewline: false });
+    expect(cleanPrefs({ fontSize: 40, tabSize: 3, wrap: true })).toEqual({ fontSize: 13, font: "default", tabSize: 2, wrap: true, formatOnSave: false, aiInline: false, autoSave: "off", trimTrailing: false, finalNewline: false });
     expect(cleanPrefs({ autoSave: "focus", trimTrailing: true, finalNewline: "yes" })).toMatchObject({ autoSave: "focus", trimTrailing: true, finalNewline: false });
     expect(cleanPrefs({ autoSave: "always" }).autoSave).toBe("off");
+    expect(cleanPrefs({ font: "sarasa" }).font).toBe("sarasa");
+    expect(cleanPrefs({ font: "comic" }).font).toBe("default");
   });
 });
 
@@ -136,5 +138,19 @@ describe("search matches, drafts and the editor's helpers", () => {
     expect(simpleOutline("SELECT 1", "sql")).toEqual([]);
     const c = "struct ngx_s {\n};\nvoid\nngx_init(ngx_connection_t *c)\n{\n    if (x) {\n    foo(1);\n}\nstatic int add(int a, int b) {\nint helper(void);\nif (y)\nstatic int proto(int a,\n    int b);\n";
     expect(simpleOutline(c, "cpp").map((item) => [item.name, item.kind, item.line])).toEqual([["ngx_s", "type", 1], ["ngx_init", "function", 4], ["add", "function", 9]]);
+  });
+});
+
+describe("quickOpen on a big project", () => {
+  it("ranks 20,000 files quickly and in the same order as a full sort", () => {
+    const files = Array.from({ length: 20000 }, (_, i) => `src/module${String(i % 200).padStart(3, "0")}/internal/component_${String(i).padStart(5, "0")}.ts`);
+    const start = performance.now();
+    const top = quickOpen(files, "comp1234");
+    const took = performance.now() - start;
+    const full = files.map((path) => ({ path, score: fuzzyScore(path, "comp1234") })).filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).slice(0, 50).map((item) => item.path);
+    expect(top).toEqual(full);
+    expect(top[0]).toContain("component_01234");
+    expect(took).toBeLessThan(150);
   });
 });

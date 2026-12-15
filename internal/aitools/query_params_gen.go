@@ -183,7 +183,7 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"ai.workspace.terminal.input":            {},
 	"ai.workspace.terminal.read":             {{Name: "offset"}},
 	"ai.workspace.terminals":                 {},
-	"ai.workspace.tree":                      {{Name: "depth"}, {Name: "path"}},
+	"ai.workspace.tree":                      {{Name: "depth"}, {Name: "files"}, {Name: "path"}},
 	"ai.workspace.worktree.discard":          {},
 	"ai.workspace.worktree.merge":            {},
 	"ai.workspaces":                          {},

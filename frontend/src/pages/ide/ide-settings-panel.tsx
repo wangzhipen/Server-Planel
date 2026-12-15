@@ -14,9 +14,10 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { ideBase, type EditorPrefs, type IDEEnv, type IDERun, type IDESettings } from "@/lib/ide";
+import { terminalFonts } from "@/lib/terminal-prefs";
 
 export function IDESettingsPanel({ workspaceId, settings, suggested, onSaved, prefs, onPrefs, configFiles, onOpen }: { workspaceId: string; settings: IDESettings; suggested: IDERun[]; onSaved: (settings: IDESettings) => void; prefs: EditorPrefs; onPrefs: (prefs: EditorPrefs) => void; configFiles: string[] | null; onOpen: (path: string) => void }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { toast } = useToast();
   const [runs, setRuns] = useState<IDERun[]>(settings.runs);
   const [env, setEnv] = useState<IDEEnv[]>(settings.env);
@@ -98,6 +99,13 @@ export function IDESettingsPanel({ workspaceId, settings, suggested, onSaved, pr
             {[11, 12, 13, 14, 15, 16, 18, 20].map((size) => <option key={size} value={size}>{size}px</option>)}
           </Select>
         </label>
+        <label className="flex items-center justify-between gap-2">
+          {t("ide.font")}
+          <Select value={prefs.font} onChange={(event) => onPrefs({ ...prefs, font: event.target.value })} className="h-7 w-44 text-xs">
+            {Object.entries(terminalFonts).map(([key, font]) => <option key={key} value={key}>{language === "en-US" ? font.label[1] : font.label[0]}</option>)}
+          </Select>
+        </label>
+        <p className="text-xs text-muted-foreground">{t("ide.fontHint")}</p>
         <label className="flex items-center justify-between gap-2">
           {t("ide.tabSize")}
           <Select value={String(prefs.tabSize)} onChange={(event) => onPrefs({ ...prefs, tabSize: Number(event.target.value) })} className="h-7 w-24 text-xs">

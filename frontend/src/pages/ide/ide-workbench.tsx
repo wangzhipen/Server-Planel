@@ -26,6 +26,7 @@ import { wordAt, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import type { InlineFetcher } from "@/components/ai-workspace/inline-suggest";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { terminalFonts } from "@/lib/terminal-prefs";
 import { useWorkbenchFocused, useWorkbenchVisible } from "@/layouts/workbench-context";
 import { lspLanguage, problemCounts, type LSPExtra, type LSPOp, type LSPProblem, type LSPStatus } from "@/lib/ai-lsp";
 import { closeTab, isDirty, languageName, languageOf, openTab, updateTab, type EditorTab, type TreeEntry } from "@/lib/ai-workspace";
@@ -123,14 +124,27 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
   useEffect(() => {
     if (!wantFiles || filesVersion === treeVersion) return;
     let cancelled = false;
-    v8Api.call<{ tree?: { tree?: string; truncated?: boolean } }>("GET", `${base}/tree?${new URLSearchParams({ path: ".", depth: "8" }).toString()}`).then((response) => {
+    // files=1: every file path (up to 20,000), not the 1,500-entry tree.
+    v8Api.call<{ tree?: { tree?: string; files?: string[]; truncated?: boolean } }>("GET", `${base}/tree?files=1`).then((response) => {
       if (cancelled) return;
-      setFiles(parseFileList(response.tree?.tree || "").filter((path) => !path.split("/").includes(".git")));
+      const list = response.tree?.files ?? parseFileList(response.tree?.tree || "");
+      setFiles(list.filter((path) => !path.split("/").includes(".git")));
       setFilesTruncated(Boolean(response.tree?.truncated));
       setFilesVersion(treeVersion);
     }).catch(() => { if (!cancelled) setFiles([]); });
     return () => { cancelled = true; };
   }, [wantFiles, filesVersion, treeVersion, base]);
+
+  // One font and size for the editor, completion list, diff views and
+  // terminal output (C2). On the page, not the workbench: dialogs render
+  // outside it.
+  useEffect(() => {
+    const style = document.documentElement.style;
+    style.setProperty("--ide-font", terminalFonts[prefs.font]?.family || terminalFonts.default.family);
+    style.setProperty("--ide-font-size", `${prefs.fontSize}px`);
+    style.setProperty("--ide-font-small", `${Math.max(prefs.fontSize - 1, 10)}px`);
+    return () => ["--ide-font", "--ide-font-size", "--ide-font-small"].forEach((name) => style.removeProperty(name));
+  }, [prefs.font, prefs.fontSize]);
 
   const setPrefs = (next: EditorPrefs) => {
     setPrefsState(next);

@@ -18,6 +18,7 @@ import (
 // code_tree and code_read, with the same checks).
 type AIWorkspaceFiles interface {
 	WorkspaceTree(ctx context.Context, userID, role, workspaceID, dir string, depth int) (any, error)
+	WorkspaceFiles(ctx context.Context, userID, role, workspaceID string) (any, error)
 	WorkspaceRead(ctx context.Context, userID, role, workspaceID, file string, start, lines int) (any, error)
 	WorkspaceRevert(ctx context.Context, userID, role, workspaceID string, changeIDs, paths []string, runID string, force bool) (any, error)
 	WorkspaceFile(ctx context.Context, userID, role, workspaceID, file, changeID string) (any, error)
@@ -104,6 +105,16 @@ func (h *AIWorkspaceHandler) Tree(c *gin.Context) {
 	}
 	if h.Files == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "workspaces are unavailable"})
+		return
+	}
+	if c.Query("files") == "1" {
+		// Every file path, for quick open (batch 3).
+		result, err := h.Files.WorkspaceFiles(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"))
+		if err != nil {
+			h.fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "tree": result})
 		return
 	}
 	depth, _ := strconv.Atoi(c.Query("depth"))

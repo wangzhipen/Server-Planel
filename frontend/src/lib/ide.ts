@@ -2,13 +2,14 @@
 // testing. Files, saves and terminals go through /api/v8/ide/workspaces.
 
 import type { AutoSave } from "@/lib/ide-nav";
+import { terminalFonts } from "@/lib/terminal-prefs";
 
 export type IDEWorkspace = { id: string; hostId: string; root: string; owner: string; backend: string; deviceId?: string; usedAt?: string; git?: boolean };
 export type IDERun = { name: string; command: string; cwd?: string };
 export type IDEEnv = { name: string; value: string };
 export type IDESettings = { runs: IDERun[]; env: IDEEnv[] };
 export type SearchHit = { path: string; line: number; text: string };
-export type EditorPrefs = { fontSize: number; tabSize: number; wrap: boolean; formatOnSave: boolean; aiInline: boolean; autoSave: AutoSave; trimTrailing: boolean; finalNewline: boolean };
+export type EditorPrefs = { fontSize: number; font: string; tabSize: number; wrap: boolean; formatOnSave: boolean; aiInline: boolean; autoSave: AutoSave; trimTrailing: boolean; finalNewline: boolean };
 
 export const ideBase = (id: string) => `/api/v8/ide/workspaces/${encodeURIComponent(id)}`;
 
@@ -102,12 +103,21 @@ export function fuzzyScore(path: string, query: string): number {
 }
 
 export function quickOpen(files: string[], query: string, limit = 50): string[] {
-  return files
-    .map((path) => ({ path, score: fuzzyScore(path, query) }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
-    .slice(0, limit)
-    .map((item) => item.path);
+  // A big project lists up to 20,000 files: keep only the best few while
+  // scoring, instead of sorting every match on each key press.
+  const better = (a: { path: string; score: number }, b: { path: string; score: number }) => a.score > b.score || (a.score === b.score && a.path < b.path);
+  const best: { path: string; score: number }[] = [];
+  for (const path of files) {
+    const score = fuzzyScore(path, query);
+    if (score <= 0) continue;
+    const item = { path, score };
+    if (best.length === limit && !better(item, best[best.length - 1])) continue;
+    let at = best.length;
+    while (at > 0 && better(item, best[at - 1])) at--;
+    best.splice(at, 0, item);
+    if (best.length > limit) best.pop();
+  }
+  return best.map((item) => item.path);
 }
 
 /** Colour and cursor codes the terminal output may carry. */
@@ -158,7 +168,7 @@ export function configFiles(files: string[]): string[] {
 }
 
 const PREFS_KEY = "sp.ide.prefs";
-export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, tabSize: 2, wrap: false, formatOnSave: false, aiInline: false, autoSave: "off", trimTrailing: false, finalNewline: false };
+export const DEFAULT_PREFS: EditorPrefs = { fontSize: 13, font: "default",tabSize: 2, wrap: false, formatOnSave: false, aiInline: false, autoSave: "off", trimTrailing: false, finalNewline: false };
 
 export function cleanPrefs(value: unknown): EditorPrefs {
   const item = record(value);
@@ -166,6 +176,7 @@ export function cleanPrefs(value: unknown): EditorPrefs {
   const tabSize = Number(item.tabSize);
   return {
     fontSize: Number.isFinite(fontSize) && fontSize >= 10 && fontSize <= 24 ? Math.round(fontSize) : DEFAULT_PREFS.fontSize,
+    font: typeof item.font === "string" && item.font in terminalFonts ? item.font : DEFAULT_PREFS.font,
     tabSize: [2, 4, 8].includes(tabSize) ? tabSize : DEFAULT_PREFS.tabSize,
     wrap: typeof item.wrap === "boolean" ? item.wrap : DEFAULT_PREFS.wrap,
     formatOnSave: typeof item.formatOnSave === "boolean" ? item.formatOnSave : DEFAULT_PREFS.formatOnSave,

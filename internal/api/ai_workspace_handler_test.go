@@ -27,6 +27,13 @@ func (s workspaceFilesStub) WorkspaceTree(_ context.Context, userID, role, id, d
 	return map[string]any{"user": userID, "id": id, "path": dir, "depth": depth}, nil
 }
 
+func (s workspaceFilesStub) WorkspaceFiles(_ context.Context, userID, role, id string) (any, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return map[string]any{"files": []string{"a.go"}, "truncated": false}, nil
+}
+
 func (s workspaceFilesStub) WorkspaceRead(_ context.Context, userID, role, id, file string, start, lines int) (any, error) {
 	return map[string]any{"path": file, "start": start, "lines": lines}, s.err
 }

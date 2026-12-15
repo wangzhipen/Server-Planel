@@ -42,12 +42,12 @@ const kindIconRules = Object.fromEntries(Object.entries(KIND_ICONS).map(([kind, 
 ]));
 
 const panelTheme = EditorView.theme({
-  "&": { height: "100%", backgroundColor: color("card"), color: color("foreground"), fontSize: "13px" },
-  ".cm-scroller": { fontFamily: MONO, lineHeight: "1.55" },
+  "&": { height: "100%", backgroundColor: color("card"), color: color("foreground"), fontSize: "var(--ide-font-size, 13px)" },
+  ".cm-scroller": { fontFamily: `var(--ide-font, ${MONO})`, lineHeight: "1.55" },
   // Pop-ups (completion list, its details, hover): panel colours and fonts in light and dark.
   ".cm-tooltip": { backgroundColor: color("card"), color: color("card-foreground"), border: `1px solid ${color("border")}`, borderRadius: "8px", boxShadow: "0 6px 20px rgb(0 0 0 / 0.18)" },
   ".cm-tooltip.cm-tooltip-autocomplete": { padding: "4px", overflow: "hidden" },
-  "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: MONO, fontSize: "var(--cm-complete-size, 13px)", maxHeight: "16em", minWidth: "220px", scrollbarWidth: "thin", scrollbarColor: `${color("muted-foreground", 0.35)} transparent` },
+  "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: `var(--ide-font, ${MONO})`, fontSize: "var(--cm-complete-size, 13px)", maxHeight: "16em", minWidth: "220px", scrollbarWidth: "thin", scrollbarColor: `${color("muted-foreground", 0.35)} transparent` },
   "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li": { display: "flex", alignItems: "center", gap: "8px", padding: "3px 8px", lineHeight: "1.5", borderRadius: "5px", color: color("foreground") },
   "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: color("primary", 0.16), color: color("foreground") },
   "&.cm-editor .cm-tooltip.cm-tooltip-autocomplete-disabled > ul > li[aria-selected]": { backgroundColor: color("muted") },

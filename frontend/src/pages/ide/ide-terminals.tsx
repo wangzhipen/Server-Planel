@@ -141,7 +141,7 @@ function TerminalView({ workspaceId, terminal, onChanged }: { workspaceId: strin
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {confirmDialog}
-      <pre ref={pre} onScroll={(event) => { const element = event.currentTarget; stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24; }} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all bg-background/60 px-3 py-2 font-mono text-xs leading-relaxed" data-testid="ide-terminal-output">{text || t("ide.terminalEmpty")}</pre>
+      <pre ref={pre} onScroll={(event) => { const element = event.currentTarget; stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24; }} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all bg-background/60 px-3 py-2 font-mono text-xs leading-relaxed [font-family:var(--ide-font,inherit)] [font-size:var(--ide-font-small,0.75rem)]" data-testid="ide-terminal-output">{text || t("ide.terminalEmpty")}</pre>
       <form className="flex shrink-0 items-center gap-1 border-t px-2 py-1" onSubmit={(event) => { event.preventDefault(); const value = input; setInput(""); void (value ? send({ text: value, enter: true, secret: state.waiting === "password" }) : send({ key: "Enter" })); }}>
         <span className="shrink-0 font-mono text-xs text-muted-foreground">$</span>
         <Input value={input} onChange={(event) => setInput(event.target.value)} type={state.waiting === "password" ? "password" : "text"} disabled={!state.alive} placeholder={state.waiting === "password" ? t("ide.terminalPassword") : state.alive ? t("ide.terminalInput") : statusOf(state, t)} spellCheck={false} autoComplete="off" className="h-7 flex-1 font-mono text-xs" aria-label={t("ide.terminalInput")} />

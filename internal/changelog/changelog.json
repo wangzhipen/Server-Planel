@@ -1,5 +1,14 @@
 [
   {
+    "release": 539,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "client", "zh": "代码编辑器：Ctrl+P 快速打开能列出最多 2 万个文件（以前大项目只能找到前几百个），文件清单在主机上压缩后传回；输入时只保留最匹配的 50 个，2 万个文件也不卡", "en": "Code editor: Ctrl+P quick open lists up to 20,000 files (big projects used to show only the first few hundred); the list is compressed on the host, and matching keeps only the best 50 so 20,000 files stay smooth"},
+      {"area": "client", "zh": "代码编辑器：「配置 → 编辑器」可以选字体，编辑器、补全列表、差异对比和终端输出统一使用这里的字体和字号", "en": "Code editor: pick a font in Settings → Editor; the editor, completion list, diffs and terminal output all use that font and size"},
+      {"area": "panel", "zh": "手册新增「代码编辑器能做什么、不能做什么」：不支持扩展、Java 要手动装 jdtls、终端是逐行的、只能调试本机项目、大项目和文件大小的上限", "en": "The manual explains what the code editor does and does not do: no extensions, jdtls installed by hand for Java, a line-based terminal, debugging on this PC only, and limits for big projects and file sizes"}
+    ]
+  },
+  {
     "release": 538,
     "date": "2026-12-15",
     "items": [
