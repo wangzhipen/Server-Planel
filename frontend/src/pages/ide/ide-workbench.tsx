@@ -38,6 +38,8 @@ import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
 import { useContextMenu } from "@/pages/ide/ide-context-menu";
 import { useUnsavedChoice } from "@/pages/ide/ide-unsaved";
 import { gitMarks, parseGitStatus, type GitStatus } from "@/lib/ide-git";
+import { base64ToBytes, fileToBase64, formatBytes, pickFiles, saveBytes, TRANSFER_LIMIT } from "@/lib/ide-transfer";
+import { IDEBinaryView, SvgPreview } from "@/pages/ide/ide-image";
 import { cn } from "@/lib/utils";
 import { IDEAIPanel } from "@/pages/ide/ide-ai-panel";
 import { GitDiff, IDEGit, gitCall } from "@/pages/ide/ide-git";
@@ -381,6 +383,37 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       setLspBusy(false);
     }
   }
+  // One click installs the server in a terminal; the editor then checks
+  // now and then and turns it on once it is there.
+  const installWatch = useRef<{ language: string; until: number } | null>(null);
+  useEffect(() => () => { installWatch.current = null; }, []);
+  async function installLsp() {
+    if (!currentPath || !activeLanguage || !lspStatus) return;
+    const command = workspace.backend === "client" ? lspStatus.setupWindows : lspStatus.setup;
+    if (!command) return toast(t("ideMore.lspInstallManual"), lspStatus.install);
+    await openTerminal({ name: t("ide.lspInstallName"), command });
+    toast(t("ideMore.lspInstallWatching"));
+    const language = activeLanguage;
+    const path = currentPath;
+    installWatch.current = { language, until: Date.now() + 10 * 60_000 };
+    const probe = async () => {
+      const watch = installWatch.current;
+      if (!watch || watch.language !== language || Date.now() > watch.until) return;
+      try {
+        const status = await lspCall(path, "start");
+        if (status.running) {
+          installWatch.current = null;
+          setLspState((state) => ({ ...state, [language]: status }));
+          toast(t("ideMore.lspInstalled", { server: status.server || language }));
+          return;
+        }
+      } catch {
+        // Still installing, or the host is busy: look again.
+      }
+      window.setTimeout(() => void probe(), 8_000);
+    };
+    window.setTimeout(() => void probe(), 12_000);
+  }
   const lspRunning = Boolean(lspStatus?.running);
   const lspStateRef = useRef(lspState);
   lspStateRef.current = lspState;
@@ -591,6 +624,11 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     };
   }, [visible, workspace.id, revision, treeVersion, gitTick]);
   const gitFileMarks = useMemo(() => gitMarks(git?.repo ? git.files : []), [git]);
+  const rebasing = git?.operation === "rebase";
+  const conflictProps = useMemo(() => ({
+    rebasing,
+    labels: { mine: t("ideMore.conflictMine"), theirs: t("ideMore.conflictTheirs"), both: t("ideMore.conflictBoth"), mineSide: t("ideMore.conflictMineSide"), theirsSide: t("ideMore.conflictTheirsSide") },
+  }), [rebasing, t]);
   const gitChanged = (paths?: string[]) => {
     void reloadTabs(paths || tabsRef.current.map((tab) => tab.path), []).then(() => setRevision((value) => value + 1));
     setTreeVersion((value) => value + 1);
@@ -797,6 +835,47 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
     }
   }
 
+  // Files from the computer into a folder: each up to 4 MB; an existing name
+  // is replaced only after asking. Open tabs of replaced files reload.
+  async function uploadFiles(dir: string, given?: File[]) {
+    const files = given ?? (await pickFiles());
+    if (!files.length) return;
+    let done = 0;
+    const replaced: string[] = [];
+    for (const file of files) {
+      const path = joinPath(dir, file.name);
+      if (!validName(file.name)) { toast(t("ide.badName"), file.name); continue; }
+      if (file.size > TRANSFER_LIMIT) { toast(t("ideMore.uploadTooLarge", { name: file.name, size: formatBytes(file.size) })); continue; }
+      try {
+        const content = await fileToBase64(file);
+        let result = (await v8Api.call<{ result: { exists?: boolean } }>("POST", `${base}/fs`, { op: "upload", path, content })).result;
+        if (result?.exists) {
+          if (!(await confirm(t("ideMore.uploadReplace", { path }), { confirmLabel: t("ideMore.uploadReplaceOk") }))) continue;
+          result = (await v8Api.call<{ result: { exists?: boolean } }>("POST", `${base}/fs`, { op: "upload", path, content, overwrite: true })).result;
+          replaced.push(path);
+        }
+        done += 1;
+      } catch (error) {
+        toast(t("ide.actionFailed"), `${file.name}: ${errorMessage(error, t)}`);
+      }
+    }
+    if (dir) setExpanded((set) => new Set(set).add(dir));
+    setTreeVersion((value) => value + 1);
+    if (replaced.length) void reloadTabs(replaced, []).then(() => setRevision((value) => value + 1));
+    if (done) toast(t("ideMore.uploaded", { n: done }));
+  }
+
+  async function downloadEntry(entry: TreeEntry) {
+    if (entry.dir) toast(t("ideMore.downloadPacking"));
+    try {
+      const result = (await v8Api.call<{ result: { name: string; content: string; packed?: boolean } }>("POST", `${base}/fs`, { op: "download", path: entry.path })).result;
+      saveBytes(result.name, base64ToBytes(result.content), result.packed ? "application/gzip" : undefined);
+      toast(t("ideMore.downloaded", { name: result.name }));
+    } catch (error) {
+      toast(t("ide.actionFailed"), errorMessage(error, t));
+    }
+  }
+
   // File operations from the tree.
   const actions: TreeActions = {
     open: (path) => void openFile(path, undefined, { preview: true }),
@@ -865,6 +944,8 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
       void copyText(`${workspace.root.replace(/[\\/]+$/, "")}/${path}`).then(() => toast(t("ide.copied")), () => undefined);
     },
     terminal: (dir) => void openTerminal({ cwd: dir }),
+    upload: (dir, files) => void uploadFiles(dir, files),
+    download: (entry) => void downloadEntry(entry),
     // The client shows only what is inside a folder it was given.
     reveal: workspace.backend === "client" && isDesktop() ? (path) => desktopPost({ t: "aiReveal", path: `${workspace.root.replace(/[\\/]+$/, "")}/${path}` }) : undefined,
   };
@@ -958,7 +1039,9 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
 
   // Markdown preview beside the editor.
   const [markdownShown, setMarkdownShown] = useState(false);
-  const markdown = Boolean(current && !current.binary && isMarkdown(current.path));
+  // Markdown, and SVG drawn as a picture, can be previewed beside the text.
+  const svg = Boolean(current && !current.binary && /\.svg$/i.test(current.path));
+  const markdown = Boolean(current && !current.binary && (svg || isMarkdown(current.path)));
   const previewText = useDeferredValue(markdown && markdownShown && current ? current.text : "");
 
   // The open file's symbols, for the breadcrumbs and "@" in quick open.
@@ -1269,7 +1352,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
               ) : lspStatus?.available === false && lspStatus.install ? (
                 <span className="ml-auto flex shrink-0 items-center gap-1 px-1 text-micro text-muted-foreground" data-testid="lsp-missing">
                   <span className="max-lg:hidden">{t("ide.lspNotInstalled", { language: languageName(languageOf(current.path)) })}</span>
-                  <Button size="sm" variant="outline" className="h-6 px-2 text-micro" title={lspStatus.install} disabled={starting} onClick={() => void openTerminal({ name: t("ide.lspInstallName"), command: lspStatus.install || "" }).then(() => toast(t("ide.lspInstallThen")))}><Download className="h-3 w-3" />{t("ide.lspInstallButton")}</Button>
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-micro" title={(workspace.backend === "client" ? lspStatus.setupWindows : lspStatus.setup) || lspStatus.install} disabled={starting} onClick={() => void installLsp()} data-testid="lsp-install"><Download className="h-3 w-3" />{(workspace.backend === "client" ? lspStatus.setupWindows : lspStatus.setup) ? t("ide.lspInstallButton") : t("ideMore.lspInstallHow")}</Button>
                   <Button size="sm" variant="ghost" className="h-6 px-1.5 text-micro" loading={lspBusy} title={t("ide.lspRetry")} aria-label={t("ide.lspRetry")} onClick={() => void startLsp()}><RefreshCw className="h-3 w-3" /></Button>
                 </span>
               ) : (
@@ -1337,7 +1420,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
                 </div>
               </div>
             ) : current.binary ? (
-              <p className="p-6 text-sm text-muted-foreground">{t("ide.binary")}</p>
+              <IDEBinaryView workspaceId={workspace.id} path={current.path} revision={revision} />
             ) : (
               <CodeEditor
                 path={current.path}
@@ -1356,12 +1439,13 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
                 onBreakpoint={debugLanguageOf(current.path) ? (line) => void debug.toggleBreakpoint(current.path, line) : undefined}
                 gitBase={gitBase}
                 onGitMark={() => setGitDiffPath(current.path)}
+                conflicts={conflictProps}
               />
             )}
             </div>
             {markdown && markdownShown && current && (
               <div className="min-h-0 min-w-0 flex-1 overflow-y-auto border-l p-4 text-sm max-md:hidden" data-testid="ide-markdown-preview">
-                {previewText.trim() ? <AIMessageContent content={previewText} bare /> : <p className="text-muted-foreground">{t("ideMore.markdownEmpty")}</p>}
+                {svg ? <SvgPreview text={previewText} /> : previewText.trim() ? <AIMessageContent content={previewText} bare /> : <p className="text-muted-foreground">{t("ideMore.markdownEmpty")}</p>}
               </div>
             )}
             {splitPath && !(markdown && markdownShown) && (
@@ -1387,6 +1471,7 @@ export function IDEWorkbench({ workspace, place, onSwitch, onForget }: { workspa
                       revision={revision}
                       reveal={reveal?.path === splitTab.path ? reveal : undefined}
                       look={prefs}
+                      conflicts={conflictProps}
                     />
                   ) : <p className="p-4 text-xs text-muted-foreground">{t("ide.splitPick")}</p>}
                 </div>

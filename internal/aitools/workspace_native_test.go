@@ -254,6 +254,30 @@ func TestCodeEditorWithoutGitBash(t *testing.T) {
 	if _, err := deps.IDEFileOp(ctx, "u1", "admin", ws.ID, "move", "src/main.go", "package.json"); err == nil {
 		t.Fatal("a move over an existing file")
 	}
+	// Upload (binary kept byte for byte; an existing name is only replaced
+	// when asked) and download (r535).
+	picture := []byte{0x89, 'P', 'N', 'G', 0, 1, 2, 0xff}
+	encoded := base64.StdEncoding.EncodeToString(picture)
+	if _, err := deps.IDEFileTransfer(ctx, "u1", "admin", ws.ID, "upload", "web/logo.png", encoded, false); err != nil || string(computer.files["web/logo.png"]) != string(picture) {
+		t.Fatalf("upload: %v %v", err, computer.files["web/logo.png"])
+	}
+	again, err := deps.IDEFileTransfer(ctx, "u1", "admin", ws.ID, "upload", "web/logo.png", base64.StdEncoding.EncodeToString([]byte("new")), false)
+	if err != nil || again.(map[string]any)["exists"] != true || string(computer.files["web/logo.png"]) != string(picture) {
+		t.Fatalf("an upload over an existing file must ask first: %v %v", again, err)
+	}
+	if _, err := deps.IDEFileTransfer(ctx, "u1", "admin", ws.ID, "upload", "web/logo.png", base64.StdEncoding.EncodeToString([]byte("new")), true); err != nil || string(computer.files["web/logo.png"]) != "new" {
+		t.Fatalf("overwrite: %v", err)
+	}
+	if _, err := deps.IDEFileTransfer(ctx, "u1", "admin", ws.ID, "upload", "web/x.bin", "not base64!", false); err == nil {
+		t.Fatal("bad base64 accepted")
+	}
+	got, err := deps.IDEFileTransfer(ctx, "u1", "admin", ws.ID, "download", "web/logo.png", "", false)
+	if err != nil || got.(map[string]any)["content"] != base64.StdEncoding.EncodeToString([]byte("new")) || got.(map[string]any)["name"] != "logo.png" {
+		t.Fatalf("download: %v %v", got, err)
+	}
+	if _, err := deps.IDEFileTransfer(ctx, "u1", "admin", ws.ID, "download", "web", "", false); err == nil {
+		t.Fatal("a local folder needs no download")
+	}
 	if _, err := deps.IDEFileOp(ctx, "u1", "admin", ws.ID, "delete", "src", ""); err != nil {
 		t.Fatalf("delete: %v", err)
 	}

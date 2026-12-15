@@ -1,5 +1,17 @@
 [
   {
+    "release": 535,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "client", "zh": "代码编辑器边写边提示：输入 im 就列出 import，回车或 Tab 补全；所有语言都有关键字、常用代码片段和文件里已有的词，不用先装语言服务器", "en": "Code editor: suggestions while typing — type im and import is offered, Enter or Tab takes it; every language has its keywords, common snippets and the words already in the file, with no language server needed"},
+      {"area": "client", "zh": "代码编辑器：拉取时如果本地和远端各有新提交，会问要合并还是变基；冲突的文件在编辑器里标出两边，一键保留我的、对方的或两边都要，然后标记已解决、继续或中止", "en": "Code editor: when a pull finds new commits on both sides it asks whether to merge or rebase; conflicts show both sides in the editor with one-click keep mine, theirs or both, then mark resolved, continue or abort"},
+      {"area": "client", "zh": "代码编辑器：源代码管理新增「暂存」，可以把改动先收起来，之后取回、应用或删除", "en": "Code editor: source control has a stash — put changes aside, then pop, apply or drop them later"},
+      {"area": "client", "zh": "代码编辑器：从电脑拖文件到文件树就能上传（右键也可以），文件和文件夹都能下载（服务器上的文件夹打包成 .tar.gz），单个最大 4 MB", "en": "Code editor: drag files from your computer onto the file tree to upload them (or use the right-click menu); files and folders can be downloaded (a server folder comes as .tar.gz), up to 4 MB each"},
+      {"area": "client", "zh": "代码编辑器：图片直接显示（尺寸、大小、原始大小），SVG 可以一边改一边预览；其他二进制文件可以下载", "en": "Code editor: images open as pictures (size, file size, actual size) and SVG can be previewed while editing; other binary files can be downloaded"},
+      {"area": "client", "zh": "代码编辑器：语言服务器一键安装真正能装上了（自动选 npm、pip、go 或系统包管理器，没权限时装到个人目录），装好后自动启用补全、跳转和错误提示", "en": "Code editor: one-click language server install now works (it picks npm, pip, go or the system package manager and installs for you alone when a global install is not allowed), and turns completion, go to definition and problems on once done"}
+    ]
+  },
+  {
     "release": 534,
     "date": "2026-12-15",
     "items": [

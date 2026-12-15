@@ -3,7 +3,7 @@
 // terminal here). Expanded folders are kept by the page, so a refresh keeps
 // them open.
 import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
-import { Bot, ChevronDown, ChevronRight, Copy, File, FilePlus2, Folder, FolderOpen, FolderPlus, Loader2, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, Trash2, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, Copy, Download, File, FilePlus2, Folder, FolderOpen, FolderPlus, Loader2, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, Trash2, Upload, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, type DropdownItem } from "@/components/ui/dropdown-menu";
@@ -32,7 +32,13 @@ export type TreeActions = {
   terminal: (dir: string) => void;
   /** Drag and drop: the file or folder into the folder dir ("" the top). */
   move?: (entry: TreeEntry, dir: string) => void;
+  /** Files from the computer into the folder dir; none: pick them. */
+  upload?: (dir: string, files?: File[]) => void;
+  /** The file, or the folder packed, to the computer. */
+  download?: (entry: TreeEntry) => void;
 };
+
+const fromComputer = (event: DragEvent<HTMLElement>) => !dragged && Array.from(event.dataTransfer.types).includes("Files");
 
 // The row being dragged (one tree on the page at a time).
 let dragged: TreeEntry | null = null;
@@ -40,19 +46,27 @@ const DROP = ["bg-primary/15", "outline", "outline-1", "outline-primary/50"];
 
 /** Drop handlers for a folder (or a file, which drops into its folder). */
 function dropTarget(actions: TreeActions, dir: string) {
-  if (!actions.move) return {};
+  if (!actions.move && !actions.upload) return {};
   const leave = (event: DragEvent<HTMLElement>) => event.currentTarget.classList.remove(...DROP);
   return {
     onDragOver: (event: DragEvent<HTMLElement>) => {
-      if (!dragged) return;
+      const upload = Boolean(actions.upload) && fromComputer(event);
+      if (!upload && !(dragged && actions.move)) return;
       event.preventDefault();
       event.stopPropagation();
-      event.dataTransfer.dropEffect = "move";
+      event.dataTransfer.dropEffect = upload ? "copy" : "move";
       event.currentTarget.classList.add(...DROP);
     },
     onDragLeave: leave,
     onDrop: (event: DragEvent<HTMLElement>) => {
       leave(event);
+      if (actions.upload && fromComputer(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const files = Array.from(event.dataTransfer.files);
+        if (files.length) actions.upload(dir, files);
+        return;
+      }
       if (!dragged) return;
       event.preventDefault();
       event.stopPropagation();
@@ -128,6 +142,9 @@ function TreeLevel({ workspaceId, dir, depth, version, active, expanded, marks, 
           { label: t("ide.newFolderIn"), icon: <FolderPlus />, onSelect: () => actions.newFolder(here) },
           { separator: true },
           { label: t("ide.rename"), icon: <Pencil />, onSelect: () => actions.rename(entry) },
+          ...(actions.upload ? [{ label: t("ideMore.uploadHere"), icon: <Upload />, onSelect: () => actions.upload?.(here) }] : []),
+          ...(actions.download ? [{ label: entry.dir ? t("ideMore.downloadFolder") : t("ideMore.download"), icon: <Download />, onSelect: () => actions.download?.(entry) }] : []),
+          { separator: true },
           { label: t("ide.copyPath"), icon: <Copy />, onSelect: () => actions.copyPath(entry.path) },
           ...(actions.reveal ? [{ label: t("ide.revealInExplorer"), icon: <FolderOpen />, onSelect: () => actions.reveal?.(entry.path) }] : []),
           { label: t("ide.openTerminalHere"), icon: <SquareTerminal />, onSelect: () => actions.terminal(here) },

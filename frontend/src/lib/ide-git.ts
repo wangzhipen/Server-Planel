@@ -14,7 +14,12 @@ export type GitStatus = {
   identity?: boolean;
   files: GitFile[];
   truncated?: boolean;
+  /** A merge, rebase or cherry-pick that stopped on conflicts. */
+  operation?: "merge" | "rebase" | "cherry-pick";
+  /** How many sets of changes are stashed. */
+  stashes?: number;
 };
+export type GitStash = { ref: string; when: string; message: string };
 export type GitBranches = { current: string; local: string[]; remote: string[] };
 export type GitMarks = { files: Map<string, GitFileStatus>; dirs: Map<string, GitFileStatus> };
 
@@ -37,6 +42,8 @@ export function parseGitStatus(value: unknown): GitStatus {
     behind: number("behind"),
     identity: typeof item.identity === "boolean" ? item.identity : undefined,
     truncated: item.truncated === true,
+    operation: item.operation === "merge" || item.operation === "rebase" || item.operation === "cherry-pick" ? item.operation : undefined,
+    stashes: number("stashes"),
     files: files.flatMap((raw) => {
       const file = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
       const path = typeof file.path === "string" ? file.path : "";

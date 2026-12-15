@@ -1641,6 +1641,8 @@ schema:
       op: string
       path: string
       to: string?
+      content: string?
+      overwrite: boolean?
   V8IDEGitRequest:
     fields:
       op: string
@@ -1648,6 +1650,7 @@ schema:
       paths: string[]?
       message: string?
       branch: string?
+      ref: string?
   V8IDEDebugRequest:
     fields:
       op: string

@@ -14,6 +14,10 @@ export type LSPStatus = {
   available?: boolean;
   reason?: string;
   install?: string;
+  /** A command that installs a server, in a terminal on a server (setup)
+   * or on the person's computer (setupWindows); absent: install by hand. */
+  setup?: string;
+  setupWindows?: string;
   problems?: LSPProblem[];
   hover?: string;
   definitions?: LSPPlace[];

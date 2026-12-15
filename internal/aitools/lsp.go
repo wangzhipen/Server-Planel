@@ -721,7 +721,7 @@ func (s *lspSession) young() bool { return time.Since(s.started) < 90*time.Secon
 func lspAvailability(err error) (map[string]any, bool) {
 	var missing lspMissing
 	if errors.As(err, &missing) {
-		return map[string]any{"available": false, "reason": missing.Error(), "install": missing.spec.Install, "hint": "只用已经装好的语言服务器。要安装时先问用户，用 run_command 运行上面的安装命令（需要用户确认）；现在先用 code_find_def / code_grep / code_outline"}, true
+		return map[string]any{"available": false, "reason": missing.Error(), "install": missing.spec.Install, "setup": lspSetup(missing.spec.Lang, false), "setupWindows": lspSetup(missing.spec.Lang, true), "hint": "只用已经装好的语言服务器。要安装时先问用户，用 run_command 运行上面的安装命令（需要用户确认）；现在先用 code_find_def / code_grep / code_outline"}, true
 	}
 	return nil, false
 }

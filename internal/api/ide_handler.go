@@ -19,6 +19,7 @@ type IDEFiles interface {
 	IDEBrowse(ctx context.Context, userID, role, hostID, dir string) (any, error)
 	IDESearch(ctx context.Context, userID, role, workspaceID, pattern, glob, dir string, regex, ignoreCase bool) (any, error)
 	IDEFileOp(ctx context.Context, userID, role, workspaceID, op, file, to string) (any, error)
+	IDEFileTransfer(ctx context.Context, userID, role, workspaceID, op, file, content string, overwrite bool) (any, error)
 	IDESettings(ctx context.Context, userID, role, workspaceID string) (any, error)
 	IDESaveSettings(ctx context.Context, userID, role, workspaceID string, input core.IDESettings) (any, error)
 	IDETerminalOpen(ctx context.Context, userID, role, workspaceID, cwd, name, command string) (any, error)
@@ -122,12 +123,18 @@ func (h *IDEHandler) FileOp(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
 		return
 	}
-	result, err := h.IDE.IDEFileOp(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), request.Op, request.Path, request.To)
+	var result any
+	var err error
+	if request.Op == "upload" || request.Op == "download" {
+		result, err = h.IDE.IDEFileTransfer(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), request.Op, request.Path, request.Content, request.Overwrite)
+	} else {
+		result, err = h.IDE.IDEFileOp(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), request.Op, request.Path, request.To)
+	}
 	if err != nil {
 		h.Workspace.fail(c, err)
 		return
 	}
-	if request.Op == "delete" || request.Op == "move" {
+	if request.Op == "delete" || request.Op == "move" || request.Op == "upload" || request.Op == "download" {
 		target := request.Path
 		if request.Op == "move" {
 			target += " -> " + request.To
@@ -226,16 +233,19 @@ func (h *IDEHandler) Git(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
 		return
 	}
-	result, err := h.IDE.IDEGit(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), aitools.EditorGitInput{Op: request.Op, Path: request.Path, Paths: request.Paths, Message: request.Message, Branch: request.Branch})
+	result, err := h.IDE.IDEGit(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), aitools.EditorGitInput{Op: request.Op, Path: request.Path, Paths: request.Paths, Message: request.Message, Branch: request.Branch, Ref: request.Ref})
 	if err != nil {
 		h.Workspace.fail(c, err)
 		return
 	}
 	switch request.Op {
-	case "commit", "pull", "push", "checkout", "create", "discard", "init":
+	case "commit", "pull", "push", "checkout", "create", "discard", "init", "abort", "continue", "resolve", "take", "stash-save", "stash-apply", "stash-pop", "stash-drop":
 		target := request.Branch
-		if request.Op == "discard" {
+		switch request.Op {
+		case "discard", "resolve", "take":
 			target = strings.Join(request.Paths, ", ")
+		case "pull", "stash-apply", "stash-pop", "stash-drop":
+			target = request.Ref
 		}
 		h.record(c, actor.ID, actor.Role, "ide.git."+request.Op, target, "workspace "+c.Param("workspaceId"))
 	}

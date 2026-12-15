@@ -7,12 +7,14 @@ import { EditorView, crosshairCursor, drawSelection, highlightActiveLine, highli
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting, type StreamParser } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { acceptCompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { tags } from "@lezer/highlight";
 import { languageOf, type LanguageKey } from "@/lib/ai-workspace";
 import { lspOffset, minimalChange } from "@/lib/ai-lsp";
 import { lspExtensions, relint, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
+import { basicCompletion } from "@/components/ai-workspace/basic-complete";
+import { conflictMarkers, setConflictSwap, type ConflictLabels } from "@/components/ai-workspace/conflict-markers";
 import { inlineSuggest, type InlineFetcher } from "@/components/ai-workspace/inline-suggest";
 import { breakpointGutter, setDebugMarks } from "@/components/ai-workspace/breakpoints";
 import { gitGutter, setGitBase } from "@/components/ai-workspace/git-gutter";
@@ -200,7 +202,7 @@ function baseExtensions(readOnly: boolean): Extension[] {
  * With lsp (DA8) it underlines problems, shows types on hover and jumps to
  * definitions; revision changing (a save) asks for problems again, and
  * reveal moves the cursor to a line and column. */
-export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null, breakpoints, debugLine = null, onBreakpoint, gitBase, onGitMark }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number; length?: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void; breakpoints?: number[]; debugLine?: number | null; onBreakpoint?: (line: number) => void; /** The file in the last commit: lines changed since are marked. */ gitBase?: string | null; onGitMark?: (line: number) => void }) {
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal, look, onView, onCursor, inline = null, breakpoints, debugLine = null, onBreakpoint, gitBase, onGitMark, conflicts }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; inline?: InlineFetcher | null; revision?: number; reveal?: { line: number; column: number; seq: number; length?: number }; look?: EditorLook; onView?: (view: EditorView | null) => void; onCursor?: (cursor: EditorCursor) => void; breakpoints?: number[]; debugLine?: number | null; onBreakpoint?: (line: number) => void; /** The file in the last commit: lines changed since are marked. */ gitBase?: string | null; onGitMark?: (line: number) => void; /** Words for the conflict buttons; rebasing swaps which side is the person's. */ conflicts?: { labels: ConflictLabels; rebasing: boolean } }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
@@ -215,6 +217,12 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
   const lspRef = useRef<EditorLSP | null>(lsp);
   lspRef.current = lsp;
   const lspOn = Boolean(lsp);
+  const conflictWords = useRef<ConflictLabels | undefined>(conflicts?.labels);
+  conflictWords.current = conflicts?.labels;
+  const lspOnRef = useRef(lspOn);
+  lspOnRef.current = lspOn;
+  const languageId = useRef(languageOf(path));
+  languageId.current = languageOf(path);
   const inlineRef = useRef<InlineFetcher | null>(inline);
   inlineRef.current = inline;
   const debugging = useRef(new Compartment());
@@ -249,7 +257,10 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
           readOnly ? [] : inlineSuggest(inlineRef),
           debugging.current.of(breakpointRef.current ? breakpointGutter(breakpointRef) : []),
           readOnly ? [] : gitGutter(gitOpen),
-          keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
+          readOnly ? [] : basicCompletion(languageId, lspOnRef),
+          readOnly ? [] : conflictMarkers(conflictWords),
+          // Tab takes an offered completion, as Enter does; otherwise it indents.
+          keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, { key: "Tab", run: acceptCompletion }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               const text = update.state.doc.toString();
@@ -290,6 +301,12 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false, ls
   useEffect(() => {
     if (!readOnly) view.current?.dispatch({ effects: setGitBase.of(gitBase ?? null) });
   }, [gitBase, path, readOnly]);
+
+  // In a rebase git puts the person's own commit below the line, not above.
+  const rebasing = conflicts?.rebasing === true;
+  useEffect(() => {
+    if (!readOnly) view.current?.dispatch({ effects: setConflictSwap.of(rebasing) });
+  }, [rebasing, path, readOnly]);
 
   const lookKey = look ? `${look.fontSize}/${look.tabSize}/${look.wrap}` : "";
   useEffect(() => {

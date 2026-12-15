@@ -5,8 +5,8 @@
 // the code editor also Shift+F12 (references), F2 (rename) and
 // Shift+Alt+F (format).
 import { EditorView, hoverTooltip, keymap, type Tooltip } from "@codemirror/view";
-import type { Extension } from "@codemirror/state";
-import { autocompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { EditorState, type Extension } from "@codemirror/state";
+import { type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { forceLinting, lintGutter, linter, type Diagnostic } from "@codemirror/lint";
 import { lspWhere, problemRange, type LSPExtra, type LSPOp, type LSPPlace, type LSPStatus } from "@/lib/ai-lsp";
 
@@ -85,6 +85,8 @@ const lspTheme = EditorView.theme({
  * handlers can change without rebuilding the editor. */
 export function lspExtensions(lsp: { current: EditorLSP | null }): Extension[] {
   let last: Diagnostic[] = [];
+  // Made once: completion tells sources apart by identity.
+  const lspSource = completionSource(lsp);
   const source = async (view: EditorView): Promise<Diagnostic[]> => {
     const current = lsp.current;
     if (!current) return [];
@@ -134,9 +136,10 @@ export function lspExtensions(lsp: { current: EditorLSP | null }): Extension[] {
     return current ? run(current, view) : false;
   };
   return [
-    autocompletion({ override: [completionSource(lsp)], activateOnTypingDelay: 250, maxRenderedOptions: 80 }),
+    // One more completion source beside the language's keywords and the
+    // file's words (basic-complete), which the editor always has.
+    EditorState.languageData.of(() => [{ autocomplete: lspSource }]),
     keymap.of([
-      ...completionKeymap,
       { key: "Shift-F12", run: action((current, view) => { if (!current.onReferences) return false; const { line, column } = at(view); current.onReferences(line, column); return true; }) },
       { key: "F2", run: action((current, view) => { if (!current.onRename) return false; const { line, column } = at(view); current.onRename(line, column, wordAt(view.state.doc, view.state.selection.main.head).text); return true; }) },
       { key: "Shift-Alt-f", preventDefault: true, run: action((current) => { if (!current.onFormat) return false; current.onFormat(); return true; }) },

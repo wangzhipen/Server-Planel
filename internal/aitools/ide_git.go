@@ -29,6 +29,20 @@ type EditorGitInput struct {
 	Paths   []string
 	Message string
 	Branch  string
+	// Ref is the pull mode ("merge", "rebase"), the side to keep ("mine",
+	// "theirs") or a stash entry ("stash@{2}").
+	Ref string
+}
+
+var stashRef = regexp.MustCompile(`^stash@\{[0-9]{1,3}\}$`)
+
+// gitOperation prints which unfinished operation the repository is in, if any.
+const gitOperation = `if [ -e "$(git rev-parse --git-path MERGE_HEAD)" ]; then echo "@@SP-OP merge"; elif [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then echo "@@SP-OP rebase"; elif [ -e "$(git rev-parse --git-path CHERRY_PICK_HEAD)" ]; then echo "@@SP-OP cherry-pick"; fi`
+
+// gitConflictExit turns git stopping on conflicts into a normal answer
+// (the editor then shows the files to resolve) instead of a failure.
+func gitConflictExit(command string) string {
+	return "out=$(" + command + " 2>&1); c=$?; printf '%s\\n' \"$out\"; if [ $c -ne 0 ] && printf '%s' \"$out\" | grep -qiE 'CONFLICT|could not apply|after resolving the conflicts'; then echo @@SP-CONFLICT; exit 0; fi; exit $c"
 }
 
 const (
@@ -43,8 +57,9 @@ var gitNoPrompt = "export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMod
 // IDEGit runs one source-control request for the person.
 func (d *Deps) IDEGit(ctx context.Context, userID, role, workspaceID string, in EditorGitInput) (any, error) {
 	ctx = ideContext(ctx)
-	write := map[string]bool{"commit": true, "pull": true, "push": true, "checkout": true, "create": true, "discard": true, "init": true}[in.Op]
-	read := map[string]bool{"status": true, "head": true, "branches": true, "log": true, "show": true}[in.Op]
+	write := map[string]bool{"commit": true, "pull": true, "push": true, "checkout": true, "create": true, "discard": true, "init": true,
+		"abort": true, "continue": true, "resolve": true, "take": true, "stash-save": true, "stash-apply": true, "stash-pop": true, "stash-drop": true}[in.Op]
+	read := map[string]bool{"status": true, "head": true, "branches": true, "log": true, "show": true, "stash-list": true}[in.Op]
 	if !write && !read {
 		return nil, UserFacingError{errors.New("不认识的 Git 操作")}
 	}
@@ -68,7 +83,11 @@ func (d *Deps) IDEGit(ctx context.Context, userID, role, workspaceID string, in 
 	case "commit":
 		return d.gitEditorCommit(ctx, w, in)
 	case "pull":
-		return d.gitEditorRun(ctx, w, gitNoPrompt+"git pull --ff-only 2>&1", gitNetSeconds, "pull")
+		return d.gitEditorPull(ctx, w, in.Ref)
+	case "abort", "continue", "resolve", "take":
+		return d.gitEditorConflict(ctx, w, in)
+	case "stash-list", "stash-save", "stash-apply", "stash-pop", "stash-drop":
+		return d.gitEditorStash(ctx, w, in)
 	case "push":
 		return d.gitEditorRun(ctx, w, gitNoPrompt+"if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then git push 2>&1; else git push -u origin HEAD 2>&1; fi", gitNetSeconds, "push")
 	case "checkout", "create":
@@ -163,6 +182,12 @@ func gitFailure(step, detail string) error {
 		return fmt.Errorf("切换分支失败：%s", detail)
 	case "discard":
 		return fmt.Errorf("撤销改动失败：%s", detail)
+	case "merge":
+		return fmt.Errorf("合并或变基失败：%s", detail)
+	case "resolve":
+		return fmt.Errorf("处理冲突失败：%s", detail)
+	case "stash":
+		return fmt.Errorf("暂存改动失败：%s", detail)
 	default:
 		return fmt.Errorf("提交失败：%s", detail)
 	}
@@ -219,6 +244,8 @@ func (d *Deps) gitEditorStatus(ctx context.Context, w workspaceCall) (any, error
 		"echo \"@@SP-TRACK $(git rev-list --left-right --count '@{u}...HEAD' 2>/dev/null)\"",
 		"echo \"@@SP-UPSTREAM $(git rev-parse --abbrev-ref '@{u}' 2>/dev/null)\"",
 		"echo \"@@SP-NAME $(git config user.name >/dev/null 2>&1 && git config user.email >/dev/null 2>&1 && echo yes)\"",
+		gitOperation,
+		"echo \"@@SP-STASH $(git stash list 2>/dev/null | wc -l)\"",
 	}, "\n")
 	result, err := d.runWorkspaceCommand(ctx, w, w.ws.Root, command, gitLocalSeconds)
 	if err != nil {
@@ -254,6 +281,12 @@ func parseGitStatus(output string, cut bool) map[string]any {
 				out["upstream"] = value
 			case "NAME":
 				out["identity"] = value == "yes"
+			case "OP":
+				out["operation"] = value
+			case "STASH":
+				if count, err := strconv.Atoi(value); err == nil {
+					out["stashes"] = count
+				}
 			case "TRACK":
 				fields := strings.Fields(value)
 				if len(fields) == 2 {
