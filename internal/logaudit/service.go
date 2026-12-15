@@ -208,6 +208,7 @@ func (s *Service) Ingest(ctx context.Context, hostID string, states []protocol.L
 	}
 	batch := Batch{HostID: hostID}
 	raws := []rawLedger{}
+	links := []cmdledger.Entry{}
 	note := func(source, kind, severity, message string, fields map[string]string) {
 		batch.Events = append(batch.Events, Event{ID: uuid.NewString(), Source: source, Kind: kind, Severity: severity, Message: message, Fields: fields, At: now, ReceivedAt: now})
 	}
@@ -263,6 +264,11 @@ func (s *Service) Ingest(ctx context.Context, hostID string, states []protocol.L
 			entry := cmdledger.FromFields(raw.Fields, raw.Message)
 			raws = append(raws, rawLedger{seq: raw.Seq, entry: entry})
 			event.TraceID = clip(entry.TraceID, 80)
+			if s.routineEntry(ctx, hostID, entry) {
+				// Checked in reconcile like any entry; summarised hourly.
+				links = append(links, entry)
+				continue
+			}
 		}
 		event.ID, event.ReceivedAt = uuid.NewString(), now
 		at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(raw.Time))
@@ -284,6 +290,10 @@ func (s *Service) Ingest(ctx context.Context, hostID string, states []protocol.L
 		batch.Sources = append(batch.Sources, *source)
 	}
 	sort.Slice(batch.Sources, func(i, j int) bool { return batch.Sources[i].Source < batch.Sources[j].Source })
+	// The links go first: a panel stopped after Apply must still find them.
+	if err := s.Store.SaveRoutineChain(ctx, hostID, links); err != nil {
+		return nil, err
+	}
 	stored, err := s.Store.Apply(ctx, batch)
 	if err != nil {
 		return nil, err
@@ -391,8 +401,23 @@ func (s *Service) Maintain(ctx context.Context) {
 	} else if removed > 0 {
 		log.Printf("log audit retention removed %d events", removed)
 	}
+	if removed, err := s.Store.PurgeSegments(ctx, cutoff, s.HoldFrom); err != nil {
+		log.Printf("log audit archive retention failed: %v", err)
+	} else if removed > 0 {
+		log.Printf("log audit retention removed %d archived events", removed)
+	}
+	if moved, err := s.Store.Archive(ctx, s.now().Add(-ArchiveAfter)); err != nil {
+		log.Printf("log audit archive failed: %v", err)
+	} else if moved > 0 {
+		log.Printf("log audit archived %d events", moved)
+	}
 	if err := s.Store.PurgeDispatchesBefore(ctx, cutoff); err != nil {
 		log.Printf("log audit command retention failed: %v", err)
+	}
+	// Confirmed commands are also kept as the Agent's ledger entries: the
+	// panel's half is only needed while there is something to reconcile.
+	if err := s.Store.PurgeSettledDispatches(ctx, s.now().Add(-ArchiveAfter)); err != nil {
+		log.Printf("log audit command clean-up failed: %v", err)
 	}
 	hosts, err := s.Store.Hosts(ctx)
 	if err != nil {
@@ -422,6 +447,7 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-overdue.C:
 			s.CheckOverdue(ctx)
+			s.RollupRoutine(ctx)
 		case <-timer.C:
 			s.Maintain(ctx)
 			timer.Reset(6 * time.Hour)

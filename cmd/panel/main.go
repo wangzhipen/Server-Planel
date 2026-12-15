@@ -33,6 +33,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/clientdiag"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
@@ -676,7 +677,8 @@ func main() {
 		probeService = probe.NewService(probeStore)
 		probeUser := hosts.User{ID: "probe-engine", Role: "admin"}
 		probeService.Runner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
-			result, err := hostExecutor.Run(ctx, probeUser, hostID, script, timeout)
+			// Probes only measure: summarised hourly in the log audit.
+			result, err := hostExecutor.Run(cmdledger.WithRoutine(ctx, true), probeUser, hostID, script, timeout)
 			return result.Output, result.ExitCode, err
 		}
 		// Windows hosts have no POSIX shell: they probe with the Agent's own
@@ -686,7 +688,7 @@ func main() {
 			if err != nil || !strings.Contains(strings.ToLower(host.OS), "windows") {
 				return "", false, nil
 			}
-			result, err := operationService.PowerShell(ctx, probeUser, hostID, probe.WindowsProbeScript(spec), timeout+15*time.Second)
+			result, err := operationService.PowerShell(cmdledger.WithRoutine(ctx, true), probeUser, hostID, probe.WindowsProbeScript(spec), timeout+15*time.Second)
 			return result.Output, true, err
 		}
 		probeService.NodeAddress = func(_ context.Context, hostID string) string {

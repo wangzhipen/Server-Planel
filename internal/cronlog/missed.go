@@ -2,6 +2,7 @@ package cronlog
 
 import (
 	"context"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"regexp"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ func (s *Service) Schedules(ctx context.Context, hostID string) (map[string]stri
 	if s == nil || s.Runner == nil {
 		return nil, time.Time{}, ErrUnavailable
 	}
-	output, _, err := s.Runner(ctx, hostID, schedulesScript, 30*time.Second)
+	output, _, err := s.Runner(cmdledger.WithRoutine(ctx, true), hostID, schedulesScript, 30*time.Second)
 	if err != nil {
 		return nil, time.Time{}, err
 	}

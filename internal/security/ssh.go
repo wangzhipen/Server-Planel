@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"net"
 	"regexp"
 	"sort"
@@ -230,7 +231,7 @@ func sshEvents(hostID string, report SSHReport) []Event {
 // CollectSSH reads SSH settings and login activity, records findings and
 // keeps the report for the page.
 func (s *Service) CollectSSH(ctx context.Context, hostID string) (SSHReport, error) {
-	output, _, err := s.run(ctx, hostID, asRoot(sshCollectScript), 90*time.Second)
+	output, _, err := s.run(cmdledger.WithRoutine(ctx, true), hostID, asRoot(sshCollectScript), 90*time.Second)
 	if err != nil {
 		return SSHReport{}, err
 	}

@@ -1,12 +1,14 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -30,7 +32,10 @@ func wireLogAudit(services *Services) {
 		return
 	}
 	key := audit.ChainKey(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
-	service := &logaudit.Service{Store: logaudit.NewSQLStore(services.Database, key)}
+	store := logaudit.NewSQLStore(services.Database, key)
+	// Records older than 30 days move to compressed segments (batch 2).
+	store.ArchiveDir = filepath.Join(cmp.Or(os.Getenv("PANEL_DATA_DIR"), "data"), "log-audit-archive")
+	service := &logaudit.Service{Store: store}
 	// LA2: the Agent signs its command ledger with its credential's digest,
 	// which is what the panel stores.
 	if agents := services.Agents; agents != nil {
@@ -53,7 +58,7 @@ func wireLogAudit(services *Services) {
 	agenttunnel.SetCommandRecorder(func(d agenttunnel.Dispatch) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := service.RecordDispatch(ctx, logaudit.Dispatch{CommandID: d.CommandID, HostID: d.HostID, AgentID: d.AgentID, UserID: d.UserID, TraceID: d.TraceID, SessionID: d.SessionID, Purpose: d.Purpose, Summary: d.Summary, SentAt: d.SentAt}); err != nil {
+		if err := service.RecordDispatch(ctx, logaudit.Dispatch{CommandID: d.CommandID, HostID: d.HostID, AgentID: d.AgentID, UserID: d.UserID, TraceID: d.TraceID, SessionID: d.SessionID, Purpose: d.Purpose, Summary: d.Summary, SentAt: d.SentAt, Routine: d.Routine}); err != nil {
 			log.Printf("command ledger: record %s on %s: %v", d.CommandID, d.HostID, err)
 		}
 	})

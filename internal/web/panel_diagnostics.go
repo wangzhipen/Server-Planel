@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -69,7 +70,8 @@ func (s *Server) panelSelfCheck() *v8api.PanelSelfCheckHandler {
 			return info.NotAfter, info.SelfSigned
 		}
 	}
-	return &v8api.PanelSelfCheckHandler{Check: check, Logs: s.services.PanelLog, Audit: s.services.Audit, Sections: s.diagnosticSections}
+	usage := diagnostics.DataUsage{DB: s.services.Database, DataDir: dataDir, ArchiveDir: filepath.Join(dataDir, "log-audit-archive")}
+	return &v8api.PanelSelfCheckHandler{Check: check, Logs: s.services.PanelLog, Audit: s.services.Audit, Sections: s.diagnosticSections, Usage: usage}
 }
 
 // diagnosticSections are the extra files of the diagnostics bundle. Each is

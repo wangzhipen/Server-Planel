@@ -58,7 +58,7 @@ var agentKinds = map[string]bool{
 
 // Kinds lists every kind, for filters.
 func Kinds() []string {
-	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck, KindIntegrity, KindK8sWrite, KindK8sDelete, KindK8sSecretRead, KindK8sRBAC, KindK8sExec, KindBulkDelete, KindDBDrop, KindDBBulkDelete}
+	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck, KindRoutineCommands, KindIntegrity, KindK8sWrite, KindK8sDelete, KindK8sSecretRead, KindK8sRBAC, KindK8sExec, KindBulkDelete, KindDBDrop, KindDBBulkDelete}
 }
 
 // Sources an Agent may ship from.
@@ -177,4 +177,6 @@ type Verify struct {
 	Problem   string `json:"problem,omitempty"`
 	AnchorSeq int64  `json:"anchorSeq,omitempty"`
 	HeadSeq   int64  `json:"headSeq,omitempty"`
+	// Archived is how many of the checked records were in archived segments.
+	Archived int `json:"archived,omitempty"`
 }

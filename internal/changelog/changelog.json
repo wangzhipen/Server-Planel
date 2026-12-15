@@ -1,5 +1,15 @@
 [
   {
+    "release": 538,
+    "date": "2026-12-15",
+    "items": [
+      {"area": "panel", "zh": "日志审计：安全检查、拨测、定时任务日志等后台引擎的只读例行命令改为每台主机每小时汇总成一条（次数、失败数、命令指纹），每条命令照样和 Agent 台账逐条核对、丢失照样单独报警；人和 AI 发出的命令、所有会改动主机的命令仍然逐条完整记录。日志审计的增长降到原来的约 5%", "en": "Log audit: background engines' routine read-only checks (security, probes, cron log reads) are summarised per host and hour (count, failures, digest); every command is still checked against the Agent's ledger one by one and a missing one is still reported on its own. Commands from people and AI, and anything that changes a host, are still recorded one by one. Log audit growth drops to about 5%"},
+      {"area": "panel", "zh": "日志审计超过 30 天的记录自动压缩归档到面板数据目录（约原来的 1/5 大小），哈希链和完整性校验覆盖归档部分；查询时间范围超过 30 天时自动读取归档；180 天保留期和法律保全不变", "en": "Log audit records older than 30 days are compressed into archive segments in the panel's data folder (about a fifth of the size); the hash chain and integrity check cover the archive, lists reaching past 30 days read it, and 180-day retention and legal holds are unchanged"},
+      {"area": "panel", "zh": "修复：Agent 开始记台账之前下发的旧命令一直排在「待核对」队首，导致之后真正丢失的命令没有被检查；这些旧命令现在会被标为「无法核对」并移出队列", "en": "Fixed: commands sent before an Agent kept a ledger stayed at the head of the overdue queue, so commands that really went missing later were never checked; they are now set aside as unchecked"},
+      {"area": "panel", "zh": "设置 → 系统新增「数据占用」：数据库和占用最多的表、日志审计归档大小、数据盘剩余空间、每天增长量和预计还能用多少天", "en": "Settings → System has Data usage: database and largest tables, log audit archive size, free space on the data disk, growth per day and how many days are left"}
+    ]
+  },
+  {
     "release": 537,
     "date": "2026-12-15",
     "items": [

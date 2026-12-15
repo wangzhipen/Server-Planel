@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"log"
 	"net"
 	"regexp"
@@ -118,7 +119,7 @@ func (s *Service) guard(ctx context.Context, hostID, args string, timeout time.D
 
 // GuardStatus reads the host's block list and watch state.
 func (s *Service) GuardStatus(ctx context.Context, hostID string) (GuardStatus, error) {
-	output, err := s.guard(ctx, hostID, "status", 30*time.Second)
+	output, err := s.guard(cmdledger.WithRoutine(ctx, true), hostID, "status", 30*time.Second)
 	if err != nil {
 		return GuardStatus{}, err
 	}
@@ -307,7 +308,7 @@ const knownLoginsPrefix = "ssh.known."
 // from new addresses.
 func (s *Service) PollGuard(ctx context.Context, hostID string, logins bool) error {
 	host := s.guardHosts(ctx)[hostID]
-	output, err := s.guard(ctx, hostID, "events "+strconv.FormatInt(host.Offset, 10), time.Minute)
+	output, err := s.guard(cmdledger.WithRoutine(ctx, true), hostID, "events "+strconv.FormatInt(host.Offset, 10), time.Minute)
 	if err != nil {
 		return err
 	}
@@ -370,7 +371,7 @@ func (s *Service) PollGuard(ctx context.Context, hostID string, logins bool) err
 // hosts; they are often short-lived, so the daily integrity check alone would
 // miss most of them. Events stay open until handled.
 func (s *Service) checkRevshells(ctx context.Context, hostID string) error {
-	output, _, err := s.run(ctx, hostID, asRoot(revshellProbe+"echo __END__\n"), time.Minute)
+	output, _, err := s.run(cmdledger.WithRoutine(ctx, true), hostID, asRoot(revshellProbe+"echo __END__\n"), time.Minute)
 	if err != nil {
 		return err
 	}
@@ -400,7 +401,7 @@ func (s *Service) checkLogins(ctx context.Context, hostID string, host GuardHost
 	if learning {
 		since = now - 30*24*3600
 	}
-	output, err := s.guard(ctx, hostID, "logins "+strconv.FormatInt(since, 10), time.Minute)
+	output, err := s.guard(cmdledger.WithRoutine(ctx, true), hostID, "logins "+strconv.FormatInt(since, 10), time.Minute)
 	if err != nil {
 		return err
 	}

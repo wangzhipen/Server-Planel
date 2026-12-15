@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 )
@@ -54,6 +55,8 @@ type Session struct {
 	Generation                  uint64
 	ChannelType                 string
 	Purpose                     Purpose
+	// Routine: a background engine's read-only check (cmdledger.IsRoutine).
+	Routine bool
 	CreatedAt, LastActivity     time.Time
 }
 type Manager struct {
@@ -111,7 +114,7 @@ func (m *Manager) Open(ctx context.Context, user hosts.User, hostID string, purp
 	if requestID == "" {
 		requestID = id
 	}
-	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, RequestID: requestID, Generation: m.generations[key], ChannelType: string(purpose), Purpose: purpose, CreatedAt: now, LastActivity: now}
+	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, RequestID: requestID, Generation: m.generations[key], ChannelType: string(purpose), Purpose: purpose, Routine: cmdledger.IsRoutine(ctx), CreatedAt: now, LastActivity: now}
 	m.sessions[id] = session
 	m.mu.Unlock()
 	return session, nil

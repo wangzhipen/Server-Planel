@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
@@ -376,7 +377,7 @@ func (s *Service) check(ctx context.Context, host Host, dirs []Dir) error {
 	for i, dir := range dirs {
 		paths[i] = dir.Path
 	}
-	output, err := s.run(ctx, host.HostID, countScript(paths), 10*time.Minute)
+	output, err := s.run(cmdledger.WithRoutine(ctx, true), host.HostID, countScript(paths), 10*time.Minute)
 	if err != nil {
 		return err
 	}

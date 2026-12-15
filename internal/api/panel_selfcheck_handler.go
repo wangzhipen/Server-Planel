@@ -22,11 +22,14 @@ type PanelSelfCheckHandler struct {
 	// Sections adds hosts, releases and recent failures to the bundle.
 	Sections func(context.Context) map[string]any
 	Audit    *audit.Service
+	// Usage measures stored data and forecasts the data disk.
+	Usage diagnostics.DataUsage
 }
 
 func RegisterPanelSelfCheckRoutes(group *gin.RouterGroup, handler *PanelSelfCheckHandler) {
 	group.GET(generated.GinPath("settings.panel.selfcheck"), handler.SelfCheck)
 	group.GET(generated.GinPath("settings.panel.diagnostics"), handler.Bundle)
+	group.GET(generated.GinPath("settings.panel.datausage"), handler.DataUsage)
 }
 
 func (h *PanelSelfCheckHandler) admin(c *gin.Context) (server.Principal, bool) {
@@ -84,4 +87,12 @@ func (h *PanelSelfCheckHandler) Bundle(c *gin.Context) {
 	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
 	c.Header("Cache-Control", "no-store")
 	c.Data(http.StatusOK, "application/zip", body.Bytes())
+}
+
+// DataUsage reports what the panel stores and when the data disk fills.
+func (h *PanelSelfCheckHandler) DataUsage(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "usage": h.Usage.Measure(c.Request.Context())})
 }

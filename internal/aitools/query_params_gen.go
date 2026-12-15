@@ -858,6 +858,7 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"settings.modules":                       {},
 	"settings.modules.update":                {},
 	"settings.panel":                         {},
+	"settings.panel.datausage":               {},
 	"settings.panel.diagnostics":             {{Name: "mask"}},
 	"settings.panel.logs":                    {{Name: "after"}, {Name: "level"}, {Name: "limit"}, {Name: "q"}},
 	"settings.panel.migration":               {},

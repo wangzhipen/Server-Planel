@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"net"
 	"regexp"
 	"sort"
@@ -435,7 +436,7 @@ func (s *Service) runHelper(ctx context.Context, hostID, path, content, args str
 	if err != nil || !strings.Contains(output, "__STALE_HELPER__") {
 		return output, err
 	}
-	if err := s.putFile(ctx, hostID, path, content); err != nil {
+	if err := s.putFile(cmdledger.WithRoutine(ctx, false), hostID, path, content); err != nil {
 		return "", err
 	}
 	output, _, err = s.run(ctx, hostID, asRoot("sh "+path+" "+args), timeout)

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
@@ -299,7 +300,7 @@ func (s *Service) localUsage(ctx context.Context, user hosts.User, cluster Clust
 	defer cancel()
 	// Measuring is a read on the node; it runs as the panel (system), the
 	// user's access to the cluster was checked by the caller.
-	result, err := s.Exec.Run(runCtx, hosts.User{ID: user.ID, Role: RoleAdmin}, cluster.HostID, script.String(), 90*time.Second)
+	result, err := s.Exec.Run(cmdledger.WithRoutine(runCtx, true), hosts.User{ID: user.ID, Role: RoleAdmin}, cluster.HostID, script.String(), 90*time.Second)
 	if err != nil {
 		return nil
 	}
@@ -366,7 +367,7 @@ func (s *Service) nodeDiskFreeMB(ctx context.Context, user hosts.User, cluster C
 		return -1
 	}
 	script := `for d in /var/lib/rancher/k3s/storage /opt/local-path-provisioner /var/lib/rancher /var/lib /; do if [ -d "$d" ]; then df -B1 -P -- "$d" | awk 'NR==2{print "@@FREE "$4}'; break; fi; done`
-	result, err := s.Exec.Run(ctx, hosts.User{ID: user.ID, Role: RoleAdmin}, cluster.HostID, script, 30*time.Second)
+	result, err := s.Exec.Run(cmdledger.WithRoutine(ctx, true), hosts.User{ID: user.ID, Role: RoleAdmin}, cluster.HostID, script, 30*time.Second)
 	if err != nil {
 		return -1
 	}

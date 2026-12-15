@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"strings"
 	"time"
 )
@@ -65,7 +66,7 @@ func (s *Service) sharedPrecheck(ctx context.Context, hostID string) (PrecheckRe
 	state.mu.Unlock()
 	var result PrecheckResult
 	err := retryHostRead(ctx, func() error {
-		output, code, err := s.run(ctx, hostID, asRoot(precheckScript), 15*time.Second)
+		output, code, err := s.run(cmdledger.WithRoutine(ctx, true), hostID, asRoot(precheckScript), 15*time.Second)
 		if err != nil {
 			return err
 		}

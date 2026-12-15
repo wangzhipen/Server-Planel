@@ -2,6 +2,7 @@ package security
 
 import (
 	"context"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"net"
 	"strings"
 	"time"
@@ -67,7 +68,7 @@ func (s *Service) addressProtected(ctx context.Context, hostID, target string) b
 // hostProtects reports whether a range covers an address the host itself says
 // it must not block: its SSH session and the panel's connections.
 func (s *Service) hostProtects(ctx context.Context, hostID, target string) (bool, error) {
-	output, err := s.guard(ctx, hostID, "protected", 30*time.Second)
+	output, err := s.guard(cmdledger.WithRoutine(ctx, true), hostID, "protected", 30*time.Second)
 	if err != nil {
 		return false, err
 	}

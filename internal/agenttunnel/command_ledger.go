@@ -22,6 +22,8 @@ type Dispatch struct {
 	Purpose   string
 	Summary   string
 	SentAt    time.Time
+	// Routine: a background engine's read-only check, summarised per hour.
+	Routine bool
 }
 
 var commandRecorder atomic.Pointer[func(Dispatch)]
@@ -63,7 +65,7 @@ func ledger(session agentsession.Session, frame *protocol.TunnelFrame) func() {
 	}
 	entry := Dispatch{
 		CommandID: frame.CommandID, HostID: session.HostID, AgentID: session.AgentID, UserID: session.UserID,
-		TraceID: trace, SessionID: session.ID, Purpose: command.Purpose, Summary: command.Summary, SentAt: time.Now().UTC(),
+		TraceID: trace, SessionID: session.ID, Purpose: command.Purpose, Summary: command.Summary, SentAt: time.Now().UTC(), Routine: session.Routine,
 	}
 	return func() { (*record)(entry) }
 }

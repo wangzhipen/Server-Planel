@@ -98,6 +98,8 @@ type Dispatch struct {
 	FinishedAt time.Time `json:"finishedAt,omitempty"`
 	Outcome    string    `json:"outcome,omitempty"`
 	State      string    `json:"state"`
+	// Routine: a background engine's read-only check (summarised per hour).
+	Routine bool `json:"routine,omitempty"`
 }
 
 // Attribution says who an event on a host was by.
@@ -137,17 +139,19 @@ func (s *SQLStore) SaveDispatch(ctx context.Context, d Dispatch) error {
 	if d.State == "" {
 		d.State = DispatchPending
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO log_audit_dispatch (command_id, host_id, agent_id, user_id, trace_id, session_id, purpose, summary, sent_at, state) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		d.CommandID, d.HostID, d.AgentID, d.UserID, d.TraceID, d.SessionID, d.Purpose, d.Summary, stamp(d.SentAt), d.State)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO log_audit_dispatch (command_id, host_id, agent_id, user_id, trace_id, session_id, purpose, summary, sent_at, state, routine) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		d.CommandID, d.HostID, d.AgentID, d.UserID, d.TraceID, d.SessionID, d.Purpose, d.Summary, stamp(d.SentAt), d.State, boolInt(d.Routine))
 	return err
 }
 
-const dispatchColumns = `command_id, host_id, agent_id, user_id, trace_id, session_id, purpose, summary, sent_at, received_at, finished_at, outcome, state`
+const dispatchColumns = `command_id, host_id, agent_id, user_id, trace_id, session_id, purpose, summary, sent_at, received_at, finished_at, outcome, state, routine`
 
 func scanDispatch(rows interface{ Scan(...any) error }) (Dispatch, error) {
 	var d Dispatch
 	var sent, received, finished string
-	err := rows.Scan(&d.CommandID, &d.HostID, &d.AgentID, &d.UserID, &d.TraceID, &d.SessionID, &d.Purpose, &d.Summary, &sent, &received, &finished, &d.Outcome, &d.State)
+	var routine int
+	err := rows.Scan(&d.CommandID, &d.HostID, &d.AgentID, &d.UserID, &d.TraceID, &d.SessionID, &d.Purpose, &d.Summary, &sent, &received, &finished, &d.Outcome, &d.State, &routine)
+	d.Routine = routine != 0
 	d.SentAt, d.ReceivedAt, d.FinishedAt = parseStamp(sent), parseStamp(received), parseStamp(finished)
 	return d, err
 }
@@ -412,7 +416,11 @@ func (s *Service) catchUp(ctx context.Context, hostID string, state *LedgerState
 		log.Printf("log audit ledger of %s: %v", hostID, err)
 		return
 	}
-	stored := map[int64]cmdledger.Entry{}
+	stored, err := s.Store.RoutineChain(ctx, hostID, state.LastSeq, until)
+	if err != nil {
+		log.Printf("log audit ledger of %s: %v", hostID, err)
+		return
+	}
 	for _, event := range events {
 		entry := cmdledger.FromFields(event.Fields, event.Message)
 		stored[entry.Seq] = entry
@@ -501,6 +509,8 @@ func (s *Service) reconcile(ctx context.Context, hostID string, stored []Event, 
 	if changed {
 		if err := s.Store.SaveLedger(ctx, hostID, state); err != nil {
 			log.Printf("log audit ledger of %s: %v", hostID, err)
+		} else if err := s.Store.PruneRoutineChain(ctx, hostID, state.LastSeq); err != nil {
+			log.Printf("log audit ledger of %s: %v", hostID, err)
 		}
 	}
 	if len(findings) == 0 {
@@ -538,7 +548,12 @@ func (s *Service) CheckOverdue(ctx context.Context) {
 		findings := []Event{}
 		for _, d := range list {
 			if state.Since.IsZero() || d.SentAt.Before(state.Since) {
-				// The Agent kept no ledger yet: nothing to compare with.
+				// The Agent kept no ledger yet: nothing to compare with. Set it
+				// aside, or it would stay at the head of the overdue list and
+				// keep newer commands from ever being looked at.
+				if err := s.Store.MarkDispatch(ctx, d.CommandID, DispatchUnchecked); err != nil {
+					log.Printf("log audit overdue %s: %v", d.CommandID, err)
+				}
 				continue
 			}
 			if err := s.Store.MarkDispatch(ctx, d.CommandID, DispatchMissing); err != nil {

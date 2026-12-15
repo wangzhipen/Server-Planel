@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"net/url"
 	"regexp"
 	"sort"
@@ -185,7 +186,7 @@ func webLogEvents(hostID string, report WebLogReport) []Event {
 
 // ScanWebLogs analyses the host's web access logs.
 func (s *Service) ScanWebLogs(ctx context.Context, hostID string) (WebLogReport, error) {
-	output, err := s.runScript(ctx, hostID, "weblog", weblogScriptText(), 90*time.Second)
+	output, err := s.runScript(cmdledger.WithRoutine(ctx, true), hostID, "weblog", weblogScriptText(), 90*time.Second)
 	if err != nil {
 		return WebLogReport{}, err
 	}

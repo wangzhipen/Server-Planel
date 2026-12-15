@@ -20,6 +20,7 @@ import { takePanelLogQuery } from "@/lib/panel-log-link";
 import { PanelMigrationCard } from "@/pages/panel-migration";
 import { PanelSelfCheckCard } from "@/pages/panel-selfcheck";
 import { ErrorHotspotsCard } from "@/pages/error-hotspots";
+import { DataUsageCard } from "@/pages/data-usage";
 import { PanelUpdateCard } from "@/pages/panel-update";
 import { field, productVersion, text } from "@/pages/system/shared";
 import { PanelHTTPSCard } from "@/pages/system/panel-https";
@@ -97,6 +98,7 @@ export function SystemSection() {
       <HeartbeatCard />
       <PanelSelfCheckCard />
       <ErrorHotspotsCard />
+      <DataUsageCard />
       <UpgradeCheckCard />
       <Card>
         <CardHeader>

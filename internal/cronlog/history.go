@@ -2,6 +2,7 @@ package cronlog
 
 import (
 	"context"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"strconv"
 	"strings"
 	"time"
@@ -70,7 +71,7 @@ func (s *Service) History(ctx context.Context, hostID, scope, name string) ([]Hi
 	if scope == "system" {
 		dir = `"$Y"`
 	}
-	output, _, err := s.Runner(ctx, hostID, script(`f=`+dir+`/'`+name+`.log'; [ ! -f "$f" ] || grep -a '^==sp ' "$f" | tail -n 600`), 30*time.Second)
+	output, _, err := s.Runner(cmdledger.WithRoutine(ctx, true), hostID, script(`f=`+dir+`/'`+name+`.log'; [ ! -f "$f" ] || grep -a '^==sp ' "$f" | tail -n 600`), 30*time.Second)
 	if err != nil {
 		return nil, err
 	}

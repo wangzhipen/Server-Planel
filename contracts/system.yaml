@@ -150,6 +150,11 @@ routes:
     path: /api/v8/settings/panel-self-check
     response: V8PanelSelfCheck
     permission: admin
+  - name: settings.panel.datausage
+    method: GET
+    path: /api/v8/settings/panel-data-usage
+    response: V8PanelDataUsage
+    permission: admin
   - name: settings.panel.diagnostics
     method: GET
     path: /api/v8/settings/panel-diagnostics
@@ -276,6 +281,10 @@ schema:
     fields:
       success: boolean
       report: V8PanelSelfCheckReport
+  V8PanelDataUsage:
+    fields:
+      success: boolean
+      usage: object
   V8PanelMigrationCheck:
     fields:
       success: boolean

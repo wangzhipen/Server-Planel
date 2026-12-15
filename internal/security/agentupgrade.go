@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
@@ -497,7 +498,7 @@ func (s *Service) windowsUpgradeProblem(ctx context.Context, hostID string) stri
 	if s.WindowsRunner == nil || s.AgentRelease == nil || s.agentOffline(ctx, hostID) {
 		return ""
 	}
-	output, err := s.WindowsRunner(ctx, hostID, operations.WindowsAgentUpgradeStatus, 20*time.Second)
+	output, err := s.WindowsRunner(cmdledger.WithRoutine(ctx, true), hostID, operations.WindowsAgentUpgradeStatus, 20*time.Second)
 	if err != nil {
 		return ""
 	}

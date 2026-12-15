@@ -5,6 +5,7 @@ package dockerstats
 import (
 	"context"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +44,7 @@ func (s *Service) Sample(ctx context.Context, hostID string) ([]Stat, error) {
 	if s == nil || s.Runner == nil {
 		return nil, ErrUnavailable
 	}
-	output, _, err := s.Runner(ctx, hostID, script, 30*time.Second)
+	output, _, err := s.Runner(cmdledger.WithRoutine(ctx, true), hostID, script, 30*time.Second)
 	if err != nil {
 		return nil, err
 	}

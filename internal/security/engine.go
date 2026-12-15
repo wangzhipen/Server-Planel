@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"log"
 	"net"
@@ -115,7 +116,7 @@ func (s *Service) ToolStatus(ctx context.Context, hostID string, fresh bool) (To
 			return cached, nil
 		}
 	}
-	output, _, err := s.run(ctx, hostID, asRoot(toolStatusScript), 40*time.Second)
+	output, _, err := s.run(cmdledger.WithRoutine(ctx, true), hostID, asRoot(toolStatusScript), 40*time.Second)
 	status := parseToolStatus(output)
 	status.CheckedAt = s.now().Format(time.RFC3339)
 	if err != nil {
@@ -225,7 +226,7 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 	}
 	output, err := "", errHostOffline
 	if !s.agentOffline(ctx, job.HostID) {
-		output, _, err = s.run(ctx, job.HostID, script, 60*time.Second)
+		output, _, err = s.run(cmdledger.WithRoutine(ctx, true), job.HostID, script, 60*time.Second)
 	}
 	if err != nil {
 		if now.Sub(job.StartedAt) > jobMaxRuntime {
@@ -415,7 +416,7 @@ func (s *Service) Report(ctx context.Context, hostID, tool string) (any, time.Ti
 
 // RefreshBans reads fail2ban's jails and records the currently banned IPs.
 func (s *Service) RefreshBans(ctx context.Context, hostID string) (Fail2banStatus, error) {
-	output, _, err := s.run(ctx, hostID, asRoot(fail2banStatusScript), 60*time.Second)
+	output, _, err := s.run(cmdledger.WithRoutine(ctx, true), hostID, asRoot(fail2banStatusScript), 60*time.Second)
 	if err != nil {
 		return Fail2banStatus{}, err
 	}
@@ -459,7 +460,7 @@ func (s *Service) SetupFail2ban(ctx context.Context, hostID string) error {
 	// Where sshd's log comes from is settled first: on a host without log
 	// files this may add a package or a small service, and it keeps the jail
 	// script within one terminal line.
-	logs, _, err := s.run(ctx, hostID, asRoot(fail2banLogScript), 120*time.Second)
+	logs, _, err := s.run(cmdledger.WithRoutine(ctx, true), hostID, asRoot(fail2banLogScript), 120*time.Second)
 	if err != nil {
 		return err
 	}

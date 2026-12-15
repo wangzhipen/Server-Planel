@@ -23,6 +23,9 @@ type SQLStore struct {
 	key   []byte
 	mu    sync.Mutex // serialises chain writers and schema setup
 	ready bool
+	// ArchiveDir is where archived segments are kept ("" keeps everything in
+	// the database).
+	ArchiveDir string
 }
 
 // NewSQLStore stores events in db. key is the chain key (audit.ChainKey);
@@ -45,7 +48,7 @@ func (s *SQLStore) ensureLocked(ctx context.Context) error {
 		return nil
 	}
 	for _, statement := range schema {
-		if _, err := s.db.ExecContext(ctx, statement); err != nil {
+		if _, err := s.db.ExecContext(ctx, statement); err != nil && !tolerated(statement) {
 			return err
 		}
 	}
@@ -316,7 +319,27 @@ func (s *SQLStore) List(ctx context.Context, filter Filter) ([]Event, int, error
 		}
 		out = append(out, event)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	rows.Close()
+	// Archived records are all older than the table's: they follow it.
+	offset := max(filter.Offset, 0)
+	need := offset + limit - total
+	archived, more, err := s.archivedMatches(ctx, filter, max(need, 0))
+	if err != nil {
+		return nil, 0, err
+	}
+	if need > 0 {
+		skip := min(max(offset-total, 0), len(archived))
+		for _, event := range archived[skip:] {
+			if len(out) >= limit {
+				break
+			}
+			out = append(out, event)
+		}
+	}
+	return out, total + more, nil
 }
 
 // CountKinds counts a host's events by kind since a time.
@@ -395,6 +418,15 @@ func (s *SQLStore) Verify(ctx context.Context, hostID string) (Verify, error) {
 	err := s.db.QueryRowContext(ctx, `SELECT chain_seq, hash FROM log_audit_anchors WHERE host_id = ?`, hostID).Scan(&result.AnchorSeq, &previous)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Verify{}, err
+	}
+	// The archived part of the chain first, up to the anchor.
+	archived, broken, problem, err := s.verifySegments(ctx, hostID, result.AnchorSeq, previous)
+	if err != nil {
+		return Verify{}, err
+	}
+	result.Checked, result.Archived = archived, archived
+	if broken != 0 {
+		result.Intact, result.Problem, result.BrokenAt = false, problem, broken
 	}
 	expected := result.AnchorSeq + 1
 	rows, err := s.db.QueryContext(ctx, `SELECT `+eventColumns+` FROM log_audit_events WHERE host_id = ? ORDER BY chain_seq`, hostID)

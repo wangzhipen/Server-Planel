@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"regexp"
 	"strconv"
 	"strings"
@@ -69,7 +70,7 @@ func (s *Service) Status(ctx context.Context, hostID string) ([]Run, error) {
 	if s == nil || s.Runner == nil {
 		return nil, ErrUnavailable
 	}
-	output, _, err := s.Runner(ctx, hostID, script(statusBody), 30*time.Second)
+	output, _, err := s.Runner(cmdledger.WithRoutine(ctx, true), hostID, script(statusBody), 30*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +120,7 @@ func (s *Service) Log(ctx context.Context, hostID, scope, name string, lines int
 	if scope == "system" {
 		dir = `"$Y"`
 	}
-	output, _, err := s.Runner(ctx, hostID, script(`f=`+dir+`/'`+name+`.log'; if [ -f "$f" ]; then tail -n `+strconv.Itoa(lines)+` "$f"; else echo "__NOLOG__"; fi`), 30*time.Second)
+	output, _, err := s.Runner(cmdledger.WithRoutine(ctx, true), hostID, script(`f=`+dir+`/'`+name+`.log'; if [ -f "$f" ]; then tail -n `+strconv.Itoa(lines)+` "$f"; else echo "__NOLOG__"; fi`), 30*time.Second)
 	if err != nil {
 		return "", err
 	}
