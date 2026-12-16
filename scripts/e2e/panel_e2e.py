@@ -271,7 +271,13 @@ def image_watch(_args):
             for event in events.get("events") or []:
                 if event.get("key") == f"docker-image-updates:{host}":
                     is_open = not event.get("resolvedAt") and event.get("state") not in ("resolved", "closed")
-                    if is_open == state_open and (not state_open or image in (event.get("text") or "")):
+                    names_image = image in (event.get("text") or "")
+                    if state_open and is_open and names_image:
+                        return event
+                    # Other containers on the host (the panel's own postgres,
+                    # when Docker Hub rebuilds its tag) may keep the host's
+                    # alert open; the test image must be gone from it.
+                    if not state_open and (not is_open or not names_image):
                         return event
             return None
         return probe
