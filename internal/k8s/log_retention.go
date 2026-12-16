@@ -206,6 +206,27 @@ func buildLogRetentionObjects(in LogRetentionInstallInput) []map[string]any {
 				},
 			},
 		},
+		// Fluent Bit's kubernetes filter reads pods and namespaces to tag
+		// each line with them; without this it has no access, and stored
+		// lines carry no namespace or pod to search by.
+		{
+			"apiVersion": "v1",
+			"kind":       "ServiceAccount",
+			"metadata":   map[string]any{"name": "fluent-bit", "namespace": logRetentionNS},
+		},
+		{
+			"apiVersion": "rbac.authorization.k8s.io/v1",
+			"kind":       "ClusterRole",
+			"metadata":   map[string]any{"name": "server-panel-fluent-bit", "labels": map[string]any{"app.kubernetes.io/managed-by": "server-panel"}},
+			"rules":      []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"pods", "namespaces"}, "verbs": []any{"get", "list", "watch"}}},
+		},
+		{
+			"apiVersion": "rbac.authorization.k8s.io/v1",
+			"kind":       "ClusterRoleBinding",
+			"metadata":   map[string]any{"name": "server-panel-fluent-bit", "labels": map[string]any{"app.kubernetes.io/managed-by": "server-panel"}},
+			"roleRef":    map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "server-panel-fluent-bit"},
+			"subjects":   []any{map[string]any{"kind": "ServiceAccount", "name": "fluent-bit", "namespace": logRetentionNS}},
+		},
 		{
 			"apiVersion": "v1",
 			"kind":       "ConfigMap",
@@ -229,6 +250,7 @@ func buildLogRetentionObjects(in LogRetentionInstallInput) []map[string]any {
 				"template": map[string]any{
 					"metadata": map[string]any{"labels": map[string]any{"app": "fluent-bit"}},
 					"spec": map[string]any{
+						"serviceAccountName": "fluent-bit",
 						"containers": []any{
 							map[string]any{
 								"name":  "fluent-bit",

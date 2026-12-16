@@ -492,6 +492,9 @@ func trimName(name string, limit int) string {
 	return name
 }
 
+// waitForPoll is how often waitFor looks again (shorter in tests).
+var waitForPoll = 3 * time.Second
+
 func waitFor(ctx context.Context, timeout time.Duration, done func() (bool, error), message string) error {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -508,7 +511,7 @@ func waitFor(ctx context.Context, timeout time.Duration, done func() (bool, erro
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(3 * time.Second):
+		case <-time.After(waitForPoll):
 		}
 	}
 }

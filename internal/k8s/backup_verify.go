@@ -110,6 +110,9 @@ func (s *Service) VerifyClusterBackup(ctx context.Context, user hosts.User, clus
 	shortID := uuid.NewString()[:8]
 	sandboxNS := "sp-verify-" + shortID
 	ns := strings.TrimSpace(in.Namespace)
+	if ns != "" && !segment.MatchString(ns) {
+		return BackupVerificationReport{}, ErrInvalid
+	}
 
 	var objects []map[string]any
 	exportID := strings.TrimSpace(in.ExportID)
@@ -147,6 +150,15 @@ func (s *Service) VerifyClusterBackup(ctx context.Context, user hosts.User, clus
 	}
 
 	issues := verifyManifestObjects(objects, sandboxNS)
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return BackupVerificationReport{}, err
+	}
+	cleaned, dryRunIssues, err := s.dryRunInSandbox(ctx, client, s.Identity(ctx, user), sandboxNS, objects, issues)
+	if err != nil {
+		return BackupVerificationReport{}, err
+	}
+	issues = append(issues, dryRunIssues...)
 	failed := len(issues)
 	status := "passed"
 	summaryZh := fmt.Sprintf("已在隔离演练命名空间 %s 完成 %d 个备份对象的完整性与还原预检，全部通过并已清理现场。", sandboxNS, len(objects))
@@ -155,6 +167,10 @@ func (s *Service) VerifyClusterBackup(ctx context.Context, user hosts.User, clus
 		status = "failed"
 		summaryZh = fmt.Sprintf("共检查 %d 个对象，发现 %d 项还原风险，已清理演练现场。", len(objects), failed)
 		summaryEn = fmt.Sprintf("Checked %d objects and found %d restore issue(s); sandbox cleaned up.", len(objects), failed)
+	}
+	if !cleaned {
+		summaryZh = strings.Replace(summaryZh, "已清理", "但演练命名空间 "+sandboxNS+" 没能删除，请手动删除；未清理", 1)
+		summaryEn = strings.Replace(summaryEn, "cleaned up", "NOT cleaned up (delete namespace "+sandboxNS+" by hand)", 1)
 	}
 
 	report := BackupVerificationReport{
@@ -167,7 +183,7 @@ func (s *Service) VerifyClusterBackup(ctx context.Context, user hosts.User, clus
 		CheckedObjects: len(objects),
 		FailedObjects:  failed,
 		DurationMs:     time.Since(started).Milliseconds(),
-		CleanedUp:      true,
+		CleanedUp:      cleaned,
 		SummaryZh:      summaryZh,
 		SummaryEn:      summaryEn,
 		Issues:         issues,
@@ -198,6 +214,50 @@ func verifyManifestObjects(objects []map[string]any, sandboxNS string) []BackupV
 		}
 	}
 	return issues
+}
+
+// dryRunInSandbox creates the verification namespace, asks the API server
+// to apply every well-formed namespaced object there as a dry run (nothing
+// is stored), and deletes the namespace again. It reports the objects the
+// server refused and whether the namespace is gone.
+func (s *Service) dryRunInSandbox(ctx context.Context, client *Client, as *Identity, sandboxNS string, objects []map[string]any, known []BackupVerifyIssue) (bool, []BackupVerifyIssue, error) {
+	bad := map[string]bool{}
+	for _, issue := range known {
+		bad[issue.Kind+"/"+issue.Name] = true
+	}
+	namespace := map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": sandboxNS, "labels": panelLabels}}
+	if _, err := applyObject(ctx, client, as, namespace, false, true); err != nil {
+		return true, nil, fmt.Errorf("无法创建演练命名空间 %s：%w", sandboxNS, translate(err))
+	}
+	issues := []BackupVerifyIssue{}
+	for _, object := range objects {
+		kind, name := str(object, "kind"), str(object, "metadata", "name")
+		if bad[kind+"/"+name] || name == "" || kind == "" || str(object, "apiVersion") == "" || kind == "Namespace" {
+			continue
+		}
+		resource, ok := ResourceForKind(str(object, "apiVersion"), kind)
+		if !ok {
+			issues = append(issues, BackupVerifyIssue{Kind: kind, Name: name, Message: "the cluster does not know this kind (" + str(object, "apiVersion") + ")"})
+			continue
+		}
+		if !resource.Namespaced {
+			continue
+		}
+		trial := cleanForBackup(deepCopy(object).(map[string]any))
+		trial["metadata"].(map[string]any)["namespace"] = sandboxNS
+		// The original still holds its node ports.
+		for _, entry := range anyList(dig(trial, "spec", "ports")) {
+			if port, ok := entry.(map[string]any); ok {
+				delete(port, "nodePort")
+			}
+		}
+		if _, err := applyObject(ctx, client, as, trial, true, true); err != nil {
+			issues = append(issues, BackupVerifyIssue{Kind: kind, Name: name, Message: translate(err).Error()})
+		}
+	}
+	namespaces, _ := LookupResource("namespaces")
+	err := client.Do(ctx, Request{Method: "DELETE", Path: namespaces.Path("", sandboxNS), As: as}, nil)
+	return err == nil || IsStatus(err, 404), issues, nil
 }
 
 func (s *Service) loadExportObjects(ctx context.Context, clusterID, exportID string) (Export, []map[string]any, error) {

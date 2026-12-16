@@ -282,6 +282,9 @@ func (monitorTask) run(ctx context.Context, t *taskContext, _ int) error {
 	return t.service.waitMonitorRollout(ctx, t.user, t.cluster.ID, t.logf)
 }
 
+// monitorPoll is how often the rollout is looked at (shorter in tests).
+var monitorPoll = 10 * time.Second
+
 // waitMonitorRollout watches the stack for 15 minutes and moves a
 // component whose image cannot be pulled to the next mirror.
 func (s *Service) waitMonitorRollout(ctx context.Context, user hosts.User, clusterID string, logf func(string, ...any)) error {
@@ -302,7 +305,7 @@ func (s *Service) waitMonitorRollout(ctx context.Context, user hosts.User, clust
 			}
 			sort.Strings(parts)
 			return errors.New("15 分钟内监控组件没有就绪：" + strings.Join(parts, "；"))
-		case <-time.After(10 * time.Second):
+		case <-time.After(monitorPoll):
 		}
 		cluster, err := s.Cluster(ctx, user, clusterID)
 		if err != nil {

@@ -1,5 +1,16 @@
 [
   {
+    "release": 542,
+    "date": "2026-12-16",
+    "items": [
+      {"area": "panel", "zh": "修复本地备份在标准安装上写不进去（「mkdir data: read-only file system」）：K8s 项目备份等存到本机的备份现在放在面板数据目录 /var/lib/server-panel/v8-backups", "en": "Fixed local backups failing on a standard install (\"mkdir data: read-only file system\"): K8s project backups and other backups kept on the panel host now go to the panel data directory, /var/lib/server-panel/v8-backups"},
+      {"area": "panel", "zh": "集群的历史日志现在能按项目查到：采集组件获得只读读取 Pod 和命名空间的权限，日志行带上所属项目和 Pod；面板查询历史日志的接口之前被自身的访问限制挡住，现已放行（只放行查询这一个接口）。已安装日志留存的集群重新应用一次即可", "en": "Stored cluster logs can now be found by project: the collector gets read-only access to pods and namespaces, so each line carries its project and pod; the panel's stored-log query was blocked by its own API guard and is now allowed (that one read-only endpoint only). Clusters that already have log retention: apply it once more"},
+      {"area": "panel", "zh": "备份还原演练名副其实：真的建一个临时命名空间，让集群对每个对象做一次不落盘的试应用，再删掉临时命名空间；集群不认识的类型会列为风险；临时命名空间没删掉时报告会写明", "en": "The backup restore drill now does what its report says: it creates a temporary namespace, has the cluster dry-run every object there (nothing is stored) and deletes the namespace again; kinds the cluster does not know are listed as risks, and a namespace that could not be deleted is reported"},
+      {"area": "panel", "zh": "发布前的安装测试新增真实 K3s 集群端到端：从应用市场装 K3s、接入面板、按蓝图部署应用、扩缩容和重启、蓝绿发布与回退、网络策略、Helm 安装与升级、备份删除再还原、集群外修改的识别、历史日志按项目查询，最后卸载", "en": "The install tests before each release now include a real K3s cluster end to end: K3s from the app market, added to the panel, an app from a blueprint, scaling and restarts, a blue-green release and its revert, a network policy, a Helm install and upgrade, back up, delete and restore, changes made outside the panel, stored logs by project, then removal"},
+      {"area": "panel", "zh": "K8s 模块新增 54 个自动测试，覆盖加入和移出节点、节点调优、拆除集群、K3s 升级与失败回退、高可用与 etcd 快照恢复、存储迁移、组件安装、集群监控、删除前保留和恢复", "en": "54 new automated tests for the K8s module: joining and removing nodes, node tuning, tearing down a cluster, K3s upgrades and their rollback, high availability with etcd snapshots and restore, storage migration, add-ons, cluster monitoring, and keeping and restoring deleted objects"}
+    ]
+  },
+  {
     "release": 541,
     "date": "2026-12-16",
     "items": [

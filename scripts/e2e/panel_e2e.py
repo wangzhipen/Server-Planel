@@ -30,6 +30,13 @@ runs a local registry and creates and removes containers.
                    and commit, a terminal running the program, and debugging
                    it with debugpy: stop at a breakpoint, read a variable,
                    step, run to the end
+    k8s            a single-node K3s cluster on the panel host through the
+                   panel: installed from the app market, added, a web app
+                   from the blueprint, scaled, restarted, logs, a blue-green
+                   release switched back, a network policy, a Helm chart
+                   installed and upgraded, backup, delete and restore, a
+                   kubectl change reported as outside the panel; then the
+                   cluster and K3s removed (PANEL_E2E_K3S picks the line)
 
 Sign-in: PANEL_E2E_URL (https://127.0.0.1:8443), PANEL_E2E_USER (admin),
 PANEL_E2E_PASSWORD_FILE. Nothing secret is printed.
@@ -876,6 +883,277 @@ def after_restore(args):
     check("audit: nothing before the backup went missing", (audit.get("lastSeq") or 0) >= state["auditLastSeq"], audit)
 
 
+# --- Kubernetes ---------------------------------------------------------------
+
+K3S_LINE = os.environ.get("PANEL_E2E_K3S", "v1.36")
+K8S_NS = "e2e-web"
+K8S_OTHER_NS = "e2e-other"
+
+
+def kubectl(*args, check_rc=False):
+    return run("k3s", "kubectl", *args, check_rc=check_rc)
+
+
+def kjson(*args):
+    out = kubectl(*args, "-o", "json")
+    if out.returncode != 0:
+        return None
+    try:
+        return json.loads(out.stdout)
+    except ValueError:
+        return None
+
+
+def task_done(panel, task_id, what, timeout):
+    """Waits for a Task Center task (market installs and the like)."""
+    def done():
+        _, answer = panel.get(f"/api/v8/tasks/{task_id}")
+        item = answer.get("task") or answer
+        return item if item.get("status") in ("success", "failed", "cancelled", "interrupted") else None
+    item = wait(what, done, timeout, 5) or {}
+    return item.get("status") == "success", item
+
+
+def k8s_task_done(panel, cluster, task_id, what, timeout):
+    """Waits for a cluster task (backups, restores) in the cluster's task list."""
+    def done():
+        _, answer = panel.get(f"/api/v8/k8s/clusters/{cluster}/tasks")
+        for item in answer.get("tasks") or []:
+            if item.get("id") == task_id and item.get("state") not in ("running", "pending", ""):
+                return item
+        return None
+    item = wait(what, done, timeout, 5) or {}
+    return item.get("state") == "succeeded", item
+
+
+def confirmed(plan):
+    return [f"{need['index']}:{need['code']}" for need in ((plan or {}).get("decision") or {}).get("confirmations") or []]
+
+
+def planned_apply(panel, plan_path, apply_path, body):
+    """The panel's two steps for a change: preview, then apply what was
+    previewed (its digest) with every confirmation accepted."""
+    status, preview = panel.call("POST", plan_path, body)
+    plan = preview.get("plan") or (preview.get("result") or {}).get("plan") or {}
+    if status != 200 or not plan.get("digest") or plan.get("blocked"):
+        return False, {"status": status, "preview": preview}
+    status, applied = panel.call("POST", apply_path, {**body, "digest": plan["digest"], "confirmed": confirmed(plan)})
+    return status in (200, 201, 204) and applied.get("success") is not False, applied
+
+
+def deployment_ready(name, replicas):
+    def probe():
+        item = kjson("-n", K8S_NS, "get", "deployment", name)
+        status = (item or {}).get("status") or {}
+        return status.get("readyReplicas") == replicas and status.get("updatedReplicas") == replicas and status.get("replicas") == replicas
+    return probe
+
+
+def reachable_from(namespace, url, expect=True):
+    """A one-off pod in namespace fetches url; True when it answered."""
+    pod = "probe-" + secrets.token_hex(3)
+    out = kubectl("-n", namespace, "run", pod, "--rm", "-i", "--restart=Never", "--image=busybox:1.36", "--quiet",
+                  "--", "wget", "-q", "-T", "5", "-O", "-", url)
+    kubectl("-n", namespace, "delete", "pod", pod, "--ignore-not-found", "--wait=false")
+    return out.returncode == 0
+
+
+def tiny_chart(version, message):
+    """A Helm chart made here (no repository): one ConfigMap."""
+    import io
+    import tarfile
+    import base64
+    files = {
+        "e2e-chart/Chart.yaml": f"apiVersion: v2\nname: e2e-chart\nversion: {version}\nappVersion: \"{version}\"\n",
+        "e2e-chart/values.yaml": f"message: {message}\n",
+        "e2e-chart/templates/configmap.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}-note\ndata:\n  message: {{ .Values.message | quote }}\n",
+    }
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o644
+            archive.addfile(info, io.BytesIO(data))
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+def k8s(_args):
+    """A single-node K3s cluster on the panel host, created and used through
+    the panel the way a person would, checked with kubectl on the host, and
+    removed again."""
+    panel = signed_in()
+    host = panel_host(panel)
+    if not check("the panel host's Agent is online", host):
+        return
+    host = host["id"]
+
+    # 1. K3s from the app market, then the cluster through the host's Agent.
+    status, reply = panel.call("POST", f"/api/v8/hosts/{host}/market/install", {"appId": "k3s", "version": K3S_LINE, "confirm": True}, timeout=300)
+    task = (reply.get("task") or {}).get("id")
+    ok, item = task_done(panel, task, "the K3s install", 1200) if task else (False, reply)
+    if not check(f"K3s {K3S_LINE} installs from the app market", ok, item):
+        print(run("journalctl", "-u", "k3s", "-n", "60", "--no-pager").stdout)
+        return
+    node_ready = lambda: kubectl("get", "nodes", "-o", "jsonpath={.items[0].status.conditions[?(@.type==\"Ready\")].status}").stdout.strip() == "True"
+    check("the K3s node becomes ready", wait("the K3s node", node_ready, 300, 5))
+    status, reply = panel.call("POST", "/api/v8/k8s/clusters", {"name": "e2e", "mode": "agent", "hostId": host}, timeout=300)
+    cluster = (reply.get("cluster") or {}).get("id")
+    if not check("the cluster is added through the host's Agent", status in (200, 201, 204) and cluster, reply):
+        return
+    base = f"/api/v8/k8s/clusters/{cluster}"
+    try:
+        k8s_flow(panel, host, cluster, base)
+    finally:
+        # 10. Removed from the panel, then K3s from the host.
+        status, reply = panel.call("DELETE", base)
+        check("the cluster is removed from the panel", status in (200, 201, 204), reply)
+        _, listed = panel.get("/api/v8/k8s/clusters")
+        check("the cluster is gone from the list", not any(c.get("id") == cluster for c in listed.get("clusters") or []), listed)
+        status, reply = panel.call("POST", f"/api/v8/hosts/{host}/market/uninstall", {"appId": "k3s", "version": K3S_LINE, "confirm": True}, timeout=300)
+        task = (reply.get("task") or {}).get("id")
+        ok, item = task_done(panel, task, "the K3s removal", 600) if task else (False, reply)
+        check("K3s is uninstalled from the host", ok and not os.path.exists("/usr/local/bin/k3s"), item)
+
+
+def k8s_flow(panel, host, cluster, base):
+    def readiness():
+        _, answer = panel.get(f"{base}/readiness")
+        return answer if answer.get("success") is not False and answer.get("readiness") else None
+    check("readiness answers for the new cluster", wait("readiness", readiness, 180, 5))
+
+    # 2. The web app blueprint: project, Deployment, Service.
+    values = {"name": "web", "namespace": K8S_NS, "image": "nginx:1.27-alpine", "port": "80", "replicas": "1", "size": "s"}
+    status, preview = panel.call("POST", f"{base}/blueprints/k8s-web-app/plan", {"values": values})
+    plan, layout = preview.get("plan") or {}, preview.get("blueprint") or {}
+    ok = status in (200, 201, 204) and plan.get("digest") and not plan.get("blocked")
+    if ok:
+        status, applied = panel.call("POST", f"{base}/blueprints/k8s-web-app/apply",
+                                     {"values": values, "objects": layout.get("objects") or [], "digest": plan["digest"], "confirmed": confirmed(plan)})
+        ok = status in (200, 201, 204) and applied.get("success") is not False
+    if not check("the web app blueprint applies", ok, preview if status != 200 else applied):
+        return
+    check("the web app becomes ready", wait("the web app", deployment_ready("web", 1), 300, 5))
+    service = f"http://web.{K8S_NS}.svc"
+    check("the web app answers inside the cluster", wait("the service", lambda: reachable_from(K8S_NS, service), 120, 5))
+
+    # 3. Scale, restart, logs.
+    def act(action, **fields):
+        body = {"resource": "deployments", "namespace": K8S_NS, "name": "web", "action": action, "preview": True, **fields}
+        status, preview = panel.call("POST", f"{base}/action", body)
+        plan = preview.get("plan") or {}
+        if status != 200 or not plan.get("digest"):
+            return False, preview
+        status, done = panel.call("POST", f"{base}/action", {**body, "preview": False, "digest": plan["digest"], "confirmed": confirmed(plan)})
+        return status in (200, 202) and done.get("success") is not False, done
+    ok, detail = act("scale", replicas=3)
+    check("scaling to 3 replicas is accepted", ok, detail)
+    check("3 replicas become ready", wait("3 replicas", deployment_ready("web", 3), 240, 5))
+    before = {p["metadata"]["name"] for p in (kjson("-n", K8S_NS, "get", "pods", "-l", "app.kubernetes.io/name=web") or {}).get("items") or []}
+    ok, detail = act("restart")
+    check("restarting is accepted", ok, detail)
+    def replaced():
+        now = {p["metadata"]["name"] for p in (kjson("-n", K8S_NS, "get", "pods", "-l", "app.kubernetes.io/name=web") or {}).get("items") or []
+               if (p.get("status") or {}).get("phase") == "Running"}
+        return len(now) >= 3 and not (now & before) and deployment_ready("web", 3)()
+    check("the restart replaces every pod", wait("new pods", replaced, 300, 5), before)
+    pod = next(iter({p["metadata"]["name"] for p in (kjson("-n", K8S_NS, "get", "pods", "-l", "app.kubernetes.io/name=web") or {}).get("items") or []}), "")
+    status, logs = panel.call("GET", f"{base}/logs?namespace={K8S_NS}&pod={pod}&download=1&tail=50")
+    check("a pod's logs can be read", status in (200, 201, 204) and pod, logs)
+
+    # 4. A blue-green release to a new image, then switched back.
+    body = {"namespace": K8S_NS, "name": "web", "container": "web", "image": "nginx:1.28-alpine", "strategy": "bluegreen", "preview": True}
+    status, preview = panel.call("POST", f"{base}/releases", body)
+    plan, release = preview.get("plan") or {}, preview.get("id")
+    ok = status in (200, 201, 204) and plan.get("digest") and release
+    if ok:
+        status, started = panel.call("POST", f"{base}/releases", {**body, "id": release, "preview": False, "digest": plan["digest"], "confirmed": confirmed(plan)})
+        ok = status in (200, 201, 204) and started.get("success") is not False
+    if check("a blue-green release starts", ok, preview if not ok else ""):
+        def state(*wanted):
+            def probe():
+                _, answer = panel.get(f"{base}/releases/{release}")
+                item = answer.get("release") or {}
+                return item if item.get("state") in wanted else None
+            return probe
+        check("the new version comes up and is watched", wait("the release", state("watching", "undecided"), 420, 5))
+        status, reverted = panel.call("POST", f"{base}/releases/{release}/revert")
+        check("switching back is accepted", status in (200, 202), reverted)
+        check("the release ends switched back", wait("the revert", state("reverted"), 300, 5))
+        image = ((kjson("-n", K8S_NS, "get", "deployment", "web") or {}).get("spec") or {}).get("template", {}).get("spec", {}).get("containers", [{}])[0].get("image")
+        check("the workload still runs the old image", image == "nginx:1.27-alpine", image)
+        panel.call("POST", f"{base}/releases/{release}/cleanup")
+
+    # 5. Network policy: only the same project may reach the app.
+    kubectl("create", "namespace", K8S_OTHER_NS)
+    check("another project reaches the app before the policy", wait("cross-project access", lambda: reachable_from(K8S_OTHER_NS, service), 120, 5))
+    ok, detail = planned_apply(panel, f"{base}/network-policies/plan", f"{base}/network-policies/apply", {"namespace": K8S_NS, "preset": "allow-same-namespace"})
+    check("the same-project network policy applies", ok, detail)
+    check("another project is refused after the policy", wait("the policy to take effect", lambda: not reachable_from(K8S_OTHER_NS, service), 120, 5))
+    check("the same project still reaches the app", reachable_from(K8S_NS, service))
+    kubectl("delete", "networkpolicy", "-n", K8S_NS, "-l", "app.kubernetes.io/managed-by=server-panel", "--ignore-not-found")
+    kubectl("delete", "namespace", K8S_OTHER_NS, "--wait=false")
+
+    # 6. Helm: a chart uploaded here, installed, then upgraded.
+    for version, message in (("0.1.0", "first"), ("0.2.0", "second")):
+        ok, detail = planned_apply(panel, f"{base}/helm/plan", f"{base}/helm/apply",
+                                   {"namespace": K8S_NS, "release": "note", "upload": tiny_chart(version, message), "values": ""})
+        check(f"Helm chart {version} installs", ok, detail)
+        got = wait(f"the chart's ConfigMap ({message})", lambda: kubectl("-n", K8S_NS, "get", "configmap", "note-note", "-o", "jsonpath={.data.message}").stdout == message, 120, 3)
+        check(f"Helm chart {version} wrote its ConfigMap", got)
+    _, releases = panel.get(f"{base}/helm/releases?namespace={K8S_NS}")
+    check("the Helm release is listed", "note" in json.dumps(releases), releases)
+
+    # 7. Backup, an accidental delete, restore.
+    status, started = panel.call("POST", f"{base}/backups", {"namespace": K8S_NS})
+    task = (started.get("task") or {}).get("id")
+    ok, item = k8s_task_done(panel, cluster, task, "the backup", 600) if task else (False, started)
+    backup = (started.get("backup") or {}).get("id")
+    if check("the project backup finishes", ok and backup, item):
+        status, removed = panel.call("POST", f"{base}/delete", {"resource": "deployments", "namespace": K8S_NS, "name": "web", "confirmName": "web"})
+        check("the workload is deleted", status in (200, 201, 204) and wait("the delete", lambda: kubectl("-n", K8S_NS, "get", "deployment", "web").returncode != 0, 120, 3), removed)
+        status, started = panel.call("POST", f"{base}/restore", {"backupId": backup, "namespace": K8S_NS})
+        task = (started.get("task") or {}).get("id")
+        ok, item = k8s_task_done(panel, cluster, task, "the restore", 600) if task else (False, started)
+        check("the restore finishes", ok, item)
+        check("the workload is back after the restore", wait("the restored workload", lambda: kubectl("-n", K8S_NS, "get", "deployment", "web").returncode == 0, 180, 5))
+
+    # 8. A change made outside the panel is reported.
+    kubectl("-n", K8S_NS, "create", "secret", "generic", "outside", "--from-literal=k=v")
+    kubectl("-n", K8S_NS, "label", "deployment", "web", "changed-by=kubectl", "--overwrite")
+    def drift():
+        _, answer = panel.get(f"{base}/external-changes?namespace={K8S_NS}")
+        text = json.dumps(answer.get("report") or {})
+        return answer if "kubectl" in text else None
+    check("a kubectl change is reported as made outside the panel", wait("the outside change", drift, 180, 10))
+
+    # 9. Log retention: the stack collects the app's lines, and the panel
+    # finds them by project.
+    ok, detail = planned_apply(panel, f"{base}/log-retention/plan", f"{base}/log-retention/apply", {"retentionDays": 1, "diskLimitGiB": 2})
+    if check("the log retention stack applies", ok, detail):
+        def log_stack():
+            _, answer = panel.get(f"{base}/log-retention")
+            return answer if answer.get("ready") or (answer.get("status") or {}).get("ready") else None
+        check("the log retention stack becomes ready", wait("the log stack", log_stack, 600, 10))
+        marker = "e2e-log-" + secrets.token_hex(3)
+        last = {}
+        def stored_lines():
+            reachable_from(K8S_NS, f"{service}/{marker}")
+            status, answer = panel.call("POST", f"{base}/log-retention/query", {"namespace": K8S_NS, "keyword": marker, "sinceMinutes": 30})
+            last["panel"] = (status, answer)
+            lines = (answer.get("result") or {}).get("lines") or []
+            return answer if any(marker in (line.get("message") or "") and line.get("namespace") == K8S_NS for line in lines) else None
+        if not check("the app's requests are found in the stored logs by project", wait("the stored log lines", stored_lines, 300, 15), last.get("panel")):
+            store = "/api/v1/namespaces/server-panel-logs/services/victoria-logs:9428/proxy/select/logsql/query"
+            print("  log store, any line with the marker:", kubectl("get", "--raw", store + "?query=" + urllib.parse.quote(f'_time:30m "{marker}"') + "&limit=3").stdout[:1500])
+            print("  log store, any line at all:", kubectl("get", "--raw", store + "?query=" + urllib.parse.quote("_time:30m") + "&limit=2").stdout[:1500])
+            print("  fluent-bit:", kubectl("-n", "server-panel-logs", "logs", "ds/fluent-bit", "--tail", "25").stdout[-2500:])
+            print("  pods:", kubectl("-n", "server-panel-logs", "get", "pods", "-o", "wide").stdout)
+
+    status, reply = panel.call("POST", f"{base}/projects/delete", {"name": K8S_NS, "confirmName": K8S_NS})
+    kubectl("delete", "namespace", K8S_NS, "--wait=false")
+
+
 def ready(_args):
     panel = signed_in()
     host = panel_host(panel)
@@ -886,14 +1164,14 @@ def ready(_args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade", "after-restore", "scenarios", "ide"])
+    parser.add_argument("command", choices=["ready", "image-watch", "ledger", "seed", "after-upgrade", "after-restore", "scenarios", "ide", "k8s"])
     parser.add_argument("--state", default="/root/panel-e2e-state.json")
     parser.add_argument("--label")
     parser.add_argument("--no-restart", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("run as root")
-    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade, "after-restore": after_restore, "scenarios": scenarios, "ide": ide}[args.command.replace("_", "-")](args)
+    {"ready": ready, "image-watch": image_watch, "ledger": ledger, "seed": seed, "after-upgrade": after_upgrade, "after-restore": after_restore, "scenarios": scenarios, "ide": ide, "k8s": k8s}[args.command.replace("_", "-")](args)
     print(f"passed {passed} failed {failed}")
     sys.exit(1 if failed or not passed else 0)
 

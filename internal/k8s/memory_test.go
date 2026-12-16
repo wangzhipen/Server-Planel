@@ -24,6 +24,11 @@ type memoryStore struct {
 	// recorded in created.
 	logs    map[string]string
 	created []map[string]any
+	// applied, when set, sees every applied object before it is stored
+	// (with the lock held), as a controller would act on it.
+	applied func(m *memoryStore, path string, object map[string]any)
+	// dryRuns are the paths applied as a dry run.
+	dryRuns []string
 }
 
 func newMemoryStore() *memoryStore {
@@ -180,7 +185,12 @@ func (m *memoryStore) serve(w http.ResponseWriter, r *http.Request) {
 			object["data"] = map[string]any{"token": "c2EtdG9rZW4="}
 		}
 		if r.URL.Query().Get("dryRun") == "" {
+			if m.applied != nil {
+				m.applied(m, path, object)
+			}
 			m.objects[path] = object
+		} else {
+			m.dryRuns = append(m.dryRuns, path)
 		}
 		_ = json.NewEncoder(w).Encode(object)
 	case http.MethodPost:

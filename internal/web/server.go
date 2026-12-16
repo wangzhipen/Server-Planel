@@ -766,7 +766,9 @@ func NewServer(services Services) *Server {
 			backupRoot = strings.TrimSpace(os.Getenv("PANEL_V4_BACKUP_DIR"))
 		}
 		if backupRoot == "" {
-			backupRoot = filepath.Join("data", "v8-backups")
+			// The panel data directory: the release directory is read-only
+			// under the service unit (ProtectSystem=strict).
+			backupRoot = filepath.Join(panelDataDir(), "v8-backups")
 		}
 		var backupRepository backupcenter.Repository
 		if services.Database != nil {
@@ -776,7 +778,7 @@ func NewServer(services Services) *Server {
 		}
 		// Local sources are restricted to the configured artifact directory and
 		// the persistent data directory.
-		allowedRoots := []string{backupRoot, filepath.Join("data")}
+		allowedRoots := []string{backupRoot, panelDataDir()}
 		services.BackupCenter = backupcenter.NewService(backupRepository, backupRoot, allowedRoots, services.TaskCenter)
 	}
 	// Local K8s backups live next to the backup center's artifacts.
@@ -1382,4 +1384,13 @@ func (s *Server) routes() {
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
 	}
+}
+
+// panelDataDir is the panel's writable data directory (PANEL_DATA_DIR, or
+// "data" when run from a checkout).
+func panelDataDir() string {
+	if dir := strings.TrimSpace(os.Getenv("PANEL_DATA_DIR")); dir != "" {
+		return dir
+	}
+	return "data"
 }
