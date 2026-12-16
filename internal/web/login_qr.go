@@ -117,7 +117,7 @@ func writeQRJSON(writer http.ResponseWriter, status int, value any) {
 
 func (s *Server) qrLoginEnabled(request *http.Request) bool {
 	page := s.loginSettings(request)
-	return !page.QRLoginDisabled && s.services.Auth != nil
+	return page.QRLogin && s.services.Auth != nil
 }
 
 // panelBaseURL is the address a phone or email link should open: the configured

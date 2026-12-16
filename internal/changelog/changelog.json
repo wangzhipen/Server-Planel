@@ -1,5 +1,14 @@
 [
   {
+    "release": 541,
+    "date": "2026-12-16",
+    "items": [
+      {"area": "panel", "zh": "首次打开还没有账号的面板时进入「初始化面板」：选个人使用或团队使用，设置管理员账号后直接登录；本机和局域网不用任何码，其他地址需要面板启动日志里的一次性初始化码", "en": "A panel with no account opens on Set up the panel: pick personal or team use and create the administrator, then you are signed in; this machine and the local network need no code, other addresses need the one-time setup code from the panel's start-up log"},
+      {"area": "panel", "zh": "登录页改为一张居中的卡片，去掉动态背景；扫码登录默认关闭，可在「设置 → 安全 → 登录页」打开，团队使用初始化时自动打开", "en": "The sign-in page is one centred card without the moving background; QR sign-in is off by default, can be turned on in Settings → Security → Sign-in page, and is turned on by team setup"},
+      {"area": "panel", "zh": "Docker Compose 部署可以直接用了：镜像带上数据库结构，每次启动自动建库或升级；README 新增「快速开始」，写明 WSL2 + Docker Desktop 下的启动、停止、日志、升级、重置管理员密码和删除数据", "en": "The Docker Compose deployment works out of the box: the image carries the database schema and creates or upgrades it at each start; the README has a Quick start covering start, stop, logs, upgrade, admin password reset and deleting data on WSL2 + Docker Desktop"}
+    ]
+  },
+  {
     "release": 540,
     "date": "2026-12-15",
     "items": [

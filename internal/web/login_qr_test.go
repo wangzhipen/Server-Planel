@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
 )
 
 func qrSignIn(t *testing.T, server *Server, address string, remember bool) *http.Cookie {
@@ -97,8 +100,19 @@ func approveQR(t *testing.T, server *Server, session *http.Cookie, id string, ch
 	return result.Body.String()
 }
 
+// qrServices turns QR sign-in on; it is off by default.
+func qrServices(t *testing.T) Services {
+	t.Helper()
+	services := NewTestServices()
+	services.Settings = settings.NewService(gateStore{})
+	if _, err := services.Settings.SaveLoginPageSettings(context.Background(), settings.LoginPage{QRLogin: true}); err != nil {
+		t.Fatal(err)
+	}
+	return services
+}
+
 func TestQRSignIn(t *testing.T) {
-	server := NewServer(NewTestServices())
+	server := NewServer(qrServices(t))
 	phone := qrSignIn(t, server, "203.0.113.9:1", true)
 	const desktop = "198.51.100.40:5000"
 

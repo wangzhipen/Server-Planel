@@ -105,6 +105,29 @@ func loginHead(title string) string {
     :root[data-palette="forest"]{--page:#f4f4ee;--surface:#fcfcf8;--ink:#1b2721;--muted:#59685e;--line:#dcdecf;--field:#ffffff;--field-line:#c3c6b3;--accent:#bf6c17;--accent-ink:#ffffff;--accent-soft:#bf6c171f;color:var(--ink);background:var(--page)}
     :root.dark[data-palette="forest"]{--page:#111814;--surface:#18211c;--ink:#e3e5d9;--muted:#9da293;--line:#29332e;--field:#141c18;--field-line:#3a4640;--accent:#ecaa48;--accent-ink:#271704;--accent-soft:#ecaa4826;color:var(--ink);background:var(--page)}
     .mobile-facts{display:none}
+    /* Calm sign-in: one centred card on a flat page, compact controls, nothing
+       moving. The intro column's marketing is left out; its facts go to the
+       card footer. Phones (below) keep their full-screen layout. */
+    .bg{display:none}
+    .shell{gap:16px}
+    .layout,.single{animation:none;-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--surface);border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
+    :root.dark .layout,:root.dark .single{box-shadow:0 2px 16px rgba(0,0,0,.35)}
+    .layout{max-width:400px;grid-template-columns:1fr}
+    .intro{padding:28px 28px 0;gap:0;background:none;border:0}
+    .intro > div:not(.brand),.intro .features,.intro .facts{display:none}
+    .login-column{padding:18px 28px 22px}
+    .login-heading{font-size:20px}.login-subtitle{font-size:13.5px}
+    .field{margin:12px 0}.field input{height:40px;border-radius:8px;font-size:14px}
+    .submit-button{height:40px;border-radius:8px;font-size:14px;font-weight:600}
+    .tabs{border-radius:8px}.chip{border-radius:8px}.mark-icon{border-radius:10px}
+    .card-footer{flex-direction:column;gap:4px}
+    .mobile-facts{display:flex;flex-wrap:wrap;gap:4px 10px}
+    .single{max-width:440px;padding:28px}
+    .field .field-hint{margin:0}
+    .modes{border:0;margin:0 0 4px;padding:0;display:grid;gap:8px}.modes legend{font-size:13px;font-weight:600;margin-bottom:8px;padding:0}
+    .mode{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--field-line);border-radius:8px;cursor:pointer;background:var(--field)}
+    .mode input{margin-top:3px;accent-color:var(--accent)}.mode span{display:grid;gap:3px}.mode b{font-size:14px}.mode small{font-size:12.5px;line-height:1.55;color:var(--muted)}
+    .mode:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
     /* Phones: the form comes first and fills the screen; 16px text keeps iOS
        from zooming into the fields; QR sign-in (meant for computers) hides. */
     @media(max-width:600px){
@@ -138,7 +161,6 @@ func loginHead(title string) string {
 
 const v8LoginBody = `
 <body>
-  <div class="bg" aria-hidden="true"><span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span><span class="grid"></span><canvas id="bg-net"></canvas></div>
   <div class="topbar">
     <button class="chip" type="button" id="lang-toggle" aria-label="Switch language">EN</button>
     <button class="chip" type="button" id="theme-toggle" aria-label="Theme"><span id="theme-label">自动</span></button>
@@ -338,23 +360,6 @@ const v8LoginBody = `
     tabPassword.addEventListener('click',()=>select(false));tabQR.addEventListener('click',()=>select(true));
   })();
   </script>
-  <script nonce="{{.Nonce}}">(()=>{
-    // A slow network of nodes, like hosts linked to the panel. Skipped on
-    // phones (the form covers it) and when reduced motion is asked for.
-    const canvas=document.getElementById('bg-net');
-    if(!canvas||matchMedia('(prefers-reduced-motion: reduce)').matches||innerWidth<600)return;
-    const ctx=canvas.getContext('2d');let w=0,h=0,nodes=[],color='',frame=0;
-    const css=(name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    const resize=()=>{const ratio=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;canvas.width=w*ratio;canvas.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);const count=Math.round(Math.min(70,w*h/26000));nodes=Array.from({length:count},()=>({x:Math.random()*w,y:Math.random()*h,vx:(Math.random()-.5)*.22,vy:(Math.random()-.5)*.22,r:Math.random()*1.6+.8}));color=css('--accent')||'#5b7f6a'};
-    const hex=(c,a)=>{const m=/^#([0-9a-f]{6})$/i.exec(c);if(!m)return 'rgba(120,140,130,'+a+')';const n=parseInt(m[1],16);return 'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+a+')'};
-    const step=()=>{frame=requestAnimationFrame(step);if(document.hidden)return;ctx.clearRect(0,0,w,h);const link=150;
-      for(const n of nodes){n.x+=n.vx;n.y+=n.vy;if(n.x<-20)n.x=w+20;if(n.x>w+20)n.x=-20;if(n.y<-20)n.y=h+20;if(n.y>h+20)n.y=-20}
-      for(let i=0;i<nodes.length;i++){const a=nodes[i];for(let j=i+1;j<nodes.length;j++){const b=nodes[j],dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy);if(d<link){ctx.strokeStyle=hex(color,(1-d/link)*.3);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}}}
-      for(const n of nodes){ctx.fillStyle=hex(color,.55);ctx.beginPath();ctx.arc(n.x,n.y,n.r,0,Math.PI*2);ctx.fill()}};
-    resize();addEventListener('resize',()=>{cancelAnimationFrame(frame);resize();step()});
-    new MutationObserver(()=>{color=css('--accent')||color}).observe(document.documentElement,{attributes:true,attributeFilter:['class','data-palette']});
-    step();
-  })();</script>
 </body>
 </html>`
 

@@ -19,8 +19,10 @@ type LoginPage struct {
 	NoticeLevel string `json:"noticeLevel"` // info | warning
 	Contact     string `json:"contact"`
 	ICP         string `json:"icp"`
-	// Helpers are on unless switched off.
-	QRLoginDisabled  bool `json:"qrLoginDisabled"`
+	// QRLogin offers sign-in by scanning with a signed-in phone. Off unless
+	// turned on (team use turns it on at first-run setup).
+	QRLogin bool `json:"qrLogin"`
+	// The other helpers are on unless switched off.
 	RememberDisabled bool `json:"rememberDisabled"`
 	HideClientIP     bool `json:"hideClientIp"`
 	HideVersion      bool `json:"hideVersion"`

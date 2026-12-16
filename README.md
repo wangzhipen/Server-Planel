@@ -25,6 +25,78 @@ Go 控制面 & Agent · React 现代工作台 · PostgreSQL 持久化 · AI 智�
 
 ---
 
+## 快速开始
+
+两种装法，任选其一：
+
+| 装法 | 适合 | 包含 |
+| :--- | :--- | :--- |
+| **Linux 服务器一键安装**（`install.sh`） | 长期使用、对外提供服务 | 全部功能：Agent 安装包、监控（Prometheus）、远程桌面、HTTPS、自动备份 |
+| **Docker Compose** | 在自己电脑上先体验（如 Windows 的 WSL2 + Docker Desktop） | 面板本体 + PostgreSQL + nginx，可直连 SSH 管理主机；不含 Agent 安装包、监控和远程桌面 |
+
+服务器安装见 [安装说明](docs/install.md)。下面是 Docker Compose 的完整步骤。
+
+### Docker Compose（以 WSL2 + Docker Desktop 为例）
+
+需要：Docker Desktop 已开启 WSL2 集成（Compose 2.24 或更新），机器至少 4 GB 空闲内存（第一次构建镜像要用）。以下命令都在 WSL 的 Ubuntu 终端里执行。
+
+**1. 取代码并生成配置（只做一次）**
+
+代码放在 WSL 自己的目录（如 `~/`）下，不要放在 `/mnt/c/...`，否则构建很慢。
+
+```bash
+git clone https://github.com/wangzhipen/Server-Planel.git server-panel
+cd server-panel
+cat > .env <<EOF
+COMPOSE_FILE=docker-compose.production.yml
+PANEL_PG_PASSWORD=$(openssl rand -hex 24)
+PANEL_CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -base64 32)
+EOF
+chmod 600 .env
+```
+
+`.env` 里是数据库密码和加密主机凭据的密钥。**生成后不要改、不要删**：改了数据库就连不上，丢了密钥已保存的主机密码就解不开。80 端口被占用时，在 `.env` 里加一行 `PANEL_HTTP_PORT=8080`。
+
+**2. 启动**
+
+```bash
+docker compose up -d --build
+```
+
+第一次要下载并构建镜像，大约 5–15 分钟；以后启动只要几秒。`docker compose ps` 里 `panel` 显示 `healthy` 就好了。
+
+**3. 初始化**
+
+浏览器打开 <http://localhost>（改过端口就是 `http://localhost:8080`）。还没有账号时会进入「初始化面板」：选「个人使用」或「团队使用」，设置管理员用户名和密码，完成后直接进入面板。
+
+- 在本机或局域网打开：直接设置，不用任何码。
+- 从其他地址打开（比如面板放到了公网上）：页面会要求输入**初始化码**。它在面板的启动日志里，每次启动重新生成，用过即失效：
+
+  ```bash
+  docker compose logs panel | grep "setup code"
+  ```
+
+- 想不管从哪里打开都要初始化码：在 `.env` 里加一行 `PANEL_SETUP_REQUIRE_CODE=1`，再执行 `docker compose up -d`。
+
+「个人使用」和「团队使用」只影响默认显示哪些功能（团队使用会打开扫码登录、单点登录和审计保全），之后都能在「设置」里改。
+
+**4. 日常操作**
+
+| 要做什么 | 命令 |
+| :--- | :--- |
+| 停止（保留数据） | `docker compose stop` |
+| 再次启动 | `docker compose start` |
+| 看日志 | `docker compose logs -f panel` |
+| 看状态 | `docker compose ps` |
+| 升级到最新版 | `git pull && docker compose up -d --build`（数据库结构自动升级） |
+| 忘记管理员密码 | `docker compose exec panel /opt/server-panel/panelctl --allow-remote-db admin reset-password --username 你的用户名`，会打印一个临时密码，登录后要求改密码 |
+| 删除容器（保留数据） | `docker compose down` |
+| **删除全部数据**，从头再来 | `docker compose down -v`（账号、主机、设置全部清空，不能恢复） |
+
+> Compose 版走 HTTP，只适合本机和局域网使用。要放到公网，请用服务器一键安装（自带 HTTPS），或在前面加一层 HTTPS 反向代理，并把代理的地址段写进 `.env` 的 `PANEL_V4_TRUSTED_PROXY_CIDRS`。
+
+---
+
 ## 界面预览
 
 ### Web 运维工作台 · 容量预测、零 Token 运维简报与 AI 排障助手

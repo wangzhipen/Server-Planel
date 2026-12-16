@@ -309,3 +309,16 @@ func (m *memoryStore) CreateUser(_ context.Context, user User) error {
 	m.names[user.Username] = user.ID
 	return nil
 }
+
+// HasUsers says whether any account exists. A panel with none shows the
+// first-run setup page instead of the sign-in form.
+func (s *Service) HasUsers(ctx context.Context) (bool, error) {
+	users, err := s.ListUsers(ctx)
+	if err != nil {
+		return false, err
+	}
+	return len(users) > 0, nil
+}
+
+// ValidUsername is the account name rule, for forms outside this package.
+func ValidUsername(name string) bool { return validUsername(name) }

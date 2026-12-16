@@ -91,7 +91,7 @@ func (s *Server) loginPage(request *http.Request, page loginPageData) loginPageD
 		}
 	}
 	page.Secure = s.secureCookie(request)
-	page.QRLogin = !config.QRLoginDisabled && s.services.Auth != nil
+	page.QRLogin = config.QRLogin && s.services.Auth != nil
 	page.RememberOn = !config.RememberDisabled
 	page.MailReset = s.services.SystemMail != nil && s.services.SystemMail.Configured(request.Context())
 	if page.MFAToken != "" {

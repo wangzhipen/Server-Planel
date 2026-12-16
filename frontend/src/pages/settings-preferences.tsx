@@ -354,8 +354,8 @@ export function SessionPreferences() {
   );
 }
 
-type LoginPage = { title: string; subtitle: string; notice: string; noticeLevel: "info" | "warning"; contact: string; icp: string; qrLoginDisabled: boolean; rememberDisabled: boolean; hideClientIp: boolean; hideVersion: boolean };
-const emptyLogin: LoginPage = { title: "", subtitle: "", notice: "", noticeLevel: "info", contact: "", icp: "", qrLoginDisabled: false, rememberDisabled: false, hideClientIp: false, hideVersion: false };
+type LoginPage = { title: string; subtitle: string; notice: string; noticeLevel: "info" | "warning"; contact: string; icp: string; qrLogin: boolean; rememberDisabled: boolean; hideClientIp: boolean; hideVersion: boolean };
+const emptyLogin: LoginPage = { title: "", subtitle: "", notice: "", noticeLevel: "info", contact: "", icp: "", qrLogin: false, rememberDisabled: false, hideClientIp: false, hideVersion: false };
 
 /** Settings → Security (administrators): what the sign-in page shows and offers. */
 export function LoginPageSettings() {
@@ -405,7 +405,7 @@ export function LoginPageSettings() {
         <Field label={t("settingsPreferences.noticeMaintenanceWindowsRules")}><Textarea className="min-h-20 w-full rounded-md border bg-background p-3 text-sm" maxLength={500} value={value.notice} onChange={(event) => set({ notice: event.target.value })} /></Field>
         <Segmented label={t("settingsPreferences.noticeStyle")} value={value.noticeLevel} onChange={(level) => set({ noticeLevel: level })} options={[["info", t("settingsPreferences.info")], ["warning", t("settingsPreferences.warning")]]} />
         <div className="grid gap-3 md:grid-cols-2">
-          <Toggle checked={!value.qrLoginDisabled} onChange={(on) => set({ qrLoginDisabled: !on })} label={t("settingsPreferences.allowQrSignIn")} hint={t("settingsPreferences.signInByScanning")} />
+          <Toggle checked={value.qrLogin} onChange={(on) => set({ qrLogin: on })} label={t("settingsPreferences.allowQrSignIn")} hint={t("settingsPreferences.signInByScanning")} />
           <Toggle checked={!value.rememberDisabled} onChange={(on) => set({ rememberDisabled: !on })} label={t("settingsPreferences.allowKeepMeSigned")} hint={t("settingsPreferences.offClosingTheBrowser")} />
           <Toggle checked={!value.hideClientIp} onChange={(on) => set({ hideClientIp: !on })} label={t("settingsPreferences.showTheVisitorS")} hint={t("settingsPreferences.helpsWhenSettingThe")} />
           <Toggle checked={!value.hideVersion} onChange={(on) => set({ hideVersion: !on })} label={t("settingsPreferences.showThePanelVersion")} hint={t("settingsPreferences.hideItWhenThe")} />

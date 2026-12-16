@@ -25,6 +25,7 @@ COPY --from=frontend /src/web/static/react ./web/static/react
 RUN go run ./cmd/manifestgen
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/server-panel-v4 ./cmd/panel
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/panelctl ./cmd/panelctl
+RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/panel-migrate ./cmd/panel-migrate
 
 FROM debian:bookworm-slim
 
@@ -44,8 +45,11 @@ RUN apt-get update \
 
 COPY --from=build /out/server-panel-v4 /opt/server-panel/server-panel-v4
 COPY --from=build /out/panelctl /opt/server-panel/panelctl
+COPY --from=build /out/panel-migrate /opt/server-panel/panel-migrate
+# The schema panel-migrate applies before each start (fresh or upgraded).
+COPY --from=build /src/internal/migration/postgres_schema.sql /opt/server-panel/internal/migration/postgres_schema.sql
 COPY --from=build --chown=server-panel:server-panel /src/web/static /opt/server-panel/web/static
-RUN chown server-panel:server-panel /opt/server-panel/server-panel-v4 /opt/server-panel/panelctl
+RUN chown server-panel:server-panel /opt/server-panel/server-panel-v4 /opt/server-panel/panelctl /opt/server-panel/panel-migrate
 
 USER server-panel
 EXPOSE 3000

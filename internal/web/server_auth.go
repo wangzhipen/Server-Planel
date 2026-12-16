@@ -15,6 +15,10 @@ import (
 
 func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if request.Method == http.MethodGet {
+		if s.setupNeeded(request.Context()) {
+			http.Redirect(writer, request, setupPath, http.StatusFound)
+			return
+		}
 		// ?preview=1 shows the page to a signed-in administrator checking the
 		// Settings → Security sign-in page options.
 		if cookie, err := request.Cookie(sessionCookie); err == nil && request.URL.Query().Get("preview") != "1" {

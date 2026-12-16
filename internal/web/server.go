@@ -305,6 +305,7 @@ type Server struct {
 	frontendManifestOK  bool
 	v8Gateway           *v8server.Gateway
 	loginRateLimit      *v8server.RateLimiter
+	setup               setupState
 	// ssoConfirm holds identity checks finished at the SSO provider.
 	ssoConfirms       *ssoConfirmStore
 	ssoConfirmInit    sync.Once
@@ -1193,6 +1194,7 @@ func NewServer(services Services) *Server {
 	}
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()
+	go server.announceSetup()
 	return server
 }
 
@@ -1341,6 +1343,7 @@ func (s *Server) routes() {
 		s.mux.Handle("/metrics", metricsAccessGuard(s.services.Metrics.Handler(), os.Getenv("PANEL_V8_METRICS_TOKEN")))
 	}
 	s.mux.HandleFunc("/login", s.signInGate(s.login))
+	s.mux.HandleFunc(setupPath, s.signInGate(s.setupHandler))
 	s.mux.HandleFunc(backdropPhotoPath, s.backdropPhotos)
 	s.mux.HandleFunc("/login/qrcode.js", s.qrLoginScript)
 	s.mux.HandleFunc("/login/qr/start", s.signInGate(s.qrLoginStart))

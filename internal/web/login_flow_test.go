@@ -179,10 +179,14 @@ func TestLoginPageHasAccessibleResponsiveFormWithoutCaptchaOrCredentialPersisten
 	server.ServeHTTP(response, request)
 	body, _ := io.ReadAll(response.Result().Body)
 	page := string(body)
-	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `prefers-color-scheme: dark`, `@media(max-width:880px)`, `id="login-submit"`, `CapsLock`, `name="remember"`, `id="tab-qr"`, `/login/qrcode.js`} {
+	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `prefers-color-scheme: dark`, `@media(max-width:880px)`, `id="login-submit"`, `CapsLock`, `name="remember"`, `/login/qrcode.js`} {
 		if !strings.Contains(page, expected) {
 			t.Errorf("login page missing %q", expected)
 		}
+	}
+	// QR sign-in is off until turned on (team use or Settings).
+	if strings.Contains(page, `id="tab-qr"`) {
+		t.Error("QR sign-in tab shown although it is off by default")
 	}
 	for _, forbidden := range []string{"captcha", "验证码", "sessionStorage", "password.value"} {
 		if strings.Contains(strings.ToLower(page), strings.ToLower(forbidden)) {
