@@ -53,6 +53,52 @@ export function rdpPhysicalSize(cssWidth: number, cssHeight: number, dpr = typeo
   const dpi = Math.max(72, Math.min(288, Math.round(96 * effectiveDpr)));
   return { width, height, dpi };
 }
+
+export interface PointerCoalescer {
+  /** Coalesces high-frequency pointer moves to at most one send per animation frame. */
+  move(state: unknown): void;
+  /** Sends mouse button transitions immediately, dropping any stale queued move. */
+  button(state: unknown): void;
+  /** Cancels any queued animation frame without sending. */
+  cancel(): void;
+}
+
+export function createPointerCoalescer(
+  send: (state: unknown) => void,
+  schedule: (cb: () => void) => number = (cb) => window.requestAnimationFrame(cb),
+  cancelFrame: (id: number) => void = (id) => window.cancelAnimationFrame(id),
+): PointerCoalescer {
+  let pending: unknown | null = null;
+  let frameId = 0;
+  const flush = () => {
+    frameId = 0;
+    if (pending === null) return;
+    const state = pending;
+    pending = null;
+    send(state);
+  };
+  return {
+    move(state) {
+      pending = state;
+      if (!frameId) frameId = schedule(flush);
+    },
+    button(state) {
+      if (frameId) {
+        cancelFrame(frameId);
+        frameId = 0;
+      }
+      pending = null;
+      send(state);
+    },
+    cancel() {
+      if (frameId) {
+        cancelFrame(frameId);
+        frameId = 0;
+      }
+      pending = null;
+    },
+  };
+}
 export const KEY = {
   CONTROL: 0xffe3, ALT: 0xffe9, SHIFT: 0xffe1, SUPER: 0xffeb, DELETE: 0xffff, ESCAPE: 0xff1b,
   TAB: 0xff09, F4: 0xffc1, PRINT: 0xff61, ENTER: 0xff0d,
@@ -121,14 +167,27 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   const observer = new ResizeObserver(() => { fit(); follow(); });
   observer.observe(host);
 
-  const pointer = (event: { state: unknown }) => {
-    if (viewOnly) return;
+  const pointerSend = (state: unknown) => {
+    if (viewOnly || closed) return;
     if (document.activeElement !== host) host.focus({ preventScroll: true });
-    client.sendMouseState(event.state, true);
+    client.sendMouseState(state, true);
   };
-  new Guacamole.Mouse(element).onEach(["mousedown", "mouseup", "mousemove"], pointer);
+  const pointerCoalescer = createPointerCoalescer(pointerSend);
+  const pointerButton = (event: { state: unknown }) => {
+    if (viewOnly || closed) return;
+    pointerCoalescer.button(event.state);
+  };
+  const pointerMove = (event: { state: unknown }) => {
+    if (viewOnly || closed) return;
+    pointerCoalescer.move(event.state);
+  };
+  const mouse = new Guacamole.Mouse(element);
+  mouse.onEach(["mousedown", "mouseup"], pointerButton);
+  mouse.onEach(["mousemove"], pointerMove);
   // Phones and tablets: a tap clicks, a drag moves the pointer with the button held.
-  new Guacamole.Mouse.Touchscreen(element).onEach(["mousedown", "mouseup", "mousemove"], pointer);
+  const touch = new Guacamole.Mouse.Touchscreen(element);
+  touch.onEach(["mousedown", "mouseup"], pointerButton);
+  touch.onEach(["mousemove"], pointerMove);
   // Entering the picture gives it the keyboard, so typing works without a click first.
   host.addEventListener("pointerenter", () => { if (!viewOnly && !closed && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") host.focus({ preventScroll: true }); });
 
@@ -204,6 +263,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     if (closed) return;
     closed = true;
     connected = false;
+    pointerCoalescer.cancel();
     window.clearTimeout(resizeTimer);
     window.clearTimeout(pasteTimer);
     if (statsTimer !== undefined) window.clearInterval(statsTimer);
@@ -270,7 +330,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     typeText: (text) => {
       for (const key of textKeysyms(text)) { client.sendKeyEvent(1, key); client.sendKeyEvent(0, key); }
     },
-    setViewOnly: (value) => { viewOnly = value; if (value) releaseHeld(); },
+    setViewOnly: (value) => { viewOnly = value; if (value) { pointerCoalescer.cancel(); releaseHeld(); } },
     setScaled: (value) => { scaled = value; fit(); follow(); },
     focus: () => host.focus({ preventScroll: true }),
     screenshot: () => { try { return display.flatten().toDataURL("image/png"); } catch { return null; } },

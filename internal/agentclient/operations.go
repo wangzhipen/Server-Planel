@@ -143,13 +143,17 @@ type uploadSession struct {
 	target    string
 	overwrite bool
 }
+const desktopWriteQueueSize = 128
+
 type desktopSession struct {
 	conn       net.Conn
 	purpose    string
 	generation uint64
 	targetKey  string
 	lease      *desktopLease
+	ctx        context.Context
 	cancel     context.CancelFunc
+	writes     chan []byte
 }
 type desktopLease struct {
 	done chan struct{}
@@ -676,13 +680,32 @@ func (o *Operations) desktopOpenWithContext(ctx context.Context, cancel context.
 		cancel()
 		return
 	}
+	writes := make(chan []byte, desktopWriteQueueSize)
 	o.mu.Lock()
-	o.desktops[frame.SessionID] = &desktopSession{conn: conn, purpose: frame.Purpose, generation: frame.Generation, targetKey: targetKey, lease: lease, cancel: cancel}
+	o.desktops[frame.SessionID] = &desktopSession{conn: conn, purpose: frame.Purpose, generation: frame.Generation, targetKey: targetKey, lease: lease, ctx: ctx, cancel: cancel, writes: writes}
 	o.mu.Unlock()
 	if err := send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose}); err != nil {
 		o.closeWithGeneration(frame.SessionID, frame.Generation)
 		return
 	}
+	// Dedicated per-session writer keeps slow local desktop sockets from
+	// stalling the single Agent tunnel receive loop and other sessions.
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case payload := <-writes:
+				if _, err := conn.Write(payload); err != nil {
+					if ctx.Err() == nil {
+						_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "desktop write failed"})
+						o.closeWithGeneration(frame.SessionID, frame.Generation)
+					}
+					return
+				}
+			}
+		}
+	}()
 	go func() {
 		finished := make(chan struct{})
 		go func() {
@@ -722,10 +745,26 @@ func (o *Operations) desktopData(frame protocol.TunnelFrame, send func(protocol.
 	if len(frame.Binary) == 0 {
 		return true
 	}
-	if _, err := session.conn.Write(frame.Binary); err != nil {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: session.generation, Purpose: session.purpose, Error: "desktop write failed"})
+	if session.writes == nil {
+		if _, err := session.conn.Write(frame.Binary); err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: session.generation, Purpose: session.purpose, Error: "desktop write failed"})
+		}
+		return true
 	}
-	return true
+	if session.ctx != nil && session.ctx.Err() != nil {
+		return true
+	}
+	payload := append([]byte(nil), frame.Binary...)
+	select {
+	case <-session.ctx.Done():
+		return true
+	case session.writes <- payload:
+		return true
+	default:
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: session.generation, Purpose: session.purpose, Error: "desktop write queue full"})
+		o.closeWithGeneration(frame.SessionID, session.generation)
+		return true
+	}
 }
 
 func (o *Operations) releaseDesktopLease(targetKey string, lease *desktopLease) {

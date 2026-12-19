@@ -32,18 +32,25 @@ const (
 // on "Default"; a capture bound to one of them goes black on the other.
 // Switching needs a process that may open both desktops, which is the Agent
 // helper started as SYSTEM in the console session.
+const followInputQueueSize = 64
+
 type followScreen struct {
-	inner *gdiScreen
-	calls chan func()
-	done  chan struct{}
-	desk  uintptr
-	name  string
+	inner      *gdiScreen
+	calls      chan func()
+	inputCalls chan func()
+	done       chan struct{}
+	desk       uintptr
+	name       string
 }
 
 // NewFollowingScreen captures whichever desktop has the user input of the
 // calling process's session.
 func NewFollowingScreen() (Screen, error) {
-	f := &followScreen{calls: make(chan func()), done: make(chan struct{})}
+	f := &followScreen{
+		calls:      make(chan func()),
+		inputCalls: make(chan func(), followInputQueueSize),
+		done:       make(chan struct{}),
+	}
 	ready := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
@@ -57,24 +64,52 @@ func NewFollowingScreen() (Screen, error) {
 		}
 		f.inner = screen.(*gdiScreen)
 		ready <- nil
-		for {
-			select {
-			case call := <-f.calls:
-				f.follow()
-				call()
-			case <-f.done:
-				f.inner.Close()
-				if f.desk != 0 {
-					procCloseDesktop.Call(f.desk)
-				}
-				return
+		f.runLoop(f.follow, func() {
+			f.inner.Close()
+			if f.desk != 0 {
+				procCloseDesktop.Call(f.desk)
 			}
-		}
+		})
 	}()
 	if err := <-ready; err != nil {
 		return nil, err
 	}
 	return f, nil
+}
+
+// runLoop drains high-priority input calls before servicing screen captures or
+// clipboard polls so pointer/keyboard input never queues behind a heavy capture cycle.
+func (f *followScreen) runLoop(before func(), onClose func()) {
+	exec := func(call func()) {
+		if before != nil {
+			before()
+		}
+		call()
+	}
+	for {
+		select {
+		case call := <-f.inputCalls:
+			exec(call)
+			continue
+		case <-f.done:
+			if onClose != nil {
+				onClose()
+			}
+			return
+		default:
+		}
+		select {
+		case call := <-f.inputCalls:
+			exec(call)
+		case call := <-f.calls:
+			exec(call)
+		case <-f.done:
+			if onClose != nil {
+				onClose()
+			}
+			return
+		}
+	}
 }
 
 // follow moves the thread to the input desktop when it has changed.
@@ -124,6 +159,18 @@ func (f *followScreen) run(call func()) {
 	}
 }
 
+func (f *followScreen) runInput(call func()) {
+	finished := make(chan struct{})
+	select {
+	case f.inputCalls <- func() { call(); close(finished) }:
+		select {
+		case <-finished:
+		case <-f.done:
+		}
+	case <-f.done:
+	}
+}
+
 func (f *followScreen) Capture() (frame *Frame, err error) {
 	f.run(func() { frame, err = f.inner.Capture() })
 	if frame == nil && err == nil {
@@ -138,11 +185,11 @@ func (f *followScreen) FrameRate() (rate int) {
 }
 
 func (f *followScreen) Pointer(x, y int, buttons uint8) {
-	f.run(func() { f.inner.Pointer(x, y, buttons) })
+	f.runInput(func() { f.inner.Pointer(x, y, buttons) })
 }
 
 func (f *followScreen) Key(keysym uint32, down bool) {
-	f.run(func() { f.inner.Key(keysym, down) })
+	f.runInput(func() { f.inner.Key(keysym, down) })
 }
 
 func (f *followScreen) SetCursorInFrame(on bool) {
@@ -160,7 +207,7 @@ func (f *followScreen) Clipboard() (text string, seq uint32, ok bool) {
 }
 
 func (f *followScreen) SetClipboard(text string) {
-	f.run(func() { f.inner.SetClipboard(text) })
+	f.runInput(func() { f.inner.SetClipboard(text) })
 }
 
 func (f *followScreen) Close() {

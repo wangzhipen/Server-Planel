@@ -185,21 +185,26 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 	}
 	recorder := b.Recordings.StartDesktop(termrec.Meta{UserID: user.ID, Username: username, HostID: session.HostID, HostName: hostName, Width: width, Height: height})
 	defer recorder.Close()
+	// Recording runs off the live display hot path so slow disk I/O never
+	// stalls frame delivery to the browser.
+	asyncRec := newAsyncGuacRecorder(recorder.Write, guacRecordQueueSize)
 
 	done := make(chan struct{})
+	readDone := make(chan struct{})
 	var once sync.Once
 	stop := func() { once.Do(func() { close(done); cancel(); _ = guacd.Close(); _ = upstream.Close() }) }
 	go func() {
+		defer close(readDone)
 		defer stop()
 		for {
 			chunk, readErr := reader.ReadChunk()
 			if readErr != nil {
 				return
 			}
-			recorder.Write(chunk)
 			if send(chunk) != nil {
 				return
 			}
+			asyncRec.Enqueue(chunk)
 		}
 	}()
 	go func() {
@@ -246,6 +251,52 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 		}
 	}()
 	<-done
+	<-readDone
+	asyncRec.Close()
+}
+
+const guacRecordQueueSize = 128
+
+// asyncGuacRecorder decouples session recording writes from live RDP frame
+// delivery. When disk I/O falls behind the bounded queue, excess recording
+// chunks are dropped rather than stalling the interactive desktop stream.
+type asyncGuacRecorder struct {
+	ch   chan string
+	done chan struct{}
+	once sync.Once
+}
+
+func newAsyncGuacRecorder(write func(string), capacity int) *asyncGuacRecorder {
+	if capacity <= 0 {
+		capacity = guacRecordQueueSize
+	}
+	r := &asyncGuacRecorder{
+		ch:   make(chan string, capacity),
+		done: make(chan struct{}),
+	}
+	go func() {
+		defer close(r.done)
+		for chunk := range r.ch {
+			write(chunk)
+		}
+	}()
+	return r
+}
+
+func (r *asyncGuacRecorder) Enqueue(chunk string) bool {
+	select {
+	case r.ch <- chunk:
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *asyncGuacRecorder) Close() {
+	r.once.Do(func() {
+		close(r.ch)
+		<-r.done
+	})
 }
 
 func pipe(ctx context.Context, a, b net.Conn) {
