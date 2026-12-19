@@ -17,6 +17,7 @@ import { deploymentError, Info, List, StatusBadge, stepLabel } from "@/pages/dep
 import { deploymentProgressAvailable, statusValue } from "@/pages/deployments/normalize";
 import "@/i18n/pages/cards";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-deployments";
 
 export function PlanCard({
   plan,

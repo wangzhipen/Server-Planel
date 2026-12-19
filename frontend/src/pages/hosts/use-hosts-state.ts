@@ -17,6 +17,7 @@ import { isHostKeyError } from "@/pages/hosts/ssh-host-key";
 import type { HostsPageProps } from "@/pages/hosts-page";
 import "@/i18n/pages/use-hosts-state";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
 
 export function useHostsState(props: HostsPageProps) {
   const {

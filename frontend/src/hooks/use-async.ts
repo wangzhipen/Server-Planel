@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { emitPanelEvent, onPanelEvent, PANEL_EVENTS } from "@/lib/events";
 
 export type AsyncStatus =
   "idle" | "loading" | "refreshing" | "success" | "empty" | "error";
@@ -95,9 +96,7 @@ export function setAsyncCacheNamespace(namespace: string) {
   for (const entry of inFlight.values()) entry.cancel();
   inFlight.clear();
   responseCache.clear();
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("server-panel:async-cache-reset"));
-  }
+  emitPanelEvent(PANEL_EVENTS.asyncCacheReset);
 }
 
 /** Invalidate cached V8 reads by key prefix without touching unrelated users. */
@@ -114,13 +113,7 @@ export function invalidateAsyncCache(
   for (const key of responseCache.keys()) {
     if (matches(key)) responseCache.delete(key);
   }
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent("server-panel:async-cache-invalidated", {
-        detail: { matcher },
-      }),
-    );
-  }
+  emitPanelEvent(PANEL_EVENTS.asyncCacheInvalidated, { matcher });
 }
 
 /** The keys currently cached and in flight (for tests). */
@@ -455,17 +448,13 @@ export function useAsync<T>(
       // leave a visible page in an endless loading state.
       setReloadToken((value) => value + 1);
     };
-    window.addEventListener("server-panel:async-cache-reset", reset);
-    return () =>
-      window.removeEventListener("server-panel:async-cache-reset", reset);
+    return onPanelEvent(PANEL_EVENTS.asyncCacheReset, reset);
   }, [enabled]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !options.dedupKey) return;
-    const onInvalidated = (event: Event) => {
-      const matcher = (
-        event as CustomEvent<{ matcher?: string | ((key: string) => boolean) }>
-      ).detail?.matcher;
+    return onPanelEvent(PANEL_EVENTS.asyncCacheInvalidated, (detail) => {
+      const matcher = detail?.matcher;
       const key = scopedKey(options.dedupKey);
       if (
         !key ||
@@ -484,16 +473,7 @@ export function useAsync<T>(
         return;
       }
       setReloadToken((value) => value + 1);
-    };
-    window.addEventListener(
-      "server-panel:async-cache-invalidated",
-      onInvalidated,
-    );
-    return () =>
-      window.removeEventListener(
-        "server-panel:async-cache-invalidated",
-        onInvalidated,
-      );
+    });
   }, [options.dedupKey]);
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);

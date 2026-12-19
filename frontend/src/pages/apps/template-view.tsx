@@ -17,6 +17,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import "@/i18n/pages/template-view";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-apps";
 
 export function TemplateView({
   id,

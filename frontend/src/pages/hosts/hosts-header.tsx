@@ -11,6 +11,7 @@ import { LongOfflineNotice } from "@/pages/hosts/long-offline";
 import type { HostsController } from "@/pages/hosts-page";
 import "@/i18n/pages/hosts-header";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
 
 const CloudSyncDialog = lazy(() => import("@/pages/hosts/cloud-sync-dialog"));
 

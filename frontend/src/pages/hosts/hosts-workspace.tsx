@@ -6,6 +6,7 @@ import { hostAvailabilityMessage } from "@/lib/host-availability";
 import type { HostsController } from "@/pages/hosts-page";
 import { HostFormDialog } from "@/pages/hosts/host-form-dialog";
 import { HostList } from "@/pages/hosts/host-list";
+import "@/i18n/pages/shared-hosts";
 
 export function HostsWorkspace({ fm }: { fm: HostsController }) {
   const { availabilityState, groupCounts, hostMeta, hosts, isAdmin, metaHost, setMetaHost, t } = fm;

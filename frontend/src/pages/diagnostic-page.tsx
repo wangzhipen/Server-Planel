@@ -55,6 +55,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import "@/i18n/pages/diagnostic-page";
+import "@/i18n/pages/shared-diagnostic";
 
 export interface DiagnosticSections {
   problem: string;

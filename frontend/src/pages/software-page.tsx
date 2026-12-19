@@ -16,6 +16,7 @@ import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { Select } from "@/components/ui/select";
 import { useDefaultHost } from "@/lib/use-default-host";
+import "@/i18n/pages/shared-hosts";
 
 export function SoftwarePage({ hostId: preferredHostId, locked = false, hostReady: requestedHostReady, hostReadyMessage: requestedHostReadyMessage }: { hostId?: string; locked?: boolean; hostReady?: boolean; hostReadyMessage?: string } = {}) {
   const { t } = useI18n();

@@ -1,6 +1,7 @@
 // What the provider views share: the form, reading providers and capabilities.
 import { providerID, providerIsEnabled, providerModel, type V8AIProviderRecord } from "@/api/v8";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/shared-provider";
 
 export interface ProviderForm {
   name: string;

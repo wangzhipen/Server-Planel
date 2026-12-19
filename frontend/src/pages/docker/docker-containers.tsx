@@ -17,6 +17,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import "@/i18n/pages/docker-containers";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 export function DockerContainers({ fm }: { fm: DockerController }) {
   const { acceptanceCPU, acceptanceImage, acceptanceMemory, acceptanceName, acting, activeHostId, activeTaskHostId, activeTaskId, canManagePanelContainers, canMutateAny, connectionMode, containerCommand, containerPolicy, containerPorts, createCustom, createError, createMode, createPolicy, dataTarget, effectiveHostReady, host, localImages, prepareContainer, resumeTask, selectedHost, setAcceptanceCPU, setAcceptanceImage, setAcceptanceMemory, setAcceptanceName, setContainerCommand, setContainerPorts, setCreateMode, setDataTarget, snapshot, t, taskUnresolved } = fm;

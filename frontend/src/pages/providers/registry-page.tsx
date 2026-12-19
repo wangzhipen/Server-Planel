@@ -14,6 +14,7 @@ import { useToast } from "@/components/ui/toast";
 import { EMPTY_FORM, formFromProvider, type ProviderForm, providerList, requireSuccess } from "@/pages/providers/shared";
 import { ProviderFormCard } from "@/pages/providers/provider-form";
 import { ProviderCard } from "@/pages/providers/provider-card";
+import "@/i18n/pages/shared-provider";
 
 export function ProviderRegistryPage() {
   const { t } = useI18n();

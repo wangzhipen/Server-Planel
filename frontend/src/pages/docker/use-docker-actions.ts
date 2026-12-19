@@ -12,6 +12,7 @@ import { inspectText, requireSuccess } from "@/pages/docker/shared";
 import type { useDockerState } from "@/pages/docker/use-docker-state";
 import "@/i18n/pages/use-docker-actions";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 export function useDockerActions(ctx: ReturnType<typeof useDockerState>) {
   const { acceptanceCPU, acceptanceImage, acceptanceMemory, acceptanceName, actionLock, activeHostId, activeHostIdRef, activeTaskHostId, activeTaskId, composeFile, confirm, containerCommand, containerPorts, dataTarget, effectiveHostReady, localImages, setAcceptanceImage, setActing, setActiveTaskHostId, setActiveTaskId, setCreateError, setInspect, setNetworkDetail, setPendingAction, setTaskUnresolved, setVolumes, snapshot, t, taskUnresolved, toast } = ctx;

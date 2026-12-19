@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { capabilityLabel, capabilityValue } from "@/pages/providers/shared";
+import "@/i18n/pages/shared-provider";
 
 export function ProviderCard({
   provider,

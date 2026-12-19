@@ -12,6 +12,7 @@ import { containerActionText } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
 import "@/i18n/pages/docker-dialogs";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 export function DockerDialogs({ fm }: { fm: DockerController }) {
   const { acting, containerLabel, inspect, logs, logsContainer, networkDetail, pendingAction, runDockerAction, setInspect, setLogsContainer, setNetworkDetail, setPendingAction, t } = fm;

@@ -42,6 +42,7 @@ import { ManagedApps } from "@/pages/services/managed-apps";
 import { useDefaultHost } from "@/lib/use-default-host";
 import "@/i18n/pages/services-page";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 function statusVariant(status?: string) {
   if (status === "active" || status === "running") return "success" as const;

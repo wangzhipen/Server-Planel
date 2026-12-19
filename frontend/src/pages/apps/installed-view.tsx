@@ -13,6 +13,7 @@ import { categories, categoryLabel, EmptyState, ErrorState, LoadingState, status
 import { Select } from "@/components/ui/select";
 import "@/i18n/pages/installed-view";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-apps";
 
 export function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();

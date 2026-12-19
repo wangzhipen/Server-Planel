@@ -1,3 +1,5 @@
+import { emitPanelEvent, PANEL_EVENTS } from "@/lib/events";
+
 /**
  * Opens a page of the app from anywhere, as a link inside it would. With
  * newTab the client opens it beside the current page instead of in its place,
@@ -6,5 +8,5 @@
  */
 export function openAppPath(path: string, options: { newTab?: boolean } = {}) {
   window.history.pushState({ panelPosition: (window.history.state?.panelPosition ?? 0) + 1 }, "", path);
-  window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path, newTab: options.newTab === true } }));
+  emitPanelEvent(PANEL_EVENTS.navigate, { path, newTab: options.newTab === true });
 }

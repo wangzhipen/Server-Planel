@@ -22,6 +22,7 @@ import { ConfigurationCard } from "@/pages/apps/configuration-card";
 import { Input } from "@/components/ui/input";
 import "@/i18n/pages/instance-view";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-apps";
 
 export function InstanceView({
   id,

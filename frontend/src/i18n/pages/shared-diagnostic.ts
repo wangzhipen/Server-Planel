@@ -1,0 +1,78 @@
+// Lazy-loaded dictionary moved out of core zh-CN/en-US bundles.
+import { definePageMessages } from "@/i18n";
+
+definePageMessages("diagnostic", {
+  title: "诊断任务",
+  description: "通过现有 AI 服务和只读主机数据获取真实诊断。",
+  assistant: "运维诊断助手",
+  readOnlyDescription: "默认只读，不会自动执行危险命令。",
+  question: "问题",
+  defaultQuestion: "服务器 CPU 高，请检查当前主机状态并给出只读诊断。",
+  start: "开始诊断",
+  noHost: "请先在主机页面选择主机。",
+  noProvider: "请先配置 AI 服务。",
+  problem: "问题 / 当前状态",
+  cause: "可能原因 / 排查方向",
+  recommendation: "建议处理方案",
+  originalReport: "原始报告",
+  reportDescription: "来自 AI 服务的只读结果。",
+  noReport: "AI 未返回诊断报告。",
+  fallbackCause: "AI 报告未单独返回原因段落，请结合原始报告继续排查。",
+  fallbackRecommendation: "保持只读观察，按报告中的排查方向逐项确认。",
+  securityNote:
+    "权限校验、AI 能力调用审计和主机访问继续由服务端负责。",
+  selectHistory: "查看",
+  retry: "重试",
+  provider: "服务",
+  model: "模型",
+  startedAt: "开始时间",
+  completedAt: "完成时间",
+  historyDetails: "历史详情",
+  noDetails: "没有可展示的详情。",
+  collecting: "收集中 · 获取主机数据",
+  analyzing: "分析中 · 生成诊断",
+  completed: "已完成 · 诊断完成",
+  history: "诊断历史",
+  historyDescription: "最近的只读诊断报告，保存在面板上。",
+  noHistory: "暂无诊断历史。",
+}, {
+  title: "Diagnostics",
+  description:
+    "Get a real diagnosis from existing AI services and read-only host data.",
+  assistant: "Operations diagnostics",
+  readOnlyDescription:
+    "Read-only by default; dangerous commands are not executed automatically.",
+  question: "Question",
+  defaultQuestion:
+    "CPU usage is high. Check the host status and provide a read-only diagnosis.",
+  start: "Start diagnostics",
+  noHost: "Select a host on the Hosts page first.",
+  noProvider: "Configure the AI service first.",
+  problem: "Problem / current status",
+  cause: "Possible causes / investigation",
+  recommendation: "Recommended action",
+  originalReport: "Original report",
+  reportDescription: "Read-only result from the AI service.",
+  noReport: "The AI returned no diagnostic report.",
+  fallbackCause:
+    "The AI did not return a separate cause section. Review the original report.",
+  fallbackRecommendation:
+    "Continue observing in read-only mode and verify the report's investigation steps.",
+  securityNote:
+    "Permission checks, AI capability audits and host access remain enforced by the server.",
+  selectHistory: "View",
+  retry: "Retry",
+  provider: "service",
+  model: "Model",
+  startedAt: "Started",
+  completedAt: "Completed",
+  historyDetails: "History details",
+  noDetails: "No further details to show.",
+  collecting: "Collecting · host data",
+  analyzing: "Analyzing · generating diagnosis",
+  completed: "Completed · diagnosis ready",
+  history: "Diagnostic history",
+  historyDescription:
+    "Recent read-only diagnostic reports, kept on the panel.",
+  noHistory: "No diagnostic history.",
+});

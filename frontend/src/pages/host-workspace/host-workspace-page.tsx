@@ -28,6 +28,8 @@ import { displayKernel } from "@/pages/host-workspace/overview-facts";
 import "@/i18n/pages/host-workspace";
 import "@/i18n/pages/host-workspace-page";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
+import "@/i18n/pages/shared-apps";
 
 const workspaceSections = [
   "overview",

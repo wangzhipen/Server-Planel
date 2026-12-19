@@ -29,6 +29,7 @@ import { statusVariant } from "@/pages/hosts/shared";
 import type { HostsController } from "@/pages/hosts-page";
 import "@/i18n/pages/host-list";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
 
 type HostRow = NonNullable<HostsController["hosts"]["data"]>["hosts"][number];
 

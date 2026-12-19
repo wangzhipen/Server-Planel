@@ -3,6 +3,7 @@ import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { Badge } from "@/components/ui/badge";
 import { statusValue } from "@/pages/deployments/normalize";
+import "@/i18n/pages/shared-deployments";
 
 export function stepLabel(value: string, t: ReturnType<typeof useI18n>["t"]) {
   const key = value.toLowerCase();

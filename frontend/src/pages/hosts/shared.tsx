@@ -12,6 +12,7 @@ import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { AgentVersionDetail, friendlyVersion } from "@/pages/agent-upgrade";
 import { formatTimestamp } from "@/lib/formatters";
 import "@/i18n/pages/hosts-shared";
+import "@/i18n/pages/shared-hosts";
 
 export function requireSuccess<T extends { success: boolean }>(
   response: T,

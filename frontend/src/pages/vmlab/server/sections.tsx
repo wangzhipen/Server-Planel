@@ -17,6 +17,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
 import { requireSuccess } from "@/pages/vmlab/server/shared";
 import "@/i18n/pages/sections";
+import "@/i18n/pages/shared-vmlab";
 
 export function LabelForm({ item, onSaved }: { item: V8VMLabInstance; onSaved: () => void }) {
   const { t } = useI18n();

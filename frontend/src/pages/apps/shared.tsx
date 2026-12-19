@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import "@/i18n/pages/shared";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-apps";
 
 export type RecordValue = Record<string, unknown>;
 

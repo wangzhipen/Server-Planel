@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { DockerStoppedCard } from "@/pages/docker/start-docker";
 import "@/i18n/pages/docker-overview";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 export function DockerOverview({ fm }: { fm: DockerController }) {
   const { activeHostId, availabilityState, confirmDialog, dockerTools, effectiveHostReady, effectiveHostReadyMessage, host, hosts, locked, selectedHost, setCleanupOpen, setSelectedHostId, snapshot, t } = fm;

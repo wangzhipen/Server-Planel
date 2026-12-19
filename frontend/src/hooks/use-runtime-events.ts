@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { emitPanelEvent, PANEL_EVENTS } from "@/lib/events";
 import { invalidateAsyncCache } from "./use-async";
 import { metricsRefreshes, runtimeEventInvalidatesKey } from "@/lib/runtime-invalidation";
 
@@ -56,13 +57,7 @@ let connected = false;
 function setConnectionState(value: boolean) {
   if (connected === value) return;
   connected = value;
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent("server-panel:runtime-events-status", {
-        detail: { connected },
-      }),
-    );
-  }
+  emitPanelEvent(PANEL_EVENTS.runtimeEventsStatus, { connected });
 }
 
 // Every host reports metrics every few seconds; refreshing the reads they
@@ -95,13 +90,7 @@ function handleEvent(event: Event) {
   }
   if (!payload.type) payload.type = event.type || "message";
   invalidateForEvent(payload);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent<RuntimeEvent>("server-panel:runtime-event", {
-        detail: payload,
-      }),
-    );
-  }
+  emitPanelEvent(PANEL_EVENTS.runtimeEvent, payload);
 }
 
 function openSource() {

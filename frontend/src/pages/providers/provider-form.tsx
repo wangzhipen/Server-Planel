@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { type ProviderForm } from "@/pages/providers/shared";
+import "@/i18n/pages/shared-provider";
 
 export function ProviderFormCard({
   form,

@@ -13,6 +13,7 @@ import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from
 import { useDefaultHost } from "@/lib/use-default-host";
 import { type ContainerStat, requireSuccess } from "@/pages/docker/shared";
 import type { DockerPageProps } from "@/pages/docker-page";
+import "@/i18n/pages/shared-docker";
 
 export function useDockerState(props: DockerPageProps) {
   const {

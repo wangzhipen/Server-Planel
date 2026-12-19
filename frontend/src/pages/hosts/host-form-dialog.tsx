@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import "@/i18n/pages/host-form-dialog";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
 
 export function HostFormDialog({ fm }: { fm: HostsController }) {
   const { acceptedCreation, backupConfig, createCredential, createHost, credentialDraft, credentials, draft, duplicateAddressHosts, editing, formOpen, hostActionBusy, onNavigate, saveHost, setBackupConfig, setCredentialDraft, setDraft, setEditing, setFormOpen, setShowCredentialForm, showCredentialForm, t } = fm;

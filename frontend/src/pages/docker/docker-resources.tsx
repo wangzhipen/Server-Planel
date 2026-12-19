@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import "@/i18n/pages/docker-resources";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 export function DockerResources({ fm }: { fm: DockerController }) {
   const { acting, activeHostId, canMutateAny, checkImageUpdates, checkingUpdates, cleanupOpen, composeFile, confirm, dockerTools, effectiveHostReady, filesContainer, host, imageWatch, limitsContainer, networkContainer, networkItems, networks, runDockerAction, selectedImage, setCleanupOpen, setComposeFile, setFilesContainer, setLimitsContainer, setNetworkContainer, setPendingAction, setSelectedImage, snapshot, t, updateFor, volumes } = fm;

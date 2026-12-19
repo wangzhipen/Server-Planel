@@ -13,6 +13,7 @@ import type { HostsController } from "@/pages/hosts-page";
 import { Input } from "@/components/ui/input";
 import "@/i18n/pages/hosts-dialogs";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
 
 export function HostsDialogs({ fm }: { fm: HostsController }) {
   const { hostKeyHostId, setHostKeyHostId, testHost, agentEnrollment, agentEnrollmentError, changeManagementState, copyAgentEnrollmentToken, deleteHost, hostActionBusy, hosts, importOpen, isAdmin, issueAgentEnrollmentToken, pendingAgentEnrollmentHostId, pendingDelete, pendingState, refreshHosts, setAgentEnrollment, setAgentEnrollmentError, setImportOpen, setPendingAgentEnrollmentHostId, setPendingDelete, setPendingState, setShowAgentEnrollmentToken, showAgentEnrollmentToken, stateError, t } = fm;

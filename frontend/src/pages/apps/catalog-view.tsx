@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { AppsSwitch } from "@/pages/application-center-page";
 import { categories, categoryLabel, EmptyState, ErrorState, LoadingState } from "@/pages/apps/shared";
 import { Input } from "@/components/ui/input";
+import "@/i18n/pages/shared-apps";
 
 export function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();

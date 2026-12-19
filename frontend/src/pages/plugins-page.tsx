@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/dialog";
 import { PlainButton } from "@/components/ui/plain-button";
 import "@/i18n/pages/plugins-page";
+import "@/i18n/pages/shared-plugins";
 
 export function PluginsPage() {
   const { t } = useI18n();

@@ -17,6 +17,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import type { DockerController } from "@/pages/docker-page";
 import "@/i18n/pages/container-table";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 type DockerContainer = NonNullable<DockerController["snapshot"]["data"]>["containers"][number];
 type ContainerAction = "start" | "restart" | "stop" | "remove";

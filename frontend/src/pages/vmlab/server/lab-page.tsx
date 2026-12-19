@@ -29,6 +29,7 @@ import { CreateWizard } from "@/pages/vmlab/server/create-wizard";
 import { ServerVMAutostartCard, ServerVMSnapshotsTab, ServerVMStatsCard } from "@/pages/vmlab/server/p1-panels";
 import { ServerVMAdvancedTab, UserQuotaSection } from "@/pages/vmlab/server/p2-panels";
 import "@/i18n/pages/server-lab-page";
+import "@/i18n/pages/shared-vmlab";
 
 export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [confirm, confirmDialog] = useConfirm();

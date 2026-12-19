@@ -12,6 +12,7 @@ import { ServiceTable, SoftwareTable, SystemOverview } from "@/pages/hosts/share
 import type { HostsController } from "@/pages/hosts-page";
 import "@/i18n/pages/host-detail";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
 
 export function HostDetail({ fm }: { fm: HostsController }) {
   const { capabilities, isAdmin, onNavigate, selectedHost, selectedHostId, system, t } = fm;

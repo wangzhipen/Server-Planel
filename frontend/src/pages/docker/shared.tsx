@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import "@/i18n/pages/docker-shared";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 // Docker's own networks cannot be removed; the daemon refuses it.
 const BUILT_IN_NETWORKS = new Set(["bridge", "host", "none"]);

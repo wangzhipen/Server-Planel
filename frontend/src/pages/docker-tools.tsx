@@ -20,6 +20,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import "@/i18n/pages/docker-tools";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
 
 const base = (hostId: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}/docker`;
 

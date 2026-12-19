@@ -15,6 +15,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { record, requireSuccess } from "@/pages/vmlab/server/shared";
 import "@/i18n/pages/server-create-wizard";
+import "@/i18n/pages/shared-vmlab";
 
 // CreateWizard: system, size, access, confirm; one request at the end.
 export function CreateWizard({ images, networks, credentials, names, capacity, onOpenAccess, onClose, onCreated }: {

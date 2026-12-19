@@ -453,50 +453,28 @@ export function hostIdFromPath(pathname: string): string | undefined {
   return hostId || undefined;
 }
 
+// Derived from APP_ROUTES plus canonical alias prefixes so adding a route to
+// APP_ROUTES automatically registers it for routeFromPath without maintaining a
+// second 45-line if/else ladder. Longest prefix wins; root "/" and the virtual
+// "inbox" navigation group (which shares "/alerts" with "alerts") are skipped.
+const ROUTE_MATCHERS: ReadonlyArray<readonly [prefix: string, key: RouteKey]> = (() => {
+  const entries: Array<readonly [string, RouteKey]> = [
+    ["/agent-guide", "hosts"],
+    ["/setup", "settings"],
+    ["/settings", "settings"],
+  ];
+  for (const route of APP_ROUTES) {
+    if (route.path === "/" || route.key === "inbox" || route.key === "settings") continue;
+    entries.push([route.path, route.key]);
+  }
+  return entries.sort((a, b) => b[0].length - a[0].length);
+})();
+
 export function routeFromPath(pathname: string): RouteKey {
   pathname = appRelativePath(pathname);
-  if (pathname.startsWith("/hosts")) return "hosts";
-  // The Agent setup guide belongs to Hosts but is not a host workspace.
-  if (pathname.startsWith("/agent-guide")) return "hosts";
-  if (pathname.startsWith("/search")) return "search";
-  if (pathname.startsWith("/notifications")) return "notifications";
-  if (pathname.startsWith("/monitor")) return "monitor";
-  if (pathname.startsWith("/alerts")) return "alerts";
-  if (pathname.startsWith("/terminal")) return "terminal";
-  if (pathname.startsWith("/files")) return "files";
-  if (pathname.startsWith("/ide")) return "ide";
-  if (pathname.startsWith("/transfers")) return "transfers";
-  if (pathname.startsWith("/processes")) return "processes";
-  if (pathname.startsWith("/ports")) return "ports";
-  if (pathname.startsWith("/cron")) return "cron";
-  if (pathname.startsWith("/network")) return "network";
-  if (pathname.startsWith("/storage")) return "storage";
-  if (pathname.startsWith("/penetration")) return "penetration";
-  if (pathname.startsWith("/docker")) return "docker";
-  if (pathname.startsWith("/compose")) return "compose";
-  if (pathname.startsWith("/websites")) return "websites";
-  if (pathname.startsWith("/database")) return "database";
-  if (pathname.startsWith("/backups")) return "backups";
-  if (pathname.startsWith("/tasks")) return "tasks";
-  if (pathname.startsWith("/audit")) return "audit";
-  if (pathname.startsWith("/security")) return "security";
-  if (pathname.startsWith("/probe")) return "probe";
-  if (pathname.startsWith("/users")) return "users";
-  if (pathname.startsWith("/settings")) return "settings";
-  // The first-run wizard belongs to the settings, where it can be reopened.
-  if (pathname.startsWith("/setup")) return "settings";
-  if (pathname.startsWith("/ai")) return "ai";
-  if (pathname.startsWith("/remote-desktop")) return "desktop";
-  if (pathname.startsWith("/diagnostic")) return "diagnostic";
-  if (pathname.startsWith("/services")) return "services";
-  if (pathname.startsWith("/accounts")) return "accounts";
-  if (pathname.startsWith("/software")) return "software";
-  if (pathname.startsWith("/mcp")) return "mcp";
-  if (pathname.startsWith("/plugins")) return "plugins";
-  if (pathname.startsWith("/deployments")) return "deployments";
-  if (pathname.startsWith("/apps")) return "apps";
-  if (pathname.startsWith("/k8s")) return "k8s";
-  if (pathname.startsWith("/vmlab")) return "vmlab";
+  for (const [prefix, key] of ROUTE_MATCHERS) {
+    if (pathname.startsWith(prefix)) return key;
+  }
   return "dashboard";
 }
 

@@ -1,5 +1,6 @@
 // The app: sign-in, the frame and the page the address names.
 import { copyText } from "@/lib/clipboard";
+import { emitPanelEvent, onPanelEvent, PANEL_EVENTS } from "@/lib/events";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
@@ -91,8 +92,7 @@ function AppContent() {
       leaving = true;
       window.location.assign(isDesktop() ? `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/login");
     };
-    window.addEventListener("server-panel:session-expired", expired);
-    return () => window.removeEventListener("server-panel:session-expired", expired);
+    return onPanelEvent(PANEL_EVENTS.sessionExpired, expired);
   }, []);
   const desktop = isDesktop();
   const [restored] = useState(() => {
@@ -179,18 +179,16 @@ function AppContent() {
         else window.history.replaceState({ panelPosition: historyPosition.current }, "", pathname);
       }
     };
-    const onAppNavigate = (event: Event) => {
-      const detail = (event as CustomEvent<{ path?: string; newTab?: boolean }>).detail;
+    const stopNavigate = onPanelEvent(PANEL_EVENTS.navigate, (detail) => {
       if (!detail?.path) return;
       historyPosition.current = window.history.state?.panelPosition ?? historyPosition.current;
       if (detail.newTab) pendingNewTab.current = true;
       setPathname(detail.path);
-    };
+    });
     window.addEventListener("popstate", onPopState);
-    window.addEventListener("server-panel:navigate", onAppNavigate);
     return () => {
       window.removeEventListener("popstate", onPopState);
-      window.removeEventListener("server-panel:navigate", onAppNavigate);
+      stopNavigate();
     };
   }, [pathname, pathWithoutQuery]);
 
@@ -203,7 +201,7 @@ function AppContent() {
       if (!opened.includes(pathname)) {
         window.history.replaceState({ panelPosition: historyPosition.current }, "", previous);
         setPathname(previous);
-        window.dispatchEvent(new Event("server-panel:desktop-tab-limit"));
+        emitPanelEvent(PANEL_EVENTS.desktopTabLimit);
         return;
       }
       lastPathname.current = pathname;
@@ -230,12 +228,11 @@ function AppContent() {
       newTabIntent.current = true;
       window.setTimeout(() => { newTabIntent.current = false; }, 0);
     };
-    const paletteClosed = () => { newTabIntent.current = false; };
+    const stopPaletteClosed = onPanelEvent(PANEL_EVENTS.commandPaletteClosed, () => { newTabIntent.current = false; });
     window.addEventListener("click", mark, true);
-    window.addEventListener("server-panel:command-palette-closed", paletteClosed);
     return () => {
       window.removeEventListener("click", mark, true);
-      window.removeEventListener("server-panel:command-palette-closed", paletteClosed);
+      stopPaletteClosed();
     };
   }, [desktop]);
 
@@ -341,7 +338,7 @@ function AppContent() {
     reorder: (source, target) => setOpenPaths((current) => reorderWorkbenchPaths(current, source, target)),
     newTab: (toggle = false) => {
       newTabIntent.current = true;
-      window.dispatchEvent(new CustomEvent("server-panel:command-palette", { detail: { toggle } }));
+      emitPanelEvent(PANEL_EVENTS.commandPalette, { toggle });
     },
     toggleSplit,
     splitWith: (path) => setSplitPath((current) => current === path ? "" : path),
@@ -361,7 +358,7 @@ function AppContent() {
       const path = closedPaths.current.at(-1);
       if (!path) return;
       if (desktop && !openDesktopTab(openPaths, pathname, path, true).includes(path)) {
-        window.dispatchEvent(new Event("server-panel:desktop-tab-limit"));
+        emitPanelEvent(PANEL_EVENTS.desktopTabLimit);
         return;
       }
       closedPaths.current.pop();

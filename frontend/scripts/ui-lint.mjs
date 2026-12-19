@@ -108,6 +108,11 @@ function main() {
       else if (count < allowed) lower++;
     }
   }
+  for (const [file, rules] of Object.entries(baseline)) {
+    for (const [rule, allowed] of Object.entries(rules)) {
+      if (allowed > 0 && (current[file]?.[rule] ?? 0) === 0) lower++;
+    }
+  }
   if (problems.length) {
     console.error("UI rules broken (use the shared components and theme tokens; see scripts/ui-lint.mjs):");
     for (const line of problems) console.error("  " + line);

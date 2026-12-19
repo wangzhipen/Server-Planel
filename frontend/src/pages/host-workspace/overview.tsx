@@ -17,6 +17,8 @@ import { isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
 import { displayKernel, preferredAddresses, systemDisk } from "@/pages/host-workspace/overview-facts";
 import "@/i18n/pages/overview";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-hosts";
+import "@/i18n/pages/shared-dashboard";
 
 type OverviewMetric = { available?: boolean; value?: number };
 

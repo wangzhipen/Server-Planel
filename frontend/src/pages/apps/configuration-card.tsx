@@ -13,6 +13,7 @@ import { list, record, text } from "@/pages/apps/shared";
 import { Input } from "@/components/ui/input";
 import "@/i18n/pages/configuration-card";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-apps";
 
 export function ConfigurationCard({
   instance,

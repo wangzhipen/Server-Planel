@@ -39,6 +39,8 @@ import { AIFillButton } from "@/components/ai-entry/lazy";
 import { DockerStoppedCard } from "@/pages/docker/start-docker";
 import "@/i18n/pages/compose-page";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-docker";
+import "@/i18n/pages/shared-compose";
 
 function requireSuccess<T extends { success?: boolean }>(
   response: T,

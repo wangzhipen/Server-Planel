@@ -30,6 +30,7 @@ import { RecoveryCodesLowNote } from "@/pages/recovery-codes";
 import "@/i18n/pages/inspection-fixes";
 import "@/i18n/pages/dashboard-page";
 import { translate } from "@/i18n";
+import "@/i18n/pages/shared-dashboard";
 
 type JsonRecord = Record<string, unknown>;
 

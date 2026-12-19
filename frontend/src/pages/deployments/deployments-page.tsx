@@ -18,6 +18,7 @@ import { Select } from "@/components/ui/select";
 import { normalizePlan, normalizeTaskList, normalizeTaskResult, statusValue } from "@/pages/deployments/normalize";
 import { CatalogCard, LogCard, PlanCard, TaskCard } from "@/pages/deployments/cards";
 import { useDefaultHost } from "@/lib/use-default-host";
+import "@/i18n/pages/shared-deployments";
 
 export function DeploymentsPage() {
   const { t } = useI18n();

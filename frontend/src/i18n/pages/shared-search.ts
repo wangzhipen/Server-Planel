@@ -1,0 +1,41 @@
+// Lazy-loaded dictionary moved out of core zh-CN/en-US bundles.
+import { definePageMessages } from "@/i18n";
+
+definePageMessages("search", {
+  title: "全局搜索",
+  description: "按当前权限搜索主机、任务、部署、插件、服务和网站。",
+  inputLabel: "搜索内容",
+  placeholder: "输入名称、地址、状态或任务编号",
+  resultCount: "找到 {count} 个结果",
+  noMatches: "没有匹配结果。",
+  noData: "暂无可搜索数据。",
+  sourceFailed: "数据源暂不可用",
+  sourceUnavailable: "数据源不可用",
+  hosts: "主机",
+  tasks: "任务",
+  deployments: "部署",
+  plugins: "插件",
+  services: "服务",
+  websites: "网站",
+  appTemplates: "应用模板",
+  appInstances: "应用实例",
+}, {
+  title: "Global search",
+  description:
+    "Search hosts, tasks, deployments, plugins, services and websites within your permissions.",
+  inputLabel: "Search query",
+  placeholder: "Search by name, address, status or task ID",
+  resultCount: "{count} results",
+  noMatches: "No matching results.",
+  noData: "No searchable data is available.",
+  sourceFailed: "The data source is unavailable",
+  sourceUnavailable: "Source unavailable",
+  hosts: "Hosts",
+  tasks: "Tasks",
+  deployments: "Deployments",
+  plugins: "Plugins",
+  services: "Services",
+  websites: "Websites",
+  appTemplates: "Application templates",
+  appInstances: "Installed applications",
+});
