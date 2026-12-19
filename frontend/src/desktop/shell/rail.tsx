@@ -7,7 +7,7 @@ import { NAV_GROUPS, NAV_SECONDARY } from "@/components/sidebar";
 import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
 import { initials } from "@/hooks/use-shell-session";
 import { useI18n } from "@/i18n";
-import type { WorkbenchTab } from "@/layouts/workbench-layout";
+import type { WorkbenchTab } from "@/layouts/workbench-shared";
 import { desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/themes/theme-provider";
@@ -208,4 +208,4 @@ export function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { 
   );
 }
 
-export type { WorkbenchTab } from "@/layouts/workbench-layout";
+export type { WorkbenchTab } from "@/layouts/workbench-shared";

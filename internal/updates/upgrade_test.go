@@ -59,6 +59,13 @@ func TestFeedVerifyRejectsTamperingAndBadShapes(t *testing.T) {
 	if err := good.Verify(public); err != nil {
 		t.Fatalf("good feed: %v", err)
 	}
+	if err := good.VerifyAny([]ed25519.PublicKey{other.Public().(ed25519.PublicKey), public}); err != nil {
+		t.Fatalf("dual-key rotation should accept feed signed by secondary key: %v", err)
+	}
+	parsed, err := parsePublicKeys("# primary\n" + base64.StdEncoding.EncodeToString(public) + "\n\n# next\n" + base64.StdEncoding.EncodeToString(other.Public().(ed25519.PublicKey)) + "\n")
+	if err != nil || len(parsed) != 2 {
+		t.Fatalf("parsePublicKeys multi-line failed: len=%d err=%v", len(parsed), err)
+	}
 	cases := map[string]func(*Feed){
 		"other key":       func(f *Feed) { *f = signedFeed(t, other, f.Version, f.Channel, []byte("package")) },
 		"size changed":    func(f *Feed) { f.Size++ },

@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	v8contracts "github.com/dapenginfo/server-panel-v4/contracts"
+	v8generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/goccy/go-yaml"
 )
@@ -38,7 +39,7 @@ func main() {
 	}
 
 	hash := v8contracts.Hash()
-	client := generatedClient(hash)
+	client := generatedClient(source, hash)
 	types := generatedTypes(source)
 	model := generatedGoModels(source)
 	routes := generatedGoRoutes(source, hash)
@@ -52,10 +53,25 @@ func main() {
 	writeFile(filepath.Join("frontend", "src", "api", "generated", "v8.d.ts"), []byte(types))
 	writeFile(filepath.Join("internal", "api", "generated", "host.go"), []byte(model))
 	writeFile(filepath.Join("internal", "api", "generated", "routes.go"), []byte(routes))
-	// The browser contract embeds the generated V8 route registry, so write it
-	// after the generated Go routes. This keeps one contractgen invocation
-	// sufficient for the Contract Gate.
-	writeFile(filepath.Join("web", "static", "generated", "api-contract.js"), []byte(contract.JavaScript()))
+	// Render api-contract.js directly from the in-memory contractSource instead
+	// of calling contract.JavaScript(), which would read the previously compiled
+	// internal/api/generated package and write a stale file on the first run.
+	writeFile(filepath.Join("web", "static", "generated", "api-contract.js"), []byte(generatedAPIContractJS(source)))
+}
+
+func generatedAPIContractJS(source contractSource) string {
+	raw := make([]v8generated.Route, 0, len(source.Routes))
+	for _, route := range source.Routes {
+		raw = append(raw, v8generated.Route{
+			Name:       route.Name,
+			Method:     route.Method,
+			Path:       route.Path,
+			Request:    route.Request,
+			Response:   route.Response,
+			Permission: route.Permission,
+		})
+	}
+	return contract.JavaScriptFromRoutes(contract.RoutesFromGenerated(raw))
 }
 
 func allContractSource() contractSource {

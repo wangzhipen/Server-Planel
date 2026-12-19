@@ -1,6 +1,5 @@
 import { lazy, StrictMode, Suspense, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "@/app/app";
 import { I18nProvider, loadLanguage, storedLanguage } from "@/i18n";
 import "@/styles/index.css";
 import "@/styles/backdrops.css";
@@ -9,14 +8,18 @@ import { adoptLook, applyPreferences } from "@/lib/preferences";
 import { installSlowRequestTracking } from "@/lib/slow-requests";
 import { installTruncateHints } from "@/lib/truncate-hints";
 import { ThemeProvider } from "@/themes/theme-provider";
-import { ConnectView } from "@/desktop/connect-view";
-import { LoginView } from "@/desktop/login-view";
 import { connectNative, reportTheme } from "@/desktop/native";
-import { NotificationCard } from "@/desktop/notification-card";
-import { MiniMonitor } from "@/desktop/mini-monitor";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ToastProvider } from "@/components/ui/toast";
 
+// Load each desktop window mode on demand so small native views (notification
+// cards, login, connect, mini-monitor, quick-ask) do not download the full
+// workbench bundle into the desktop entry script.
+const App = lazy(() => import("@/app/app").then((module) => ({ default: module.App })));
+const ConnectView = lazy(() => import("@/desktop/connect-view").then((module) => ({ default: module.ConnectView })));
+const LoginView = lazy(() => import("@/desktop/login-view").then((module) => ({ default: module.LoginView })));
+const NotificationCard = lazy(() => import("@/desktop/notification-card").then((module) => ({ default: module.NotificationCard })));
+const MiniMonitor = lazy(() => import("@/desktop/mini-monitor").then((module) => ({ default: module.MiniMonitor })));
 const QuickAsk = lazy(() => import("@/desktop/quick-ask").then((module) => ({ default: module.QuickAsk })));
 
 adoptLook(window.__SP_DESKTOP__?.look);
@@ -33,7 +36,11 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 function renderRoot(content: ReactNode) {
-  createRoot(document.getElementById("root")!).render(<StrictMode>{content}</StrictMode>);
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <Suspense fallback={null}>{content}</Suspense>
+    </StrictMode>,
+  );
 }
 
 function start() {

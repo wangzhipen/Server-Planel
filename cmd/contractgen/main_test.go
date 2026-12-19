@@ -5,10 +5,12 @@ import (
 	"testing"
 
 	v8contracts "github.com/dapenginfo/server-panel-v4/contracts"
+	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/goccy/go-yaml"
 )
 
 func TestContractGeneratorBuildsModelsAndClientFromHostContract(t *testing.T) {
+	all := allContractSource()
 	source := contractSource{}
 	if err := yaml.Unmarshal(v8contracts.HostYAML(), &source); err != nil {
 		t.Fatal(err)
@@ -17,7 +19,7 @@ func TestContractGeneratorBuildsModelsAndClientFromHostContract(t *testing.T) {
 	if !strings.Contains(model, "type V8Host struct") || strings.Contains(model, "CredentialID") {
 		t.Fatalf("generated model does not match contract: %s", model)
 	}
-	client := generatedClient(v8contracts.Hash())
+	client := generatedClient(all, v8contracts.Hash())
 	if !strings.Contains(client, "getHost") || !strings.Contains(client, "getDashboardOperations") || !strings.Contains(client, "getServiceLogs") || !strings.Contains(client, "serviceAction") || !strings.Contains(client, "createCredential") || !strings.Contains(client, "updateCredential") || !strings.Contains(client, "deleteCredential") || !strings.Contains(client, v8contracts.Hash()) {
 		t.Fatalf("generated client is incomplete: %s", client)
 	}
@@ -56,7 +58,7 @@ func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 	if got := ginPath("/api/v8/hosts/{hostId}/docker"); got != "/hosts/:hostId/docker" {
 		t.Fatalf("generated Gin path is not group-relative: %q", got)
 	}
-	client := generatedClient(v8contracts.Hash())
+	client := generatedClient(source, v8contracts.Hash())
 	for _, marker := range []string{
 		`request("/api/v8/vmlab/networks", options)`,
 		`function startVMLabInstance(instanceID, payload, options)`,
@@ -77,7 +79,7 @@ func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 }
 
 func TestGeneratedHostClientOnlyInvalidatesContextForHostAuthorizationDenial(t *testing.T) {
-	client := generatedClient(v8contracts.Hash())
+	client := generatedClient(allContractSource(), v8contracts.Hash())
 	for _, marker := range []string{
 		`error && error.body && typeof error.body.message === "string"`,
 		`if (message === "host access denied"`,
@@ -89,5 +91,24 @@ func TestGeneratedHostClientOnlyInvalidatesContextForHostAuthorizationDenial(t *
 	}
 	if strings.Contains(client, `error.status === 403 || error.status === 404`) {
 		t.Fatal("generated client invalidates host context based only on a generic HTTP status")
+	}
+}
+
+func TestGeneratedAPIContractJSMatchesInMemorySourceWithoutSecondRun(t *testing.T) {
+	source := allContractSource()
+	if got, want := generatedAPIContractJS(source), contract.JavaScript(); got != want {
+		t.Fatalf("in-memory api-contract.js differs from compiled contract registry (len got=%d want=%d)", len(got), len(want))
+	}
+	// Mutate an in-memory route and confirm the output updates immediately without
+	// recompiling internal/api/generated.
+	mutated := source
+	mutated.Routes = append(append([]routeDefinition(nil), source.Routes...), routeDefinition{
+		Name:       "health.single_run_probe",
+		Method:     "GET",
+		Path:       "/api/v8/health/single-run-probe",
+		Permission: "authenticated",
+	})
+	if got := generatedAPIContractJS(mutated); !strings.Contains(got, "/api/v8/health/single-run-probe") {
+		t.Fatal("generatedAPIContractJS did not reflect newly added in-memory route on first run")
 	}
 }

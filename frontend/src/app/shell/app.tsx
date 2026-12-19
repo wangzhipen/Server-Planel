@@ -35,6 +35,14 @@ function browserPath() {
   return currentPagePath(`${window.location.pathname}${window.location.search}`);
 }
 
+function hostWorkspaceRouteKey(module: string): RouteKey {
+  if (module === "overview") return "dashboard";
+  if (module === "monitoring") return "monitor";
+  if (module === "remote-desktop") return "desktop";
+  if (module === "system" || module === "containers" || module === "data") return "hosts";
+  return module as RouteKey;
+}
+
 export function App() {
   return (
     <I18nProvider>
@@ -129,18 +137,7 @@ function AppContent() {
     /^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/,
   );
   const workspaceRoute = workspaceMatch?.[2] || "dashboard";
-  const workspaceRouteKey =
-    workspaceRoute === "overview"
-      ? "dashboard"
-      : workspaceRoute === "monitoring"
-        ? "monitor"
-        : workspaceRoute === "remote-desktop"
-          ? "desktop"
-        : workspaceRoute === "system" ||
-            workspaceRoute === "containers" ||
-            workspaceRoute === "data"
-          ? "hosts"
-          : workspaceRoute;
+  const workspaceRouteKey = hostWorkspaceRouteKey(workspaceRoute);
   const headerMetadata = workspaceMatch
     ? routeMetadata(
         APP_ROUTES.find((item) => item.key === workspaceRouteKey) ||
@@ -420,7 +417,7 @@ function AppContent() {
     const module = match?.[2] || "overview";
     // Only host workspace paths carry a module segment; global pages (users,
     // apps, VM lab, ...) must keep their own route title instead of "Hosts".
-    const routeKey = !match ? tabRoute : module === "overview" ? "hosts" : module === "monitoring" ? "monitor" : module === "remote-desktop" ? "desktop" : (module as RouteKey);
+    const routeKey = !match ? tabRoute : hostWorkspaceRouteKey(module);
     const tabMetadata = routeMetadata(APP_ROUTES.find((item) => item.key === routeKey) || APP_ROUTES[0], path);
     const hostId = match?.[1] ? decodeURIComponent(match[1]) : hostIdFromPath(path);
     const content = match ? (

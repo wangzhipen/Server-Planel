@@ -33,11 +33,19 @@ type Route struct {
 // Migration code must use a dedicated fixture rather than importing this package.
 
 func Routes() []Route {
+	return RoutesFromGenerated(v8generated.Routes())
+}
+
+// RoutesFromGenerated normalizes, prefixes, and sorts raw generated V8 routes.
+// cmd/contractgen passes the freshly parsed routes directly so a single run
+// emits an up-to-date api-contract.js instead of reading the previously compiled
+// generated package.
+func RoutesFromGenerated(raw []v8generated.Route) []Route {
 	// V8 is the only public contract. The historical route table remains in
 	// this file solely for migration code and tests that model old records; it
 	// must never contribute to runtime hashes or generated browser contracts.
-	copyRoutes := make([]Route, 0, len(v8generated.Routes()))
-	for _, route := range v8generated.Routes() {
+	copyRoutes := make([]Route, 0, len(raw))
+	for _, route := range raw {
 		copyRoutes = append(copyRoutes, Route{Name: "v8." + route.Name, Method: route.Method, Path: route.Path, Request: route.Request, Response: route.Response, Permission: route.Permission, Feature: "v8"})
 	}
 	sort.Slice(copyRoutes, func(i, j int) bool {
@@ -51,14 +59,22 @@ func Routes() []Route {
 }
 
 func Hash() string {
-	data, _ := json.Marshal(Routes())
+	return HashRoutes(Routes())
+}
+
+func HashRoutes(routes []Route) string {
+	data, _ := json.Marshal(routes)
 	hash := sha256.Sum256(data)
 	return hex.EncodeToString(hash[:])
 }
 
 func JavaScript() string {
-	items := make([]string, 0, len(Routes()))
-	for _, route := range Routes() {
+	return JavaScriptFromRoutes(Routes())
+}
+
+func JavaScriptFromRoutes(routes []Route) string {
+	items := make([]string, 0, len(routes))
+	for _, route := range routes {
 		items = append(items, "{"+
 			"name:"+quote(route.Name)+",method:"+quote(route.Method)+",path:"+quote(route.Path)+
 			",request:"+quote(route.Request)+",response:"+quote(route.Response)+",permission:"+quote(route.Permission)+
@@ -69,11 +85,11 @@ func JavaScript() string {
 	b.WriteString("globalThis.SERVER_PANEL_API_CONTRACT = Object.freeze({version:")
 	b.WriteString(quote(Version))
 	b.WriteString(",hash:")
-	b.WriteString(quote(Hash()))
+	b.WriteString(quote(HashRoutes(routes)))
 	b.WriteString(",routes:Object.freeze([")
 	b.WriteString(strings.Join(items, ","))
 	b.WriteString("]),api:Object.freeze({")
-	for i, route := range Routes() {
+	for i, route := range routes {
 		if i > 0 {
 			b.WriteByte(',')
 		}
@@ -85,18 +101,18 @@ func JavaScript() string {
 		b.WriteString("})")
 	}
 	b.WriteString("}),API:Object.freeze({")
-	b.WriteString(nestedJavaScriptAPI())
+	b.WriteString(nestedJavaScriptAPIFor(routes))
 	b.WriteString("})});\n")
 	b.WriteString("globalThis.API = globalThis.SERVER_PANEL_API_CONTRACT.API;\n")
 	return b.String()
 }
 
-// nestedJavaScriptAPI is kept separate from the flat map so generated code can
+// nestedJavaScriptAPIFor is kept separate from the flat map so generated code can
 // offer both API["hosts.list"] and API.hosts.list without making the browser
 // invent paths.
-func nestedJavaScriptAPI() string {
+func nestedJavaScriptAPIFor(routes []Route) string {
 	groups := map[string][]Route{}
-	for _, route := range Routes() {
+	for _, route := range routes {
 		parts := strings.SplitN(route.Name, ".", 2)
 		group := parts[0]
 		groups[group] = append(groups[group], route)

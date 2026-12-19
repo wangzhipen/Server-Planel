@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-func generatedClient(hash string) string {
-	source := allContractSource()
+func generatedClient(source contractSource, hash string) string {
 	path := func(name string) string {
 		for _, route := range source.Routes {
 			if route.Name == name {

@@ -14,23 +14,20 @@ import { AgentDock } from "@/desktop/shell/agent-dock";
 import { useTrayDuty, useTrayWaiting } from "@/desktop/shell/tray-waiting";
 import { useTrayPending } from "@/desktop/shell/tray-pending";
 import { useClientToolHost } from "@/desktop/shell/client-tool-host";
-import { InboxBell } from "@/components/inbox-bell";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 import { PageBarSlotContext } from "@/components/page-bar-actions";
 import { NAV_GROUPS } from "@/components/sidebar";
-import { SlowRequestIndicator, UnsentNotice } from "@/components/slow-request-indicator";
 import { ContextMenuHost } from "@/components/context-menu";
 import { HostDropBar } from "@/components/host-drop-bar";
-import { TaskTray } from "@/components/task-tray";
 import { useShellSession } from "@/hooks/use-shell-session";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
-import { HostResourceTree, connectionLabel, hostStatus, pathHostId, type WorkbenchTab } from "@/layouts/workbench-layout";
+import { HostResourceTree, connectionLabel, hostStatus, pathHostId, type WorkbenchTab } from "@/layouts/workbench-shared";
 import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { onAskAI, openAIConversation } from "@/lib/ask-ai";
-import { SelectionAskAI } from "@/components/selection-ask-ai";
 import { desktopPost, forgetDesktopTabs, type DesktopActions } from "@/lib/desktop";
+import { emitPanelEvent, onPanelEvent, PANEL_EVENTS } from "@/lib/events";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 import { ClientSettingsDialog, CloseAskDialog, updateText } from "@/desktop/client-dialogs";
@@ -45,7 +42,6 @@ import { isEditorKeysTarget, isTerminalTarget, useNativeEvent, useNativeState } 
 import { canPopOut, popOutTab, returnTab, TabStrip, type StripTab } from "@/desktop/tab-strip";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { installScrollMemory } from "@/desktop/page-scroll";
-import { ShortcutSheet } from "@/desktop/shortcut-sheet";
 import { UpdateDialog, openUpdateDialog } from "@/desktop/update-dialog";
 import { DropTerminal } from "@/desktop/drop-terminal";
 import { ShellExtras } from "@/desktop/shell-extras";
@@ -55,6 +51,13 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { ActivityRail, clampRail, layoutKey, PanelSwitcher, RAIL_NARROW, readLayout, useGatewayHealth } from "@/desktop/shell/rail";
 import { useAlertCenterFiring } from "@/components/alert-center-count";
 import "@/i18n/pages/main-layout";
+
+const InboxBell = lazy(() => import("@/components/inbox-bell").then((module) => ({ default: module.InboxBell })));
+const TaskTray = lazy(() => import("@/components/task-tray").then((module) => ({ default: module.TaskTray })));
+const SelectionAskAI = lazy(() => import("@/components/selection-ask-ai").then((module) => ({ default: module.SelectionAskAI })));
+const SlowRequestIndicator = lazy(() => import("@/components/slow-request-indicator").then((module) => ({ default: module.SlowRequestIndicator })));
+const UnsentNotice = lazy(() => import("@/components/slow-request-indicator").then((module) => ({ default: module.UnsentNotice })));
+const ShortcutSheet = lazy(() => import("@/desktop/shortcut-sheet").then((module) => ({ default: module.ShortcutSheet })));
 
 const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
 
@@ -85,11 +88,7 @@ export function MainLayout({
   const actions = desktopActions as DesktopActions;
   const { t, tx, language } = useI18n();
   const { toast } = useToast();
-  useEffect(() => {
-    const failed = () => toast(t("mainLayout.couldNotMoveThe"));
-    window.addEventListener("server-panel:window-transfer-failed", failed);
-    return () => window.removeEventListener("server-panel:window-transfer-failed", failed);
-  }, [toast, tx]);
+  useEffect(() => onPanelEvent(PANEL_EVENTS.windowTransferFailed, () => toast(t("mainLayout.couldNotMoveThe"))), [t, toast]);
   const { selectedHostId } = useAppStore();
   const boot = window.__SP_DESKTOP__;
   const panelLabel = boot?.panel?.name || (boot?.panel?.url || "").replace(/^https?:\/\//, "") || "Server Panel";
@@ -426,10 +425,10 @@ export function MainLayout({
               <PlainButton type="button" className={cn("dt-bar-button", native.pinned && "dt-bar-button-on")} aria-pressed={native.pinned} title={native.pinned ? t("mainLayout.stopKeepingOnTop") : t("mainLayout.keepOnTopOf")} aria-label={t("mainLayout.keepOnTop")} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</PlainButton>
               {native.canAdopt && <PlainButton type="button" className="dt-bar-button" title={t("mainLayout.moveBackToMain")} aria-label={t("mainLayout.moveBackToMain")} onClick={() => returnTab(activePath, tabs.length < 2, actions, native.adoptTo)}><PanelTopClose className="h-4 w-4" /></PlainButton>}
             </>
-          : <PlainButton type="button" className="dt-search" title={t("mainLayout.searchPagesAndActions")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
+          : <PlainButton type="button" className="dt-search" title={t("mainLayout.searchPagesAndActions")} onClick={() => emitPanelEvent(PANEL_EVENTS.commandPalette)}>
               <Search className="h-3.5 w-3.5" /><span>{t("mainLayout.search")}</span><kbd>Ctrl K</kbd>
             </PlainButton>}
-        <div className="dt-bar-tools"><InboxBell onNavigate={onNavigate} /></div>
+        <div className="dt-bar-tools"><Suspense fallback={null}><InboxBell onNavigate={onNavigate} /></Suspense></div>
         <WindowControls />
       </header>
 
@@ -545,18 +544,21 @@ export function MainLayout({
           ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={openUpdateDialog}><Download className="h-3 w-3" />{t("mainLayout.newVersion", { version: native.update.version || "" })}</PlainButton>
           : native.update.state === "downloading" && <PlainButton type="button" className="dt-status-item" onClick={openUpdateDialog}>{updateText(native.update, tx)}</PlainButton>}
         {downloading.length > 0 && <PlainButton type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{t("mainLayout.downloading", { n: downloading.length, p: downloadPercent(downloading) })}</PlainButton>}
-        <TaskTray onNavigate={onNavigate} docked />
+        <Suspense fallback={null}><TaskTray onNavigate={onNavigate} docked /></Suspense>
         <PlainButton type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{t("mainLayout.tasksAndTransfers")}</PlainButton>
         <PlainButton type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{t("mainLayout.aiAssistant")}</PlainButton>
         <PlainButton type="button" className="dt-status-item" title={t("mainLayout.clientSettings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</PlainButton>
       </footer>
 
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
-      {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeTab?.title || title} />}
-      <SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><HostDropBar />
+      <Suspense fallback={null}>
+        {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeTab?.title || title} />}
+        <SlowRequestIndicator /><UnsentNotice />
+      </Suspense>
+      <ContextMenuHost /><HostDropBar />
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <ShellExtras hostId={hostScoped ? activeHostId : undefined} hostName={hostScoped && activeHost ? activeHost.name || activeHost.address : undefined} />
-      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <Suspense fallback={null}><ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} /></Suspense>
       <UpdateDialog />
       <DropTerminal />
       <CloseAskDialog open={closeAsk} onOpenChange={setCloseAsk} />

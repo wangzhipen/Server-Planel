@@ -36,12 +36,12 @@ type DesktopProtocol = "auto" | "rdp" | "vnc";
 type DesktopQuality = "auto" | "balanced" | "low" | "high";
 type DesktopPhase = "idle" | "preparing" | "connecting" | "authenticating" | "receiving" | "connected" | "stopping" | "error";
 
-// Import noVNC through an explicit file glob so Vite serves its native ESM
-// entry directly in development. A bare package import is pre-bundled by
-// esbuild before Vite applies the ES2022 target and fails on noVNC's optional
-// top-level await feature detection.
-const noVncModules = import.meta.glob("/node_modules/@novnc/novnc/core/rfb.js", { eager: true, import: "default" }) as Record<string, typeof RFB>;
-const RFBConstructor = noVncModules["/node_modules/@novnc/novnc/core/rfb.js"];
+// Import noVNC lazily through an explicit file glob so Vite keeps it out of the
+// initial remote-desktop chunk and serves its native ESM entry directly in dev.
+// A bare package import is pre-bundled by esbuild before Vite applies the
+// ES2022 target and fails on noVNC's optional top-level await feature detection.
+const noVncModules = import.meta.glob("/node_modules/@novnc/novnc/core/rfb.js", { import: "default" }) as Record<string, (() => Promise<typeof RFB>) | undefined>;
+const loadRFBConstructor = noVncModules["/node_modules/@novnc/novnc/core/rfb.js"];
 
 function capability(value: unknown) { return value && typeof value === "object" ? value as Record<string, unknown> : {}; }
 function qualitySettings(mode: DesktopQuality) {
@@ -164,7 +164,7 @@ export function RemoteDesktopPage() {
   const rdpRenderer = statusData?.rdpRenderer === true;
   const availableRenderers = useMemo<ReadonlySet<RenderableDesktopProtocol>>(() => {
     const renderers = new Set<RenderableDesktopProtocol>();
-    if (RFBConstructor) renderers.add("vnc");
+    if (loadRFBConstructor) renderers.add("vnc");
     if (rdpRenderer) renderers.add("rdp");
     return renderers;
   }, [rdpRenderer]);
@@ -239,7 +239,9 @@ export function RemoteDesktopPage() {
   const connectVNC = useCallback(async (created: { id: string; websocketPath?: string }, credential: { username: string; password: string; domain: string }, attempt: number, started: number) => {
     const target = displayRef.current; if (!target || attemptRef.current !== attempt) return;
     target.replaceChildren(); const settings = qualitySettings(quality);
-    if (!RFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
+    if (!loadRFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
+    const RFBConstructor = await loadRFBConstructor();
+    if (attemptRef.current !== attempt) return;
     const rfb = new RFBConstructor(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
     let updates = 0;
     let sampledAt = performance.now();

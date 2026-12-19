@@ -358,6 +358,7 @@ jobs:
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          STRICT_KNOWN_HOSTS: ${{ vars.STRICT_KNOWN_HOSTS }}
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
@@ -366,8 +367,11 @@ jobs:
           port=${SERVER_PORT:-22}
           if [ -n "$SERVER_KNOWN_HOSTS" ]; then
             printf '%s\n' "$SERVER_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          elif [ "${STRICT_KNOWN_HOSTS:-}" = "true" ]; then
+            echo "::error::STRICT_KNOWN_HOSTS is true but SERVER_KNOWN_HOSTS secret is not set; refusing TOFU ssh-keyscan."
+            exit 1
           else
-            echo "::warning::SERVER_KNOWN_HOSTS is not set; trusting the host key the server offers now. Add it as a secret to protect against a fake server."
+            echo "::warning::SERVER_KNOWN_HOSTS is not set; trusting the host key the server offers now. Add it as a secret (and set STRICT_KNOWN_HOSTS=true) to prevent MITM attacks."
             ssh-keyscan -p "$port" -T 15 "$SERVER_HOST" > ~/.ssh/known_hosts 2>/dev/null
             [ -s ~/.ssh/known_hosts ] || { echo "::error::cannot reach $SERVER_HOST on port $port"; exit 1; }
             ssh-keygen -l -f ~/.ssh/known_hosts

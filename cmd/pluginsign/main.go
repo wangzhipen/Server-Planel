@@ -68,15 +68,15 @@ func run(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
-		if err != nil || len(seed) != ed25519.SeedSize {
-			return errors.New("the key file is not a pluginsign key")
+		rawKey, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+		if err != nil || len(rawKey) != ed25519.SeedSize {
+			return fmt.Errorf("the key file is not a pluginsign key (expected base64-encoded %d-byte Ed25519 seed; keep plugin publisher keys separate from release signing keys)", ed25519.SeedSize)
 		}
 		manifest, err := os.ReadFile(flags.Arg(0))
 		if err != nil {
 			return err
 		}
-		data, err := plugin.SignManifest(ed25519.NewKeyFromSeed(seed), *publisher, manifest)
+		data, err := plugin.SignManifest(ed25519.NewKeyFromSeed(rawKey), *publisher, manifest)
 		if err != nil {
 			return err
 		}

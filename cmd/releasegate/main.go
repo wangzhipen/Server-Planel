@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
@@ -149,6 +150,52 @@ func verify(root string) error {
 	actualVMExecutorHash, err := sha256File(vmExecutorPath)
 	if err != nil || actualVMExecutorHash != release.VMExecutorHash {
 		return fmt.Errorf("VM executor binary hash mismatch")
+	}
+	if err := verifySHA256Sums(root); err != nil {
+		return err
+	}
+	return nil
+}
+
+// verifySHA256Sums checks every binary listed in SHA256SUMS when present,
+// covering shipped artifacts beyond the four core fields in release-manifest.json
+// (such as server-panel-agent.exe, ARM64 builds, migrate, admin, and panelctl).
+func verifySHA256Sums(root string) error {
+	sumsPath := filepath.Join(root, "SHA256SUMS")
+	data, err := os.ReadFile(sumsPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read SHA256SUMS: %w", err)
+	}
+	checked := 0
+	for lineNo, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) < 2 {
+			return fmt.Errorf("invalid SHA256SUMS entry at line %d", lineNo+1)
+		}
+		expected := strings.ToLower(parts[0])
+		name := strings.TrimPrefix(parts[1], "*")
+		clean := filepath.Clean(name)
+		if filepath.IsAbs(clean) || clean == "." || strings.HasPrefix(clean, "..") || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+			return fmt.Errorf("unsafe SHA256SUMS path at line %d: %s", lineNo+1, name)
+		}
+		actual, err := sha256File(filepath.Join(root, clean))
+		if err != nil {
+			return fmt.Errorf("hash SHA256SUMS entry %s: %w", clean, err)
+		}
+		if actual != expected {
+			return fmt.Errorf("SHA256SUMS mismatch for %s: expected=%s computed=%s", clean, expected, actual)
+		}
+		checked++
+	}
+	if checked == 0 {
+		return fmt.Errorf("SHA256SUMS is empty")
 	}
 	return nil
 }

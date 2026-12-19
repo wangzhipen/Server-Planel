@@ -1,5 +1,6 @@
-// panel-installer is the small, standalone V1.1 bootstrap entry point.  It
-// never calls the Panel HTTP API because it must work before Panel exists.
+// panel-installer is a legacy standalone bootstrap CLI retained for compatibility
+// with deploy/bootstrap.sh and bootstrap security gates. For production installs
+// and upgrades, use install.sh instead. It never calls the Panel HTTP API.
 package main
 
 import (
@@ -18,10 +19,11 @@ import (
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/installer"
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"golang.org/x/term"
 )
 
-const installerVersion = "1.1.0"
+const installerVersion = "legacy"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -33,7 +35,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "version":
-		fmt.Printf("Installer version: %s\nSupported panel versions: V1.1 stable\nPlatform: %s/%s\n", installerVersion, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("Installer version: %s (deprecated; use install.sh for production installs)\nDefault schema version: %d\nPlatform: %s/%s\n", installerVersion, runtimecontract.CurrentSchemaVersion, runtime.GOOS, runtime.GOARCH)
 	case "status":
 		err = status()
 	case "doctor":
@@ -206,7 +208,7 @@ func backup(args []string) error {
 	source := flags.String("source", "", "备份源文件")
 	destination := flags.String("destination", "", "目标文件")
 	version := flags.String("panel-version", "", "Panel 版本")
-	schema := flags.Int("schema-version", 14, "schema 版本")
+	schema := flags.Int("schema-version", runtimecontract.CurrentSchemaVersion, "schema 版本")
 	includeConfig := flags.Bool("include-config", true, "是否包含配置")
 	if err := flags.Parse(args); err != nil {
 		return err

@@ -19,8 +19,9 @@ func HostYAML() []byte {
 // Sources returns the immutable V8 API contract sources. The map is copied so
 // callers cannot mutate the embedded contract data used by the hash.
 func Sources() map[string][]byte {
-	result := make(map[string][]byte, 18)
-	for _, name := range []string{"account.yaml", "ai.yaml", "appcenter.yaml", "backup.yaml", "credential.yaml", "cron.yaml", "dashboard.yaml", "database.yaml", "dbreplica.yaml", "deployment.yaml", "docker.yaml", "host.yaml", "hostapps.yaml", "host_accounts.yaml", "k8s.yaml", "market.yaml", "mcp.yaml", "monitoring.yaml", "plugin.yaml", "portmap.yaml", "probe.yaml", "remote_desktop.yaml", "security.yaml", "sitessl.yaml", "runtime.yaml", "session.yaml", "software.yaml", "storage.yaml", "system.yaml", "vmlab.yaml", "workflows.yaml"} {
+	names := []string{"account.yaml", "ai.yaml", "appcenter.yaml", "backup.yaml", "credential.yaml", "cron.yaml", "dashboard.yaml", "database.yaml", "dbreplica.yaml", "deployment.yaml", "docker.yaml", "host.yaml", "hostapps.yaml", "host_accounts.yaml", "k8s.yaml", "market.yaml", "mcp.yaml", "monitoring.yaml", "plugin.yaml", "portmap.yaml", "probe.yaml", "remote_desktop.yaml", "security.yaml", "sitessl.yaml", "runtime.yaml", "session.yaml", "software.yaml", "storage.yaml", "system.yaml", "vmlab.yaml", "workflows.yaml"}
+	result := make(map[string][]byte, len(names))
+	for _, name := range names {
 		data, _ := files.ReadFile(name)
 		result[name] = append([]byte(nil), data...)
 	}

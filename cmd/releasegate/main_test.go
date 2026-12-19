@@ -140,6 +140,37 @@ func TestVerifyEmbeddedFrontendHash(t *testing.T) {
 	}
 }
 
+func TestVerifySHA256Sums(t *testing.T) {
+	root := t.TempDir()
+	// Absent SHA256SUMS keeps compatibility with older fixtures.
+	if err := verifySHA256Sums(root); err != nil {
+		t.Fatalf("unexpected error when SHA256SUMS is absent: %v", err)
+	}
+	extra := []byte("windows-agent")
+	if err := os.WriteFile(filepath.Join(root, "server-panel-agent.exe"), extra, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sums := hashBytes(extra) + "  server-panel-agent.exe\n"
+	if err := os.WriteFile(filepath.Join(root, "SHA256SUMS"), []byte(sums), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySHA256Sums(root); err != nil {
+		t.Fatalf("valid SHA256SUMS rejected: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "SHA256SUMS"), []byte(strings.Repeat("0", 64)+"  server-panel-agent.exe\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySHA256Sums(root); err == nil || !strings.Contains(err.Error(), "mismatch") {
+		t.Fatalf("expected SHA256SUMS mismatch error, got: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "SHA256SUMS"), []byte(strings.Repeat("0", 64)+"  ../escape\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySHA256Sums(root); err == nil || !strings.Contains(err.Error(), "unsafe") {
+		t.Fatalf("expected unsafe path error, got: %v", err)
+	}
+}
+
 func writeRuntimeBinaryFixtures(t *testing.T, root string) (string, string, string) {
 	t.Helper()
 	agent := []byte("agent")

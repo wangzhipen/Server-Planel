@@ -29,6 +29,10 @@ jobs:
       # web/static/react is not in git; the tests of the embedded bundle need it.
       - name: Build the React bundle
         run: bash scripts/build-bundle.sh
+      - name: Contract and V8-only gates
+        run: |
+          go run ./cmd/contractgate
+          go run ./cmd/v8onlygate
       - name: Go vet and tests
         run: bash scripts/ci.sh go
       # A test that passes once and fails on main later is usually timing
@@ -228,6 +232,15 @@ jobs:
           path: build/browser-ci
           if-no-files-found: ignore
           retention-days: 7
+
+  # Verify the container image builds cleanly (matches docker-compose.production.yml).
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build Docker image
+        run: docker build -t server-panel:ci .
 
   # The release package of every commit on main, built while the tests run.
   # The Deploy workflow takes it instead of building it again, and adds the

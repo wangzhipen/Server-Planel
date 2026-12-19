@@ -108,8 +108,9 @@ test -f "$SOURCE_POSIX/web/static/react/index.html"
 mkdir -p "$OUT_POSIX/web" "$OUT_POSIX/internal/migration"
 cp -a "$SOURCE_POSIX/web/." "$OUT_POSIX/web/"
 cp "$SOURCE_POSIX/internal/migration/postgres_schema.sql" "$OUT_POSIX/internal/migration/postgres_schema.sql"
-cp "$SOURCE_POSIX/internal/migration/postgres_26_to_27.sql" "$OUT_POSIX/internal/migration/postgres_26_to_27.sql"
-cp "$SOURCE_POSIX/internal/migration/postgres_27_to_28.sql" "$OUT_POSIX/internal/migration/postgres_27_to_28.sql"
+for mig in "$SOURCE_POSIX"/internal/migration/postgres_*_to_*.sql; do
+  [ -f "$mig" ] && cp "$mig" "$OUT_POSIX/internal/migration/"
+done
 
 FRONTEND_HASH=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$OUT_POSIX/web/static/frontend-manifest.json")
 CONTRACT_HASH=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$OUT_POSIX/web/static/frontend-manifest.json")
@@ -195,7 +196,7 @@ sed -i 's/\r$//' "$OUT_POSIX/deploy/rollback.sh" "$OUT_POSIX/deploy/panel-rollba
 
 (
   cd "$OUT_POSIX"
-  sha256sum server-panel server-panel-agent server-panel-docker-broker server-panel-agent-arm64 server-panel-docker-broker-arm64 server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS
+  sha256sum server-panel server-panel-agent server-panel-agent.exe server-panel-docker-broker server-panel-agent-arm64 server-panel-docker-broker-arm64 server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS
   sha256sum -c SHA256SUMS
 )
 printf '%s\n' "$VERSION" > "$OUT_POSIX/VERSION"

@@ -49,7 +49,10 @@ export function definePageMessages<T extends object>(namespace: string, zh: T, e
 
 export async function loadLanguage(language: Language) {
   if (language !== "en-US") return loadDictionary("zh-CN");
-  await Promise.all([loadDictionary("en-US"), loadServerMessages()]);
+  await loadDictionary("en-US");
+  // Warm server-side error translations in the background so en-US first paint
+  // does not block on the ~137 KB server-messages chunk.
+  void loadServerMessages().catch(() => undefined);
 }
 
 export function storedLanguage(): Language {

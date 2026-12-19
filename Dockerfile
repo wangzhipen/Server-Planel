@@ -1,6 +1,6 @@
 # The React bundle (web/static/react) is build output and not in git; build it
 # here the way deploy/build-release.sh does.
-FROM node:22-bookworm AS frontend
+FROM node:24-bookworm AS frontend
 
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./frontend/

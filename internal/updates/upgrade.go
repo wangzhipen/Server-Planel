@@ -88,6 +88,7 @@ type Upgrader struct {
 	Current   func() string
 	Now       func() time.Time
 	Key       func() (ed25519.PublicKey, error)
+	Keys      func() ([]ed25519.PublicKey, error)
 
 	mu        sync.Mutex
 	latest    *Feed
@@ -170,11 +171,18 @@ func (s *Upgrader) current() string {
 	return ""
 }
 
-func (s *Upgrader) key() (ed25519.PublicKey, error) {
-	if s.Key != nil {
-		return s.Key()
+func (s *Upgrader) keys() ([]ed25519.PublicKey, error) {
+	if s.Keys != nil {
+		return s.Keys()
 	}
-	return PublicKey()
+	if s.Key != nil {
+		key, err := s.Key()
+		if err != nil {
+			return nil, err
+		}
+		return []ed25519.PublicKey{key}, nil
+	}
+	return PublicKeys()
 }
 
 // Check reads the channel's feed and verifies it.
@@ -213,11 +221,11 @@ func (s *Upgrader) fetch(ctx context.Context, config Config) (*Feed, error) {
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&feed); err != nil {
 		return nil, ErrFeed
 	}
-	key, err := s.key()
+	keys, err := s.keys()
 	if err != nil {
 		return nil, err
 	}
-	if err := feed.Verify(key); err != nil {
+	if err := feed.VerifyAny(keys); err != nil {
 		return nil, err
 	}
 	if feed.Channel != config.Channel {

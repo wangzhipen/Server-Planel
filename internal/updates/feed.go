@@ -28,13 +28,40 @@ import (
 //go:embed release_public_key.txt
 var releasePublicKey string
 
-// PublicKey is the key every feed must be signed with.
+// PublicKey is the primary key every feed is signed with.
 func PublicKey() (ed25519.PublicKey, error) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(releasePublicKey))
-	if err != nil || len(raw) != ed25519.PublicKeySize {
+	keys, err := PublicKeys()
+	if err != nil {
+		return nil, err
+	}
+	return keys[0], nil
+}
+
+// PublicKeys returns all trusted release signing keys embedded in
+// release_public_key.txt (one base64-encoded Ed25519 public key per line,
+// ignoring blank lines and '#' comments). Supporting multiple keys allows
+// smooth key rotation without breaking already-installed panels.
+func PublicKeys() ([]ed25519.PublicKey, error) {
+	return parsePublicKeys(releasePublicKey)
+}
+
+func parsePublicKeys(text string) ([]ed25519.PublicKey, error) {
+	var keys []ed25519.PublicKey
+	for _, rawLine := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(line)
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			return nil, errors.New("the built-in release key is unusable")
+		}
+		keys = append(keys, ed25519.PublicKey(raw))
+	}
+	if len(keys) == 0 {
 		return nil, errors.New("the built-in release key is unusable")
 	}
-	return ed25519.PublicKey(raw), nil
+	return keys, nil
 }
 
 var (
@@ -73,8 +100,14 @@ func (f Feed) SignedMessage() []byte {
 	return []byte(fmt.Sprintf("server-panel-release\n%s\n%s\n%s\n%s\n%d\n%s\n", f.Version, f.Channel, f.Package, strings.ToLower(f.SHA256), f.Size, notes))
 }
 
-// Verify checks the feed's shape and signature.
+// Verify checks the feed's shape and signature against one trusted key.
 func (f Feed) Verify(key ed25519.PublicKey) error {
+	return f.VerifyAny([]ed25519.PublicKey{key})
+}
+
+// VerifyAny checks the feed's shape and verifies its signature against any
+// trusted key in keys (enabling dual-key rotation windows).
+func (f Feed) VerifyAny(keys []ed25519.PublicKey) error {
 	if !versionShape.MatchString(f.Version) || !Channels[f.Channel] || f.Size <= 0 || f.Size > MaxPackage || len(f.SHA256) != 64 || strings.Trim(strings.ToLower(f.SHA256), "0123456789abcdef") != "" {
 		return ErrFeed
 	}
@@ -82,10 +115,16 @@ func (f Feed) Verify(key ed25519.PublicKey) error {
 		return ErrFeed
 	}
 	signature, err := base64.StdEncoding.DecodeString(f.Signature)
-	if err != nil || !ed25519.Verify(key, f.SignedMessage(), signature) {
+	if err != nil || len(keys) == 0 {
 		return ErrSignature
 	}
-	return nil
+	msg := f.SignedMessage()
+	for _, key := range keys {
+		if len(key) == ed25519.PublicKeySize && ed25519.Verify(key, msg, signature) {
+			return nil
+		}
+	}
+	return ErrSignature
 }
 
 // MaxPackage bounds a download (a release package is well under 200 MB).
@@ -102,6 +141,12 @@ func Newer(feed, current string) bool {
 // one it signs, and, when current is known, it must be a newer release, so a
 // compromised panel cannot downgrade to an older signed release.
 func VerifyPackage(key ed25519.PublicKey, feedPath, packagePath, current string) (Feed, error) {
+	return VerifyPackageWithKeys([]ed25519.PublicKey{key}, feedPath, packagePath, current)
+}
+
+// VerifyPackageWithKeys is the multi-key variant of VerifyPackage used during
+// key rotation windows.
+func VerifyPackageWithKeys(keys []ed25519.PublicKey, feedPath, packagePath, current string) (Feed, error) {
 	data, err := os.ReadFile(feedPath)
 	if err != nil {
 		return Feed{}, err
@@ -110,7 +155,7 @@ func VerifyPackage(key ed25519.PublicKey, feedPath, packagePath, current string)
 	if err := json.Unmarshal(data, &feed); err != nil {
 		return Feed{}, ErrFeed
 	}
-	if err := feed.Verify(key); err != nil {
+	if err := feed.VerifyAny(keys); err != nil {
 		return Feed{}, err
 	}
 	if current != "" && !Newer(feed.Version, current) {

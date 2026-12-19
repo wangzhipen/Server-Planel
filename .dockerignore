@@ -1,9 +1,6 @@
 .git
 .gitignore
 .ui-review-diff.txt
-server/node_modules
-server
-server/logs
 build
 package
 uploads
