@@ -76,7 +76,14 @@ func readRect(t *testing.T, r *bufio.Reader) (image.Rectangle, int32, []byte) {
 			io.ReadFull(r, body)
 			return rect, enc, append([]byte{control}, body...)
 		}
-		if control != 0x90 {
+		if control == 0x00 && w*hh*3 < 12 {
+			body := make([]byte, w*hh*3)
+			if _, err := io.ReadFull(r, body); err != nil {
+				t.Fatal(err)
+			}
+			return rect, enc, append([]byte{control}, body...)
+		}
+		if control != 0x90 && control != 0x01 {
 			t.Fatalf("unexpected tight control %x", control)
 		}
 		n, shift := 0, 0

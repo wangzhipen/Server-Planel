@@ -8,6 +8,7 @@ package rfbserver
 import (
 	"bufio"
 	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -58,6 +59,23 @@ type CursorSource interface {
 	Cursor() (*Cursor, bool)
 }
 
+// DisplayInfo describes one physical monitor on a multi-monitor host.
+type DisplayInfo struct {
+	Index   int
+	X, Y    int
+	Width   int
+	Height  int
+	Primary bool
+}
+
+// DisplaySelector is optionally implemented by a Screen that supports switching
+// between individual monitors and the combined virtual desktop (-1).
+type DisplaySelector interface {
+	Displays() []DisplayInfo
+	ActiveDisplay() int
+	SelectDisplay(index int) int
+}
+
 const (
 	encRaw         int32 = 0
 	encTight       int32 = 7
@@ -67,6 +85,11 @@ const (
 	encQuality9    int32 = -23
 	encContinuous  int32 = -313
 	encFence       int32 = -312
+
+	// keysymSwitchDisplay is the standard X11 XF86Display keysym. Clients can
+	// send it to cycle active displays on multi-monitor Windows hosts without
+	// requiring an out-of-band control channel.
+	keysymSwitchDisplay uint32 = 0x1008FF59
 
 	tile          = 64
 	frameInterval = time.Second / 60
@@ -502,6 +525,26 @@ func readClient(ctx context.Context, reader *bufio.Reader, st *state, screen Scr
 				return err
 			}
 			key, down := binary.BigEndian.Uint32(buffer[3:7]), buffer[0] != 0
+			if key == keysymSwitchDisplay {
+				if down {
+					if selector, ok := screen.(DisplaySelector); ok {
+						displays := selector.Displays()
+						if len(displays) > 1 {
+							next := selector.ActiveDisplay() + 1
+							if next >= len(displays) {
+								next = -1
+							}
+							selector.SelectDisplay(next)
+							st.mu.Lock()
+							st.full = true
+							st.pending = true
+							st.mu.Unlock()
+							notify()
+						}
+					}
+				}
+				continue
+			}
 			if down {
 				if !held[key] && len(held) >= 256 {
 					return errors.New("too many held keys")
@@ -511,6 +554,7 @@ func readClient(ctx context.Context, reader *bufio.Reader, st *state, screen Scr
 				delete(held, key)
 			}
 			screen.Key(key, down)
+			notify()
 		case 5: // PointerEvent
 			if _, err := io.ReadFull(reader, buffer[:5]); err != nil {
 				return err
@@ -637,6 +681,13 @@ func writeUpdate(w *bufio.Writer, frame *Frame, headers []rectHeader, pointer *C
 
 var jpegSlots = make(chan struct{}, min(4, runtime.GOMAXPROCS(0)))
 var rgbaScratch sync.Pool
+var rgbScratch sync.Pool
+var zlibWriters = sync.Pool{
+	New: func() any {
+		w, _ := zlib.NewWriterLevel(io.Discard, zlib.BestSpeed)
+		return w
+	},
+}
 
 func splitEncodeRects(rects []image.Rectangle) []image.Rectangle {
 	var result []image.Rectangle
@@ -757,7 +808,9 @@ func putPixel(dst []byte, value uint32, size int, bigEndian bool) {
 	}
 }
 
-// writeTight sends a solid fill when the area is one colour, otherwise JPEG.
+// writeTight sends a solid fill for uniform rectangles, lossless Tight Basic
+// (reset-stream zlib) for Ultra quality or sharp low-color UI/text tiles, and
+// JPEG for photographic/video regions.
 func writeTight(w *bufio.Writer, frame *Frame, r image.Rectangle, format pixelFormat, quality int) error {
 	if err := writeRectHeader(w, header(r, encTight)); err != nil {
 		return err
@@ -766,6 +819,11 @@ func writeTight(w *bufio.Writer, frame *Frame, r image.Rectangle, format pixelFo
 		if color, solid := solidColor(frame, r); solid {
 			_, err := w.Write([]byte{0x80, color[2], color[1], color[0]})
 			return err
+		}
+		if useLosslessTight(frame, r, quality) {
+			if err := writeTightLossless(w, frame, r); err == nil {
+				return nil
+			}
 		}
 	}
 	var pixels []byte
@@ -801,6 +859,113 @@ func writeTight(w *bufio.Writer, frame *Frame, r image.Rectangle, format pixelFo
 		return err
 	}
 	_, err := w.Write(encoded.Bytes())
+	return err
+}
+
+// useLosslessTight picks lossless Tight Basic encoding for Ultra (quality=9)
+// and for small/medium low-color UI/text rectangles at Balanced/Best quality,
+// avoiding 4:2:0 JPEG chroma bleed on crisp desktop fonts.
+func useLosslessTight(frame *Frame, r image.Rectangle, quality int) bool {
+	if quality >= 9 {
+		return true
+	}
+	if quality < 6 {
+		return false
+	}
+	if r.Dx()*r.Dy() > 64*512 {
+		return false
+	}
+	return hasAtMostDistinctColors(frame, r, 64)
+}
+
+func hasAtMostDistinctColors(frame *Frame, r image.Rectangle, limit int) bool {
+	var seen [65]uint32
+	if limit > len(seen)-1 {
+		limit = len(seen) - 1
+	}
+	count := 0
+	var last uint32
+	hasLast := false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		row := frame.Pix[(y*frame.Width+r.Min.X)*4 : (y*frame.Width+r.Max.X)*4]
+		for x := 0; x < len(row); x += 4 {
+			c := uint32(row[x])<<16 | uint32(row[x+1])<<8 | uint32(row[x+2])
+			if hasLast && c == last {
+				continue
+			}
+			last = c
+			hasLast = true
+			found := false
+			for i := 0; i < count; i++ {
+				if seen[i] == c {
+					found = true
+					break
+				}
+			}
+			if !found {
+				if count >= limit {
+					return false
+				}
+				seen[count] = c
+				count++
+			}
+		}
+	}
+	return true
+}
+
+// writeTightLossless writes an RFB Tight Basic CopyFilter rectangle using 24-bit
+// RGB tpixel data. Each zlib-compressed rectangle sets the stream-0 reset flag
+// (0x01) so parallel worker goroutines stay completely stateless.
+func writeTightLossless(w *bufio.Writer, frame *Frame, r image.Rectangle) error {
+	required := r.Dx() * r.Dy() * 3
+	var rgb []byte
+	if cached := rgbScratch.Get(); cached != nil {
+		rgb = cached.([]byte)
+	}
+	if cap(rgb) < required {
+		rgb = make([]byte, required)
+	} else {
+		rgb = rgb[:required]
+	}
+	defer func() {
+		if cap(rgb) <= 4<<20 {
+			rgbScratch.Put(rgb)
+		}
+	}()
+	pos := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		src := frame.Pix[(y*frame.Width+r.Min.X)*4 : (y*frame.Width+r.Max.X)*4]
+		for x := 0; x < len(src); x += 4 {
+			rgb[pos] = src[x+2]
+			rgb[pos+1] = src[x+1]
+			rgb[pos+2] = src[x]
+			pos += 3
+		}
+	}
+	if len(rgb) < 12 {
+		if err := w.WriteByte(0x00); err != nil {
+			return err
+		}
+		_, err := w.Write(rgb)
+		return err
+	}
+	var compressed bytes.Buffer
+	zw := zlibWriters.Get().(*zlib.Writer)
+	zw.Reset(&compressed)
+	_, writeErr := zw.Write(rgb)
+	closeErr := zw.Close()
+	zlibWriters.Put(zw)
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if _, err := w.Write(append([]byte{0x01}, compactLength(compressed.Len())...)); err != nil {
+		return err
+	}
+	_, err := w.Write(compressed.Bytes())
 	return err
 }
 

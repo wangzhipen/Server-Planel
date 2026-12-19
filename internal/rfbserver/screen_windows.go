@@ -5,6 +5,7 @@ package rfbserver
 import (
 	"errors"
 	"sync"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -121,6 +122,14 @@ type gdiScreen struct {
 	ctrl      [2]bool
 	alt       [2]bool
 	win       bool
+	// activeDisplay selects one physical monitor (0..N-1) or -1 for the
+	// combined virtual desktop spanning every monitor.
+	activeDisplay int
+	// Optional GPU-accelerated DXGI Desktop Duplication for single-monitor
+	// captures, with automatic fallback to GDI BitBlt on UAC/Winlogon/HDR.
+	dxgi        *dxgiDuplicator
+	dxgiRetryAt time.Time
+	dxgiLast    []byte
 	// Two pixel buffers used in turn: the server keeps only the previous
 	// frame, so the one before it can be overwritten.
 	frames [2][]byte
@@ -157,24 +166,100 @@ func NewScreen() (Screen, error) {
 		}
 		procReleaseDC.Call(0, dc)
 	}
-	return &gdiScreen{refreshHz: rate}, nil
+	return &gdiScreen{refreshHz: rate, activeDisplay: -1}, nil
 }
 
 func (s *gdiScreen) FrameRate() int { return s.refreshHz }
 
-func (s *gdiScreen) Capture() (*Frame, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *gdiScreen) targetRect() (originX, originY, width, height int, singleMonitor bool) {
+	displays := enumMonitors()
+	if s.activeDisplay >= 0 && s.activeDisplay < len(displays) {
+		m := displays[s.activeDisplay]
+		return m.X, m.Y, m.Width, m.Height, true
+	}
+	if len(displays) == 1 {
+		m := displays[0]
+		return m.X, m.Y, m.Width, m.Height, true
+	}
 	// The virtual screen spans every monitor; its origin can be negative
 	// when a display sits left of or above the primary one.
 	vx, _, _ := procGetSystemMetrics.Call(smXVirtual)
 	vy, _, _ := procGetSystemMetrics.Call(smYVirtual)
 	w, _, _ := procGetSystemMetrics.Call(smCXVirtual)
 	h, _, _ := procGetSystemMetrics.Call(smCYVirtual)
-	s.originX, s.originY = int(int32(vx)), int(int32(vy))
-	width, height := int(int32(w)), int(int32(h))
+	return int(int32(vx)), int(int32(vy)), int(int32(w)), int(int32(h)), false
+}
+
+func (s *gdiScreen) closeDXGI() {
+	if s.dxgi != nil {
+		s.dxgi.Close()
+		s.dxgi = nil
+	}
+}
+
+func (s *gdiScreen) captureDXGI(originX, originY, width, height int) (*Frame, bool) {
+	// When the client does not draw the cursor locally, keep GDI so the
+	// cursor icon is composited cleanly into the captured pixels.
+	if !s.noCursorInFrame {
+		return nil, false
+	}
+	if s.dxgi != nil && !s.dxgi.matches(originX, originY, width, height) {
+		s.closeDXGI()
+		s.dxgiLast = nil
+	}
+	if s.dxgi == nil {
+		if time.Now().Before(s.dxgiRetryAt) {
+			return nil, false
+		}
+		s.dxgi = newDXGIDuplicator(originX, originY, width, height)
+		if s.dxgi == nil {
+			s.dxgiRetryAt = time.Now().Add(2 * time.Second)
+			return nil, false
+		}
+		s.dxgiLast = nil
+	}
+	need := width * height * 4
+	nextTurn := s.turn ^ 1
+	if len(s.frames[nextTurn]) != need {
+		s.frames[nextTurn] = make([]byte, need)
+	}
+	changed, ok := s.dxgi.Acquire(s.frames[nextTurn])
+	if !ok {
+		s.closeDXGI()
+		s.dxgiLast = nil
+		s.dxgiRetryAt = time.Now().Add(2 * time.Second)
+		return nil, false
+	}
+	if !changed {
+		if len(s.dxgiLast) == need {
+			// No desktop present since the previous capture: reuse the last
+			// frame buffer directly (zero copy) so dirtyRects sees no change.
+			return &Frame{Width: width, Height: height, Pix: s.dxgiLast}, true
+		}
+		// First frame after initialization timed out before any present:
+		// seed from GDI once while keeping the DXGI session ready.
+		return nil, false
+	}
+	s.turn = nextTurn
+	s.dxgiLast = s.frames[nextTurn]
+	return &Frame{Width: width, Height: height, Pix: s.frames[nextTurn]}, true
+}
+
+func (s *gdiScreen) Capture() (*Frame, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	originX, originY, width, height, singleMonitor := s.targetRect()
+	s.originX, s.originY = originX, originY
 	if width <= 0 || height <= 0 {
 		return nil, errors.New("display has no size")
+	}
+	if singleMonitor {
+		if frame, ok := s.captureDXGI(originX, originY, width, height); ok {
+			return frame, nil
+		}
+	} else if s.dxgi != nil {
+		s.closeDXGI()
+		s.dxgiLast = nil
 	}
 	screenDC, _, _ := procGetDC.Call(0)
 	if screenDC == 0 {
@@ -214,6 +299,9 @@ func (s *gdiScreen) Capture() (*Frame, error) {
 	}
 	pix := s.frames[s.turn]
 	copy(pix, s.bits)
+	if s.dxgi != nil && s.dxgi.matches(originX, originY, width, height) {
+		s.dxgiLast = pix
+	}
 	return &Frame{Width: width, Height: height, Pix: pix}, nil
 }
 
@@ -364,6 +452,8 @@ func (s *gdiScreen) Cursor() (*Cursor, bool) {
 }
 
 func (s *gdiScreen) release() {
+	s.closeDXGI()
+	s.dxgiLast = nil
 	if s.bitmap != 0 {
 		procDeleteObject.Call(s.bitmap)
 		s.bitmap = 0

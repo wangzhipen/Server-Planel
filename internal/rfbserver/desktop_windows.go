@@ -210,6 +210,23 @@ func (f *followScreen) SetClipboard(text string) {
 	f.runInput(func() { f.inner.SetClipboard(text) })
 }
 
+func (f *followScreen) Displays() (list []DisplayInfo) {
+	f.run(func() { list = f.inner.Displays() })
+	return list
+}
+
+func (f *followScreen) ActiveDisplay() (idx int) {
+	idx = -1
+	f.run(func() { idx = f.inner.ActiveDisplay() })
+	return idx
+}
+
+func (f *followScreen) SelectDisplay(index int) (selected int) {
+	selected = -1
+	f.runInput(func() { selected = f.inner.SelectDisplay(index) })
+	return selected
+}
+
 func (f *followScreen) Close() {
 	select {
 	case <-f.done:
