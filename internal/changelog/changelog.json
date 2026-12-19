@@ -1,5 +1,13 @@
 [
   {
+    "release": 545,
+    "date": "2026-12-19",
+    "items": [
+      {"area": "panel", "zh": "远程桌面被控端交互流畅度优化：RDP 前端鼠标移动按浏览器帧率（requestAnimationFrame）合并节流，鼠标点击/松开零延迟直发并自动清理陈旧移动帧，高刷鼠标拖动更跟手；RDP 会话录屏改为独立有界异步队列写盘，慢磁盘不再阻塞实时画面出帧", "en": "Remote desktop interactive responsiveness upgrade: coalesced high-frequency RDP mousemove events per animation frame while delivering button presses immediately with zero lag, and moved Guacamole session recording onto a bounded async writer so slow disk I/O never stalls live frame delivery"},
+      {"area": "agent", "zh": "Agent 桌面转发与 Windows 屏幕共享输入优先级优化：Agent 桌面数据写入改为每会话独立有界异步写队列，避免单路慢桌面回压阻塞隧道心跳或其他会话；Windows 内置屏幕共享为鼠标、键盘和剪贴板写入增加独立高优先级通道，可抢占抓帧轮询立即响应", "en": "Agent desktop forwarding and Windows input priority improvements: moved Agent desktop socket writes onto per-session bounded async queues so local backpressure cannot stall tunnel heartbeats or sibling sessions, and added a dedicated high-priority input channel in Windows built-in screen sharing so pointer, keyboard, and clipboard actions preempt capture cycles"}
+    ]
+  },
+  {
     "release": 544,
     "date": "2026-12-19",
     "items": [
