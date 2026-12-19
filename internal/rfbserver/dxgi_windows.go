@@ -34,6 +34,13 @@ var (
 	iidID3D11Texture2D = windows.GUID{Data1: 0x6f15aaf2, Data2: 0xd208, Data3: 0x4e89, Data4: [8]byte{0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}}
 )
 
+// comObject models any COM interface pointer whose first field points to its
+// virtual method table. Using a typed pointer avoids unsafe uintptr->Pointer
+// conversions flagged by go vet.
+type comObject struct {
+	vtbl *[64]uintptr
+}
+
 type dxgiOutputDesc struct {
 	DeviceName         [32]uint16
 	DesktopCoordinates winRect
@@ -70,28 +77,25 @@ type d3d11Texture2DDesc struct {
 }
 
 type d3d11MappedSubresource struct {
-	Data       uintptr
+	Data       unsafe.Pointer
 	RowPitch   uint32
 	DepthPitch uint32
 }
 
-// comMethod resolves the n-th method pointer from a COM object's vtable.
-func comMethod(obj uintptr, slot uintptr) uintptr {
-	vtbl := *(*uintptr)(unsafe.Pointer(obj))
-	return *(*uintptr)(unsafe.Pointer(vtbl + slot*unsafe.Sizeof(uintptr(0))))
-}
-
-func comRelease(obj uintptr) {
-	if obj == 0 {
+func comRelease(obj *comObject) {
+	if obj == nil {
 		return
 	}
-	_, _, _ = syscall.SyscallN(comMethod(obj, 2), obj)
+	_, _, _ = syscall.SyscallN(obj.vtbl[2], uintptr(unsafe.Pointer(obj)))
 }
 
-func comQueryInterface(obj uintptr, iid *windows.GUID) (uintptr, bool) {
-	var out uintptr
-	hr, _, _ := syscall.SyscallN(comMethod(obj, 0), obj, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&out)))
-	return out, int32(hr) >= 0 && out != 0
+func comQueryInterface(obj *comObject, iid *windows.GUID) (*comObject, bool) {
+	if obj == nil {
+		return nil, false
+	}
+	var out *comObject
+	hr, _, _ := syscall.SyscallN(obj.vtbl[0], uintptr(unsafe.Pointer(obj)), uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&out)))
+	return out, int32(hr) >= 0 && out != nil
 }
 
 // dxgiDuplicator captures a single Windows monitor via DXGI Desktop Duplication
@@ -99,10 +103,10 @@ func comQueryInterface(obj uintptr, iid *windows.GUID) (uintptr, bool) {
 // pixels on DXGI_ERROR_WAIT_TIMEOUT, and fails cleanly back to GDI BitBlt on
 // UAC/Winlogon desktops, HDR formats, or mode changes.
 type dxgiDuplicator struct {
-	device  uintptr
-	context uintptr
-	dupl    uintptr
-	staging uintptr
+	device  *comObject
+	context *comObject
+	dupl    *comObject
+	staging *comObject
 	originX int
 	originY int
 	width   int
@@ -116,9 +120,9 @@ func newDXGIDuplicator(originX, originY, width, height int) *dxgiDuplicator {
 	if procD3D11CreateDevice.Find() != nil || procCreateDXGIFactory1.Find() != nil {
 		return nil
 	}
-	var factory uintptr
+	var factory *comObject
 	hr, _, _ := procCreateDXGIFactory1.Call(uintptr(unsafe.Pointer(&iidIDXGIFactory1)), uintptr(unsafe.Pointer(&factory)))
-	if int32(hr) < 0 || factory == 0 {
+	if int32(hr) < 0 || factory == nil {
 		return nil
 	}
 	defer comRelease(factory)
@@ -126,24 +130,24 @@ func newDXGIDuplicator(originX, originY, width, height int) *dxgiDuplicator {
 	// Walk every adapter and output to find the exact monitor matching
 	// (originX, originY, width, height) so hybrid-GPU laptops bind the device
 	// to the adapter that actually drives the monitor.
-	var matchedAdapter, matchedOutput uintptr
+	var matchedAdapter, matchedOutput *comObject
 	for adapterIdx := uintptr(0); ; adapterIdx++ {
-		var adapter uintptr
+		var adapter *comObject
 		// IDXGIFactory1::EnumAdapters1 is vtable slot 12.
-		hr, _, _ = syscall.SyscallN(comMethod(factory, 12), factory, adapterIdx, uintptr(unsafe.Pointer(&adapter)))
-		if int32(hr) < 0 || adapter == 0 {
+		hr, _, _ = syscall.SyscallN(factory.vtbl[12], uintptr(unsafe.Pointer(factory)), adapterIdx, uintptr(unsafe.Pointer(&adapter)))
+		if int32(hr) < 0 || adapter == nil {
 			break
 		}
 		for outputIdx := uintptr(0); ; outputIdx++ {
-			var output uintptr
+			var output *comObject
 			// IDXGIAdapter::EnumOutputs is vtable slot 7.
-			hr, _, _ = syscall.SyscallN(comMethod(adapter, 7), adapter, outputIdx, uintptr(unsafe.Pointer(&output)))
-			if int32(hr) < 0 || output == 0 {
+			hr, _, _ = syscall.SyscallN(adapter.vtbl[7], uintptr(unsafe.Pointer(adapter)), outputIdx, uintptr(unsafe.Pointer(&output)))
+			if int32(hr) < 0 || output == nil {
 				break
 			}
 			var desc dxgiOutputDesc
 			// IDXGIOutput::GetDesc is vtable slot 7.
-			hr, _, _ = syscall.SyscallN(comMethod(output, 7), output, uintptr(unsafe.Pointer(&desc)))
+			hr, _, _ = syscall.SyscallN(output.vtbl[7], uintptr(unsafe.Pointer(output)), uintptr(unsafe.Pointer(&desc)))
 			if int32(hr) >= 0 && desc.AttachedToDesktop != 0 {
 				ow := int(desc.DesktopCoordinates.Right - desc.DesktopCoordinates.Left)
 				oh := int(desc.DesktopCoordinates.Bottom - desc.DesktopCoordinates.Top)
@@ -155,12 +159,12 @@ func newDXGIDuplicator(originX, originY, width, height int) *dxgiDuplicator {
 			}
 			comRelease(output)
 		}
-		if matchedOutput != 0 {
+		if matchedOutput != nil {
 			break
 		}
 		comRelease(adapter)
 	}
-	if matchedAdapter == 0 || matchedOutput == 0 {
+	if matchedAdapter == nil || matchedOutput == nil {
 		return nil
 	}
 	defer comRelease(matchedAdapter)
@@ -172,10 +176,10 @@ func newDXGIDuplicator(originX, originY, width, height int) *dxgiDuplicator {
 	}
 	defer comRelease(output1)
 
-	var device, ctx uintptr
+	var device, ctx *comObject
 	var featureLevel uint32
 	hr, _, _ = procD3D11CreateDevice.Call(
-		matchedAdapter,
+		uintptr(unsafe.Pointer(matchedAdapter)),
 		d3dDriverTypeUnknown,
 		0,
 		0,
@@ -186,16 +190,16 @@ func newDXGIDuplicator(originX, originY, width, height int) *dxgiDuplicator {
 		uintptr(unsafe.Pointer(&featureLevel)),
 		uintptr(unsafe.Pointer(&ctx)),
 	)
-	if int32(hr) < 0 || device == 0 || ctx == 0 {
+	if int32(hr) < 0 || device == nil || ctx == nil {
 		comRelease(device)
 		comRelease(ctx)
 		return nil
 	}
 
-	var dupl uintptr
+	var dupl *comObject
 	// IDXGIOutput1::DuplicateOutput is vtable slot 22.
-	hr, _, _ = syscall.SyscallN(comMethod(output1, 22), output1, device, uintptr(unsafe.Pointer(&dupl)))
-	if int32(hr) < 0 || dupl == 0 {
+	hr, _, _ = syscall.SyscallN(output1.vtbl[22], uintptr(unsafe.Pointer(output1)), uintptr(unsafe.Pointer(device)), uintptr(unsafe.Pointer(&dupl)))
+	if int32(hr) < 0 || dupl == nil {
 		comRelease(ctx)
 		comRelease(device)
 		return nil
@@ -221,21 +225,21 @@ func (d *dxgiDuplicator) matches(originX, originY, width, height int) bool {
 // last frame, or (false, false) when the duplicator lost access and must fall
 // back to GDI BitBlt.
 func (d *dxgiDuplicator) Acquire(dst []byte) (changed bool, ok bool) {
-	if d == nil || d.dupl == 0 || len(dst) < d.width*d.height*4 {
+	if d == nil || d.dupl == nil || len(dst) < d.width*d.height*4 {
 		return false, false
 	}
 	var info dxgiOutduplFrameInfo
-	var resource uintptr
+	var resource *comObject
 	// IDXGIOutputDuplication::AcquireNextFrame is vtable slot 8.
-	hr, _, _ := syscall.SyscallN(comMethod(d.dupl, 8), d.dupl, 0, uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&resource)))
+	hr, _, _ := syscall.SyscallN(d.dupl.vtbl[8], uintptr(unsafe.Pointer(d.dupl)), 0, uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&resource)))
 	if uint32(hr) == dxgiErrWaitTimeout {
 		return false, true
 	}
-	if int32(hr) < 0 || resource == 0 {
+	if int32(hr) < 0 || resource == nil {
 		return false, false
 	}
 	// IDXGIOutputDuplication::ReleaseFrame is vtable slot 14.
-	defer syscall.SyscallN(comMethod(d.dupl, 14), d.dupl)
+	defer syscall.SyscallN(d.dupl.vtbl[14], uintptr(unsafe.Pointer(d.dupl)))
 	defer comRelease(resource)
 
 	tex, ok := comQueryInterface(resource, &iidID3D11Texture2D)
@@ -246,12 +250,12 @@ func (d *dxgiDuplicator) Acquire(dst []byte) (changed bool, ok bool) {
 
 	var desc d3d11Texture2DDesc
 	// ID3D11Texture2D::GetDesc is vtable slot 10.
-	_, _, _ = syscall.SyscallN(comMethod(tex, 10), tex, uintptr(unsafe.Pointer(&desc)))
+	_, _, _ = syscall.SyscallN(tex.vtbl[10], uintptr(unsafe.Pointer(tex)), uintptr(unsafe.Pointer(&desc)))
 	if int(desc.Width) != d.width || int(desc.Height) != d.height || desc.Format != dxgiFormatB8G8R8A8UNrm {
 		return false, false
 	}
 
-	if d.staging == 0 {
+	if d.staging == nil {
 		stagingDesc := d3d11Texture2DDesc{
 			Width:          desc.Width,
 			Height:         desc.Height,
@@ -263,30 +267,30 @@ func (d *dxgiDuplicator) Acquire(dst []byte) (changed bool, ok bool) {
 			CPUAccessFlags: d3d11CPUAccessRead,
 		}
 		// ID3D11Device::CreateTexture2D is vtable slot 5.
-		hr, _, _ = syscall.SyscallN(comMethod(d.device, 5), d.device, uintptr(unsafe.Pointer(&stagingDesc)), 0, uintptr(unsafe.Pointer(&d.staging)))
-		if int32(hr) < 0 || d.staging == 0 {
+		hr, _, _ = syscall.SyscallN(d.device.vtbl[5], uintptr(unsafe.Pointer(d.device)), uintptr(unsafe.Pointer(&stagingDesc)), 0, uintptr(unsafe.Pointer(&d.staging)))
+		if int32(hr) < 0 || d.staging == nil {
 			return false, false
 		}
 	}
 
 	// ID3D11DeviceContext::CopyResource is vtable slot 47.
-	_, _, _ = syscall.SyscallN(comMethod(d.context, 47), d.context, d.staging, tex)
+	_, _, _ = syscall.SyscallN(d.context.vtbl[47], uintptr(unsafe.Pointer(d.context)), uintptr(unsafe.Pointer(d.staging)), uintptr(unsafe.Pointer(tex)))
 
 	var mapped d3d11MappedSubresource
 	// ID3D11DeviceContext::Map is vtable slot 14.
-	hr, _, _ = syscall.SyscallN(comMethod(d.context, 14), d.context, d.staging, 0, d3d11MapRead, 0, uintptr(unsafe.Pointer(&mapped)))
-	if int32(hr) < 0 || mapped.Data == 0 {
+	hr, _, _ = syscall.SyscallN(d.context.vtbl[14], uintptr(unsafe.Pointer(d.context)), uintptr(unsafe.Pointer(d.staging)), 0, d3d11MapRead, 0, uintptr(unsafe.Pointer(&mapped)))
+	if int32(hr) < 0 || mapped.Data == nil {
 		return false, false
 	}
 	// ID3D11DeviceContext::Unmap is vtable slot 15.
-	defer syscall.SyscallN(comMethod(d.context, 15), d.context, d.staging, 0)
+	defer syscall.SyscallN(d.context.vtbl[15], uintptr(unsafe.Pointer(d.context)), uintptr(unsafe.Pointer(d.staging)), 0)
 
 	rowBytes := d.width * 4
 	pitch := int(mapped.RowPitch)
 	if pitch < rowBytes {
 		return false, false
 	}
-	src := unsafe.Slice((*byte)(unsafe.Pointer(mapped.Data)), pitch*d.height)
+	src := unsafe.Slice((*byte)(mapped.Data), pitch*d.height)
 	if pitch == rowBytes {
 		copy(dst[:rowBytes*d.height], src[:rowBytes*d.height])
 	} else {
@@ -305,5 +309,5 @@ func (d *dxgiDuplicator) Close() {
 	comRelease(d.dupl)
 	comRelease(d.context)
 	comRelease(d.device)
-	d.staging, d.dupl, d.context, d.device = 0, 0, 0, 0
+	d.staging, d.dupl, d.context, d.device = nil, nil, nil, nil
 }
