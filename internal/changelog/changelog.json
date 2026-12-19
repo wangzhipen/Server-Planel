@@ -1,5 +1,15 @@
 [
   {
+    "release": 544,
+    "date": "2026-12-19",
+    "items": [
+      {"area": "panel", "zh": "远程桌面高清/超清画质与稳定性大幅升级：修复 RDP 在 2K/4K 高分屏下按 CSS 像素叠加高 DPI 导致的双重模糊与巨型界面，新增「超清无损」档位（32 位色 + force-lossless + 最高 288 DPI）；浏览器 RDP 改走专用高优 256 队列通道并放宽桌面背压；修复直连 SSH VNC 90 秒无操作断线，Relay 桌面会话流量上限放宽至 64 GiB，全链路 WebSocket 缓冲提至 64 KiB；支持 VNC 连接中实时切画质与窗口自适应分辨率，TigerVNC 默认 1920×1080、xrdp 默认 32 位色", "en": "Major remote desktop HD/UHD quality and stability upgrade: fixed RDP double-scaling blur on 2K/4K HiDPI displays by negotiating native physical pixels up to 3840x2160 and 288 DPI, and added an Ultra (Lossless) preset (32-bit colour + force-lossless); routed browser RDP over the high-priority 256-slot desktop channel with relaxed backpressure; fixed 90s idle disconnects on direct SSH VNC, raised Relay desktop cap to 64 GiB and WebSocket buffers to 64 KiB; enabled live VNC quality switching, dynamic resizeSession, 1920x1080 TigerVNC default, and 32-bit xrdp"},
+      {"area": "agent", "zh": "Windows 内置屏幕共享优化：捕获频率封顶 60 Hz 并在画面静止 500ms 后自动降频至 15 Hz（有输入瞬间唤醒），降低高刷屏空转 CPU 占用；升级为 Per-Monitor V2 DPI 感知", "en": "Windows built-in screen sharing improvements: capped GDI capture at 60 Hz with 15 Hz idle backoff after 500ms (waking immediately on input) to avoid CPU burn on 120/144 Hz monitors, and upgraded to Per-Monitor V2 DPI awareness"},
+      {"area": "panel", "zh": "前端首屏减负与架构收口：剥离 11 个纯页面大词典并清理 5 个废弃命名空间，Web 首屏降至 zh-CN 488 KB / en-US 491 KB（腾出约 30 KB 余量）；UI 规则豁免彻底清零；收敛路由匹配与核心壳层事件总线；优化 compatdb SQL 改写热路径并在诊断包与本机 /health 暴露改写健康指标；修复 panelctl 在 PostgreSQL 下未绑定审计链密钥的问题", "en": "Frontend first-load trim and framework cleanup: moved 11 page-only i18n namespaces out of the core dictionaries and removed 5 unused namespaces (dropping first load to zh-CN 488 KB / en-US 491 KB), retired all remaining ui-lint baseline exemptions to zero, derived routeFromPath from APP_ROUTES, centralized core shell events, optimized compatdb hot-path rewrites with diagnostics visibility, and wired the audit chain key into panelctl"},
+      {"area": "client", "zh": "桌面客户端更新校验支持多把 Ed25519 公钥并存，与服务端多公钥轮换机制对齐", "en": "Desktop client update verification now supports multiple embedded Ed25519 public keys for zero-downtime key rotation"}
+    ]
+  },
+  {
     "release": 543,
     "date": "2026-12-19",
     "items": [
