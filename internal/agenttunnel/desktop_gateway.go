@@ -113,23 +113,48 @@ func (h *DesktopPathHandler) serveDirect(writer http.ResponseWriter, request *ht
 	defer socket.Close()
 	socket.SetReadLimit(4 << 20)
 	var once, activated sync.Once
+	var writeMu sync.Mutex
 	done := make(chan struct{})
 	stop := func() { once.Do(func() { close(done); _ = conn.Close(); _ = socket.Close() }) }
+	go func() {
+		ticker := time.NewTicker(25 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				_ = socket.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				err := socket.WriteMessage(websocket.PingMessage, nil)
+				writeMu.Unlock()
+				if err != nil {
+					stop()
+					return
+				}
+			}
+		}
+	}()
 	go func() {
 		defer stop()
 		buffer := make([]byte, 64<<10)
 		for {
 			n, readErr := conn.Read(buffer)
 			if n > 0 {
+				writeMu.Lock()
 				_ = socket.SetWriteDeadline(time.Now().Add(30 * time.Second))
-				if writeErr := socket.WriteMessage(websocket.BinaryMessage, buffer[:n]); writeErr != nil {
+				writeErr := socket.WriteMessage(websocket.BinaryMessage, buffer[:n])
+				writeMu.Unlock()
+				if writeErr != nil {
 					return
 				}
 				activated.Do(func() { activateDesktopStream(h.Desktop, user.ID, session.ID) })
 			}
 			if readErr != nil {
 				if readErr != io.EOF {
+					writeMu.Lock()
 					_ = socket.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, "desktop closed"), time.Now().Add(time.Second))
+					writeMu.Unlock()
 				}
 				return
 			}

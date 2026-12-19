@@ -17,8 +17,9 @@ var (
 
 	procGetDC              = user32.NewProc("GetDC")
 	procReleaseDC          = user32.NewProc("ReleaseDC")
-	procGetSystemMetrics   = user32.NewProc("GetSystemMetrics")
-	procSetProcessDPIAware = user32.NewProc("SetProcessDPIAware")
+	procGetSystemMetrics           = user32.NewProc("GetSystemMetrics")
+	procSetProcessDpiAwarenessCtx  = user32.NewProc("SetProcessDpiAwarenessContext")
+	procSetProcessDPIAware         = user32.NewProc("SetProcessDPIAware")
 	procGetCursorInfo      = user32.NewProc("GetCursorInfo")
 	procGetIconInfo        = user32.NewProc("GetIconInfo")
 	procDrawIconEx         = user32.NewProc("DrawIconEx")
@@ -135,14 +136,24 @@ type gdiScreen struct {
 // calling process belongs to. A service in session 0 must use a helper
 // process started in the user's session instead.
 func NewScreen() (Screen, error) {
-	dpiOnce.Do(func() { _, _, _ = procSetProcessDPIAware.Call() })
+	dpiOnce.Do(func() {
+		// Prefer Per-Monitor Aware V2 (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4)
+		// for crisp 2K/4K and mixed-DPI displays; fall back to legacy SetProcessDPIAware.
+		const perMonitorAwareV2 = ^uintptr(3) // (HANDLE)-4
+		if procSetProcessDpiAwarenessCtx.Find() == nil {
+			if r, _, _ := procSetProcessDpiAwarenessCtx.Call(perMonitorAwareV2); r != 0 {
+				return
+			}
+		}
+		_, _, _ = procSetProcessDPIAware.Call()
+	})
 	if w, _, _ := procGetSystemMetrics.Call(smCXScreen); w == 0 {
 		return nil, errors.New("no interactive display is attached to this session")
 	}
 	rate := 60
 	if dc, _, _ := procGetDC.Call(0); dc != 0 {
 		if refresh, _, _ := procGetDeviceCaps.Call(dc, 116); refresh >= 30 && refresh <= 1000 {
-			rate = min(120, int(refresh))
+			rate = min(60, int(refresh))
 		}
 		procReleaseDC.Call(0, dc)
 	}

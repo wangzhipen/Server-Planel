@@ -1006,7 +1006,7 @@ func main() {
 			if session.Transport == "direct" {
 				return directDesktop.DialAddress(ctx, user, session.HostID, session.Target)
 			}
-			return agenttunnel.DialTCP(ctx, hostConnections, user, session.HostID, session.Target, session.TargetSpec.Mode == remote.TargetLAN)
+			return agenttunnel.DialRDP(ctx, hostConnections, user, session.HostID, session.Target, session.TargetSpec.Mode == remote.TargetLAN)
 		},
 		TakeCredential: remoteDesktop.TakeCredential,
 		Activate:       remoteDesktop.Activate,

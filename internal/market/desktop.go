@@ -51,7 +51,7 @@ if [ -f "$X" ]; then
   ls /usr/lib64/xorg/modules/libxorgxrdp.so /usr/lib/xorg/modules/libxorgxrdp.so /usr/lib/*/xorg/modules/libxorgxrdp.so >/dev/null 2>&1 && SESSION=Xorg
   if [ "$SESSION" = Xvnc ] && ! command -v Xvnc >/dev/null 2>&1; then SESSION=Xorg; fi
   info "display server: $SESSION"
-  sed -i -e 's/^max_bpp=.*/max_bpp=24/' -e 's/^tcp_nodelay=.*/tcp_nodelay=true/' -e 's/^#*tcp_keepalive=.*/tcp_keepalive=true/' "$X"
+  sed -i -e 's/^max_bpp=.*/max_bpp=32/' -e 's/^tcp_nodelay=.*/tcp_nodelay=true/' -e 's/^#*tcp_keepalive=.*/tcp_keepalive=true/' "$X"
   if grep -q '^autorun=' "$X"; then sed -i "s/^autorun=.*/autorun=$SESSION/" "$X"; else sed -i "/^\[Globals\]/a autorun=$SESSION" "$X"; fi
 fi
 # Debian/Ubuntu only let console users start X unless told otherwise.

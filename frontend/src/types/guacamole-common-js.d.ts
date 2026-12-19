@@ -30,7 +30,7 @@ declare module "guacamole-common-js" {
   interface GuacKeyboard { onkeydown: ((keysym: number) => boolean | void) | null; onkeyup: ((keysym: number) => void) | null; reset(): void }
   interface GuacStringReader { ontext: ((text: string) => void) | null; onend: (() => void) | null }
   interface GuacStringWriter { sendText(text: string): void; sendEnd(): void }
-  interface GuacTunnel { onerror: ((status: GuacStatus) => void) | null; oninstruction: ((opcode: string, parameters: string[]) => void) | null }
+  interface GuacTunnel { receiveTimeout: number; unstableThreshold: number; onstatechange: ((state: number) => void) | null; onerror: ((status: GuacStatus) => void) | null; oninstruction: ((opcode: string, parameters: string[]) => void) | null }
   interface GuacSessionRecording {
     getDisplay(): GuacDisplay;
     play(): void;

@@ -72,7 +72,7 @@ func NewRelayClient(config RelayClientConfig) (*RelayClient, error) {
 			return nil, err
 		}
 	}
-	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second, ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10}
 	if config.Dialer != nil {
 		dialer = *config.Dialer
 	}

@@ -620,7 +620,13 @@ func (b *Broker) Send(actor Actor, userID, sessionID string, payload []byte) err
 	if err != nil {
 		return err
 	}
-	if state.session.RXBytes+state.session.TXBytes+uint64(len(payload)) > b.limits.MaxBytes {
+	maxBytes := b.limits.MaxBytes
+	if (state.session.ChannelType == "vnc" || state.session.ChannelType == "rdp") && maxBytes == 1<<30 {
+		// 2K/4K desktop sessions sustain 3-6 MB/s and would otherwise exhaust the
+		// 1 GiB default cap in minutes; still bounded by IdleTimeout/MaxLifetime.
+		maxBytes = 64 << 30
+	}
+	if state.session.RXBytes+state.session.TXBytes+uint64(len(payload)) > maxBytes {
 		return ErrFlowControl
 	}
 	channel := state.agentToPanel

@@ -66,7 +66,8 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 	query := request.URL.Query()
 	width := boundedInt(query.Get("width"), 640, 3840, 1280)
 	height := boundedInt(query.Get("height"), 480, 2160, 720)
-	dpi := boundedInt(query.Get("dpi"), 72, 240, 96)
+	dpi := boundedInt(query.Get("dpi"), 72, 288, 96)
+	quality := query.Get("quality")
 	upgrader := websocket.Upgrader{ReadBufferSize: 32 << 10, WriteBufferSize: 64 << 10, CheckOrigin: browserOrigin, Subprotocols: []string{"guacamole"}}
 	socket, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
@@ -164,8 +165,8 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 		Hostname: "127.0.0.1", Port: strconv.Itoa(port),
 		Username: credential.Username, Password: credential.Password, Domain: credential.Domain,
 		Security: query.Get("security"), Width: width, Height: height, DPI: dpi,
-		Timezone: query.Get("timezone"), DisableWallpaper: query.Get("wallpaper") != "1",
-		Quality: query.Get("quality"),
+		Timezone: query.Get("timezone"), DisableWallpaper: query.Get("wallpaper") != "1" && quality != "ultra",
+		Quality: quality,
 	}); err != nil {
 		log.Printf("browser RDP %s: handshake: %v", session.HostID, err)
 		fail(519, "RDP handshake failed")

@@ -214,7 +214,7 @@ After=network.target
 [Service]
 Type=simple
 ExecStartPre=-/bin/rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
-ExecStart=$XVNC :1 -localhost -rfbport 5901 -rfbauth /etc/server-panel-vnc/passwd -SecurityTypes VncAuth -geometry 1440x900 -depth 24 -desktop server-panel -AlwaysShared
+ExecStart=$XVNC :1 -localhost -rfbport 5901 -rfbauth /etc/server-panel-vnc/passwd -SecurityTypes VncAuth -geometry 1920x1080 -depth 24 -desktop server-panel -AlwaysShared
 Restart=always
 RestartSec=3
 [Install]

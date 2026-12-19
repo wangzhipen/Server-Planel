@@ -165,15 +165,20 @@ func parseOne(data []byte) (Instruction, int, error) {
 
 // Reader yields guacd output as whole instructions.
 type Reader struct {
-	r      *bufio.Reader
-	buffer []byte
+	r       *bufio.Reader
+	buffer  []byte
+	scratch []byte
 }
 
-func NewReader(r io.Reader) *Reader { return &Reader{r: bufio.NewReaderSize(r, 64<<10)} }
+func NewReader(r io.Reader) *Reader {
+	return &Reader{r: bufio.NewReaderSize(r, 64<<10), scratch: make([]byte, 64<<10)}
+}
 
 // ReadChunk returns one or more complete instructions, never a partial one.
 func (r *Reader) ReadChunk() (string, error) {
-	scratch := make([]byte, 64<<10)
+	if len(r.scratch) == 0 {
+		r.scratch = make([]byte, 64<<10)
+	}
 	for {
 		if end, err := Scan(r.buffer); err != nil {
 			return "", err
@@ -185,8 +190,8 @@ func (r *Reader) ReadChunk() (string, error) {
 		if len(r.buffer) > maxInstruction {
 			return "", ErrProtocol
 		}
-		n, err := r.r.Read(scratch)
-		r.buffer = append(r.buffer, scratch[:n]...)
+		n, err := r.r.Read(r.scratch)
+		r.buffer = append(r.buffer, r.scratch[:n]...)
 		if err != nil {
 			if n > 0 {
 				continue
@@ -232,7 +237,8 @@ type RDPSettings struct {
 	Timezone                      string
 	DisableWallpaper, EnableAudio bool
 	// Quality: "fast" (16-bit colour, no visual effects), "balanced"
-	// (24-bit, no visual effects; the default) or "best" (everything on).
+	// (24-bit, no visual effects; the default), "best" (32-bit with effects),
+	// or "ultra" (32-bit, lossless frames, full visual quality for 2K/4K).
 	Quality string
 }
 
@@ -261,7 +267,7 @@ func (s RDPSettings) values() map[string]string {
 	// Window animations, themes, full-window drag and composition make the
 	// host repaint large areas for every move; turning them off is what
 	// makes a remote desktop feel immediate over an Agent tunnel.
-	effects := s.Quality == "best"
+	effects := s.Quality == "best" || s.Quality == "ultra"
 	for _, key := range []string{"enable-theming", "enable-full-window-drag", "enable-desktop-composition", "enable-menu-animations"} {
 		values[key] = strconv.FormatBool(effects)
 	}
@@ -271,6 +277,9 @@ func (s RDPSettings) values() map[string]string {
 		values["enable-font-smoothing"] = "false"
 	case "best":
 		values["color-depth"] = "32"
+	case "ultra":
+		values["color-depth"] = "32"
+		values["force-lossless"] = "true"
 	}
 	return values
 }

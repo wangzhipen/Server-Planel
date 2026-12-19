@@ -85,3 +85,10 @@ func TestProbeWithoutGuacd(t *testing.T) {
 		t.Fatal("closed port must not be reported available")
 	}
 }
+
+func TestRDPSettingsUltraEnablesLossless32Bit(t *testing.T) {
+	values := (RDPSettings{Width: 3840, Height: 2160, DPI: 192, Quality: "ultra"}).values()
+	if values["color-depth"] != "32" || values["force-lossless"] != "true" || values["enable-font-smoothing"] != "true" {
+		t.Fatalf("ultra preset missing expected lossless 32-bit settings: %+v", values)
+	}
+}

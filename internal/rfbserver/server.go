@@ -170,10 +170,14 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 
 	previous := first
 	sentSize := [2]int{first.Width, first.Height}
-	interval := frameInterval
+	activeInterval := frameInterval
 	if source, ok := screen.(FrameRateSource); ok {
-		interval = time.Second / time.Duration(max(30, min(120, source.FrameRate())))
+		// Cap GDI capture at 60 Hz (avoids burning CPU at 120/144 Hz on high-refresh monitors).
+		activeInterval = time.Second / time.Duration(max(30, min(60, source.FrameRate())))
 	}
+	const idleInterval = time.Second / 15 // 15 Hz backoff when screen is static > 500ms
+	interval := activeInterval
+	lastChange := time.Now()
 	ticker := time.NewTimer(interval)
 	defer ticker.Stop()
 	for {
@@ -194,6 +198,9 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 			}
 			continue
 		case <-wake:
+			// Client input/request arrived: immediately return to active capture cadence.
+			lastChange = time.Now()
+			interval = activeInterval
 		case <-ticker.C:
 			ticker.Reset(interval)
 			if clip != nil && time.Since(lastClipboard) >= time.Second {
@@ -255,7 +262,18 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 			// Unchanged, but this capture is the baseline now: the screen
 			// reuses the older of its two buffers for the next one.
 			previous = current
+			if time.Since(lastChange) > 500*time.Millisecond && interval < idleInterval {
+				interval = idleInterval
+				nextCapture = frameStarted.Add(interval)
+				ticker.Reset(interval)
+			}
 			continue
+		}
+		lastChange = frameStarted
+		if interval != activeInterval {
+			interval = activeInterval
+			nextCapture = frameStarted.Add(interval)
+			ticker.Reset(interval)
 		}
 		st.mu.Lock()
 		st.pending, st.full = false, false

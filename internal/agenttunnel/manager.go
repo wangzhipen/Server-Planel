@@ -25,7 +25,10 @@ var (
 // dispatchBackpressureTimeout bounds how long a peer can stop consuming a
 // session queue. Once exceeded the peer is closed, which unblocks the HTTP
 // read loop and lets the normal disconnect cleanup release every channel.
-const dispatchBackpressureTimeout = 2 * time.Second
+const (
+	dispatchBackpressureTimeout        = 2 * time.Second
+	desktopDispatchBackpressureTimeout = 12 * time.Second
+)
 
 type agentAuthenticator interface {
 	Authenticate(context.Context, string, string, string) (agent.Record, error)
@@ -125,7 +128,7 @@ func (c *Channel) SessionID() string {
 }
 
 func New(agents agentAuthenticator, sessions sessionCloser) *Manager {
-	return &Manager{agents: agents, sessions: sessions, peers: map[string]*peer{}, channels: map[string]*channel{}, upgrader: websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: agentOrigin}}
+	return &Manager{agents: agents, sessions: sessions, peers: map[string]*peer{}, channels: map[string]*channel{}, upgrader: websocket.Upgrader{ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10, CheckOrigin: agentOrigin}}
 }
 
 func agentOrigin(request *http.Request) bool {
@@ -289,7 +292,11 @@ func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
 		return false
 	default:
 	}
-	timer := time.NewTimer(dispatchBackpressureTimeout)
+	timeout := dispatchBackpressureTimeout
+	if item.session.Purpose == agentsession.RDP || item.session.Purpose == agentsession.VNC {
+		timeout = desktopDispatchBackpressureTimeout
+	}
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case item.incoming <- frame:

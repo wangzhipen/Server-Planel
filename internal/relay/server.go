@@ -86,7 +86,7 @@ func NewServer(config ServerConfig) (*Server, error) {
 	return &Server{
 		broker: config.Broker, panelCredential: config.PanelCredential, nodeID: config.NodeID,
 		readLimit: config.ReadLimit, writeTimeout: config.WriteTimeout, heartbeat: config.IdleHeartbeat,
-		upgrader: websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" }},
+		upgrader: websocket.Upgrader{ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" }},
 	}, nil
 }
 
@@ -527,7 +527,7 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "panel credential rejected", http.StatusUnauthorized)
 		return
 	}
-	ws, err := (&websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(r *http.Request) bool {
+	ws, err := (&websocket.Upgrader{ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10, CheckOrigin: func(r *http.Request) bool {
 		return r.Header.Get("Origin") == "" || r.Header.Get("Origin") == r.Header.Get("Host")
 	}}).Upgrade(w, r, nil)
 	if err != nil {

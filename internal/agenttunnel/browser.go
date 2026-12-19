@@ -311,7 +311,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	if h.HostConnections == nil {
 		defer h.Tunnel.Close(session.ID)
 	}
-	upgrader := websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: browserOrigin}
+	upgrader := websocket.Upgrader{ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10, CheckOrigin: browserOrigin}
 	ws, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
 		return
@@ -333,6 +333,9 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	if session.Purpose == agentsession.File || session.Purpose == agentsession.Transfer {
 		// Upload chunks of a current Agent are up to 512 KiB (base64 in JSON).
 		limit = 768 * 1024
+	} else if session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC {
+		// Allow large clipboard pastes and dense desktop input bursts without closing the socket.
+		limit = 1 << 20
 	}
 	ws.SetReadLimit(limit)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))

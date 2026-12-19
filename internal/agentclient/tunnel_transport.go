@@ -177,7 +177,7 @@ func relayWebSocketDialer(config Config) (websocket.Dialer, error) {
 	if err != nil {
 		return websocket.Dialer{}, err
 	}
-	return websocket.Dialer{HandshakeTimeout: 15 * time.Second, Proxy: transport.Proxy, TLSClientConfig: transport.TLSClientConfig}, nil
+	return websocket.Dialer{HandshakeTimeout: 15 * time.Second, ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10, Proxy: transport.Proxy, TLSClientConfig: transport.TLSClientConfig}, nil
 }
 
 func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn, handle TunnelHandler, onConnected func()) error {

@@ -32,7 +32,23 @@ func DialTCP(ctx context.Context, opener AgentOpener, user hosts.User, hostID, t
 	if lan {
 		mode = "lan"
 	}
-	return dialAgent(ctx, opener, user, hostID, target, mode, false)
+	return dialAgent(ctx, opener, user, hostID, target, mode, agentsession.TCP, false)
+}
+
+// DialRDP opens an RDP stream from the Agent host to target ("host:port").
+// Standard port 3389 uses the dedicated agentsession.RDP purpose (higher Relay
+// priority, 256-slot desktop queue, 256 KiB reads); custom non-3389 ports fall
+// back to agentsession.TCP because the Agent desktop policy pins RDP to 3389.
+func DialRDP(ctx context.Context, opener AgentOpener, user hosts.User, hostID, target string, lan bool) (net.Conn, error) {
+	mode := ""
+	if lan {
+		mode = "lan"
+	}
+	purpose := agentsession.TCP
+	if _, port, err := net.SplitHostPort(strings.TrimSpace(target)); err == nil && port == "3389" {
+		purpose = agentsession.RDP
+	}
+	return dialAgent(ctx, opener, user, hostID, target, mode, purpose, false)
 }
 
 // ErrUDPUnsupported means the Agent is too old to relay datagrams.
@@ -45,10 +61,10 @@ func DialUDP(ctx context.Context, opener AgentOpener, user hosts.User, hostID, t
 	if lan {
 		mode = "lan-udp"
 	}
-	return dialAgent(ctx, opener, user, hostID, target, mode, true)
+	return dialAgent(ctx, opener, user, hostID, target, mode, agentsession.TCP, true)
 }
 
-func dialAgent(ctx context.Context, opener AgentOpener, user hosts.User, hostID, target, mode string, datagram bool) (net.Conn, error) {
+func dialAgent(ctx context.Context, opener AgentOpener, user hosts.User, hostID, target, mode string, purpose agentsession.Purpose, datagram bool) (net.Conn, error) {
 	if opener == nil {
 		return nil, ErrSession
 	}
@@ -56,7 +72,7 @@ func dialAgent(ctx context.Context, opener AgentOpener, user hosts.User, hostID,
 	// dialer cancels its handshake context as soon as the handshake ends,
 	// and a Relay channel bound to it closed right after, so K8s terminals
 	// through remote Agents ended at once. The conn's Close ends the session.
-	session, channel, err := opener.OpenAgent(context.WithoutCancel(ctx), user, hostID, agentsession.TCP, func(s *agentsession.Session) {
+	session, channel, err := opener.OpenAgent(context.WithoutCancel(ctx), user, hostID, purpose, func(s *agentsession.Session) {
 		s.Target, s.TargetMode = target, mode
 	})
 	if err != nil {
@@ -73,12 +89,12 @@ func dialAgent(ctx context.Context, opener AgentOpener, user hosts.User, hostID,
 		switch frame.Type {
 		case "opened":
 			if datagram && !strings.Contains(string(frame.Payload), `"udp"`) {
-				_ = channel.Send(protocol.TunnelFrame{Type: "close", SessionID: session.ID, Purpose: string(agentsession.TCP)})
+				_ = channel.Send(protocol.TunnelFrame{Type: "close", SessionID: session.ID, Purpose: string(purpose)})
 				opener.CloseAgent(session.ID)
 				return nil, ErrUDPUnsupported
 			}
 			connCtx, connCancel := context.WithCancel(context.Background())
-			return &agentConn{channel: channel, sessionID: session.ID, close: func() { opener.CloseAgent(session.ID) }, ctx: connCtx, cancel: connCancel, target: target, datagram: datagram}, nil
+			return &agentConn{channel: channel, sessionID: session.ID, purpose: purpose, close: func() { opener.CloseAgent(session.ID) }, ctx: connCtx, cancel: connCancel, target: target, datagram: datagram}, nil
 		case "error", "closed":
 			opener.CloseAgent(session.ID)
 			if frame.Error != "" {
@@ -92,6 +108,7 @@ func dialAgent(ctx context.Context, opener AgentOpener, user hosts.User, hostID,
 type agentConn struct {
 	channel   *Channel
 	sessionID string
+	purpose   agentsession.Purpose
 	close     func()
 	target    string
 	// datagram keeps frame boundaries: one Read/Write is one UDP datagram.
@@ -168,7 +185,7 @@ func (c *agentConn) Write(p []byte) (int, error) {
 		if len(p) > 65507 {
 			return 0, errors.New("datagram too large")
 		}
-		if err := c.channel.Send(protocol.TunnelFrame{Type: "data", SessionID: c.sessionID, Purpose: string(agentsession.TCP), Binary: append([]byte(nil), p...)}); err != nil {
+		if err := c.channel.Send(protocol.TunnelFrame{Type: "data", SessionID: c.sessionID, Purpose: string(c.purpose), Binary: append([]byte(nil), p...)}); err != nil {
 			return 0, err
 		}
 		return len(p), nil
@@ -177,7 +194,7 @@ func (c *agentConn) Write(p []byte) (int, error) {
 	for written < len(p) {
 		end := min(written+tcpChunk, len(p))
 		chunk := append([]byte(nil), p[written:end]...)
-		if err := c.channel.Send(protocol.TunnelFrame{Type: "data", SessionID: c.sessionID, Purpose: string(agentsession.TCP), Binary: chunk}); err != nil {
+		if err := c.channel.Send(protocol.TunnelFrame{Type: "data", SessionID: c.sessionID, Purpose: string(c.purpose), Binary: chunk}); err != nil {
 			return written, err
 		}
 		written = end
@@ -187,7 +204,7 @@ func (c *agentConn) Write(p []byte) (int, error) {
 
 func (c *agentConn) Close() error {
 	c.once.Do(func() {
-		_ = c.channel.Send(protocol.TunnelFrame{Type: "close", SessionID: c.sessionID, Purpose: string(agentsession.TCP)})
+		_ = c.channel.Send(protocol.TunnelFrame{Type: "close", SessionID: c.sessionID, Purpose: string(c.purpose)})
 		c.cancel()
 		c.close()
 	})

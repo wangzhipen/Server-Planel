@@ -25,10 +25,11 @@ export interface RDPOptions {
   width: number;
   height: number;
   security?: string;
-  /** fast, balanced (default) or best; see the bridge's guacd settings. */
+  /** fast, balanced (default), best or ultra (lossless); see the bridge's guacd settings. */
   quality?: string;
   onConnected(width: number, height: number): void;
   onFirstFrame?(): void;
+  onUnstable?(unstable: boolean): void;
   onClosed(): void;
   onError(message: string): void;
   onClipboard(text: string): void;
@@ -41,6 +42,17 @@ export interface RDPStats { rttMs: number | null; fps: number }
 
 const CONNECTED = 3;
 const DISCONNECTED = 5;
+const TUNNEL_UNSTABLE = 3;
+const TUNNEL_OPEN = 1;
+
+/** Physical pixel dimensions for crisp 2K/4K/HiDPI RDP rendering without double-scaling blur. */
+export function rdpPhysicalSize(cssWidth: number, cssHeight: number, dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1) {
+  const effectiveDpr = Math.min(Math.max(dpr || 1, 1), 3);
+  const width = Math.max(800, Math.min(3840, Math.floor((cssWidth * effectiveDpr) / 2) * 2));
+  const height = Math.max(600, Math.min(2160, Math.floor((cssHeight * effectiveDpr) / 2) * 2));
+  const dpi = Math.max(72, Math.min(288, Math.round(96 * effectiveDpr)));
+  return { width, height, dpi };
+}
 export const KEY = {
   CONTROL: 0xffe3, ALT: 0xffe9, SHIFT: 0xffe1, SUPER: 0xffeb, DELETE: 0xffff, ESCAPE: 0xff1b,
   TAB: 0xff09, F4: 0xffc1, PRINT: 0xff61, ENTER: 0xff0d,
@@ -52,6 +64,13 @@ type KeyboardLock = { lock?: (keys?: string[]) => Promise<void>; unlock?: () => 
 export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   const Guacamole = (await import("guacamole-common-js")).default;
   const tunnel = new Guacamole.WebSocketTunnel(options.url);
+  // Tolerate 2K/4K keyframe bursts and transient tunnel jitter without premature drop.
+  tunnel.receiveTimeout = 30_000;
+  tunnel.unstableThreshold = 3_000;
+  tunnel.onstatechange = (state: number) => {
+    if (state === TUNNEL_UNSTABLE) options.onUnstable?.(true);
+    else if (state === TUNNEL_OPEN) options.onUnstable?.(false);
+  };
   const client = new Guacamole.Client(tunnel);
   const display = client.getDisplay();
   const element = display.getElement();
@@ -83,10 +102,10 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {
       if (!connected || !scaled || closed) return;
-      const width = Math.max(800, Math.min(3840, Math.floor(host.clientWidth / 2) * 2));
-      const height = Math.max(600, Math.min(2160, Math.floor(host.clientHeight / 2) * 2));
+      if (!host.clientWidth || !host.clientHeight) return;
+      const { width, height } = rdpPhysicalSize(host.clientWidth, host.clientHeight);
       const size = `${width}x${height}`;
-      if (size === lastSize || !host.clientWidth || !host.clientHeight) return;
+      if (size === lastSize) return;
       lastSize = size;
       client.sendSize(width, height);
     }, 500);
@@ -200,7 +219,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   client.onstatechange = (state) => {
     if (state === CONNECTED) {
       connected = true;
-      lastSize = `${Math.round(options.width)}x${Math.round(options.height)}`;
+      lastSize = `${initial.width}x${initial.height}`;
       follow();
       host.focus();
       options.onConnected(display.getWidth(), display.getHeight());
@@ -208,14 +227,16 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     }
     if (state === DISCONNECTED) finish();
   };
+  const initial = rdpPhysicalSize(options.width, options.height);
   const params = new URLSearchParams({
-    width: String(Math.round(options.width)),
-    height: String(Math.round(options.height)),
-    dpi: String(Math.round(96 * Math.min(window.devicePixelRatio || 1, 2))),
+    width: String(initial.width),
+    height: String(initial.height),
+    dpi: String(initial.dpi),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
   });
   if (options.security) params.set("security", options.security);
   if (options.quality) params.set("quality", options.quality);
+  if (options.quality === "ultra") params.set("wallpaper", "1");
   // The tunnel pings the panel every 500 ms with its clock and the panel
   // echoes the ping: the echo's age is the round trip to the panel.
   let socket: WebSocket | null = null;

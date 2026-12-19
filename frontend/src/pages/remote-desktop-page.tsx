@@ -33,7 +33,7 @@ import "@/i18n/pages/remote-desktop-page";
 const DesktopFiles = lazy(() => import("./file-manager-page").then(module => ({ default: module.FileManagerPage })));
 
 type DesktopProtocol = "auto" | "rdp" | "vnc";
-type DesktopQuality = "auto" | "balanced" | "low" | "high";
+type DesktopQuality = "auto" | "balanced" | "low" | "high" | "ultra";
 type DesktopPhase = "idle" | "preparing" | "connecting" | "authenticating" | "receiving" | "connected" | "stopping" | "error";
 
 // Import noVNC lazily through an explicit file glob so Vite keeps it out of the
@@ -46,12 +46,16 @@ const loadRFBConstructor = noVncModules["/node_modules/@novnc/novnc/core/rfb.js"
 function capability(value: unknown) { return value && typeof value === "object" ? value as Record<string, unknown> : {}; }
 function qualitySettings(mode: DesktopQuality) {
   if (mode === "low") return { qualityLevel: 2, compressionLevel: 9 };
+  if (mode === "ultra") return { qualityLevel: 9, compressionLevel: 0 };
   if (mode === "high") return { qualityLevel: 9, compressionLevel: 1 };
   return { qualityLevel: 6, compressionLevel: 2 };
 }
-/** The bridge's RDP presets: effects off unless "best"; 16-bit colour for "fast". */
+/** The bridge's RDP presets: effects off unless "best"/"ultra"; lossless for "ultra". */
 function rdpQuality(mode: DesktopQuality) {
-  return mode === "low" ? "fast" : mode === "high" ? "best" : "balanced";
+  if (mode === "low") return "fast";
+  if (mode === "ultra") return "ultra";
+  if (mode === "high") return "best";
+  return "balanced";
 }
 
 // Shortcuts the browser keeps for itself (or that a keyboard lacks), sent
@@ -212,13 +216,21 @@ export function RemoteDesktopPage() {
   }, [statusData, targetMode, targetPort, direct]);
   useEffect(() => { if (rfbRef.current) rfbRef.current.viewOnly = viewOnly; rdpRef.current?.setViewOnly(viewOnly); }, [viewOnly]);
   useEffect(() => {
+    const rfb = rfbRef.current;
+    if (!rfb) return;
+    const settings = qualitySettings(quality);
+    rfb.qualityLevel = settings.qualityLevel;
+    rfb.compressionLevel = settings.compressionLevel;
+  }, [quality]);
+  useEffect(() => {
     rdpRef.current?.setScaled(scaled);
     const rfb = rfbRef.current;
     if (!rfb) return;
 
     rfb.scaleViewport = scaled;
     rfb.clipViewport = !scaled;
-  }, [scaled]);
+    rfb.resizeSession = scaled && !(targetMode !== "lan" && !direct && vnc.provider === "agent-screen");
+  }, [direct, scaled, targetMode, vnc.provider]);
 
   const watchCanvas = useCallback((attempt: number, started: number) => {
     if (canvasWatchRef.current !== null) window.clearInterval(canvasWatchRef.current);
@@ -260,7 +272,7 @@ export function RemoteDesktopPage() {
     }, 1000);
     statsTimerRef.current = statsTimer;
     rfb.addEventListener("disconnect", () => { window.clearInterval(statsTimer); if (statsTimerRef.current === statsTimer) statsTimerRef.current = null; detachFrame(); }, { once: true });
-    rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = false; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
+    rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = scaled && !(targetMode !== "lan" && !direct && vnc.provider === "agent-screen"); rfb.showDotCursor = false; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
     rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; connectedOnceRef.current = true; retriesRef.current = 0; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
     rfb.addEventListener("securityfailure", () => { if (attemptRef.current === attempt) { setMessage(t("remoteDesktop.vncAuthFailed")); setConnection("error"); setPhase("error"); void closeSession(); } });
@@ -277,11 +289,11 @@ export function RemoteDesktopPage() {
     };
     rfb.addEventListener("disconnect", () => { if (attemptRef.current === attempt) { stopTimers(); setBusy(false); setConnection("closed"); setPhase("idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); } });
     rfbRef.current = rfb; connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
-  }, [autoReconnect, closeSession, quality, scaled, stopTimers, t, viewOnly, watchCanvas]);
+  }, [autoReconnect, closeSession, direct, quality, scaled, stopTimers, t, targetMode, viewOnly, vnc.provider, watchCanvas]);
 
   const connectRDP = useCallback(async (created: { id: string; websocketPath?: string }, attempt: number, started: number) => {
     const target = displayRef.current; if (!target || attemptRef.current !== attempt) return;
-    // Start at the viewer's own size so the first frame already fits.
+    // Pass viewer CSS dimensions; openRDP scales by devicePixelRatio for sharp 2K/4K HiDPI.
     const width = Math.max(800, Math.min(3840, Math.round(target.clientWidth || 1280)));
     const height = Math.max(600, Math.min(2160, Math.round(target.clientHeight || width * 9 / 16)));
     const url = created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id);
@@ -301,6 +313,10 @@ export function RemoteDesktopPage() {
         if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current);
         setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started));
         setPhase("connected");
+      },
+      onUnstable: (unstable) => {
+        if (attemptRef.current !== attempt) return;
+        setMessage(unstable ? t("remoteDesktopPage.tunnelUnstable") : "");
       },
       onClosed: () => { if (attemptRef.current !== attempt) return; stopTimers(); rdpRef.current = null; setBusy(false); setConnection((value) => value === "error" ? value : "closed"); setPhase((value) => value === "error" ? value : "idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); },
       onError: (text) => { if (attemptRef.current !== attempt) return; setMessage(tx(`RDP 连接失败：${text}`, `RDP connection failed: ${text}`)); setConnection("error"); setPhase("error"); },
@@ -451,7 +467,7 @@ export function RemoteDesktopPage() {
     {!direct && <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.usernameLabel")}</span><Input className={`w-auto ${field}`} placeholder={t("remoteDesktop.optional")} disabled={busy || Boolean(session)} value={username} onChange={(event) => setUsername(event.target.value)} /></label>}
     {!direct && <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.domainLabel")}</span><Input className={`w-auto ${field}`} placeholder={t("remoteDesktop.optional")} disabled={busy || Boolean(session)} value={domain} onChange={(event) => setDomain(event.target.value)} /></label>}
     {passwordField}
-    <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.quality")}</span><Select className={`w-auto ${field}`} value={quality} disabled={busy || Boolean(session)} onChange={(event) => setQuality(event.target.value as DesktopQuality)}><option value="auto">{t("remoteDesktop.qualityAuto")}</option><option value="balanced">{t("remoteDesktop.qualityBalanced")}</option><option value="low">{t("remoteDesktop.qualityLow")}</option><option value="high">{t("remoteDesktop.qualityHigh")}</option></Select></label>
+    <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.quality")}</span><Select className={`w-auto ${field}`} value={quality} disabled={busy || (Boolean(session) && effectiveProtocol === "rdp")} onChange={(event) => setQuality(event.target.value as DesktopQuality)}><option value="auto">{t("remoteDesktop.qualityAuto")}</option><option value="balanced">{t("remoteDesktop.qualityBalanced")}</option><option value="low">{t("remoteDesktop.qualityLow")}</option><option value="high">{t("remoteDesktop.qualityHigh")}</option><option value="ultra">{t("remoteDesktopPage.ultra")}</option></Select></label>
   </div>;
   const diagnostics = <details className="group rounded-lg border border-border/60 bg-muted/10" data-ai-avoid-ai><summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-muted-foreground"><span className="mr-2 inline-block transition group-open:rotate-90">›</span>{t("remoteDesktop.viewDiagnostics")}</summary><div className="grid gap-2 border-t border-border/50 px-3 py-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
     {direct ? <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${statusData?.relayOnline ? "bg-emerald-500" : "bg-slate-400"}`} />{t("remoteDesktopPage.sshConnection")}: {statusData?.relayOnline ? t("remoteDesktop.ok") : t("remoteDesktopPage.unavailable")}</span> : <>
@@ -508,12 +524,12 @@ export function RemoteDesktopPage() {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-foreground">{t("remoteDesktop.quality")}</span>
         <div className="inline-flex rounded-lg border border-border/80 bg-muted/30 p-0.5" role="group">
-          {([["low", t("remoteDesktopPage.fast")], ["auto", t("remoteDesktopPage.balanced")], ["high", t("remoteDesktopPage.sharp")]] as const).map(([value, label]) => {
+          {([["low", t("remoteDesktopPage.fast")], ["auto", t("remoteDesktopPage.balanced")], ["high", t("remoteDesktopPage.sharp")], ["ultra", t("remoteDesktopPage.ultra")]] as const).map(([value, label]) => {
             const active = value === "auto" ? balanced : quality === value;
-            return <PlainButton key={value} type="button" disabled={busy || Boolean(session)} aria-pressed={active} onClick={() => setQuality(value)} className={`h-7 rounded-md px-3 ${active ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>;
+            return <PlainButton key={value} type="button" disabled={busy || (Boolean(session) && effectiveProtocol === "rdp")} aria-pressed={active} onClick={() => setQuality(value)} className={`h-7 rounded-md px-3 ${active ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>;
           })}
         </div>
-        <span className="text-micro text-muted-foreground">{quality === "low" ? t("remoteDesktopPage.n16BitColourNo") : quality === "high" ? t("remoteDesktopPage.trueColourWithEffects") : t("remoteDesktopPage.trueColourWithoutAnimations")}</span>
+        <span className="text-micro text-muted-foreground">{quality === "low" ? t("remoteDesktopPage.n16BitColourNo") : quality === "ultra" ? t("remoteDesktopPage.ultraLosslessDesc") : quality === "high" ? t("remoteDesktopPage.trueColourWithEffects") : t("remoteDesktopPage.trueColourWithoutAnimations")}</span>
       </div>
     </div>
   );
