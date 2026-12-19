@@ -161,7 +161,7 @@ func (u *Updater) broadcast() {
 }
 
 func (u *Updater) start() {
-	if strings.TrimSpace(updatePublicKey) == "" {
+	if keys, err := parseUpdatePublicKeys(updatePublicKey); err != nil || len(keys) == 0 {
 		return
 	}
 	go func() {
@@ -467,10 +467,32 @@ func signedMessage(version, digest string) []byte {
 	return []byte("server-panel-desktop-update\n" + version + "\n" + digest + "\n")
 }
 
+// parseUpdatePublicKeys decodes one or more base64-encoded Ed25519 public keys
+// from update_public_key.txt (one per line, ignoring blank lines and '#'
+// comments) so desktop updates support smooth dual-key rotation windows.
+func parseUpdatePublicKeys(text string) ([]ed25519.PublicKey, error) {
+	var keys []ed25519.PublicKey
+	for _, rawLine := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(line)
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			return nil, verifyError("update key is not usable")
+		}
+		keys = append(keys, ed25519.PublicKey(raw))
+	}
+	if len(keys) == 0 {
+		return nil, verifyError("update key is not usable")
+	}
+	return keys, nil
+}
+
 func verifyUpdate(info *UpdateInfo, digest string) error {
-	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(updatePublicKey))
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return verifyError("update key is not usable")
+	keys, err := parseUpdatePublicKeys(updatePublicKey)
+	if err != nil {
+		return err
 	}
 	signature, err := base64.StdEncoding.DecodeString(info.Signature)
 	if err != nil {
@@ -479,10 +501,13 @@ func verifyUpdate(info *UpdateInfo, digest string) error {
 	if !strings.EqualFold(digest, info.SHA256) {
 		return verifyError("download does not match its checksum")
 	}
-	if !ed25519.Verify(ed25519.PublicKey(key), signedMessage(info.Version, strings.ToLower(digest)), signature) {
-		return verifyError("signature does not verify")
+	msg := signedMessage(info.Version, strings.ToLower(digest))
+	for _, key := range keys {
+		if ed25519.Verify(key, msg, signature) {
+			return nil
+		}
 	}
-	return nil
+	return verifyError("signature does not verify")
 }
 
 func downloadUpdate(origin, pin string, info *UpdateInfo) (string, error) {
@@ -490,10 +515,8 @@ func downloadUpdate(origin, pin string, info *UpdateInfo) (string, error) {
 		return "", verifyError("update size is out of range")
 	}
 	// Check the metadata before spending the download on it.
-	key, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(updatePublicKey))
-	signature, _ := base64.StdEncoding.DecodeString(info.Signature)
-	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(ed25519.PublicKey(key), signedMessage(info.Version, strings.ToLower(info.SHA256)), signature) {
-		return "", verifyError("signature does not verify")
+	if err := verifyUpdate(info, info.SHA256); err != nil {
+		return "", err
 	}
 	path := filepath.Join(dataDir(), "update-"+info.Version+".exe")
 	// Already fetched on an earlier run that wasn't restarted into it.

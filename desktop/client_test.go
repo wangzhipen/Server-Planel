@@ -98,12 +98,21 @@ func TestUpdateMustBeSignedForThisVersionAndFile(t *testing.T) {
 	if err := verifyUpdate(forged, digest); err == nil {
 		t.Fatal("a signature from another key was accepted")
 	}
+	// Dual-key rotation: comments and blank lines are ignored, and either key verifies.
+	otherPub := other.Public().(ed25519.PublicKey)
+	updatePublicKey = "# primary\n" + base64.StdEncoding.EncodeToString(public) + "\n\n# next\n" + base64.StdEncoding.EncodeToString(otherPub) + "\n"
+	if err := verifyUpdate(info, digest); err != nil {
+		t.Fatalf("primary key failed under dual-key rotation: %v", err)
+	}
+	if err := verifyUpdate(forged, digest); err != nil {
+		t.Fatalf("secondary key failed under dual-key rotation: %v", err)
+	}
 }
 
 func TestShipsWithAnUpdateKey(t *testing.T) {
-	key, err := base64.StdEncoding.DecodeString(trimmed(updatePublicKey))
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		t.Fatalf("update_public_key.txt is not a public key: %v", err)
+	keys, err := parseUpdatePublicKeys(updatePublicKey)
+	if err != nil || len(keys) == 0 {
+		t.Fatalf("update_public_key.txt has no usable public key: %v", err)
 	}
 }
 

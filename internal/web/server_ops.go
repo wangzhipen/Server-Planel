@@ -26,6 +26,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
@@ -88,7 +89,7 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(writer).Encode(map[string]any{"status": status, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 		return
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "productVersion": s.runtimeMeta.ProductVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "productVersion": s.runtimeMeta.ProductVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "dbCompat": postgres.CompatHealth(), "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // ready reports whether the V4 runtime dependencies needed by the formal

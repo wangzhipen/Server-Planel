@@ -123,9 +123,13 @@ func openStores(target dbTarget, requireLocal bool) (*adminStores, error) {
 		if err != nil {
 			return nil, err
 		}
+		auditSvc := audit.NewService(audit.NewPostgresStore(runtimeDB.DB))
+		if key := strings.TrimSpace(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY")); key != "" {
+			auditSvc.SetChainKey(audit.ChainKey(key))
+		}
 		return &adminStores{
 			auth:   auth.NewService(auth.NewPostgresStore(runtimeDB.DB), 0),
-			audit:  audit.NewService(audit.NewPostgresStore(runtimeDB.DB)),
+			audit:  auditSvc,
 			agents: agent.NewPostgresRepository(runtimeDB.DB),
 			close:  func() error { runtimeDB.Close(); return nil },
 		}, nil

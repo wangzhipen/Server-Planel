@@ -10,7 +10,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,7 +30,7 @@ type CompatRewriteStats struct {
 	CacheMisses       uint64
 }
 
-const maxCompatCacheEntries = 2048
+const maxCompatCacheEntries = 8192
 
 var compatCache = struct {
 	mu           sync.RWMutex
@@ -317,28 +316,44 @@ func rewriteSQL(query string) string {
 }
 
 func computeRewriteSQL(query string) string {
-	query = nullTimestampLiteral.ReplaceAllString(query, "$1 = NULL")
-	query = replaceQuestionPlaceholders(query)
-	integers := integerOverrides(query)
-	query = rewriteOutsideQuotes(query, func(segment string) string {
-		segment = noCaseEquality.ReplaceAllString(segment, "LOWER($1) = LOWER($2)")
-		segment = noCaseOrder.ReplaceAllString(segment, "LOWER($1)")
-		segment = boolLiteral.ReplaceAllStringFunc(segment, func(value string) string {
-			parts := boolLiteral.FindStringSubmatch(value)
-			if len(parts) != 4 || !isBooleanColumn(parts[1]) || integers[strings.ToLower(parts[1])] {
-				return value
-			}
-			literal := strings.TrimSpace(parts[3])
-			if literal == "1" {
-				literal = "TRUE"
-			} else {
-				literal = "FALSE"
-			}
-			return parts[1] + " " + parts[2] + " " + literal
-		})
-		return segment
-	})
 	lower := strings.ToLower(query)
+	if strings.Contains(lower, "lock_acquired_at") {
+		query = nullTimestampLiteral.ReplaceAllString(query, "$1 = NULL")
+	}
+	if strings.IndexByte(query, '?') >= 0 {
+		query = replaceQuestionPlaceholders(query)
+	}
+	hasNoCase := strings.Contains(lower, "nocase")
+	hasBoolCandidate := strings.IndexByte(query, '=') >= 0 && strings.IndexAny(query, "01") >= 0
+	if hasNoCase || hasBoolCandidate {
+		var integers map[string]bool
+		if hasBoolCandidate {
+			integers = integerOverrides(query)
+		}
+		query = rewriteOutsideQuotes(query, func(segment string) string {
+			if hasNoCase {
+				segment = noCaseEquality.ReplaceAllString(segment, "LOWER($1) = LOWER($2)")
+				segment = noCaseOrder.ReplaceAllString(segment, "LOWER($1)")
+			}
+			if hasBoolCandidate {
+				segment = boolLiteral.ReplaceAllStringFunc(segment, func(value string) string {
+					parts := boolLiteral.FindStringSubmatch(value)
+					if len(parts) != 4 || !isBooleanColumn(parts[1]) || integers[strings.ToLower(parts[1])] {
+						return value
+					}
+					literal := strings.TrimSpace(parts[3])
+					if literal == "1" {
+						literal = "TRUE"
+					} else {
+						literal = "FALSE"
+					}
+					return parts[1] + " " + parts[2] + " " + literal
+				})
+			}
+			return segment
+		})
+		lower = strings.ToLower(query)
+	}
 	if strings.HasPrefix(lower, "insert or ignore") {
 		query = query[len("insert or ignore"):]
 		query = "INSERT" + query
@@ -346,7 +361,7 @@ func computeRewriteSQL(query string) string {
 			query = appendConflictDoNothing(query)
 		}
 	}
-	if strings.HasPrefix(strings.ToLower(query), "pragma ") {
+	if strings.HasPrefix(lower, "pragma ") {
 		return "SELECT 1 WHERE FALSE"
 	}
 	return query
@@ -448,7 +463,8 @@ func replaceQuestionPlaceholders(query string) string {
 		}
 		if ch == '?' && !inSingle && !inDouble {
 			index++
-			b.WriteString(fmt.Sprintf("$%d", index))
+			b.WriteByte('$')
+			b.WriteString(strconv.Itoa(index))
 			continue
 		}
 		b.WriteByte(ch)
@@ -474,6 +490,9 @@ func cachedBoolParameterOrdinals(query string) map[int]bool {
 }
 
 func normalizeValueArgs(query string, args []driver.Value) []driver.Value {
+	if len(args) == 0 {
+		return args
+	}
 	boolOrdinals := cachedBoolParameterOrdinals(query)
 	if len(boolOrdinals) == 0 {
 		return args
@@ -497,10 +516,16 @@ func normalizeValueArgs(query string, args []driver.Value) []driver.Value {
 }
 
 func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
+	if len(args) == 0 {
+		return args
+	}
 	// PostgreSQL accepts bool parameters for BOOLEAN columns. Legacy stores
 	// encode booleans as 0/1, so convert only when the SQL context names a
 	// known boolean column; numeric progress/ports remain integers.
 	boolOrdinals := cachedBoolParameterOrdinals(query)
+	if len(boolOrdinals) == 0 {
+		return args
+	}
 	for i := range args {
 		if !boolOrdinals[args[i].Ordinal] {
 			continue

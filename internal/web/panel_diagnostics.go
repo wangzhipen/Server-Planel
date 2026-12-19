@@ -12,6 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/diagnostics"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/panelrelease"
+	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
@@ -77,7 +78,7 @@ func (s *Server) panelSelfCheck() *v8api.PanelSelfCheckHandler {
 // diagnosticSections are the extra files of the diagnostics bundle. Each is
 // best effort: a part that cannot be read says so instead of failing the zip.
 func (s *Server) diagnosticSections(ctx context.Context) map[string]any {
-	sections := map[string]any{"release": panelrelease.Store{}.Info(), "runtime": map[string]any{"go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "cpus": runtime.NumCPU(), "startedAt": panelStarted.UTC()}}
+	sections := map[string]any{"release": panelrelease.Store{}.Info(), "dbCompat": postgres.CompatHealth(), "runtime": map[string]any{"go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "cpus": runtime.NumCPU(), "startedAt": panelStarted.UTC()}}
 	if s.services.Hosts != nil {
 		if items, err := s.services.Hosts.ManagedHosts(selfCheckAdmin); err != nil {
 			sections["hosts"] = map[string]string{"error": err.Error()}
