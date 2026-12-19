@@ -1,5 +1,13 @@
 [
   {
+    "release": 547,
+    "date": "2026-12-19",
+    "items": [
+      {"area": "panel", "zh": "主控制面彻底剥离 SQLite 并推进核心域原生 pgxpool 化：cmd/panel、panel-admin 与 panelctl 主二进制不再链接 modernc.org/sqlite（仅保留在 panel-migrate 离线迁移工具）并新增防回退测试门禁；AI 模型评估沙箱改用独立临时 PostgreSQL Schema；最高频的认证会话/用户鉴权、Agent 心跳与指标上报/离线巡检、主机读写与权限查询改走原生 pgxpool 直连，任务中心/主机分组/插件查询消除残留 SQLite 改写语法", "en": "Unlinked SQLite from production control-plane binaries and migrated hottest paths to native pgxpool: cmd/panel, panel-admin, and panelctl no longer link modernc.org/sqlite (guarded by a test; only panel-migrate retains it for --source-sqlite); AI eval sandboxes now run in isolated temporary PostgreSQL schemas; auth sessions/users, Agent heartbeats/metrics/liveness sweeps, and host CRUD/authorization now execute directly on pgxpool, and taskcenter/hostmeta/plugin removed remaining legacy rewrite syntax"},
+      {"area": "panel", "zh": "发布签名信任根解耦与部署流水线加固：panelctl 下线历史 --db SQLite 路径统一走 PostgreSQL；desktop signupdate 与 releasesign 均支持多公钥文件校验以便无感密钥轮换；GitHub deploy 工作流支持独立 RELEASE_SIGNING_KEY Secret 并将 SSH known_hosts 校验收紧为默认 fail-closed", "en": "Release signing trust-root decoupling and deploy hardening: retired legacy --db SQLite path from panelctl in favor of PostgreSQL; upgraded desktop signupdate and releasesign to validate against multi-key public key files for zero-downtime rotation; decoupled RELEASE_SIGNING_KEY in GitHub deploy workflow and flipped SSH known_hosts verification to fail-closed by default"}
+    ]
+  },
+  {
     "release": 546,
     "date": "2026-12-19",
     "items": [
