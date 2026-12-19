@@ -27,6 +27,8 @@ export interface RDPOptions {
   security?: string;
   /** fast, balanced (default), best or ultra (lossless); see the bridge's guacd settings. */
   quality?: string;
+  /** Stream remote audio (audio/L16) to the browser when enabled. */
+  audio?: boolean;
   onConnected(width: number, height: number): void;
   onFirstFrame?(): void;
   onUnstable?(unstable: boolean): void;
@@ -297,6 +299,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   if (options.security) params.set("security", options.security);
   if (options.quality) params.set("quality", options.quality);
   if (options.quality === "ultra") params.set("wallpaper", "1");
+  if (options.audio) params.set("audio", "1");
   // The tunnel pings the panel every 500 ms with its clock and the panel
   // echoes the ping: the echo's age is the round trip to the panel.
   let socket: WebSocket | null = null;

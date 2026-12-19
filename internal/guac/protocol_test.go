@@ -92,3 +92,40 @@ func TestRDPSettingsUltraEnablesLossless32Bit(t *testing.T) {
 		t.Fatalf("ultra preset missing expected lossless 32-bit settings: %+v", values)
 	}
 }
+
+func TestHandshakeAdvertisesAudioL16WhenEnabled(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	received := make(chan []Instruction, 1)
+	go func() {
+		defer server.Close()
+		reader := NewReader(server)
+		_, _ = reader.ReadInstruction()
+		_, _ = server.Write([]byte(Encode("args", "VERSION_1_5_0", "hostname", "port", "disable-audio")))
+		var got []Instruction
+		for {
+			item, err := reader.ReadInstruction()
+			if err != nil {
+				return
+			}
+			got = append(got, item)
+			if item.Opcode == "connect" {
+				break
+			}
+		}
+		received <- got
+		_, _ = server.Write([]byte(Encode("ready", "$audio")))
+	}()
+	id, err := Handshake(client, NewReader(client), RDPSettings{Hostname: "127.0.0.1", Port: "3389", EnableAudio: true})
+	if err != nil || id != "$audio" {
+		t.Fatalf("id=%q err=%v", id, err)
+	}
+	got := <-received
+	if len(got) < 2 || got[1].Opcode != "audio" || len(got[1].Args) == 0 || !strings.HasPrefix(got[1].Args[0], "audio/L16") {
+		t.Fatalf("expected audio/L16 advertisement, got %+v", got)
+	}
+	connect := got[len(got)-1].Args
+	if connect[len(connect)-1] != "false" {
+		t.Fatalf("expected disable-audio=false when EnableAudio=true, got %+v", connect)
+	}
+}

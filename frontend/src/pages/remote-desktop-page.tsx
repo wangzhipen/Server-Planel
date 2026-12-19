@@ -1,7 +1,7 @@
 import { observeVNCFrame } from "@/lib/vnc-frame";
 import { uiLocale } from "@/lib/formatters";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, ClipboardPaste, Copy, Download, Eye, FolderSync, Keyboard, Loader2, Maximize2, Monitor, MousePointer2, RefreshCw, Scaling, Settings2, ShieldCheck, Square, X } from "lucide-react";
+import { Camera, ClipboardPaste, Copy, Download, Eye, FolderSync, Keyboard, Loader2, Maximize2, Monitor, MousePointer2, RefreshCw, Scaling, Settings2, ShieldCheck, Square, Volume2, VolumeX, X } from "lucide-react";
 import type RFB from "@novnc/novnc";
 import { v8Api, v8DesktopWebSocketURL, type DesktopTarget, type V8RemoteDesktopStatus } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -104,6 +104,8 @@ export function RemoteDesktopPage() {
   const [targetPort, setTargetPort] = useState("");
   const [protocol, setProtocol] = useState<DesktopProtocol>("auto");
   const [quality, setQuality] = useState<DesktopQuality>("auto");
+  const [audioEnabled, setAudioEnabled] = useState(false);
+  const audioEnabledRef = useRef(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [domain, setDomain] = useState("");
@@ -298,7 +300,7 @@ export function RemoteDesktopPage() {
     const height = Math.max(600, Math.min(2160, Math.round(target.clientHeight || width * 9 / 16)));
     const url = created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id);
     const handle = await openRDP({
-      container: target, url, width, height, quality: rdpQuality(quality),
+      container: target, url, width, height, quality: rdpQuality(quality), audio: audioEnabledRef.current,
       onConnected: (displayWidth, displayHeight) => {
         if (attemptRef.current !== attempt) return;
         if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current);
@@ -529,10 +531,38 @@ export function RemoteDesktopPage() {
             return <PlainButton key={value} type="button" disabled={busy || (Boolean(session) && effectiveProtocol === "rdp")} aria-pressed={active} onClick={() => setQuality(value)} className={`h-7 rounded-md px-3 ${active ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>;
           })}
         </div>
+        {effectiveProtocol === "rdp" && (
+          <PlainButton
+            type="button"
+            disabled={busy || Boolean(session)}
+            aria-pressed={audioEnabled}
+            title={t("remoteDesktopPage.audioToggleHint")}
+            onClick={() => { const next = !audioEnabled; audioEnabledRef.current = next; setAudioEnabled(next); }}
+            className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition ${audioEnabled ? "border-primary/60 bg-primary/10 font-medium text-primary" : "border-border/80 bg-muted/30 text-muted-foreground hover:text-foreground"}`}
+          >
+            {audioEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            {audioEnabled ? t("remoteDesktopPage.audioOn") : t("remoteDesktopPage.audioOff")}
+          </PlainButton>
+        )}
         <span className="text-micro text-muted-foreground">{quality === "low" ? t("remoteDesktopPage.n16BitColourNo") : quality === "ultra" ? t("remoteDesktopPage.ultraLosslessDesc") : quality === "high" ? t("remoteDesktopPage.trueColourWithEffects") : t("remoteDesktopPage.trueColourWithoutAnimations")}</span>
       </div>
     </div>
   );
+  const qualityBadgeLabel = quality === "low" ? t("remoteDesktopPage.fast") : quality === "ultra" ? t("remoteDesktopPage.ultra") : quality === "high" ? t("remoteDesktopPage.sharp") : t("remoteDesktopPage.balanced");
+  const switchDisplay = () => {
+    const rfb = rfbRef.current;
+    if (!rfb || viewOnly) return;
+    // Standard X11 XF86Display keysym cycles single monitors / all displays on Windows rfbserver.
+    rfb.sendKey(0x1008ff59, "Display", true);
+    rfb.sendKey(0x1008ff59, "Display", false);
+    rfb.focus();
+  };
+  const toggleLiveAudio = () => {
+    const next = !audioEnabledRef.current;
+    audioEnabledRef.current = next;
+    setAudioEnabled(next);
+    if (sessionRef.current?.protocol === "rdp") void reconnect();
+  };
   const sendCombo = (id: string) => {
     const shortcut = SHORTCUTS.find((item) => item.id === id);
     if (!shortcut || viewOnly) return;
@@ -572,6 +602,24 @@ export function RemoteDesktopPage() {
               {session?.protocol === "rdp" && <RecordingNotice />}
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => { if (rdpRef.current) rdpRef.current.sendCtrlAltDel(); else rfbRef.current?.sendCtrlAltDel(); }} disabled={viewOnly} title="Ctrl+Alt+Del"><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
               {shortcutMenu(false)}
+              {session?.protocol === "vnc" && builtinScreen && (
+                <Button size="sm" variant="outline" className={toolbarButton} onClick={switchDisplay} disabled={viewOnly} title={t("remoteDesktopPage.switchDisplayHint")}>
+                  <Monitor className="h-3.5 w-3.5" />{t("remoteDesktopPage.switchDisplay")}
+                </Button>
+              )}
+              {session?.protocol === "vnc" && (
+                <Select aria-label={t("remoteDesktopPage.liveQualityHint")} title={t("remoteDesktopPage.liveQualityHint")} value={quality === "balanced" ? "auto" : quality} onChange={(event) => setQuality(event.target.value as DesktopQuality)} className="h-8 w-auto rounded-md border border-border/80 bg-background px-2 text-xs">
+                  <option value="low">{t("remoteDesktopPage.fast")}</option>
+                  <option value="auto">{t("remoteDesktopPage.balanced")}</option>
+                  <option value="high">{t("remoteDesktopPage.sharp")}</option>
+                  <option value="ultra">{t("remoteDesktopPage.ultra")}</option>
+                </Select>
+              )}
+              {session?.protocol === "rdp" && (
+                <Button size="sm" variant={audioEnabled ? "default" : "outline"} className={toolbarButton} onClick={toggleLiveAudio} aria-pressed={audioEnabled} title={t("remoteDesktopPage.audioToggleHint")}>
+                  {audioEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}{audioEnabled ? t("remoteDesktopPage.audioOn") : t("remoteDesktopPage.audioOff")}
+                </Button>
+              )}
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setPasteOpen((value) => !value)} disabled={viewOnly}><ClipboardPaste className="h-3.5 w-3.5" />{t("remoteDesktopPage.sendText")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => openFilesRef.current()}><FolderSync className="h-3.5 w-3.5" />{t("remoteDesktopPage.files")}</Button>
               <Button size="sm" variant={viewOnly ? "default" : "outline"} className={toolbarButton} onClick={() => setViewOnly((value) => !value)} aria-pressed={viewOnly}>{viewOnly ? <Eye className="h-3.5 w-3.5" /> : <MousePointer2 className="h-3.5 w-3.5" />}{viewOnly ? t("remoteDesktopPage.viewOnly") : t("remoteDesktopPage.interactive")}</Button>
@@ -579,7 +627,7 @@ export function RemoteDesktopPage() {
               <Button size="sm" variant="outline" className={toolbarButton} onClick={screenshot}><Camera className="h-3.5 w-3.5" />{t("remoteDesktopPage.screenshot")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={toggleFullscreen}><Maximize2 className="h-3.5 w-3.5" />{t("remoteDesktop.fullscreen")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => void reconnect()}><RefreshCw className="h-3.5 w-3.5" />{t("remoteDesktopPage.reconnect")}</Button>
-              {stats && connection === "connected" && <LinkStats stats={stats} />}
+              {stats && connection === "connected" && <LinkStats stats={stats} qualityLabel={qualityBadgeLabel} />}
               <Button size="sm" variant="destructive" className={toolbarButton} onClick={() => void closeSession()}><Square className="h-3.5 w-3.5" />{t("remoteDesktop.disconnect")}</Button>
             </div>
           </div>
@@ -607,7 +655,7 @@ export function RemoteDesktopPage() {
 
 /** Round trip to the panel and frames per second, so a slow session shows
  * whether the network or the host is the cause. */
-function LinkStats({ stats }: { stats: RDPStats }) {
+function LinkStats({ stats, qualityLabel }: { stats: RDPStats; qualityLabel?: string }) {
   const { t } = useI18n();
   const rtt = stats.rttMs;
   const tone = rtt === null ? "text-muted-foreground" : rtt < 80 ? "text-success" : rtt < 200 ? "text-warning" : "text-destructive";
@@ -615,6 +663,8 @@ function LinkStats({ stats }: { stats: RDPStats }) {
   return (
     <span className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs tabular-nums" title={t("remoteDesktopPage.roundTripFromThe") + (hint ? " " + hint : "")}>
       <span className={cn("h-1.5 w-1.5 rounded-full bg-current", tone)} />
+      {qualityLabel && <span className="font-medium text-foreground">{qualityLabel}</span>}
+      {qualityLabel && <span className="text-muted-foreground">·</span>}
       <span className={tone}>{rtt === null ? "—" : rtt + " ms"}</span>
       <span className="text-muted-foreground">· {stats.fps} fps</span>
     </span>

@@ -311,8 +311,12 @@ func Handshake(conn net.Conn, reader *Reader, settings RDPSettings) (string, err
 	if args.Opcode != "args" {
 		return "", fmt.Errorf("%w: expected args, got %q", ErrProtocol, args.Opcode)
 	}
+	audio := Encode("audio")
+	if settings.EnableAudio {
+		audio = Encode("audio", "audio/L16;rate=44100,channels=2", "audio/L16")
+	}
 	handshake := Encode("size", strconv.Itoa(settings.Width), strconv.Itoa(settings.Height), strconv.Itoa(settings.DPI)) +
-		Encode("audio") + Encode("video") + Encode("image", "image/png", "image/jpeg", "image/webp")
+		audio + Encode("video") + Encode("image", "image/png", "image/jpeg", "image/webp")
 	if settings.Timezone != "" {
 		handshake += Encode("timezone", settings.Timezone)
 	}
