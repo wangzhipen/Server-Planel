@@ -131,6 +131,7 @@ docker compose up -d --build
 
 | 版本 | 日期 | 核心更新内容 |
 | :--- | :--- | :--- |
+| **`v1.3.0 (r546)`** | 2026-12-19 | **远程桌面底层协议与画质跃迁**：Agent/Panel/Relay 隧道支持协商式 `binary-v1` WebSocket 二进制直传（消除 `+33%` Base64 膨胀并向后兼容旧 Agent）；Windows 内置屏幕共享新增 Tight 无损文字/超清编码、多显示器切换与 DXGI Desktop Duplication 抓屏（自动回退 GDI）；RDP 支持 `audio/L16` 远端声音按需开关，工具栏新增 VNC 实时切画质与画质/RTT/FPS 胶囊 |
 | **`v1.3.0 (r545)`** | 2026-12-19 | **远程桌面被控端交互流畅度优化**：RDP 前端鼠标移动按 `requestAnimationFrame` 合并节流且点击零延迟直发；RDP 会话录屏改为独立有界异步写盘队列不阻塞实时出帧；Agent 桌面数据写入改为每会话独立有界异步写队列防慢回压阻塞隧道；Windows 内置屏幕共享新增高优先级输入通道（鼠标/键盘/剪贴板抢占抓帧轮询） |
 | **`v1.3.0 (r544)`** | 2026-12-19 | **远程桌面 2K/4K 超清与稳定性升级 + 前端首屏减负**：修复 RDP 2K/4K HiDPI 双重糊屏并新增「超清无损」档位、RDP 改走 256 队列高优通道、修复 SSH VNC 90 秒断线与 Relay 1 GiB 封顶、Windows 内置屏幕共享 60Hz 封顶/15Hz 空闲退避与 Per-Monitor V2 DPI；Web 首屏压降至 `488/491 KB`、`ui-lint` 清零、桌面端多公钥轮换与 `compatdb` 热路径观测 |
 | **`v1.3.0 (r543)`** | 2026-12-19 | **架构框架与首屏双端加固**：英文首屏减重 ~131 KB 并纳入双语 520 KB 预算、桌面端入口由 711 KB 降至 53 KB（纳入 120 KB 预算）与布局解耦、noVNC 懒加载；修复 `contractgen` 单次运行过期问题；更新模块支持多 Ed25519 公钥平滑轮换；补齐 CI 契约/V8/Docker 门禁与 `releasegate` 全量 `SHA256SUMS` 校验 |

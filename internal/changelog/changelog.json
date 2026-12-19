@@ -1,5 +1,14 @@
 [
   {
+    "release": 546,
+    "date": "2026-12-19",
+    "items": [
+      {"area": "panel", "zh": "隧道二进制直传帧协议（binary-v1）：Agent ↔ Panel 与 Relay WebSocket 隧道支持升级握手协商二进制帧，桌面与文件高频数据帧改走原始 WebSocket BinaryMessage 直传（零 Base64 膨胀），Relay 队列调度改为 O(1) 帧头元数据解析；老版本 Agent 自动无感兼容原 JSON 通道", "en": "Negotiated binary WebSocket tunnel framing (binary-v1): Agent ↔ Panel and Relay WebSocket tunnels now negotiate compact binary frames for data payloads, eliminating +33% JSON/Base64 bandwidth overhead and Relay re-encoding while staying transparently backward-compatible with older Agents"},
+      {"area": "agent", "zh": "Windows 内置屏幕共享画质、多屏与抓屏引擎升级：超清无损档位与文本/UI 小脏区改用 Tight 无损 Zlib 编码（消除 4:2:0 JPEG 彩色文字边缘发虚）；支持 Windows 多显示器枚举与一键切换屏幕；接入纯 Go DXGI Desktop Duplication 抓屏（静止零拷贝，遇 UAC/锁屏/HDR 自动无缝回退 GDI）", "en": "Windows built-in screen sharing upgrade: added lossless Tight Basic Zlib encoding for Ultra mode and sharp low-color text/UI tiles (eliminating 4:2:0 JPEG font blur), multi-monitor enumeration and display cycling, and pure-Go DXGI Desktop Duplication capture with zero-copy idle frames and automatic GDI fallback on UAC/lock/HDR"},
+      {"area": "panel", "zh": "远程桌面实用体验补强：RDP 支持按需开启/关闭远端声音回传（audio/L16）；VNC 会话工具栏支持连接中实时切画质与多显示器切换，状态胶囊同步展示当前画质档位与实时延迟/帧率", "en": "Remote desktop UX polish: added optional RDP audio streaming (audio/L16) with live toggle, in-session VNC quality and Windows multi-monitor switching in the toolbar, and an active quality badge alongside RTT/FPS stats"}
+    ]
+  },
+  {
     "release": 545,
     "date": "2026-12-19",
     "items": [
