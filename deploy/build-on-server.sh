@@ -167,7 +167,7 @@ find "$OUT/deploy" -type f ! -name '*.ps1' -exec sed -i 's/\r$//' {} +
 field() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$OUT/web/static/frontend-manifest.json" | head -n 1; }
 sum() { sha256sum "$OUT/$1" | awk '{print $1}'; }
 printf '%s\n' "$VERSION" > "$OUT/VERSION"
-(cd "$OUT" && sha256sum server-panel server-panel-agent server-panel-docker-broker server-panel-agent-arm64 server-panel-docker-broker-arm64 server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS)
+(cd "$OUT" && sha256sum server-panel server-panel-agent server-panel-agent.exe server-panel-docker-broker server-panel-agent-arm64 server-panel-docker-broker-arm64 server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS)
 printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","agentBinaryHash":"%s","dockerBrokerHash":"%s","vmExecutorHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"postgresSchemaHash":"%s","agentProtocol":"v8"}\n' \
   "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sum server-panel)" "$(sum server-panel-agent)" "$(sum server-panel-docker-broker)" "$(sum server-panel-vm-executor)" \
   "$(field assetHash)" "$(field apiContractHash)" "$(field featureManifestHash)" "$SCHEMA_VERSION" "$(sum internal/migration/postgres_schema.sql)" > "$OUT/release-manifest.json.new"
