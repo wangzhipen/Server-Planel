@@ -11,14 +11,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
-	"github.com/dapenginfo/server-panel-v4/internal/migration"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 )
 
@@ -36,7 +34,6 @@ func main() {
 }
 
 type dbTarget struct {
-	sqlitePath     string
 	databaseURL    string
 	postgresSchema string
 	allowRemoteDB  bool
@@ -49,10 +46,14 @@ type adminStores struct {
 	close  func() error
 }
 
+// openStores is overridden in unit tests to inject isolated stores without
+// linking SQLite into the production panelctl binary.
+var openStores = openPostgresStores
+
 func run(args []string, input io.Reader, output io.Writer) error {
 	flags := flag.NewFlagSet("panelctl", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	dbPath := flags.String("db", os.Getenv("PANEL_V4_DB_PATH"), "isolated V4 SQLite database path")
+	legacyDBPath := flags.String("db", "", "retired SQLite flag (use --database-url / PANEL_DATABASE_URL)")
 	databaseURL := flags.String("database-url", os.Getenv("PANEL_DATABASE_URL"), "PostgreSQL runtime database URL (PANEL_DATABASE_URL)")
 	postgresSchema := flags.String("postgres-schema", os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"), "PostgreSQL schema path (PANEL_POSTGRES_SCHEMA_PATH)")
 	allowRemoteDB := flags.Bool("allow-remote-db", strings.EqualFold(os.Getenv("PANEL_DATABASE_ALLOW_REMOTE"), "true"), "allow non-loopback PostgreSQL host")
@@ -60,13 +61,9 @@ func run(args []string, input io.Reader, output io.Writer) error {
 		return err
 	}
 	explicitSQLite := false
-	explicitPostgres := false
 	flags.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "db":
+		if f.Name == "db" {
 			explicitSQLite = true
-		case "database-url":
-			explicitPostgres = true
 		}
 	})
 	args = flags.Args()
@@ -79,20 +76,19 @@ func run(args []string, input io.Reader, output io.Writer) error {
 	if len(args) > 0 && args[0] == "backup" {
 		return backupCommand(args[1:], input, output)
 	}
+	if explicitSQLite || strings.TrimSpace(*legacyDBPath) != "" {
+		return errors.New("--db (SQLite) has been retired; use --database-url / PANEL_DATABASE_URL (run server-panel-migrate --source-sqlite first to migrate legacy databases)")
+	}
 	target := dbTarget{
-		sqlitePath:     strings.TrimSpace(*dbPath),
 		databaseURL:    strings.TrimSpace(*databaseURL),
 		postgresSchema: strings.TrimSpace(*postgresSchema),
 		allowRemoteDB:  *allowRemoteDB,
 	}
-	if explicitSQLite && !explicitPostgres {
-		target.databaseURL = ""
-	}
-	if target.databaseURL == "" && target.sqlitePath == "" {
-		return errors.New("--database-url / PANEL_DATABASE_URL or --db / PANEL_V4_DB_PATH is required for local administrative commands")
+	if target.databaseURL == "" {
+		return errors.New("--database-url / PANEL_DATABASE_URL is required for local administrative commands")
 	}
 	if len(args) < 2 {
-		return errors.New("usage: panelctl [--database-url url | --db path] admin create --username name | admin reset-password --username name | agent enrollment create")
+		return errors.New("usage: panelctl [--database-url url] admin create --username name | admin reset-password --username name | agent enrollment create")
 	}
 	switch args[0] + " " + args[1] {
 	case "admin create":
@@ -101,7 +97,7 @@ func run(args []string, input io.Reader, output io.Writer) error {
 		return adminResetPassword(args[2:], target, output)
 	case "agent enrollment":
 		if len(args) < 3 || args[2] != "create" {
-			return errors.New("usage: panelctl [--database-url url | --db path] agent enrollment create")
+			return errors.New("usage: panelctl [--database-url url] agent enrollment create")
 		}
 		return enrollmentCreate(args[3:], target, output)
 	default:
@@ -109,53 +105,29 @@ func run(args []string, input io.Reader, output io.Writer) error {
 	}
 }
 
-func openStores(target dbTarget, requireLocal bool) (*adminStores, error) {
-	if target.databaseURL != "" {
-		allowRemote := target.allowRemoteDB
-		if requireLocal && allowRemote {
-			// Local emergency recovery stays loopback-bound unless the operator
-			// explicitly passed PANEL_DATABASE_ALLOW_REMOTE=true / --allow-remote-db.
-			allowRemote = target.allowRemoteDB
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		runtimeDB, err := postgres.OpenRuntime(ctx, target.databaseURL, postgres.NormalizeSchemaPath(target.postgresSchema), allowRemote)
-		if err != nil {
-			return nil, err
-		}
-		auditSvc := audit.NewService(audit.NewPostgresStore(runtimeDB.DB))
-		if key := strings.TrimSpace(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY")); key != "" {
-			auditSvc.SetChainKey(audit.ChainKey(key))
-		}
-		return &adminStores{
-			auth:   auth.NewService(auth.NewPostgresStore(runtimeDB.DB), 0),
-			audit:  auditSvc,
-			agents: agent.NewPostgresRepository(runtimeDB.DB),
-			close:  func() error { runtimeDB.Close(); return nil },
-		}, nil
+func openPostgresStores(target dbTarget, requireLocal bool) (*adminStores, error) {
+	allowRemote := target.allowRemoteDB
+	if requireLocal && allowRemote {
+		// Local emergency recovery stays loopback-bound unless the operator
+		// explicitly passed PANEL_DATABASE_ALLOW_REMOTE=true / --allow-remote-db.
+		allowRemote = target.allowRemoteDB
 	}
-	if requireLocal {
-		if err := validateLocalDatabase(target.sqlitePath); err != nil {
-			return nil, err
-		}
-	}
-	m, err := open(target.sqlitePath)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runtimeDB, err := postgres.OpenRuntime(ctx, target.databaseURL, postgres.NormalizeSchemaPath(target.postgresSchema), allowRemote)
 	if err != nil {
 		return nil, err
 	}
-	return &adminStores{
-		auth:   auth.NewService(auth.NewSQLiteStore(m.Database()), 0),
-		audit:  audit.NewService(audit.NewSQLiteStore(m.Database())),
-		agents: agent.NewRepository(m.Database()),
-		close:  m.Close,
-	}, nil
-}
-
-func open(path string) (*migration.Service, error) {
-	if path == "" {
-		path = "data/v4-panel.db"
+	auditSvc := audit.NewService(audit.NewPostgresStore(runtimeDB.DB))
+	if key := strings.TrimSpace(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY")); key != "" {
+		auditSvc.SetChainKey(audit.ChainKey(key))
 	}
-	return migration.Open(path)
+	return &adminStores{
+		auth:   auth.NewService(auth.NewPGXStore(runtimeDB.Pool, runtimeDB.DB), 0),
+		audit:  auditSvc,
+		agents: agent.NewPGXRepository(runtimeDB.Pool, runtimeDB.DB),
+		close:  func() error { runtimeDB.Close(); return nil },
+	}, nil
 }
 func adminCreate(args []string, target dbTarget, input io.Reader, output io.Writer) error {
 	f := flag.NewFlagSet("admin create", flag.ContinueOnError)
@@ -251,24 +223,6 @@ func adminResetPassword(args []string, target dbTarget, output io.Writer) error 
 	}
 	_, err = fmt.Fprintf(output, "temporary password: %s\nexpires at: %s\n", temporaryPassword, expiresAt.Format(time.RFC3339Nano))
 	return err
-}
-
-func validateLocalDatabase(path string) error {
-	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") {
-		return errors.New("admin recovery requires an absolute local database path")
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("local database is not available: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("admin recovery database must be a local regular file")
-	}
-	handle, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("admin recovery requires local database write access: %w", err)
-	}
-	return handle.Close()
 }
 
 func randomRecoveryPassword() (string, error) {

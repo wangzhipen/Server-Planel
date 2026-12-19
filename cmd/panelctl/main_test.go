@@ -9,14 +9,38 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
 	_ "modernc.org/sqlite"
 )
 
-func TestAdminCreateReadsPasswordOnlyFromStandardInputAndIsIdempotent(t *testing.T) {
+func withTestStores(t *testing.T) (string, string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "panel.db")
+	fakeDSN := "postgres://panel:secret@127.0.0.1:5432/panel?sslmode=disable"
+	prev := openStores
+	openStores = func(target dbTarget, _ bool) (*adminStores, error) {
+		m, err := migration.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		return &adminStores{
+			auth:   auth.NewService(auth.NewSQLiteStore(m.Database()), 0),
+			audit:  audit.NewService(audit.NewSQLiteStore(m.Database())),
+			agents: agent.NewRepository(m.Database()),
+			close:  m.Close,
+		}, nil
+	}
+	t.Cleanup(func() { openStores = prev })
+	return fakeDSN, path
+}
+
+func TestAdminCreateReadsPasswordOnlyFromStandardInputAndIsIdempotent(t *testing.T) {
+	dsn, path := withTestStores(t)
 	var output bytes.Buffer
-	if err := run([]string{"--db", path, "admin", "create", "--username", "v4-test-admin"}, bytes.NewBufferString(" leading and trailing "), &output); err != nil {
+	if err := run([]string{"--database-url", dsn, "admin", "create", "--username", "v4-test-admin"}, bytes.NewBufferString(" leading and trailing "), &output); err != nil {
 		t.Fatalf("create admin: %v", err)
 	}
 	if output.String() != "admin created\n" {
@@ -32,7 +56,7 @@ func TestAdminCreateReadsPasswordOnlyFromStandardInputAndIsIdempotent(t *testing
 		t.Fatalf("bootstrapped admin cannot login: %v", err)
 	}
 	output.Reset()
-	if err = run([]string{"--db", path, "admin", "create", "--username", "v4-test-admin"}, bytes.NewBufferString("different-password\n"), &output); err != nil {
+	if err = run([]string{"--database-url", dsn, "admin", "create", "--username", "v4-test-admin"}, bytes.NewBufferString("different-password\n"), &output); err != nil {
 		t.Fatalf("repeat bootstrap: %v", err)
 	}
 	if output.String() != "admin already exists\n" {
@@ -44,17 +68,23 @@ func TestAdminCreateReadsPasswordOnlyFromStandardInputAndIsIdempotent(t *testing
 }
 
 func TestAdministrativeCommandsRequireExplicitDatabaseLocation(t *testing.T) {
-	t.Setenv("PANEL_V4_DB_PATH", "")
 	t.Setenv("PANEL_DATABASE_URL", "")
 	var output bytes.Buffer
 	err := run([]string{"agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output)
 	if err == nil || !strings.Contains(err.Error(), "PANEL_DATABASE_URL") {
-		t.Fatalf("administrative command must refuse an implicit relative database, got: %v", err)
+		t.Fatalf("administrative command must refuse an implicit database, got: %v", err)
+	}
+}
+
+func TestLegacySQLiteFlagIsRejected(t *testing.T) {
+	var output bytes.Buffer
+	err := run([]string{"--db", "/tmp/legacy.db", "agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output)
+	if err == nil || !strings.Contains(err.Error(), "retired") {
+		t.Fatalf("expected retired --db error, got: %v", err)
 	}
 }
 
 func TestPostgresDatabaseURLRejectsRemoteHostByDefault(t *testing.T) {
-	t.Setenv("PANEL_V4_DB_PATH", "")
 	t.Setenv("PANEL_DATABASE_URL", "")
 	t.Setenv("PANEL_DATABASE_ALLOW_REMOTE", "")
 	var output bytes.Buffer
@@ -64,22 +94,10 @@ func TestPostgresDatabaseURLRejectsRemoteHostByDefault(t *testing.T) {
 	}
 }
 
-func TestExplicitSQLiteFlagOverridesEnvDatabaseURL(t *testing.T) {
-	t.Setenv("PANEL_DATABASE_URL", "postgres://panel:secret@10.0.0.5:5432/panel?sslmode=disable")
-	path := filepath.Join(t.TempDir(), "panel.db")
-	var output bytes.Buffer
-	if err := run([]string{"--db", path, "agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output); err != nil {
-		t.Fatalf("explicit --db should override PANEL_DATABASE_URL: %v", err)
-	}
-	if len(bytes.TrimSpace(output.Bytes())) == 0 {
-		t.Fatal("expected enrollment token")
-	}
-}
-
 func TestEnrollmentCreatePrintsOnceAndPersistsOnlyHash(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "panel.db")
+	dsn, path := withTestStores(t)
 	var output bytes.Buffer
-	if err := run([]string{"--db", path, "agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output); err != nil {
+	if err := run([]string{"--database-url", dsn, "agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output); err != nil {
 		t.Fatalf("create enrollment: %v", err)
 	}
 	token := bytes.TrimSpace(output.Bytes())
@@ -101,14 +119,14 @@ func TestEnrollmentCreatePrintsOnceAndPersistsOnlyHash(t *testing.T) {
 }
 
 func TestAdminResetPasswordIssuesSingleUsePasswordAndAudit(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "panel.db")
+	dsn, path := withTestStores(t)
 	var output bytes.Buffer
-	if err := run([]string{"--db", path, "admin", "create", "--username", "recovery-admin"}, bytes.NewBufferString("old-password\n"), &output); err != nil {
+	if err := run([]string{"--database-url", dsn, "admin", "create", "--username", "recovery-admin"}, bytes.NewBufferString("old-password\n"), &output); err != nil {
 		t.Fatalf("create admin: %v", err)
 	}
 
 	output.Reset()
-	if err := run([]string{"--db", path, "admin", "reset-password", "--username", "recovery-admin"}, bytes.NewBuffer(nil), &output); err != nil {
+	if err := run([]string{"--database-url", dsn, "admin", "reset-password", "--username", "recovery-admin"}, bytes.NewBuffer(nil), &output); err != nil {
 		t.Fatalf("reset admin password: %v", err)
 	}
 	temporaryPassword := fieldValue(output.String(), "temporary password: ")
@@ -144,21 +162,10 @@ func TestAdminResetPasswordIssuesSingleUsePasswordAndAudit(t *testing.T) {
 	}
 }
 
-func TestAdminResetPasswordRequiresLocalAbsoluteDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "panel.db")
-	var output bytes.Buffer
-	if err := run([]string{"--db", path, "admin", "create", "--username", "recovery-admin"}, bytes.NewBufferString("old-password\n"), &output); err != nil {
-		t.Fatalf("create admin: %v", err)
-	}
-	if err := run([]string{"--db", filepath.Base(path), "admin", "reset-password", "--username", "recovery-admin"}, bytes.NewBuffer(nil), &output); err == nil {
-		t.Fatal("admin recovery must reject a relative database path")
-	}
-}
-
 func TestAdminResetPasswordRejectsMemberAndSetPasswordClearsConsumedMarker(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "panel.db")
+	dsn, path := withTestStores(t)
 	var output bytes.Buffer
-	if err := run([]string{"--db", path, "admin", "create", "--username", "recovery-admin"}, bytes.NewBufferString("old-password\n"), &output); err != nil {
+	if err := run([]string{"--database-url", dsn, "admin", "create", "--username", "recovery-admin"}, bytes.NewBufferString("old-password\n"), &output); err != nil {
 		t.Fatalf("create admin: %v", err)
 	}
 	database, err := sql.Open("sqlite", filepath.ToSlash(path))
@@ -172,7 +179,7 @@ func TestAdminResetPasswordRejectsMemberAndSetPasswordClearsConsumedMarker(t *te
 		t.Fatalf("create member: %v", err)
 	}
 	output.Reset()
-	if err = run([]string{"--db", path, "admin", "reset-password", "--username", member.Username}, bytes.NewBuffer(nil), &output); err == nil {
+	if err = run([]string{"--database-url", dsn, "admin", "reset-password", "--username", member.Username}, bytes.NewBuffer(nil), &output); err == nil {
 		t.Fatal("admin recovery must reject a member")
 	}
 
