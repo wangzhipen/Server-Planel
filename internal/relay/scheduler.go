@@ -2,8 +2,9 @@ package relay
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 )
 
 // WeightedPriorityQueue is a bounded deficit round-robin queue. Control input
@@ -93,21 +94,17 @@ func (q *WeightedPriorityQueue) Receive(ctx context.Context, closed <-chan struc
 }
 
 func framePriority(payload []byte) int {
-	var frame struct {
-		Type        string `json:"type"`
-		Purpose     string `json:"purpose"`
-		ChannelType string `json:"channelType"`
-	}
-	if json.Unmarshal(payload, &frame) != nil {
+	frameType, purpose, channelType, ok := protocol.PeekTunnelWireMeta(payload)
+	if !ok {
 		return 3
 	}
-	switch frame.Type {
+	switch frameType {
 	case "input", "resize":
 		return 0
 	case "open", "close", "error", "ping", "pong":
 		return 2
 	}
-	switch frame.Purpose {
+	switch purpose {
 	case "shell", "powershell", "terminal":
 		return 0
 	case "rdp", "vnc":
@@ -117,7 +114,7 @@ func framePriority(payload []byte) int {
 	case "file", "transfer":
 		return 3
 	}
-	if frame.ChannelType == "shell" || frame.ChannelType == "powershell" {
+	if channelType == "shell" || channelType == "powershell" {
 		return 0
 	}
 	return 2

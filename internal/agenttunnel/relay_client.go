@@ -46,6 +46,7 @@ type relayChannel struct {
 	session        agentsession.Session
 	relaySessionID string
 	ws             *websocket.Conn
+	binary         bool
 	incoming       chan protocol.TunnelFrame
 	done           chan struct{}
 	heartbeatStop  chan struct{}
@@ -100,7 +101,7 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 	}
 	var last error
 	for _, endpoint := range r.endpoints {
-		ws, err := r.dial(ctx, endpoint)
+		ws, binaryEnabled, err := r.dial(ctx, endpoint)
 		if err != nil {
 			last = err
 			continue
@@ -112,7 +113,7 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 			// complete desktop frame to cross Relay without truncation.
 			queueSize = desktopRelayQueueSize
 		}
-		value := &relayChannel{session: session, ws: ws, incoming: make(chan protocol.TunnelFrame, queueSize), done: make(chan struct{})}
+		value := &relayChannel{session: session, ws: ws, binary: binaryEnabled, incoming: make(chan protocol.TunnelFrame, queueSize), done: make(chan struct{})}
 		value.heartbeatStop = make(chan struct{})
 		value.stopContext = context.AfterFunc(ctx, func() { _ = ws.Close() })
 		requestID := session.RequestID
@@ -130,7 +131,7 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 			Transport   string `json:"transport,omitempty"`
 		}{UserID: session.UserID, HostID: session.HostID, AgentID: session.AgentID, ChannelType: session.ChannelType, Target: session.Target, Scheme: session.TargetScheme, Mode: session.TargetMode, Transport: "relay-wss"})
 		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-		if err = ws.WriteJSON(protocol.TunnelFrame{Type: "open", RequestID: requestID, Generation: session.Generation, ChannelType: session.ChannelType, Purpose: string(session.Purpose), Payload: payload}); err != nil {
+		if err = protocol.WriteTunnelWS(ws, protocol.TunnelFrame{Type: "open", RequestID: requestID, Generation: session.Generation, ChannelType: session.ChannelType, Purpose: string(session.Purpose), Payload: payload}, binaryEnabled); err != nil {
 			if value.stopContext != nil {
 				value.stopContext()
 			}
@@ -139,8 +140,8 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 			continue
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(15 * time.Second))
-		var ack protocol.TunnelFrame
-		if err = ws.ReadJSON(&ack); err != nil || ack.Type == "error" || ack.SessionID == "" {
+		ack, err := protocol.ReadTunnelWS(ws)
+		if err != nil || ack.Type == "error" || ack.SessionID == "" {
 			if value.stopContext != nil {
 				value.stopContext()
 			}
@@ -170,10 +171,10 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 	return nil, last
 }
 
-func (r *RelayClient) dial(ctx context.Context, endpoint string) (*websocket.Conn, error) {
+func (r *RelayClient) dial(ctx context.Context, endpoint string) (*websocket.Conn, bool, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if u.Scheme == "https" || u.Scheme == "http" {
 		if u.Scheme == "https" {
@@ -184,12 +185,19 @@ func (r *RelayClient) dial(ctx context.Context, endpoint string) (*websocket.Con
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/relay/v8/panel/tunnel"
 	u.RawQuery = ""
-	header := http.Header{"Authorization": []string{"Bearer " + r.credential}, "X-V8-Actor": []string{"panel"}, "X-V8-Audience": []string{"relay-panel"}, "X-V8-Scope": []string{"tunnel:panel"}}
+	header := http.Header{
+		"Authorization":               []string{"Bearer " + r.credential},
+		"X-V8-Actor":                  []string{"panel"},
+		"X-V8-Audience":               []string{"relay-panel"},
+		"X-V8-Scope":                  []string{"tunnel:panel"},
+		protocol.TunnelEncodingHeader: []string{protocol.TunnelEncodingBinaryV1},
+	}
 	ws, response, err := r.dialer.DialContext(ctx, u.String(), header)
+	binaryEnabled := response != nil && protocol.AcceptsBinaryTunnel(response.Header)
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
 	}
-	return ws, err
+	return ws, binaryEnabled, err
 }
 
 func (r *RelayClient) read(value *relayChannel) {
@@ -203,8 +211,8 @@ func (r *RelayClient) read(value *relayChannel) {
 	}()
 	for {
 		_ = value.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		var frame protocol.TunnelFrame
-		if err := value.ws.ReadJSON(&frame); err != nil {
+		frame, err := protocol.ReadTunnelWS(value.ws)
+		if err != nil {
 			return
 		}
 		if frame.Type == "pong" {
@@ -252,7 +260,7 @@ func (value *relayChannel) write(frame protocol.TunnelFrame) error {
 	}
 	frame.SessionID = value.relaySessionID
 	_ = value.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	return value.ws.WriteJSON(frame)
+	return protocol.WriteTunnelWS(value.ws, frame, value.binary)
 }
 func (value *relayChannel) close() {
 	value.once.Do(func() {

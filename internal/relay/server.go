@@ -333,7 +333,8 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 		s.rejectAgentCredential(w, err)
 		return
 	}
-	ws, err := s.upgrader.Upgrade(w, r, nil)
+	respHeader, binaryEnabled := protocol.TunnelBinaryResponseHeader(r.Header)
+	ws, err := s.upgrader.Upgrade(w, r, respHeader)
 	if err != nil {
 		s.metrics.connectFailures.Add(1)
 		return
@@ -348,7 +349,8 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 		writeMu.Lock()
 		defer writeMu.Unlock()
 		_ = ws.SetWriteDeadline(time.Now().Add(s.writeTimeout))
-		if err := ws.WriteJSON(frame); err == nil {
+		err := protocol.WriteTunnelWS(ws, frame, binaryEnabled)
+		if err == nil {
 			s.metrics.txBytes.Add(uint64(len(frame.Payload) + len(frame.Binary)))
 		}
 		return err
@@ -373,8 +375,8 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 		s.refreshQueueMetrics()
 	}()
 	for {
-		var frame protocol.TunnelFrame
-		if err := ws.ReadJSON(&frame); err != nil {
+		frame, err := protocol.ReadTunnelWS(ws)
+		if err != nil {
 			disconnect = readFailure(err)
 			return
 		}
@@ -488,8 +490,8 @@ func (s *Server) pumpSession(ctx context.Context, actor Actor, owner, sessionID 
 		}
 		s.metrics.queueDepth.Store(s.broker.QueueDepth())
 		s.metrics.desktopQueueDepth.Store(s.broker.DesktopQueueDepth())
-		var frame protocol.TunnelFrame
-		if json.Unmarshal(raw, &frame) != nil {
+		frame, decodeErr := protocol.DecodeTunnelWire(raw)
+		if decodeErr != nil {
 			frame = protocol.TunnelFrame{Type: "data", SessionID: sessionID, Payload: append([]byte(nil), raw...)}
 		}
 		if desktopSession && desktopTunnelFrame(frame) && frame.Type == "data" {
@@ -527,9 +529,10 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "panel credential rejected", http.StatusUnauthorized)
 		return
 	}
+	respHeader, binaryEnabled := protocol.TunnelBinaryResponseHeader(r.Header)
 	ws, err := (&websocket.Upgrader{ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10, CheckOrigin: func(r *http.Request) bool {
 		return r.Header.Get("Origin") == "" || r.Header.Get("Origin") == r.Header.Get("Host")
-	}}).Upgrade(w, r, nil)
+	}}).Upgrade(w, r, respHeader)
 	if err != nil {
 		s.metrics.connectFailures.Add(1)
 		return
@@ -545,7 +548,7 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 		writeMu.Lock()
 		defer writeMu.Unlock()
 		_ = ws.SetWriteDeadline(time.Now().Add(s.writeTimeout))
-		return ws.WriteJSON(frame)
+		return protocol.WriteTunnelWS(ws, frame, binaryEnabled)
 	}
 	owned := map[string]string{}
 	var ownedMu sync.Mutex
@@ -569,8 +572,8 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
 	for {
-		var frame protocol.TunnelFrame
-		if err := ws.ReadJSON(&frame); err != nil {
+		frame, err := protocol.ReadTunnelWS(ws)
+		if err != nil {
 			return
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
@@ -769,7 +772,13 @@ func transportKind(value string) hostconnection.TransportKind {
 func validRelayFrame(frame protocol.TunnelFrame) bool {
 	return frame.SessionID != "" && frame.Type != "" && len(frame.Payload) <= 1<<20 && len(frame.Binary) <= 1<<20
 }
-func marshalFrame(frame protocol.TunnelFrame) []byte { raw, _ := json.Marshal(frame); return raw }
+func marshalFrame(frame protocol.TunnelFrame) []byte {
+	raw, _, err := protocol.EncodeTunnelWire(frame)
+	if err != nil {
+		raw, _ = json.Marshal(frame)
+	}
+	return raw
+}
 
 func desktopTunnelFrame(frame protocol.TunnelFrame) bool {
 	return desktopChannel(frame.ChannelType) || strings.EqualFold(frame.Purpose, "vnc") || strings.EqualFold(frame.Purpose, "rdp")

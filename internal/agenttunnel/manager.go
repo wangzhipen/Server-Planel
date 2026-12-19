@@ -90,6 +90,7 @@ type peer struct {
 	agentID  string
 	hostID   string
 	ws       *websocket.Conn
+	binary   bool
 	writeMu  sync.Mutex
 	done     chan struct{}
 	doneOnce sync.Once
@@ -148,11 +149,12 @@ func (m *Manager) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "agent credential rejected", http.StatusUnauthorized)
 		return
 	}
-	ws, err := m.upgrader.Upgrade(writer, request, nil)
+	respHeader, binaryEnabled := protocol.TunnelBinaryResponseHeader(request.Header)
+	ws, err := m.upgrader.Upgrade(writer, request, respHeader)
 	if err != nil {
 		return
 	}
-	peer := &peer{agentID: agentID, hostID: hostID, ws: ws, done: make(chan struct{})}
+	peer := &peer{agentID: agentID, hostID: hostID, ws: ws, binary: binaryEnabled, done: make(chan struct{})}
 	m.replace(peer)
 	defer m.remove(peer)
 	defer ws.Close()
@@ -160,8 +162,8 @@ func (m *Manager) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
 	for {
-		var frame protocol.TunnelFrame
-		if err := ws.ReadJSON(&frame); err != nil {
+		frame, err := protocol.ReadTunnelWS(ws)
+		if err != nil {
 			return
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
@@ -269,7 +271,7 @@ func (p *peer) write(frame protocol.TunnelFrame) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	_ = p.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	err := p.ws.WriteJSON(frame)
+	err := protocol.WriteTunnelWS(p.ws, frame, p.binary)
 	if err != nil {
 		// After a failed write the WebSocket is unusable; drop it now so the
 		// Agent reconnects instead of the host looking online for 90 seconds.

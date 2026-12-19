@@ -145,6 +145,7 @@ func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, han
 	header.Set("X-V8-Actor", "agent")
 	header.Set("X-V8-Audience", "relay-agent")
 	header.Set("X-V8-Scope", "tunnel:agent")
+	header.Set(protocol.TunnelEncodingHeader, protocol.TunnelEncodingBinaryV1)
 	if strings.TrimSpace(config.RelayCredential) != "" && relayEndpointURL(endpoint) {
 		deviceID, err := relayDeviceID(config)
 		if err != nil {
@@ -157,6 +158,7 @@ func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, han
 		return dialerErr
 	}
 	ws, response, err := dialer.DialContext(ctx, endpoint, header)
+	binaryEnabled := response != nil && protocol.AcceptsBinaryTunnel(response.Header)
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
 	}
@@ -166,7 +168,7 @@ func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, han
 		}
 		return &remote.NetworkError{Code: remote.NetworkCode(err), Err: err}
 	}
-	return serveTunnelWebSocket(ctx, config, ws, handle, onConnected)
+	return serveTunnelWebSocketWithEncoding(ctx, config, ws, handle, onConnected, binaryEnabled)
 }
 
 // relayWebSocketDialer mirrors the Agent HTTP transport's proxy and explicit
@@ -181,6 +183,10 @@ func relayWebSocketDialer(config Config) (websocket.Dialer, error) {
 }
 
 func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn, handle TunnelHandler, onConnected func()) error {
+	return serveTunnelWebSocketWithEncoding(ctx, config, ws, handle, onConnected, false)
+}
+
+func serveTunnelWebSocketWithEncoding(ctx context.Context, config Config, ws *websocket.Conn, handle TunnelHandler, onConnected func(), binaryEnabled bool) error {
 	if ws == nil {
 		return &remote.NetworkError{Code: remote.TCPFailed, Err: errors.New("tunnel connection is nil")}
 	}
@@ -196,7 +202,7 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 		writeMu.Lock()
 		defer writeMu.Unlock()
 		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-		return ws.WriteJSON(frame)
+		return protocol.WriteTunnelWS(ws, frame, binaryEnabled)
 	}
 	ticker := time.NewTicker(25 * time.Second)
 	defer ticker.Stop()
@@ -225,8 +231,8 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 			return connectionCtx.Err()
 		default:
 		}
-		var frame protocol.TunnelFrame
-		if err := ws.ReadJSON(&frame); err != nil {
+		frame, err := protocol.ReadTunnelWS(ws)
+		if err != nil {
 			if connectionCtx.Err() != nil {
 				return connectionCtx.Err()
 			}
