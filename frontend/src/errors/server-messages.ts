@@ -168,6 +168,7 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["无法把备份传到演练虚拟机：%w", "Could not copy the backup to the drill machine: $1"],
   ["无法把脚本写到演练虚拟机：%w", "Could not write the script to the drill machine: $1"],
   ["无法设置虚拟机出站规则：%w", "Could not set the machine's outbound rule: $1"],
+  ["无法创建演练命名空间 %s：%w", "Could not create the drill namespace $1: $2"],
   ["没有可用的实验室网络", "No lab network is available"],
   ["没有可用的虚拟机沙箱", "No virtual machine sandbox is available"],
   ["演练方式无效", "Invalid drill mode"],

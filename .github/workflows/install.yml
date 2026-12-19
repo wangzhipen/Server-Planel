@@ -39,7 +39,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       PANEL_UPGRADE_SMOKE: "off"
     steps:
@@ -77,6 +77,10 @@ jobs:
         run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py scenarios
       - name: "End to end: the code editor (browse, open, edit, search, Git, terminal, debugger)"
         run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py ide
+      # A single-node K3s cluster on this machine, used through the panel and
+      # removed again (docs/k8s-maturity-plan-2026-12-16.md, T1).
+      - name: "End to end: Kubernetes (install, blueprint, scale, release, policy, Helm, backup)"
+        run: sudo PANEL_E2E_PASSWORD_FILE="$RUNNER_TEMP/password" python3 scripts/e2e/panel_e2e.py k8s
       # What a person does with the mouse and keyboard, checked by what lands
       # on the machine (acceptance/browser/flows.mjs). The Agent keeps its own
       # /tmp, so the flows work in /srv/sp-flow.

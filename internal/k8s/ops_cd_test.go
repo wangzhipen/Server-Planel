@@ -7,8 +7,8 @@ import (
 
 func TestBuildLogRetentionObjectsAndLogsQL(t *testing.T) {
 	objs := buildLogRetentionObjects(LogRetentionInstallInput{RetentionDays: 14, DiskLimitGiB: 25})
-	if len(objs) != 5 {
-		t.Fatalf("expected 5 objects (Namespace, Service, StatefulSet, ConfigMap, DaemonSet), got %d", len(objs))
+	if len(objs) != 8 {
+		t.Fatalf("expected 8 objects (Namespace, Service, StatefulSet, ServiceAccount, ClusterRole, ClusterRoleBinding, ConfigMap, DaemonSet), got %d", len(objs))
 	}
 	q := buildLogsQL(LogRetentionQueryInput{Namespace: "prod", Pod: "api-", Keyword: "panic", SinceMinutes: 120})
 	for _, want := range []string{"_time:120m", `kubernetes.namespace_name:="prod"`, `kubernetes.pod_name:"api-"`, `"panic"`} {

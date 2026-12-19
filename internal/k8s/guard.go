@@ -73,6 +73,10 @@ func AllowPath(method, path string, query url.Values) error {
 		if namespace == SystemNamespace && strings.HasPrefix(rest[1], "prometheus") && read && prometheusAPI[strings.Join(rest[3:], "/")] {
 			return nil
 		}
+		// The log store's query endpoint (log retention).
+		if namespace == logRetentionNS && rest[1] == logRetentionService+":9428" && read && strings.Join(rest[3:], "/") == "select/logsql/query" {
+			return nil
+		}
 		return ErrPathDenied
 	}
 	resource, name, sub := rest[0], "", ""

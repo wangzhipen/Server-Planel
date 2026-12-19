@@ -332,6 +332,10 @@ func upgradeError(output string) error {
 	return fmt.Errorf("升级脚本失败：%s", tailLines(output, 10))
 }
 
+// upgradeWaits are how often and how long an upgraded node is waited for
+// (shorter in tests).
+var upgradeWaits = struct{ poll, server, agent time.Duration }{10 * time.Second, 6 * time.Minute, 5 * time.Minute}
+
 // waitNode waits until the node is Ready on the target version.
 func (u *clusterUpgrade) waitNode(ctx context.Context, t *taskContext, node string, limit time.Duration) error {
 	deadline := time.Now().Add(limit)
@@ -354,7 +358,7 @@ func (u *clusterUpgrade) waitNode(ctx context.Context, t *taskContext, node stri
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(10 * time.Second):
+		case <-time.After(upgradeWaits.poll):
 		}
 	}
 }
@@ -459,7 +463,7 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 		t.logf("K3s 服务：%s", nonEmpty(outputValue(result.Output, "@@STATE"), "已重启（状态在下一步确认）"))
 	case step == 2:
 		server := t.task.Data["server"]
-		if err := u.waitNode(ctx, t, server, 6*time.Minute); err != nil {
+		if err := u.waitNode(ctx, t, server, upgradeWaits.server); err != nil {
 			t.logf("%v；正在恢复旧版本", err)
 			logs, _ := exec.Run(ctx, t.user, t.cluster.HostID, failedStartLogs("k3s"), time.Minute)
 			result, rerr := exec.Run(ctx, t.user, t.cluster.HostID, restoreScript("k3s"), 5*time.Minute)
@@ -483,7 +487,7 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 		if err := upgradeError(result.Output); err != nil {
 			return fmt.Errorf("节点 %s：%w", agent.Node, err)
 		}
-		if err := u.waitNode(ctx, t, agent.Node, 5*time.Minute); err != nil {
+		if err := u.waitNode(ctx, t, agent.Node, upgradeWaits.agent); err != nil {
 			logs, _ := exec.Run(ctx, t.user, agent.HostID, failedStartLogs(service), time.Minute)
 			result, _ := exec.Run(ctx, t.user, agent.HostID, restoreScript(service), 5*time.Minute)
 			return fmt.Errorf("%v；已在该节点恢复旧版本（服务 %s），其他节点不受影响。新版本的启动日志：\n%s", err, nonEmpty(outputValue(result.Output, "@@STATE"), "unknown"), logs.Output)
