@@ -230,6 +230,7 @@ jobs:
         id: keys
         env:
           DESKTOP_UPDATE_KEY: ${{ secrets.DESKTOP_UPDATE_KEY }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           WINDOWS_CODESIGN_PFX: ${{ secrets.WINDOWS_CODESIGN_PFX }}
         run: |
           dir="$RUNNER_TEMP/keys"
@@ -237,13 +238,22 @@ jobs:
           if [ -n "$DESKTOP_UPDATE_KEY" ]; then
             printf '%s' "$DESKTOP_UPDATE_KEY" | tr -d '\r\n ' > "$dir/desktop-update.key"
             chmod 600 "$dir/desktop-update.key"
-            # Installed clients accept only updates signed with the key whose
-            # public half they ship with (desktop/update_public_key.txt).
-            (cd desktop && go run ./tools/signupdate checkkey "$dir/desktop-update.key" update_public_key.txt) || { echo "::error::DESKTOP_UPDATE_KEY is not the update key the installed clients trust; put the desktop-update.key from the machine that built the current clients there"; exit 1; }
+            # Installed clients accept only updates signed with a key listed in
+            # desktop/update_public_key.txt (supports multi-key rotation).
+            (cd desktop && go run ./tools/signupdate checkkey "$dir/desktop-update.key" update_public_key.txt) || { echo "::error::DESKTOP_UPDATE_KEY is not in desktop/update_public_key.txt; installed clients would refuse its updates"; exit 1; }
             echo "update_key=$dir/desktop-update.key" >> "$GITHUB_OUTPUT"
             echo "Windows client: built and update-signed." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::notice::DESKTOP_UPDATE_KEY is not set: this release carries no Windows client (the panel keeps serving none)."
+          fi
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            printf '%s' "$RELEASE_SIGNING_KEY" | tr -d '\r\n ' > "$dir/release-signing.key"
+            chmod 600 "$dir/release-signing.key"
+            go run ./cmd/releasesign -key "$dir/release-signing.key" -check-public internal/updates/release_public_key.txt || { echo "::error::RELEASE_SIGNING_KEY is not in internal/updates/release_public_key.txt"; exit 1; }
+            echo "release_key=$dir/release-signing.key" >> "$GITHUB_OUTPUT"
+          elif [ -n "$DESKTOP_UPDATE_KEY" ]; then
+            echo "::notice::RELEASE_SIGNING_KEY is not set; falling back to DESKTOP_UPDATE_KEY during key-separation transition."
+            echo "release_key=$dir/desktop-update.key" >> "$GITHUB_OUTPUT"
           fi
           if [ -n "$WINDOWS_CODESIGN_PFX" ]; then
             printf '%s' "$WINDOWS_CODESIGN_PFX" | base64 -d > "$dir/codesign.pfx" || { echo "::error::WINDOWS_CODESIGN_PFX is not base64"; exit 1; }
@@ -272,9 +282,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DESKTOP_UPDATE_KEY_FILE: ${{ steps.keys.outputs.update_key }}
-          # The release key is the update key; with it build-release.sh signs
-          # the package's checksum lists that install.sh verifies.
-          RELEASE_SIGNING_KEY: ${{ steps.keys.outputs.update_key }}
+          RELEASE_SIGNING_KEY: ${{ steps.keys.outputs.release_key }}
           SERVER_PANEL_SIGN_PFX: ${{ steps.keys.outputs.pfx }}
           SERVER_PANEL_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
           SERVER_PANEL_UPDATE_SOURCE: ${{ vars.DESKTOP_UPDATE_SOURCE }}
@@ -358,7 +366,7 @@ jobs:
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
-          STRICT_KNOWN_HOSTS: ${{ vars.STRICT_KNOWN_HOSTS }}
+          ALLOW_TOFU_KNOWN_HOSTS: ${{ vars.ALLOW_TOFU_KNOWN_HOSTS }}
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
@@ -367,14 +375,15 @@ jobs:
           port=${SERVER_PORT:-22}
           if [ -n "$SERVER_KNOWN_HOSTS" ]; then
             printf '%s\n' "$SERVER_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
-          elif [ "${STRICT_KNOWN_HOSTS:-}" = "true" ]; then
-            echo "::error::STRICT_KNOWN_HOSTS is true but SERVER_KNOWN_HOSTS secret is not set; refusing TOFU ssh-keyscan."
-            exit 1
-          else
-            echo "::warning::SERVER_KNOWN_HOSTS is not set; trusting the host key the server offers now. Add it as a secret (and set STRICT_KNOWN_HOSTS=true) to prevent MITM attacks."
+            ssh-keygen -l -f ~/.ssh/known_hosts >/dev/null || { echo "::error::SERVER_KNOWN_HOSTS does not contain a valid SSH host key"; exit 1; }
+          elif [ "${ALLOW_TOFU_KNOWN_HOSTS:-}" = "true" ]; then
+            echo "::warning::ALLOW_TOFU_KNOWN_HOSTS=true: accepting host key via ssh-keyscan. Pin SERVER_KNOWN_HOSTS secret and unset ALLOW_TOFU_KNOWN_HOSTS as soon as possible."
             ssh-keyscan -p "$port" -T 15 "$SERVER_HOST" > ~/.ssh/known_hosts 2>/dev/null
             [ -s ~/.ssh/known_hosts ] || { echo "::error::cannot reach $SERVER_HOST on port $port"; exit 1; }
             ssh-keygen -l -f ~/.ssh/known_hosts
+          else
+            echo "::error::SERVER_KNOWN_HOSTS secret is required (fail-closed by default). Capture it once via 'ssh-keyscan -p $port $SERVER_HOST' and store it in repository secrets."
+            exit 1
           fi
           chmod 600 ~/.ssh/known_hosts
           cat > ~/.ssh/config <<EOF

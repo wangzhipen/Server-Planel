@@ -60,10 +60,10 @@ func main() {
 			fail("read public key: %v", err)
 		}
 		public := base64.StdEncoding.EncodeToString(ed25519.PrivateKey(key).Public().(ed25519.PublicKey))
-		if public != strings.TrimSpace(string(shipped)) {
-			fail("this update key is not the one the clients trust (%s): installed clients would refuse its updates", os.Args[3])
+		if !keyMatchesPublicList(public, shipped) {
+			fail("this update key is not in the trusted key list (%s): installed clients would refuse its updates", os.Args[3])
 		}
-		fmt.Println("update key matches the clients' public key")
+		fmt.Println("update key matches a trusted public key")
 	case "sign":
 		if len(os.Args) != 6 {
 			fail("usage: signupdate sign <private-key-file> <version> <exe> <update.json>")
@@ -101,4 +101,17 @@ func main() {
 	default:
 		fail("unknown command %s", os.Args[1])
 	}
+}
+
+func keyMatchesPublicList(public string, raw []byte) bool {
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if line == public {
+			return true
+		}
+	}
+	return false
 }

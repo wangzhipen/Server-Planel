@@ -38,6 +38,7 @@ func main() {
 func run(args []string) error {
 	flags := flag.NewFlagSet("releasesign", flag.ContinueOnError)
 	keyPath := flags.String("key", "", "private key file; without it the list is not signed")
+	checkPublic := flags.String("check-public", "", "verify -key matches any trusted public key listed in this file")
 	tree := flags.String("tree", "", "unpacked package")
 	file := flags.String("file", "", "archive")
 	if err := flags.Parse(args); err != nil {
@@ -55,6 +56,22 @@ func run(args []string) error {
 		}
 		key = decoded
 	}
+	if *checkPublic != "" {
+		if len(key) == 0 {
+			return errors.New("-key is required with -check-public")
+		}
+		shipped, err := os.ReadFile(*checkPublic)
+		if err != nil {
+			return fmt.Errorf("read public keys: %w", err)
+		}
+		public := base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
+		if !keyMatchesPublicList(public, shipped) {
+			return fmt.Errorf("signing key is not in trusted public key list (%s)", *checkPublic)
+		}
+		if *tree == "" && *file == "" {
+			return nil
+		}
+	}
 	switch {
 	case *tree != "" && *file == "":
 		list, err := treeList(*tree)
@@ -70,6 +87,19 @@ func run(args []string) error {
 		return write(*file+".sha256", fmt.Sprintf("# Server Panel download\n%s  %s\n", sum, filepath.Base(*file)), key)
 	}
 	return errors.New("give either -tree or -file")
+}
+
+func keyMatchesPublicList(public string, raw []byte) bool {
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if line == public {
+			return true
+		}
+	}
+	return false
 }
 
 func treeList(dir string) (string, error) {
