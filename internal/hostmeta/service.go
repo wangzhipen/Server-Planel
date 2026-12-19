@@ -353,7 +353,7 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 }
 
 func listGroups(ctx context.Context, db *sql.DB) ([]Group, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,description,created_at,updated_at FROM host_groups ORDER BY name COLLATE NOCASE,id`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,description,created_at,updated_at FROM host_groups ORDER BY LOWER(name),id`)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +372,7 @@ func listGroups(ctx context.Context, db *sql.DB) ([]Group, error) {
 	return items, rows.Err()
 }
 func listTags(ctx context.Context, db *sql.DB) ([]Tag, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,color,created_at,updated_at FROM host_tags ORDER BY name COLLATE NOCASE,id`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,color,created_at,updated_at FROM host_tags ORDER BY LOWER(name),id`)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +400,7 @@ func getSQLite(ctx context.Context, db *sql.DB, hostID string) (Metadata, error)
 		group.UpdatedAt, _ = time.Parse(time.RFC3339Nano, u)
 		item.Group = &group
 	}
-	rows, err := db.QueryContext(ctx, `SELECT t.id,t.name,t.color,t.created_at,t.updated_at FROM host_tag_bindings b JOIN host_tags t ON t.id=b.tag_id WHERE b.host_id=? ORDER BY t.name COLLATE NOCASE`, hostID)
+	rows, err := db.QueryContext(ctx, `SELECT t.id,t.name,t.color,t.created_at,t.updated_at FROM host_tag_bindings b JOIN host_tags t ON t.id=b.tag_id WHERE b.host_id=? ORDER BY LOWER(t.name)`, hostID)
 	if err != nil {
 		return Metadata{}, err
 	}

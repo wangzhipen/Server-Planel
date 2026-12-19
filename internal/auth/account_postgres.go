@@ -195,6 +195,10 @@ func (s *postgresStore) CreateSession(ctx context.Context, session Session) erro
 
 func (s *postgresStore) createSessionWithMeta(ctx context.Context, session Session, clientIP, userAgent string) error {
 	now := time.Now().UTC()
+	if s.pool != nil {
+		_, err := s.pool.Exec(ctx, `INSERT INTO sessions (token_hash,user_id,selected_host_id,expires_at,created_at,client_ip,user_agent,last_seen_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$5)`, session.Token, session.UserID, nilIfEmpty(session.SelectedHostID), session.ExpiresAt.UTC(), now, clientIP, userAgent)
+		return err
+	}
 	_, err := s.database.ExecContext(ctx, `INSERT INTO sessions (token_hash,user_id,selected_host_id,expires_at,created_at,client_ip,user_agent,last_seen_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$5)`, session.Token, session.UserID, nilIfEmpty(session.SelectedHostID), session.ExpiresAt.UTC(), now, clientIP, userAgent)
 	return err
 }

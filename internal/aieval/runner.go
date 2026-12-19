@@ -68,6 +68,10 @@ type Run struct {
 type Runner struct {
 	AI *ai.Service
 	DB *sql.DB
+	// OpenSandbox optionally creates an isolated database for one evaluation
+	// task (e.g. a temporary PostgreSQL schema in production) and returns a
+	// cleanup callback. When nil (in unit tests), sandboxDB() is used.
+	OpenSandbox func(ctx context.Context) (*sql.DB, func(), error)
 	// Concurrency is how many tasks play at once; TaskTimeout bounds one.
 	Concurrency int
 	TaskTimeout time.Duration
@@ -216,11 +220,25 @@ func (r *Runner) playOne(ctx context.Context, run Run, scenario Scenario, capabi
 			result = Score(scenario, Outcome{Error: "the task crashed"})
 		}
 	}()
-	db, err := sandboxDB()
+	var (
+		db      *sql.DB
+		cleanup func()
+		err     error
+	)
+	if r.OpenSandbox != nil {
+		db, cleanup, err = r.OpenSandbox(ctx)
+	} else {
+		db, err = sandboxDB()
+		if err == nil {
+			cleanup = func() { _ = db.Close() }
+		}
+	}
 	if err != nil {
 		return Score(scenario, Outcome{Error: err.Error()})
 	}
-	defer db.Close()
+	if cleanup != nil {
+		defer cleanup()
+	}
 	sandbox := r.AI.EvalSandbox(db)
 	if hasCapability {
 		_ = sandbox.SaveProviderCapability(ctx, capability)

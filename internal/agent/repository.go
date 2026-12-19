@@ -14,6 +14,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (
@@ -43,6 +44,7 @@ type StatusTransition struct {
 
 type Repository struct {
 	database *sql.DB
+	pool     *pgxpool.Pool
 	now      func() time.Time
 }
 
@@ -275,6 +277,9 @@ func (r *Repository) Register(ctx context.Context, request protocol.RegisterRequ
 	return protocol.RegisterResponse{AgentID: request.AgentID, HostID: host.ID, Credential: credential}, nil
 }
 func (r *Repository) Authenticate(ctx context.Context, agentID, credential, hostID string) (Record, error) {
+	if r.pool != nil {
+		return r.pgxAuthenticate(ctx, agentID, credential, hostID)
+	}
 	record, err := r.byAgent(ctx, agentID)
 	if err != nil || record.HostID != hostID {
 		return Record{}, ErrUnauthorized
@@ -327,6 +332,9 @@ func (r *Repository) RevokeCredential(ctx context.Context, agentID, hostID strin
 	return nil
 }
 func (r *Repository) Heartbeat(ctx context.Context, request protocol.HeartbeatRequest) (Record, error) {
+	if r.pool != nil {
+		return r.pgxHeartbeat(ctx, request)
+	}
 	if !validEnvelope(request.Envelope) {
 		return Record{}, ErrUnauthorized
 	}
@@ -345,6 +353,9 @@ func (r *Repository) Heartbeat(ctx context.Context, request protocol.HeartbeatRe
 	return r.byAgent(ctx, request.AgentID)
 }
 func (r *Repository) SaveMetrics(ctx context.Context, request protocol.MetricsRequest) (Record, error) {
+	if r.pool != nil {
+		return r.pgxSaveMetrics(ctx, request)
+	}
 	if !validEnvelope(request.Envelope) {
 		return Record{}, ErrUnauthorized
 	}
@@ -374,6 +385,9 @@ func validEnrollmentEnvelope(value protocol.Envelope) bool {
 	return err == nil
 }
 func (r *Repository) ByHost(ctx context.Context, hostID string) (Record, error) {
+	if r.pool != nil {
+		return r.pgxByHost(ctx, hostID)
+	}
 	var id string
 	err := r.database.QueryRowContext(ctx, "SELECT agent_id FROM agents WHERE host_id=?", hostID).Scan(&id)
 	if err != nil {
@@ -387,6 +401,9 @@ func (r *Repository) ByHost(ctx context.Context, hostID string) (Record, error) 
 // compare-and-update guard makes repeated monitor ticks idempotent and avoids
 // racing a concurrent heartbeat that has already refreshed the Agent.
 func (r *Repository) MarkOffline(ctx context.Context) ([]StatusTransition, error) {
+	if r.pool != nil {
+		return r.pgxMarkOffline(ctx)
+	}
 	now := r.now().UTC()
 	cutoff := now.Add(-OfflineAfter).Format(time.RFC3339Nano)
 	tx, err := r.database.BeginTx(ctx, nil)
@@ -434,6 +451,9 @@ func (r *Repository) MarkOffline(ctx context.Context) ([]StatusTransition, error
 }
 
 func (r *Repository) byAgent(ctx context.Context, id string) (Record, error) {
+	if r.pool != nil {
+		return r.pgxByAgent(ctx, id)
+	}
 	var record Record
 	var heartbeat, identity, raw sql.NullString
 	err := r.database.QueryRowContext(ctx, "SELECT agent_id,host_id,version,status,last_heartbeat_at,identity_json,latest_sample_json FROM agents WHERE agent_id=?", id).Scan(&record.AgentID, &record.HostID, &record.Version, &record.Status, &heartbeat, &identity, &raw)
@@ -461,6 +481,9 @@ func (r *Repository) byAgent(ctx context.Context, id string) (Record, error) {
 func (r *Repository) CredentialDigest(ctx context.Context, hostID string) ([]byte, error) {
 	if r == nil {
 		return nil, ErrUnauthorized
+	}
+	if r.pool != nil {
+		return r.pgxCredentialDigest(ctx, hostID)
 	}
 	var stored sql.NullString
 	if err := r.database.QueryRowContext(ctx, "SELECT credential_hash FROM agents WHERE host_id=?", hostID).Scan(&stored); err != nil {

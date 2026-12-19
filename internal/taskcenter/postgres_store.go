@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -76,12 +78,29 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (Task, error) {
 	return task, nil
 }
 
+func pgBindPlaceholders(clause string) (string, int) {
+	var b strings.Builder
+	b.Grow(len(clause) + 8)
+	n := 0
+	for i := 0; i < len(clause); i++ {
+		if clause[i] == '?' {
+			n++
+			b.WriteByte('$')
+			b.WriteString(strconv.Itoa(n))
+		} else {
+			b.WriteByte(clause[i])
+		}
+	}
+	return b.String(), n
+}
+
 func (s *PostgresStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
 	s.ensureScheduleColumns(ctx)
-	clause, args, err := buildListWhere(filter)
+	rawClause, args, err := buildListWhere(filter)
 	if err != nil {
 		return nil, 0, err
 	}
+	clause, boundCount := pgBindPlaceholders(rawClause)
 	var total int
 	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -94,7 +113,9 @@ func (s *PostgresStore) List(ctx context.Context, filter Filter) ([]Task, int, e
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,priority,run_after,depends_on,timeout_seconds,retry_of,cancel_requested,lease_owner,lease_expires_at,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE "+clause+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+	limitParam := "$" + strconv.Itoa(boundCount+1)
+	offsetParam := "$" + strconv.Itoa(boundCount+2)
+	rows, err := s.DB.QueryContext(ctx, "SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,priority,run_after,depends_on,timeout_seconds,retry_of,cancel_requested,lease_owner,lease_expires_at,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE "+clause+" ORDER BY created_at DESC,id DESC LIMIT "+limitParam+" OFFSET "+offsetParam, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}

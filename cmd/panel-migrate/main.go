@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
+	_ "modernc.org/sqlite"
 )
 
 func main() {

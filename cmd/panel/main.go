@@ -129,7 +129,7 @@ func main() {
 	}
 	// MFA secrets are sealed with the same key as host credentials.
 	auth.SetSecretBox(auth.SecretBox{Seal: credentialResolver.EncryptSecret, Open: credentialResolver.DecryptSecret})
-	authService := auth.NewService(auth.NewPostgresStore(database), 2*time.Hour)
+	authService := auth.NewService(auth.NewPGXStore(runtimeDB.Pool, database), 2*time.Hour)
 	go func() {
 		// Expired sessions cannot authenticate; purge them hourly so the table
 		// does not grow without bound.
@@ -161,7 +161,7 @@ func main() {
 	if err := hosts.EnsureAccessSchema(context.Background(), database); err != nil {
 		log.Printf("host grant levels unavailable (grants act as \"operate\"): %v", err)
 	}
-	hostResolver := hosts.NewPostgresAccessResolver(database)
+	hostResolver := hosts.NewPGXAccessResolver(runtimeDB.Pool, database)
 	taskCenterService.AccessibleHostIDs = func(ctx context.Context, userID, role string) ([]string, error) {
 		visible, err := hostResolver.AccessibleHosts(hosts.User{ID: userID, Role: role})
 		if err != nil {
@@ -173,7 +173,7 @@ func main() {
 		}
 		return ids, nil
 	}
-	hostManager := hosts.NewPostgresService(database)
+	hostManager := hosts.NewPGXService(runtimeDB.Pool, database)
 	directResolver := remote.NewDirectResolver(hostResolver, credentialResolver)
 	// Package-manager and verified artifact operations can legitimately exceed the
 	// short interactive SSH default while remaining bounded by the software task
@@ -253,7 +253,7 @@ func main() {
 		log.Printf("configure Prometheus manager: %v", prometheusManagerErr)
 		prometheusManager = nil
 	}
-	agents := agent.NewPostgresRepository(database)
+	agents := agent.NewPGXRepository(runtimeDB.Pool, database)
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
 	relayTrustedCAPEM := readRelayTrustedCA()
@@ -862,7 +862,7 @@ func main() {
 	}
 	// Model evaluation (plan A8) keeps its runs in the panel database; without
 	// its table it stays off and the panel starts as usual.
-	aiEvals := &aieval.Runner{AI: aiService, DB: database}
+	aiEvals := &aieval.Runner{AI: aiService, DB: database, OpenSandbox: postgres.NewTempSchemaSandbox(runtimeDB.Pool)}
 	if err := aiEvals.EnsureSchema(context.Background()); err != nil {
 		log.Printf("AI model evaluation is unavailable: %v", err)
 	}

@@ -424,7 +424,7 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 }
 
 func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,type,frontend,backend,dependencies,capabilities,permissions,mcp_tools,source,status,enabled,built_in,installed,contract_json,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,type,frontend,backend,dependencies,capabilities,permissions,mcp_tools,source,status,enabled,built_in,installed,contract_json,updated_at FROM plugins ORDER BY LOWER(name),id`)
 	if err != nil {
 		return nil, err
 	}

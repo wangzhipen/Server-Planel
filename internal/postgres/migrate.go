@@ -18,7 +18,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "modernc.org/sqlite"
 )
 
 var identifierPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)

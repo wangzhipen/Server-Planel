@@ -11,16 +11,88 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/scrypt"
 )
 
-type postgresStore struct{ *sqliteStore }
+type postgresStore struct {
+	*sqliteStore
+	pool *pgxpool.Pool
+}
 
 // NewPostgresStore keeps auth on PostgreSQL while preserving the service
 // contract. PostgreSQL stores lifecycle timestamps as NULL instead of the
 // empty strings used by the historical SQLite adapter.
 func NewPostgresStore(database *sql.DB) Store {
 	return &postgresStore{sqliteStore: &sqliteStore{database: database}}
+}
+
+// NewPGXStore runs hot per-request session and user lookups directly on
+// pgxpool (bypassing the SQLite->PG compatibility rewrite bridge) while
+// keeping less frequent admin flows on the shared database handle.
+func NewPGXStore(pool *pgxpool.Pool, database *sql.DB) Store {
+	return &postgresStore{sqliteStore: &sqliteStore{database: database}, pool: pool}
+}
+
+func (s *postgresStore) Session(ctx context.Context, token string) (Session, error) {
+	if s.pool != nil {
+		var session Session
+		var selected *string
+		err := s.pool.QueryRow(ctx, `SELECT token_hash,user_id,selected_host_id,expires_at FROM sessions WHERE token_hash=$1`, token).
+			Scan(&session.Token, &session.UserID, &selected, &session.ExpiresAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Session{}, sql.ErrNoRows
+		}
+		if err != nil {
+			return Session{}, err
+		}
+		if selected != nil {
+			session.SelectedHostID = *selected
+		}
+		return session, nil
+	}
+	var session Session
+	var selected sql.NullString
+	var expiry string
+	err := s.database.QueryRowContext(ctx, `SELECT token_hash,user_id,selected_host_id,expires_at FROM sessions WHERE token_hash=$1`, token).
+		Scan(&session.Token, &session.UserID, &selected, &expiry)
+	if err != nil {
+		return Session{}, err
+	}
+	session.SelectedHostID = selected.String
+	session.ExpiresAt, err = time.Parse(time.RFC3339Nano, expiry)
+	return session, err
+}
+
+func (s *postgresStore) DeleteSession(ctx context.Context, token string) error {
+	if s.pool != nil {
+		_, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token_hash=$1`, token)
+		return err
+	}
+	_, err := s.database.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=$1`, token)
+	return err
+}
+
+func (s *postgresStore) SelectHost(ctx context.Context, token, hostID string) error {
+	if s.pool != nil {
+		tag, err := s.pool.Exec(ctx, `UPDATE sessions SET selected_host_id=$1 WHERE token_hash=$2`, nilIfEmpty(hostID), token)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return errors.New("session does not exist")
+		}
+		return nil
+	}
+	result, err := s.database.ExecContext(ctx, `UPDATE sessions SET selected_host_id=$1 WHERE token_hash=$2`, nilIfEmpty(hostID), token)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return errors.New("session does not exist")
+	}
+	return nil
 }
 
 // PurgeExpiredSessions removes sessions that can no longer authenticate.
@@ -103,6 +175,16 @@ func (s *postgresStore) CreateUser(ctx context.Context, user User) error {
 
 func (s *postgresStore) User(ctx context.Context, id string) (User, error) {
 	var user User
+	if s.pool != nil {
+		err := s.pool.QueryRow(ctx, `SELECT id,username,role,enabled FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, sql.ErrNoRows
+		}
+		if err != nil {
+			return User{}, err
+		}
+		return user, nil
+	}
 	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled)
 	if err != nil {
 		return User{}, err

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	_ "modernc.org/sqlite"
 )
 
 func testRunner(t *testing.T, turns []Turn) (*Runner, *ai.Service) {

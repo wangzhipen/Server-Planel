@@ -13,7 +13,6 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aitools"
-	_ "modernc.org/sqlite"
 )
 
 // evalUser is whose run an evaluation is inside its sandbox.
