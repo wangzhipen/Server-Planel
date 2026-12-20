@@ -213,6 +213,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  getSoftwareTaskLogs(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskLogs>;\n")
 	b.WriteString("  getSoftwareTaskEvents(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskEvents>;\n")
 	b.WriteString("  listMarketCatalog(options?: V8RequestOptions): Promise<V8MarketCatalog>;\n")
+	b.WriteString("  listMarketSources(options?: V8RequestOptions): Promise<V8MarketSources>;\n")
 	b.WriteString("  checkMarketHost(hostID: string, options?: V8RequestOptions): Promise<V8MarketCheck>;\n")
 	b.WriteString("  listMarketInstalled(hostID: string, options?: V8RequestOptions): Promise<V8MarketInstalled>;\n")
 	b.WriteString("  installMarketApp(hostID: string, payload: V8MarketActionInput, options?: V8RequestOptions): Promise<V8MarketActionResult>;\n")

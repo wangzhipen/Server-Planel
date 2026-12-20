@@ -129,6 +129,15 @@ var packageApps = []pkgApp{
 	{id: "ncdu", name: "ncdu", cat: "tools", zh: "交互式磁盘占用分析。", en: "Interactive disk usage analyser.", rhel: "ncdu", debian: "ncdu", alpine: "ncdu", epel: true, bin: "ncdu"},
 	{id: "tree", name: "tree", cat: "tools", zh: "以树状显示目录。", en: "Directory tree listing.", rhel: "tree", debian: "tree", alpine: "tree", bin: "tree"},
 	{id: "unzip", name: "zip / unzip", cat: "tools", zh: "ZIP 压缩与解压。", en: "ZIP compression tools.", rhel: "zip unzip", debian: "zip unzip", alpine: "zip unzip", bin: "unzip"},
+	{id: "sqlite3", name: "SQLite 3", cat: "database", zh: "轻量嵌入式关系数据库命令行工具与运行库。", en: "Lightweight embedded relational database CLI and library.", site: "https://www.sqlite.org/", rhel: "sqlite", debian: "sqlite3", alpine: "sqlite", bin: "sqlite3"},
+	{id: "supervisor", name: "Supervisor", cat: "devops", zh: "经典进程守护与自动拉起管理工具（supervisord / supervisorctl）。", en: "Classic process control system (supervisord / supervisorctl).", site: "http://supervisord.org/", rhel: "supervisor", debian: "supervisor", alpine: "supervisor", epel: true, unit: map[string]string{"rhel": "supervisord", "debian": "supervisor", "alpine": "supervisord"}, bin: "supervisord", config: "/etc/supervisor/supervisord.conf"},
+	{id: "ansible", name: "Ansible", cat: "devops", zh: "无代理 IT 自动化与批量主机编排工具。", en: "Agentless IT automation and multi-host configuration management.", site: "https://www.ansible.com/", rhel: "ansible", debian: "ansible", alpine: "ansible", epel: true, bin: "ansible", config: "/etc/ansible/ansible.cfg"},
+	{id: "podman", name: "Podman", cat: "cloud", zh: "无守护进程 OCI 容器引擎，命令行兼容 Docker。", en: "Daemonless OCI container engine compatible with Docker CLI.", site: "https://podman.io/", rhel: "podman", debian: "podman", alpine: "podman", bin: "podman"},
+	{id: "socat", name: "socat", cat: "network", zh: "多功能网络数据中继与端口转发瑞士军刀。", en: "Multipurpose relay for bidirectional TCP/UDP/Unix socket forwarding.", site: "http://www.dest-unreach.org/socat/", rhel: "socat", debian: "socat", alpine: "socat", bin: "socat -V"},
+	{id: "rclone", name: "rclone", cat: "storage", zh: "支持 70+ 对象存储与云盘的命令行文件同步工具。", en: "Command-line file sync for 70+ cloud storage and S3 backends.", site: "https://rclone.org/", rhel: "rclone", debian: "rclone", alpine: "rclone", epel: true, bin: "rclone"},
+	{id: "btop", name: "btop", cat: "tools", zh: "现代化终端系统资源监视器（CPU / 内存 / 磁盘 / 网卡 / 进程）。", en: "Modern terminal resource monitor for CPU, memory, disk, network and processes.", site: "https://github.com/aristocratos/btop", rhel: "btop", debian: "btop", alpine: "btop", epel: true, bin: "btop"},
+	{id: "ripgrep", name: "ripgrep (rg)", cat: "tools", zh: "Rust 编写的超高速代码与日志全文检索命令行工具。", en: "Blazing-fast recursive text search CLI written in Rust.", site: "https://github.com/BurntSushi/ripgrep", rhel: "ripgrep", debian: "ripgrep", alpine: "ripgrep", epel: true, bin: "rg"},
+	{id: "fzf", name: "fzf", cat: "tools", zh: "通用命令行交互式模糊搜索过滤器。", en: "General-purpose interactive command-line fuzzy finder.", site: "https://github.com/junegunn/fzf", rhel: "fzf", debian: "fzf", alpine: "fzf", epel: true, bin: "fzf"},
 }
 
 func packageEntries() []Entry {

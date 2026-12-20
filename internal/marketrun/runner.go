@@ -80,7 +80,7 @@ func (r *Runner) ResumeMarket(ctx context.Context, user hosts.User, host hosts.H
 func (r *Runner) follow(ctx context.Context, user hosts.User, host hosts.Host, task software.Task, entry market.Entry, replay int, log func(stream, message string) error, stage func(stage string) error) (string, error) {
 	poll := r.Poll
 	if poll <= 0 {
-		poll = 1500 * time.Millisecond
+		poll = 900 * time.Millisecond
 	}
 	var (
 		offset   int64
@@ -271,10 +271,51 @@ type Service struct {
 	Hosts    HostAccess
 	Software *software.Service
 	Catalog  *market.Discoverer
+	Sources  *market.SourceMonitor
 
 	mu         sync.Mutex
 	probes     map[string]probeResult
 	refreshing map[string]bool
+}
+
+// CheckSources probes all catalog download sources/mirrors in real time and,
+// when hostID is supplied and cached host facts exist, annotates per-host
+// reachability so the UI can distinguish direct host downloads vs panel relay.
+func (s *Service) CheckSources(ctx context.Context, user hosts.User, hostID string, refresh bool) market.SourceMonitorReport {
+	s.mu.Lock()
+	if s.Sources == nil {
+		s.Sources = market.NewSourceMonitor()
+	}
+	mon := s.Sources
+	var hostNetwork map[string]bool
+	hostID = strings.TrimSpace(hostID)
+	if hostID != "" && s.probes != nil {
+		if cached, ok := s.probes[hostID]; ok {
+			hostNetwork = cached.facts.Network
+		}
+	}
+	s.mu.Unlock()
+
+	if hostID != "" && s.Hosts != nil {
+		if _, err := s.Hosts.AuthorizeHost(user, hostID); err != nil {
+			hostID = ""
+			hostNetwork = nil
+		}
+	}
+
+	report := mon.Check(ctx, refresh)
+	if hostID != "" {
+		report.HostID = hostID
+		if len(hostNetwork) > 0 {
+			for i := range report.Sources {
+				if ok, exists := hostNetwork[report.Sources[i].Host]; exists {
+					v := ok
+					report.Sources[i].HostReachable = &v
+				}
+			}
+		}
+	}
+	return report
 }
 
 type probeResult struct {

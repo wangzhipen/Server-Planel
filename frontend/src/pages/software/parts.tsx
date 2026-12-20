@@ -11,9 +11,11 @@ import { errorMessage } from "@/errors";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { useDefaultHost } from "@/lib/use-default-host";
 import "@/i18n/pages/software-parts";
+import "@/i18n/pages/market-enhancements";
 import { translate } from "@/i18n";
 
 type Row = Record<string, any>;
@@ -175,8 +177,10 @@ export function SoftwareHostLabel({ host }: { host?: V8Host }) {
 
 export function SoftwareTaskObservation({ taskId }: { taskId: string }) {
   const { t } = useI18n();
+  const { toast } = useToast();
   const logBuffer = useRef<Row[]>([]);
   const logCursor = useRef(0);
+  const preRef = useRef<HTMLPreElement>(null);
   const task = useV8Query(
     (signal) => v8Api.getSoftwareTask(taskId, { signal }).then(response => requireSuccess(response, t("core.operationFailed"))),
     [taskId], { passSignal: true },
@@ -202,11 +206,17 @@ export function SoftwareTaskObservation({ taskId }: { taskId: string }) {
   );
   const value = (task.data?.task || {}) as Row;
   const active = taskIsActive(value.status);
-  useTaskPolling({ enabled: active, taskId, intervalMs: 3000, onPoll: () => { task.reload(); logs.reload(); } });
+  useTaskPolling({ enabled: active, taskId, intervalMs: 1200, onPoll: () => { task.reload(); logs.reload(); } });
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(false);
   const [actionError, setActionError] = useState("");
   const logRows = rows(logs.data, "logs");
+  useEffect(() => {
+    const node = preRef.current;
+    if (node && node.scrollHeight - node.scrollTop - node.clientHeight < 120) {
+      node.scrollTop = node.scrollHeight;
+    }
+  }, [logRows.length]);
   let progress: Row | undefined;
   for (const entry of logRows) {
     if (entry.stream !== "progress") continue;
@@ -217,6 +227,7 @@ export function SoftwareTaskObservation({ taskId }: { taskId: string }) {
   const download = progress?.stage === "downloading" && stage === "downloading";
   const downloaded = Number(progress?.downloadedBytes || 0);
   const total = Number(progress?.totalBytes || 0);
+  const logText = logRows.filter(entry => entry.stream !== "progress").map(entry => `${formatTimestamp(entry.createdAt)} ${String(entry.message || "")}`).join("\n");
   async function act(action: "start" | "cancel") {
     if (actionLock.current) return;
     actionLock.current = true; setBusy(true); setActionError("");
@@ -228,8 +239,20 @@ export function SoftwareTaskObservation({ taskId }: { taskId: string }) {
   }
   return <section className="mb-4 space-y-3 rounded-md border p-3" aria-label={translate("softwareParts.softwareTaskDetails")}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0"><p className="break-all text-xs text-muted-foreground">{translate("softwareParts.task")} {taskId} · {String(value.hostName || value.hostId || translate("softwareParts.waitingForHost"))}</p><p role="status" className="text-sm">{stages[stage] || stage} · {statusLabel(String(value.status || "pending"), t)}</p></div>
+      <div className="min-w-0">
+        <p className="break-all text-xs text-muted-foreground">{translate("softwareParts.task")} {taskId} · {String(value.hostName || value.hostId || translate("softwareParts.waitingForHost"))}</p>
+        <p role="status" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{stages[stage] || stage} · {statusLabel(String(value.status || "pending"), t)}</span>
+          {active && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-micro font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+              {t("marketExt.classicLiveBadge")}
+            </span>
+          )}
+        </p>
+      </div>
       <div className="flex gap-2">
+        <Button size="sm" variant="outline" disabled={!logText} onClick={() => void navigator.clipboard.writeText(logText).then(() => toast(t("marketExt.liveCopied"))).catch(() => undefined)}>{t("marketExt.classicCopyLog")}</Button>
         <Button size="sm" variant="outline" onClick={() => { task.reload(); logs.reload(); }}>{translate("softwareParts.refreshTask")}</Button>
         {value.status === "pending" && <Button size="sm" disabled={busy} onClick={() => void act("start")}>{translate("softwareParts.continueThisTask")}</Button>}
         {active && <Button size="sm" variant="outline" disabled={busy || Boolean(value.cancelRequested)} onClick={() => void act("cancel")}>{value.cancelRequested ? translate("softwareParts.waitingForSafeCancel") : translate("softwareParts.requestCancel")}</Button>}
@@ -242,7 +265,7 @@ export function SoftwareTaskObservation({ taskId }: { taskId: string }) {
     </div>}
     {(actionError || task.error || logs.error || value.errorMessage) && <p role="alert" className="break-words text-sm text-destructive">{actionError || value.errorMessage || errorMessage(task.error || logs.error, t)}</p>}
     <p className="text-xs text-muted-foreground">{translate("softwareParts.leavingThePageDoes")}</p>
-    <pre tabIndex={0} aria-label={translate("softwareParts.softwareTaskLog")} className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{logRows.filter(entry => entry.stream !== "progress").map(entry => `${formatTimestamp(entry.createdAt)} ${String(entry.message || "")}`).join("\n") || translate("softwareParts.noLogsYet")}</pre>
+    <pre ref={preRef} tabIndex={0} aria-label={translate("softwareParts.softwareTaskLog")} className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-md border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-5 text-zinc-100">{logText || translate("softwareParts.noLogsYet")}</pre>
     <p className="text-xs text-muted-foreground">{translate("softwareParts.onlyTheLatest500")}{logs.data?.more && <Button variant="outline" size="sm" onClick={logs.reload}>{translate("softwareParts.loadMoreLogs")}</Button>}</p>
   </section>;
 }

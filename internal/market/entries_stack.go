@@ -377,7 +377,12 @@ rm -f /etc/profile.d/sp-k3s.sh`,
 		ID: "helm", Name: "Helm", Category: "cloud", Kind: KindBinary, Website: "https://helm.sh/",
 		Summary: "Kubernetes 包管理器（华为云镜像）。", SummaryEn: "The Kubernetes package manager (Huawei Cloud mirror).",
 		Sources: []string{"mirrors.huaweicloud.com"}, Verified: "none", Req: Req{Arch: amdArm, MinDiskMB: 100}, Since: ProbeVersion,
-		Lines: []Line{{ID: "3", Fallback: []string{"3.21.4"}}},
+		Lines: []Line{
+			{ID: "3.14", EOL: true, Fallback: []string{"3.14.4"}},
+			{ID: "3.16", Fallback: []string{"3.16.4"}},
+			{ID: "3.17", LTS: true, Fallback: []string{"3.17.3"}},
+			{ID: "3", Label: "3.21", Fallback: []string{"3.21.4"}},
+		},
 		recipe: recipe{
 			Select:  `FILE=helm-v$V-linux-$A.tar.gz; URLS="https://mirrors.huaweicloud.com/helm/v$V/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
 			Bins:    []string{"helm"},

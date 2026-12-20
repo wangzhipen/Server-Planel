@@ -22,16 +22,17 @@ var languageEntries = []Entry{
 		SummaryEn: "JavaScript runtime with npm and the npmmirror registry; glibc 2.17 systems get the compatible build automatically.",
 		Sources:   []string{"registry.npmmirror.com"}, Verified: "SHASUMS256.txt", Req: Req{Arch: amdArm, MinDiskMB: 300},
 		Lines: []Line{
-			{ID: "18", Label: "18 (EOL)", EOL: true, Req: Req{MinGlibc: "2.28", Glibc217: true}, Fallback: []string{"18.20.8"}},
-			{ID: "20", LTS: true, Req: Req{MinGlibc: "2.28", Glibc217: true}, Fallback: []string{"20.19.5"}},
-			{ID: "22", LTS: true, Req: Req{MinGlibc: "2.28", Glibc217: true}, Fallback: []string{"22.21.0"}},
+			{ID: "16", Label: "16 (EOL)", EOL: true, Req: Req{MinGlibc: "2.28", Glibc217: true}, Fallback: []string{"16.20.2"}},
+			{ID: "18", Label: "18 (EOL)", EOL: true, Req: Req{MinGlibc: "2.28", Glibc217: true}, Fallback: []string{"18.20.8", "18.20.4"}},
+			{ID: "20", LTS: true, Req: Req{MinGlibc: "2.28", Glibc217: true}, Fallback: []string{"20.19.5", "20.18.3"}},
+			{ID: "22", LTS: true, Req: Req{MinGlibc: "2.28", Glibc217: true}, Fallback: []string{"22.21.0", "22.14.0"}},
 			{ID: "24", LTS: true, Req: Req{MinGlibc: "2.28"}, Fallback: []string{"24.11.0"}},
 			{ID: "26", Req: Req{MinGlibc: "2.28"}, Fallback: []string{"26.11.1"}},
 		},
 		discover: discovery{URL: "https://registry.npmmirror.com/-/binary/node/index.json", Pattern: `"version":"v(\d+\.\d+\.\d+)"`, Keep: 3},
 		recipe: recipe{
 			Select: `if [ "$NX" = x64 ] && ! ver_ge "${GLIBC:-0}" 2.28; then
-  case "$LINE" in 18|20|22) ;; *) fail "Node.js $LINE 需要 glibc >= 2.28（当前 $GLIBC） / Node.js $LINE requires glibc >= 2.28 (found $GLIBC)";; esac
+  case "$LINE" in 16|18|20|22) ;; *) fail "Node.js $LINE 需要 glibc >= 2.28（当前 $GLIBC） / Node.js $LINE requires glibc >= 2.28 (found $GLIBC)";; esac
   info "glibc $GLIBC < 2.28: using the glibc 2.17 build from node-unofficial-builds"
   B=https://registry.npmmirror.com/-/binary/node-unofficial-builds/v$V; FILE=node-v$V-linux-x64-glibc-217.tar.xz
 else
@@ -52,9 +53,10 @@ URLS="$B/$FILE"; SUMS="$B/SHASUMS256.txt"; SUMKIND=sums; FORMAT=txz; STRIP=1`,
 		Sources:   []string{"registry.npmmirror.com"}, Verified: "SHA256SUMS", Req: Req{Arch: amdArm, MinGlibc: "2.17", MinDiskMB: 300},
 		versionRE: regexp.MustCompile(`^3\.\d+\.\d+\+\d{8}$`),
 		Lines: []Line{
+			{ID: "3.9", EOL: true, Fallback: []string{"3.9.21+20250212"}},
 			{ID: "3.10", Fallback: []string{"3.10.22+20261009"}},
 			{ID: "3.11", Fallback: []string{"3.11.17+20261009"}},
-			{ID: "3.12", Fallback: []string{"3.12.15+20261009"}},
+			{ID: "3.12", LTS: true, Fallback: []string{"3.12.15+20261009"}},
 			{ID: "3.13", Fallback: []string{"3.13.16+20261009"}},
 			{ID: "3.14", Fallback: []string{"3.14.8+20261009"}},
 		},
@@ -75,10 +77,13 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 		SummaryEn: "Official Go toolchain with GOPROXY set to goproxy.cn.",
 		Sources:   []string{"mirrors.aliyun.com", "golang.google.cn"}, Verified: "go.dev JSON (sha256)", Req: Req{Arch: amdArm, MinKernel: "3.2", MinDiskMB: 600},
 		Lines: []Line{
-			{ID: "1.24", Fallback: []string{"1.24.9"}},
+			{ID: "1.21", EOL: true, Fallback: []string{"1.21.13"}},
+			{ID: "1.22", EOL: true, Fallback: []string{"1.22.12"}},
+			{ID: "1.23", Fallback: []string{"1.23.7", "1.23.6"}},
+			{ID: "1.24", LTS: true, Fallback: []string{"1.24.9", "1.24.1"}},
 			{ID: "1.25", Fallback: []string{"1.25.14"}},
 		},
-		discover: discovery{URL: "https://golang.google.cn/dl/?mode=json&include=all", Pattern: `"version":\s*"go(\d+\.\d+(?:\.\d+)?)"`, Keep: 2, AutoLine: 2, MaxLines: 2},
+		discover: discovery{URL: "https://golang.google.cn/dl/?mode=json&include=all", Pattern: `"version":\s*"go(\d+\.\d+(?:\.\d+)?)"`, Keep: 3, AutoLine: 2, MaxLines: 3},
 		recipe: recipe{
 			Select:  `FILE=go$V.linux-$A.tar.gz; URLS="https://mirrors.aliyun.com/golang/$FILE https://golang.google.cn/dl/$FILE"; SUMKIND=go; FORMAT=tgz; STRIP=1`,
 			Bins:    []string{"bin/go", "bin/gofmt"},
@@ -93,12 +98,12 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 		Sources:   []string{"mirrors.tuna.tsinghua.edu.cn", "mirrors.nju.edu.cn", "mirrors.huaweicloud.com", "api.adoptium.net"}, Verified: "Adoptium API (sha256)", Req: Req{Arch: amdArm, MinGlibc: "2.17", MinDiskMB: 400},
 		Lines: []Line{
 			{ID: "8", LTS: true, Fallback: []string{"8u504b01"}},
-			{ID: "11", LTS: true},
+			{ID: "11", LTS: true, Fallback: []string{"11.0.26_4"}},
 			{ID: "17", LTS: true, Fallback: []string{"17.0.20.1_1"}},
 			{ID: "21", LTS: true, Fallback: []string{"21.0.12.1_1"}},
-			{ID: "25", LTS: true},
+			{ID: "25", LTS: true, Fallback: []string{"25.0.0_36"}},
 		},
-		discover: discovery{URL: "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/$LINE/jdk/x64/linux/", PerLine: true, Pattern: `OpenJDK\d+U-jdk_x64_linux_hotspot_([0-9][0-9a-z._]*?)\.tar\.gz`, Keep: 1},
+		discover: discovery{URL: "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/$LINE/jdk/x64/linux/", PerLine: true, Pattern: `OpenJDK\d+U-jdk_x64_linux_hotspot_([0-9][0-9a-z._]*?)\.tar\.gz`, Keep: 2},
 		recipe: recipe{
 			Select:  `FILE="OpenJDK${LINE}U-jdk_${JX}_linux_hotspot_$V.tar.gz"; URLS="https://mirrors.tuna.tsinghua.edu.cn/Adoptium/$LINE/jdk/$JX/linux/$FILE https://mirrors.nju.edu.cn/adoptium/$LINE/jdk/$JX/linux/$FILE https://mirrors.huaweicloud.com/adoptium/$LINE/jdk/$JX/linux/$FILE"; SUMKIND=adoptium; FORMAT=tgz; STRIP=1`,
 			Bins:    []string{"bin/java", "bin/javac", "bin/jar", "bin/keytool"},
@@ -111,8 +116,11 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 		ID: "maven", Name: "Apache Maven", Category: "language", Kind: KindBinary, Website: "https://maven.apache.org/",
 		Summary: "Java 项目构建工具，预置阿里云 Maven 仓库镜像。", SummaryEn: "Java build tool with the Aliyun Maven repository mirror.",
 		Sources: apacheSources, Verified: "Apache SHA-512", Req: Req{Java: 8, MinDiskMB: 50},
-		Lines:    []Line{{ID: "3.9", Fallback: []string{"3.9.16"}}},
-		discover: discovery{URL: "https://mirrors.aliyun.com/apache/maven/maven-3/", Pattern: `"(3\.\d+\.\d+)/"`, Keep: 1, AutoLine: 2, MaxLines: 2, MinLine: "3.9"},
+		Lines: []Line{
+			{ID: "3.8", Fallback: []string{"3.8.8"}},
+			{ID: "3.9", Fallback: []string{"3.9.16", "3.9.9"}},
+		},
+		discover: discovery{URL: "https://mirrors.aliyun.com/apache/maven/maven-3/", Pattern: `"(3\.\d+\.\d+)/"`, Keep: 2, AutoLine: 2, MaxLines: 2, MinLine: "3.8"},
 		recipe: recipe{
 			Select:  apacheSelect("maven/maven-3/$V/binaries/apache-maven-$V-bin.tar.gz", "tgz"),
 			Post:    `sed -i 's#</mirrors>#  <mirror><id>aliyunmaven</id><mirrorOf>*</mirrorOf><name>Aliyun</name><url>https://maven.aliyun.com/repository/public</url></mirror>\n  </mirrors>#' "$PREFIX/conf/settings.xml" && info "Maven mirror: https://maven.aliyun.com/repository/public"`,
@@ -126,10 +134,11 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 		Summary: "JVM 项目构建工具。", SummaryEn: "Build tool for JVM projects.",
 		Sources: []string{"mirrors.cloud.tencent.com"}, Verified: "Gradle SHA-256", Req: Req{MinDiskMB: 200},
 		Lines: []Line{
-			{ID: "8", Req: Req{Java: 8}},
+			{ID: "7", EOL: true, Req: Req{Java: 8}, Fallback: []string{"7.6.4"}},
+			{ID: "8", Req: Req{Java: 8}, Fallback: []string{"8.13", "8.12.1"}},
 			{ID: "9", Req: Req{Java: 17}, Fallback: []string{"9.8.1"}},
 		},
-		discover: discovery{URL: "https://mirrors.cloud.tencent.com/gradle/", Pattern: `gradle-(\d+\.\d+(?:\.\d+)?)-bin\.zip"`, Keep: 2, AutoLine: 1, MaxLines: 2, MinLine: "8"},
+		discover: discovery{URL: "https://mirrors.cloud.tencent.com/gradle/", Pattern: `gradle-(\d+\.\d+(?:\.\d+)?)-bin\.zip"`, Keep: 3, AutoLine: 1, MaxLines: 3, MinLine: "7"},
 		recipe: recipe{
 			Select:  `FILE=gradle-$V-bin.zip; URLS="https://mirrors.cloud.tencent.com/gradle/$FILE https://services.gradle.org/distributions/$FILE"; SUMS="https://services.gradle.org/distributions/$FILE.sha256 https://mirrors.cloud.tencent.com/gradle/$FILE.sha256"; SUMKIND=file; FORMAT=zip; STRIP=1`,
 			Bins:    []string{"bin/gradle"},
@@ -153,8 +162,11 @@ B=https://registry.npmmirror.com/-/binary/bun/bun-v$V; FILE=bun-linux-$BX.zip; U
 		ID: "deno", Name: "Deno", Category: "language", Kind: KindBinary, Website: "https://deno.com/",
 		Summary: "安全的 JavaScript/TypeScript 运行时。", SummaryEn: "Secure JavaScript/TypeScript runtime.",
 		Sources: []string{"registry.npmmirror.com"}, Verified: "sha256sum", Req: Req{Arch: amdArm, MinDiskMB: 200},
-		Lines:    []Line{{ID: "2", Fallback: []string{"2.9.7"}}},
-		discover: discovery{URL: "https://registry.npmmirror.com/-/binary/deno/", Pattern: `"v(\d+\.\d+\.\d+)/"`, Keep: 3, AutoLine: 1, MaxLines: 2, MinLine: "2"},
+		Lines: []Line{
+			{ID: "1", EOL: true, Fallback: []string{"1.46.3"}},
+			{ID: "2", Fallback: []string{"2.9.7", "2.2.4"}},
+		},
+		discover: discovery{URL: "https://registry.npmmirror.com/-/binary/deno/", Pattern: `"v(\d+\.\d+\.\d+)/"`, Keep: 3, AutoLine: 1, MaxLines: 2, MinLine: "1"},
 		recipe: recipe{
 			Select:  `B=https://registry.npmmirror.com/-/binary/deno/v$V; FILE=deno-$M-unknown-linux-gnu.zip; URLS="$B/$FILE"; SUMS="$B/$FILE.sha256sum"; SUMKIND=file; FORMAT=zip; STRIP=0`,
 			Bins:    []string{"deno"},
@@ -218,9 +230,10 @@ quiet bash "$WORK/dotnet-install.sh" --channel "$LINE" --install-dir "$PREFIX" -
 		Sources:   []string{"mirrors.tuna.tsinghua.edu.cn", "mirrors.aliyun.com"}, Verified: "repository GPG", Req: Req{Families: []string{"rhel", "ubuntu"}},
 		Lines: []Line{
 			{ID: "7.4", EOL: true, Fallback: []string{"7.4"}},
+			{ID: "8.0", EOL: true, Fallback: []string{"8.0"}},
 			{ID: "8.1", EOL: true, Fallback: []string{"8.1"}},
 			{ID: "8.2", Fallback: []string{"8.2"}},
-			{ID: "8.3", Fallback: []string{"8.3"}},
+			{ID: "8.3", LTS: true, Fallback: []string{"8.3"}},
 			{ID: "8.4", Req: Req{MinEL: 8}, Fallback: []string{"8.4"}},
 		},
 		recipe: recipe{
@@ -250,6 +263,7 @@ else PHPBIN=/usr/bin/php$LINE; PHPCONF=/etc/php/$LINE; fi`,
 		Summary: "从官方源码编译安装，gem 源预置为清华 RubyGems 镜像。", SummaryEn: "Built from official source; gems come from the TUNA RubyGems mirror.",
 		Sources: []string{"cache.ruby-lang.org"}, Verified: "none", Req: Req{MinDiskMB: 1200, MinMemoryMB: 1024},
 		Lines: []Line{
+			{ID: "3.1", EOL: true, Fallback: []string{"3.1.6"}},
 			{ID: "3.2", Fallback: []string{"3.2.11"}},
 			{ID: "3.3", Fallback: []string{"3.3.12"}},
 			{ID: "3.4", Fallback: []string{"3.4.11"}},
@@ -265,6 +279,21 @@ quiet make install`,
 "$PREFIX/bin/gem" sources --add https://mirrors.tuna.tsinghua.edu.cn/rubygems/ --remove https://rubygems.org/ >/dev/null 2>&1 && info "gem source: https://mirrors.tuna.tsinghua.edu.cn/rubygems/"`,
 			Bins:    []string{"bin/ruby", "bin/gem", "bin/irb", "bin/bundle"},
 			Version: `"$PREFIX/bin/ruby" -v`,
+		},
+	},
+	{
+		ID: "zig", Name: "Zig", Category: "language", Kind: KindBinary, Website: "https://ziglang.org/",
+		Summary: "现代系统级编程语言与零依赖 C/C++ 交叉编译工具链。", SummaryEn: "Modern systems programming language and zero-dependency C/C++ cross-compiler toolchain.",
+		Sources: []string{"ziglang.org"}, Verified: "none", Req: Req{Arch: amdArm, MinDiskMB: 400},
+		Lines: []Line{
+			{ID: "0.12", EOL: true, Fallback: []string{"0.12.1"}},
+			{ID: "0.13", Fallback: []string{"0.13.0"}},
+			{ID: "0.14", Fallback: []string{"0.14.0"}},
+		},
+		recipe: recipe{
+			Select:  `FILE=zig-linux-$M-$V.tar.xz; URLS="https://ziglang.org/download/$V/$FILE"; SUMKIND=none; FORMAT=txz; STRIP=1`,
+			Bins:    []string{"zig"},
+			Version: `"$PREFIX/zig" version`,
 		},
 	},
 }

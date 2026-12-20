@@ -21,6 +21,7 @@ func NewMarketHandler(service *marketrun.Service) *MarketHandler {
 
 func RegisterMarketRoutes(group *gin.RouterGroup, handler *MarketHandler) {
 	group.GET(generated.GinPath("market.catalog"), handler.Catalog)
+	group.GET(generated.GinPath("market.sources"), handler.Sources)
 	group.GET(generated.GinPath("market.check"), handler.Check)
 	group.GET(generated.GinPath("market.installed"), handler.Installed)
 	group.POST(generated.GinPath("market.install"), handler.Install)
@@ -41,6 +42,21 @@ func (h *MarketHandler) Catalog(c *gin.Context) {
 	}
 	state := h.service.Catalog.Catalog(c.Query("refresh") == "1")
 	c.JSON(http.StatusOK, gin.H{"success": true, "categories": market.Categories, "dockerGroups": market.DockerGroups, "apps": state.Entries, "updatedAt": state.Updated, "refreshing": state.Refreshing, "discoveryFailures": state.Failures})
+}
+
+func (h *MarketHandler) Sources(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.ready(c) {
+		return
+	}
+	report := h.service.CheckSources(c.Request.Context(), actor, c.Query("hostId"), c.Query("refresh") == "1")
+	c.JSON(http.StatusOK, gin.H{
+		"success":   true,
+		"sources":   report.Sources,
+		"summary":   report.Summary,
+		"checkedAt": report.CheckedAt,
+		"hostId":    report.HostID,
+	})
 }
 
 func (h *MarketHandler) Check(c *gin.Context) {

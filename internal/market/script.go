@@ -49,13 +49,19 @@ PM=none; for p in dnf yum apt-get apk; do command -v $p >/dev/null 2>&1 && { PM=
 NPROC=$(nproc 2>/dev/null || echo 2)
 HAS_SYSTEMD=0; [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && HAS_SYSTEMD=1
 APT_UPDATED=0; REPO_FIXED=0
-pkg_run(){ case $PM in
+pkg_run(){ : >"$WORK/packages.log"; ( case $PM in
   apt-get) [ $APT_UPDATED = 1 ] || { DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1; APT_UPDATED=1; }; DEBIAN_FRONTEND=noninteractive apt-get install -y -q $* ;;
   dnf) dnf install -y -q --setopt=skip_if_unavailable=True $* ;;
   yum) yum install -y -q --setopt=skip_if_unavailable=true $* ;;
   apk) apk add --no-cache $* ;;
-  *) fail "未找到受支持的包管理器 / no supported package manager" ;;
-  esac >>"$WORK/packages.log" 2>&1; }
+  *) exit 127 ;;
+  esac ) >>"$WORK/packages.log" 2>&1 & pp=$!; ps=0; pl=""
+  while kill -0 $pp 2>/dev/null; do sleep 2; ps=$((ps + 2))
+    cur=$(tail -n1 "$WORK/packages.log" 2>/dev/null | tr '\r' '\n' | tail -n1 | cut -c1-140)
+    if [ -n "$cur" ] && [ "$cur" != "$pl" ]; then info "... ${ps}s: $cur"; pl=$cur
+    elif [ $((ps % 20)) = 0 ]; then info "... ${ps}s: installing packages"; fi
+  done
+  wait $pp; prc=$?; [ $prc = 127 ] && fail "未找到受支持的包管理器 / no supported package manager"; return $prc; }
 # A failed install is retried once after repo_fix points a system whose
 # repositories are gone (end-of-life releases) or unreachable at a mirror.
 pkg_install(){ [ -n "$*" ] || return 0; info "installing packages: $*"
@@ -214,8 +220,12 @@ use_gcc(){ cur=$(gcc -dumpversion 2>/dev/null | cut -d. -f1); [ -n "$cur" ] && [
   for e in $(ls -d /opt/rh/devtoolset-*/enable /opt/rh/gcc-toolset-*/enable 2>/dev/null | sort -t- -k2 -rn); do n=$(echo "$e" | grep -oE 'toolset-[0-9]+' | cut -d- -f2)
     if [ "$n" -ge "$1" ]; then set +u; . "$e"; set -u; info "using $(gcc --version | head -n1) from $(dirname "$e")"; return 0; fi; done
   fail "需要 gcc >= $1（当前 ${cur:-未安装}），请先安装 devtoolset/gcc-toolset / gcc >= $1 required (found ${cur:-none})"; }
-quiet(){ info "\$ $*"; ( "$@" ) >>"$WORK/build.log" 2>&1 & qp=$!; qs=0
-  while kill -0 $qp 2>/dev/null; do sleep 2; qs=$((qs + 2)); [ $((qs % 30)) = 0 ] && info "... ${qs}s: $(tail -n1 "$WORK/build.log" 2>/dev/null | cut -c1-140)"; done
+quiet(){ info "\$ $*"; ( "$@" ) >>"$WORK/build.log" 2>&1 & qp=$!; qs=0; ql=""
+  while kill -0 $qp 2>/dev/null; do sleep 2; qs=$((qs + 2))
+    cur=$(tail -n1 "$WORK/build.log" 2>/dev/null | tr '\r' '\n' | tail -n1 | cut -c1-140)
+    if [ -n "$cur" ] && [ "$cur" != "$ql" ]; then info "... ${qs}s: $cur"; ql=$cur
+    elif [ $((qs % 20)) = 0 ]; then info "... ${qs}s: running ($1)"; fi
+  done
   wait $qp || { echo "---- build.log (last 60 lines) ----"; tail -n 60 "$WORK/build.log"; fail "命令失败 / command failed: $1"; }; }
 mkdir -p "$WORK" "$STATE/installed"; chmod 755 "$STATE" "$STATE/installed" 2>/dev/null
 `

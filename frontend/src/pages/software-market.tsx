@@ -4,7 +4,7 @@ import "@/i18n/pages/market-next";
 import { ManualChapterButton } from "@/components/manual-chapter-button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
-import { Activity, Bot, CheckCircle2, Cloud, Code2, Container, Database, ExternalLink, FolderOpen, GitBranch, Globe, HardDrive, Layers, Loader2, MessageSquare, Network, Package, RefreshCw, Search, ShieldCheck, Terminal, Trash2, Wrench, Zap, type LucideIcon } from "lucide-react";
+import { Activity, Archive, Bot, CheckCircle2, Cloud, Code2, Container, Database, ExternalLink, FolderOpen, GitBranch, Globe, HardDrive, Layers, Loader2, MessageSquare, Network, Package, Radio, RefreshCw, Search, ShieldCheck, Terminal, Trash2, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,13 +20,16 @@ import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { AppAvatar } from "@/pages/market-avatar";
 import { MarketInstallDialog } from "@/pages/market-install-dialog";
+import { MarketSourceMonitor, type MarketSourcesData } from "@/pages/market-source-monitor";
 import { MarketTaskView } from "@/pages/market-task-view";
+import { MarketVersionRepo } from "@/pages/market-version-repo";
 import { appUrl, inScope, kindLabel, statusText, statusVariant, type AppCheck, type Category, type Check, type Installed, type MarketApp, type MarketScope, type TaskRow } from "@/pages/market-types";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import "@/i18n/pages/software-market";
+import "@/i18n/pages/market-enhancements";
 
 export { appInitials, appTone } from "@/pages/market-avatar";
 export { groupTaskSteps, MarketTaskView, parseResults, type TaskStep } from "@/pages/market-task-view";
@@ -42,9 +45,16 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
   const [category, setCategory] = useRemembered("market.category", "all");
   const [onlyInstallable, setOnlyInstallable] = useRemembered("market.installable", false);
   const [selected, setSelected] = useState<MarketApp | null>(null);
+  const [selectedPreset, setSelectedPreset] = useState<{ lineId?: string; version?: string }>({});
   const [watchTask, setWatchTask] = useState("");
   useEffect(() => { setCategory("all"); }, [scope]);
   const catalog = useV8Query("market-catalog", (signal) => v8Api.listMarketCatalog({ signal }), [], { staleWhileRevalidate: true });
+  const sources = useV8Query(
+    `market-sources:${hostId || "none"}`,
+    (signal) => v8Api.listMarketSources({ signal, query: hostId ? { hostId } : undefined }),
+    [hostId],
+    { staleWhileRevalidate: true },
+  );
   const check = useV8Query(`market-check:${hostId || "none"}`, (signal) => v8Api.checkMarketHost(hostId || "", { signal }), [hostId], { enabled: Boolean(hostId && ready) });
   const installed = useV8Query(`market-installed:${hostId || "none"}`, (signal) => v8Api.listMarketInstalled(hostId || "", { signal }), [hostId], { enabled: Boolean(hostId && ready) });
   const tasks = useV8Query(`market-tasks:${hostId || "none"}`, (signal) => v8Api.listSoftwareTasks({ signal, query: { hostId: hostId || "", limit: 50 } }), [hostId], { enabled: Boolean(hostId && ready) });
@@ -108,6 +118,15 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
     check.reload();
     installed.reload();
   }
+  async function refreshSources(force = false) {
+    if (force) {
+      await v8Api.listMarketSources({ query: { refresh: "1", ...(hostId ? { hostId } : {}) } }).catch(() => undefined);
+    }
+    sources.reload();
+  }
+  const sourceData = sources.data as unknown as MarketSourcesData | undefined;
+  const sourceSummary = sourceData?.summary;
+  const versionLineCount = useMemo(() => apps.reduce((sum, app) => sum + (app.lines?.filter((line) => line.versions?.length).length || 0), 0), [apps]);
   const searchHint = scope === "docker" ? t("softwareMarket.searchAppsOrImages") : scope === "stacks" ? t("softwareMarket.searchLnmpKubernetes") : t("softwareMarket.searchAppsLanguagesMiddleware");
 
   return (
@@ -117,12 +136,26 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList className="no-scrollbar max-w-full overflow-x-auto">
             <TabsTrigger value="market"><Package className="h-4 w-4" />{scope === "docker" ? t("softwareMarket.apps") : scope === "stacks" ? t("softwareMarket.stacks") : t("softwareMarket.market")} <span className="text-xs text-muted-foreground">{apps.length}</span></TabsTrigger>
+            <TabsTrigger value="versions"><Archive className="h-4 w-4" />{t("marketExt.tabVersions")} <span className="text-xs text-muted-foreground">{versionLineCount}</span></TabsTrigger>
+            <TabsTrigger value="sources"><Radio className="h-4 w-4" />{t("marketExt.tabSources")} {sourceSummary ? <span className={cn("text-xs", sourceSummary.unreachable > 0 ? "text-warning" : "text-success")}>{sourceSummary.ok + sourceSummary.slow}/{sourceSummary.total}</span> : null}</TabsTrigger>
             <TabsTrigger value="installed"><CheckCircle2 className="h-4 w-4" />{t("softwareMarket.installed")} <span className="text-xs text-muted-foreground">{installedItems.length + detected.length}</span></TabsTrigger>
             <TabsTrigger value="tasks"><Terminal className="h-4 w-4" />{t("softwareMarket.jobs")} <span className="text-xs text-muted-foreground">{marketTasks.length}</span></TabsTrigger>
           </TabsList>
-          <p className="hidden text-xs text-muted-foreground sm:block">
-            {refreshing ? <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />{t("softwareMarket.fetchingCurrentVersionsFrom")}</span> : catalog.data?.updatedAt ? t("softwareMarket.versionsUpdated", { time: formatTimestamp(catalog.data.updatedAt) }) : null}
-          </p>
+          <div className="flex items-center gap-2">
+            <PlainButton
+              type="button"
+              onClick={() => setTab("sources")}
+              className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-micro text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            >
+              <span className={cn("h-2 w-2 rounded-full", !sourceSummary ? "animate-pulse bg-muted-foreground/50" : sourceSummary.unreachable === 0 ? "bg-success" : sourceSummary.ok + sourceSummary.slow > 0 ? "bg-warning" : "bg-destructive")} />
+              {sourceSummary
+                ? t("marketExt.sourcesPill", { ok: sourceSummary.ok + sourceSummary.slow, total: sourceSummary.total })
+                : t("marketExt.sourcesPillChecking")}
+            </PlainButton>
+            <p className="hidden text-xs text-muted-foreground sm:block">
+              {refreshing ? <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />{t("softwareMarket.fetchingCurrentVersionsFrom")}</span> : catalog.data?.updatedAt ? t("softwareMarket.versionsUpdated", { time: formatTimestamp(catalog.data.updatedAt) }) : null}
+            </p>
+          </div>
         </div>
 
         <TabsContent value="market" className="space-y-3">
@@ -145,9 +178,31 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
           </TabBar>}
           {catalog.error && <ErrorNotice error={catalog.error} onRetry={catalog.reload} compact />}
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr))]">
-            {visible.map((app) => <AppCard key={app.id} app={app} apps={allApps} check={checks.get(app.id)} checking={!checkData && (check.loading || check.refreshing)} onOpen={() => setSelected(app)} />)}
+            {visible.map((app) => <AppCard key={app.id} app={app} apps={allApps} check={checks.get(app.id)} checking={!checkData && (check.loading || check.refreshing)} onOpen={() => { setSelectedPreset({}); setSelected(app); }} />)}
           </div>
           {!visible.length && !catalog.loading && <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t("softwareMarket.noMatchingApps")}</p>}
+        </TabsContent>
+
+        <TabsContent value="versions" className="space-y-4">
+          <MarketVersionRepo
+            apps={apps}
+            categories={categories}
+            checks={checks}
+            onSelectVersion={(app, lineId, version) => {
+              setSelectedPreset({ lineId, version });
+              setSelected(app);
+            }}
+          />
+        </TabsContent>
+
+        <TabsContent value="sources" className="space-y-4">
+          <MarketSourceMonitor
+            hostId={hostId}
+            data={sourceData}
+            loading={sources.loading || sources.refreshing}
+            error={sources.error}
+            onRefresh={refreshSources}
+          />
         </TabsContent>
 
         <TabsContent value="installed" className="space-y-4">
@@ -175,7 +230,25 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
           </CardContent></Card>
         </TabsContent>
       </Tabs>
-      {selected && <MarketInstallDialog app={selected} apps={allApps} check={checks.get(selected.id)} facts={checkData?.facts} hostId={hostId} hostName={host?.name || host?.address} isAdmin={isAdmin} ready={ready && Boolean(checkData)} onClose={() => setSelected(null)} onStarted={(taskId) => { setSelected(null); openTask(taskId); }} onRecheck={recheck} />}
+      {selected && (
+        <MarketInstallDialog
+          key={`${selected.id}:${selectedPreset.lineId || ""}:${selectedPreset.version || ""}`}
+          app={selected}
+          apps={allApps}
+          check={checks.get(selected.id)}
+          facts={checkData?.facts}
+          hostId={hostId}
+          hostName={host?.name || host?.address}
+          isAdmin={isAdmin}
+          ready={ready && Boolean(checkData)}
+          initialLineId={selectedPreset.lineId}
+          initialVersion={selectedPreset.version}
+          onClose={() => { setSelected(null); setSelectedPreset({}); }}
+          onStarted={(taskId) => { setSelected(null); setSelectedPreset({}); openTask(taskId); }}
+          onTaskDone={() => { installed.reload(); check.reload(); tasks.reload(); }}
+          onRecheck={recheck}
+        />
+      )}
     </div>
   );
 }

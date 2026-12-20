@@ -19,6 +19,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import "@/i18n/pages/inspection-fixes";
 import "@/i18n/pages/market-install-dialog";
+import "@/i18n/pages/market-enhancements";
 import { translate } from "@/i18n";
 
 export function ReasonIcon({ level }: { level: string }) {
@@ -42,9 +43,10 @@ export async function waitTask(taskId: string, stop: () => boolean) {
 
 type DepState = "pending" | "running" | "done" | "failed";
 
-export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName, isAdmin, ready, onClose, onStarted, onRecheck }: {
+export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName, isAdmin, ready, initialLineId, initialVersion, onClose, onStarted, onTaskDone, onRecheck }: {
   app: MarketApp; apps: MarketApp[]; check?: AppCheck; facts?: Facts; hostId?: string; hostName?: string; isAdmin: boolean; ready: boolean;
-  onClose: () => void; onStarted: (taskId: string) => void; onRecheck: () => Promise<void>;
+  initialLineId?: string; initialVersion?: string;
+  onClose: () => void; onStarted: (taskId: string) => void; onTaskDone?: () => void; onRecheck: () => Promise<void>;
 }) {
   const { t, language } = useI18n();
   const showK8s = usePanelModules().modules.k8s;
@@ -53,10 +55,19 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
   const [confirm, confirmDialog] = useConfirm();
   const lines = app.lines.filter((line) => line.versions?.length);
   const recommended = check?.lines.find((line) => line.recommended)?.line;
-  const [lineId, setLineId] = useState(recommended || lines[lines.length - 1]?.id || "");
+  const resolvedInitialLine = initialLineId && lines.some((l) => l.id === initialLineId) ? initialLineId : recommended || lines[lines.length - 1]?.id || "";
+  const [lineId, setLineId] = useState(resolvedInitialLine);
   const line = lines.find((item) => item.id === lineId) || lines[0];
-  const [version, setVersion] = useState(line?.versions[0] || "");
-  useEffect(() => { setVersion(line?.versions[0] || ""); }, [lineId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [version, setVersion] = useState(() => (initialVersion && line?.versions.includes(initialVersion) ? initialVersion : line?.versions[0] || ""));
+  const [activeTaskId, setActiveTaskId] = useState("");
+  const initializedRef = useRef(true);
+  useEffect(() => {
+    if (initializedRef.current) {
+      initializedRef.current = false;
+      return;
+    }
+    setVersion(line?.versions[0] || "");
+  }, [lineId]); // eslint-disable-line react-hooks/exhaustive-deps
   const lineCheck = check?.lines.find((item) => item.line === line?.id);
   const status = lineCheck?.status;
   const blocked = status === "blocked";
@@ -94,7 +105,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
       const task = response.task as TaskRow | undefined;
       if (!response.success || !task?.id) throw new Error(String(response.message || t("marketInstallDialog.theInstallJobWas")));
       toast(t("marketInstallDialog.installStarted"), `${app.name} ${version}`);
-      onStarted(String(task.id));
+      setActiveTaskId(String(task.id));
     } catch (failure) {
       const body = (failure as { body?: { reasons?: Reason[] } })?.body;
       setError(body?.reasons?.length ? body.reasons.map((r) => (zh ? r.zh : r.en)).join("；") : errorMessage(failure, t));
@@ -156,12 +167,26 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
           <div className="flex items-center gap-3">
             <AppAvatar id={app.id} name={app.name} />
             <div className="min-w-0">
-              <DialogTitle className="flex items-center gap-2">{app.name}{app.website && <a href={app.website} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-primary" aria-label={t("marketInstallDialog.website")}><ExternalLink className="h-3.5 w-3.5" /></a>}</DialogTitle>
-              <DialogDescription>{zh ? app.summary : app.summaryEn}</DialogDescription>
+              <DialogTitle className="flex items-center gap-2">
+                {activeTaskId ? t("marketExt.dialogInstallingTitle", { name: app.name, version }) : app.name}
+                {app.website && <a href={app.website} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-primary" aria-label={t("marketInstallDialog.website")}><ExternalLink className="h-3.5 w-3.5" /></a>}
+              </DialogTitle>
+              <DialogDescription>{activeTaskId ? t("marketExt.dialogInstallingDesc") : zh ? app.summary : app.summaryEn}</DialogDescription>
             </div>
           </div>
         </DialogHeader>
         <DialogBody className="space-y-5 overflow-x-hidden">
+          {activeTaskId ? (
+            <>
+              <MarketTaskView key={activeTaskId} taskId={activeTaskId} onDone={onTaskDone} />
+              <div className="sticky bottom-0 -mx-1 flex flex-wrap justify-end gap-2 bg-background/95 px-1 py-2 backdrop-blur">
+                <Button variant="outline" onClick={() => setActiveTaskId("")}>{t("marketExt.dialogBackToConfig")}</Button>
+                <Button variant="outline" onClick={() => onStarted(activeTaskId)}>{t("marketExt.dialogRunInBackground")}</Button>
+                <Button onClick={onClose}>{t("marketInstallDialog.close")}</Button>
+              </div>
+            </>
+          ) : (
+            <>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">{kindLabel(app.kind)}</Badge>
             {app.kind !== "stack" && <Badge variant="outline"><ShieldCheck className="h-3 w-3" />{app.checksum === "none" ? t("marketInstallDialog.httpsDownload") : app.checksum}</Badge>}
@@ -266,6 +291,8 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
               <Package className="h-4 w-4" />{check?.installed?.includes(version) ? t("marketInstallDialog.reinstall") : app.kind === "stack" ? t("marketInstallDialog.deploy") : t("marketInstallDialog.install3")}
             </Button>
           </div>
+            </>
+          )}
         </DialogBody>
       </DialogContent>
     </Dialog>

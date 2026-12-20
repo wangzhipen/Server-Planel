@@ -6,6 +6,11 @@ routes:
     path: /api/v8/market/catalog
     response: V8MarketCatalog
     permission: authenticated
+  - name: market.sources
+    method: GET
+    path: /api/v8/market/sources
+    response: V8MarketSources
+    permission: authenticated
   - name: market.check
     method: GET
     path: /api/v8/hosts/{hostId}/market/check
@@ -58,3 +63,10 @@ schema:
       task: object?
       reasons: object[]?
       message: string?
+  V8MarketSources:
+    fields:
+      success: boolean
+      sources: object[]
+      summary: object
+      checkedAt: string
+      hostId: string?

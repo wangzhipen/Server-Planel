@@ -790,6 +790,184 @@ P=$(cat "$SP_DATA/data/admin.password" 2>/dev/null); [ -n "$P" ] && cred "admin 
 `},
 		notesZh: []string{"将静态文件放入数据目录的 site 文件夹即可访问；如需自定义 Caddyfile 可挂载至 /etc/caddy/Caddyfile。"},
 		notesEn: []string{"Place static files in the data directory's site folder; mount /etc/caddy/Caddyfile for custom proxy rules."}},
+	// -------------------------------------------------------- extended open-source apps
+	{id: "valkey-docker", name: "Valkey (Docker)", tag: "8-alpine", tags: "db", mem: 256, site: "https://valkey.io/",
+		zh: "Linux 基金会开源 Redis 兼容内存数据库，默认开启 AOF 持久化与访问密码。", en: "Linux Foundation open-source Redis-compatible in-memory store with AOF persistence and password auth.",
+		images: []string{"valkey/valkey:8-alpine"},
+		spec: composeSpec{Ports: []composePort{{6381, "Valkey", "Valkey", false}}, Secrets: 1, Wait: 90, YAML: `services:
+  valkey:
+    image: ${SP_HUB}valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${SP_PW1}"]
+    ports:
+      - "${SP_PORT1}:6379"
+    volumes:
+      - ${SP_DATA}/data:/data
+`, Creds: []string{"密码 / password: ${SP_PW1}", "连接 / connect: redis-cli -p ${SP_PORT1} -a <password>"}}},
+	{id: "meilisearch-docker", name: "Meilisearch (Docker)", tag: "v1.13", tags: "db", mem: 512, site: "https://www.meilisearch.com/",
+		zh: "毫秒级开源全文搜索引擎，支持中文分词与容错拼写检索。", en: "Lightning-fast open-source full-text search engine with typo tolerance.",
+		images: []string{"getmeili/meilisearch:v1.13"},
+		spec: composeSpec{Ports: []composePort{{7700, "HTTP API", "HTTP API", true}}, Secrets: 1, Wait: 120, YAML: `services:
+  meilisearch:
+    image: ${SP_HUB}getmeili/meilisearch:v1.13
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:7700"
+    environment:
+      MEILI_MASTER_KEY: ${SP_PW1}
+      MEILI_ENV: production
+` + tz + `    volumes:
+      - ${SP_DATA}/data:/meili_data
+`, Creds: []string{"Master Key: ${SP_PW1}"}}},
+	{id: "loki-docker", name: "Grafana Loki", tag: "3.4.2", tags: "monitor", mem: 512, disk: 2048, site: "https://grafana.com/oss/loki/",
+		zh: "云原生轻量级日志聚合系统，可无缝对接 Grafana 与 Promtail。", en: "Cloud-native lightweight log aggregation system designed for Grafana.",
+		images: []string{"grafana/loki:3.4.2"},
+		spec: composeSpec{Ports: []composePort{{3100, "Loki API", "Loki API", false}}, Wait: 120, YAML: `services:
+  loki:
+    image: ${SP_HUB}grafana/loki:3.4.2
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "${SP_PORT1}:3100"
+    volumes:
+      - ${SP_DATA}/data:/loki
+`},
+		notesZh: []string{"在 Grafana 中添加 Loki 数据源：http://127.0.0.1:端口。"},
+		notesEn: []string{"Add http://127.0.0.1:<port> as a Loki data source in Grafana."}},
+	{id: "jaeger", name: "Jaeger Tracing", tag: "1.64", tags: "monitor dev", mem: 512, site: "https://www.jaegertracing.io/",
+		zh: "CNCF 毕业的分布式链路追踪平台（All-in-One，支持 OpenTelemetry OTLP）。", en: "CNCF distributed tracing platform (all-in-one with OpenTelemetry OTLP support).",
+		images: []string{"jaegertracing/all-in-one:1.64"},
+		spec: composeSpec{Ports: []composePort{{16686, "Web UI", "Web UI", true}, {4318, "OTLP HTTP", "OTLP HTTP", false}}, Wait: 90, YAML: `services:
+  jaeger:
+    image: ${SP_HUB}jaegertracing/all-in-one:1.64
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "${SP_PORT1}:16686"
+      - "${SP_PORT2}:4318"
+`}},
+	{id: "traefik-docker", name: "Traefik (Docker)", tag: "v3.3", tags: "site dev", mem: 128, site: "https://traefik.io/",
+		zh: "云原生动态反向代理与容器服务自动发现路由，带可视化仪表盘。", en: "Cloud-native reverse proxy with Docker service discovery and web dashboard.",
+		images: []string{"traefik:v3.3"},
+		spec: composeSpec{Ports: []composePort{{8092, "Dashboard", "Dashboard", true}, {8093, "HTTP 入口", "HTTP", false}}, Wait: 90, YAML: `services:
+  traefik:
+    image: ${SP_HUB}library/traefik:v3.3
+    restart: unless-stopped
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "${SP_PORT1}:8080"
+      - "${SP_PORT2}:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+`, Path: "/dashboard/"}},
+	{id: "ghost", name: "Ghost", tag: "5-alpine", tags: "site", mem: 512, site: "https://ghost.org/",
+		zh: "开源现代内容发布与独立博客平台，界面优雅、自带 SQLite 与会员订阅能力。", en: "Modern open-source publishing and blog platform with built-in SQLite.",
+		images: []string{"ghost:5-alpine"},
+		spec: composeSpec{Ports: []composePort{{2368, "博客", "Blog", true}}, Wait: 180, YAML: `services:
+  ghost:
+    image: ${SP_HUB}library/ghost:5-alpine
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:2368"
+    environment:
+      NODE_ENV: development
+` + tz + `    volumes:
+      - ${SP_DATA}/content:/var/lib/ghost/content
+`},
+		notesZh: []string{"打开 /ghost 完成站点初始化并创建管理员账号；绑定正式域名后可在 .env 中设置 url 环境变量。"},
+		notesEn: []string{"Open /ghost to finish setup; set the url environment variable when binding a domain."}},
+	{id: "stirling-pdf", name: "Stirling PDF", tag: "latest", tags: "tool", mem: 512, disk: 1536, site: "https://stirlingpdf.com/",
+		zh: "高星开源私有化 PDF 全能工具箱（合并、拆分、压缩、OCR、格式转换）。", en: "Popular self-hosted all-in-one PDF toolkit for merging, splitting, OCR and conversions.",
+		images: []string{"frooodle/s-pdf:latest"},
+		spec: composeSpec{Ports: []composePort{{8094, "网页", "Web", true}}, Wait: 180, YAML: `services:
+  stirling-pdf:
+    image: ${SP_HUB}frooodle/s-pdf:latest
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:8080"
+    environment:
+      DOCKER_ENABLE_SECURITY: "false"
+` + tz + `    volumes:
+      - ${SP_DATA}/configs:/configs
+`}},
+	{id: "filebrowser", name: "FileBrowser", tag: "latest", tags: "media tool", mem: 128, site: "https://filebrowser.org/",
+		zh: "轻量级自托管 Web 文件管理器，支持在线上传、分享链接与多用户权限。", en: "Lightweight self-hosted web file manager with uploads, sharing and multi-user permissions.",
+		images: []string{"filebrowser/filebrowser:latest"},
+		spec: composeSpec{Ports: []composePort{{8095, "网页", "Web", true}}, Wait: 90, YAML: `services:
+  filebrowser:
+    image: ${SP_HUB}filebrowser/filebrowser:latest
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:80"
+    volumes:
+      - ${SP_DATA}/srv:/srv
+      - ${SP_DATA}/db:/database
+      - ${SP_DATA}/config:/config
+`},
+		notesZh: []string{"默认管理员账号 admin / admin（首次登录后请立即在设置中修改密码）。"},
+		notesEn: []string{"Default login is admin / admin; change the password immediately after first sign-in."}},
+	{id: "anythingllm", name: "AnythingLLM", tag: "latest", tags: "ai", mem: 1024, disk: 3072, site: "https://anythingllm.com/",
+		zh: "开源全栈私有知识库与 AI Agent 工作台，支持文档 RAG 与 Ollama / OpenAI 模型。", en: "Open-source private RAG knowledge base and AI workspace supporting Ollama and OpenAI.",
+		images: []string{"mintplexlabs/anythingllm:latest"},
+		spec: composeSpec{Ports: []composePort{{3009, "网页", "Web", true}}, Wait: 240, YAML: `services:
+  anythingllm:
+    image: ${SP_HUB}mintplexlabs/anythingllm:latest
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:3001"
+    environment:
+      STORAGE_DIR: /app/server/storage
+` + tz + `    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${SP_DATA}/storage:/app/server/storage
+`}},
+	{id: "sonarqube", name: "SonarQube CE", tag: "lts-community", tags: "dev", mem: 2048, disk: 4096, site: "https://www.sonarsource.com/products/sonarqube/",
+		zh: "开源代码质量检测与静态安全扫描平台（社区 LTS 版）。", en: "Open-source code quality and static security analysis platform (Community LTS).",
+		images: []string{"sonarqube:lts-community"},
+		spec: composeSpec{Ports: []composePort{{9002, "网页", "Web", true}}, Wait: 360,
+			Prepare: `cur=$(sysctl -n vm.max_map_count 2>/dev/null || echo 0); if [ "$cur" -lt 262144 ]; then sysctl -w vm.max_map_count=262144 >/dev/null && echo 'vm.max_map_count=262144' > /etc/sysctl.d/99-sp-sonarqube.conf; info "vm.max_map_count set to 262144"; fi`,
+			YAML: `services:
+  sonarqube:
+    image: ${SP_HUB}library/sonarqube:lts-community
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:9000"
+    volumes:
+      - ${SP_DATA}/data:/opt/sonarqube/data
+      - ${SP_DATA}/extensions:/opt/sonarqube/extensions
+      - ${SP_DATA}/logs:/opt/sonarqube/logs
+`, Creds: []string{"初始账号 / initial login: admin / admin（首次登录后强制修改）"}}},
+	{id: "rustdesk-server", name: "RustDesk Server", tag: "latest", tags: "dev tool", mem: 256, site: "https://rustdesk.com/",
+		zh: "开源自建远程桌面中继与信令服务（hbbs + hbbr），低延迟私有化部署。", en: "Self-hosted open-source remote desktop signaling and relay server (hbbs + hbbr).",
+		images: []string{"rustdesk/rustdesk-server:latest"},
+		spec: composeSpec{Ports: []composePort{{21116, "ID/信令端口", "ID/Signal", false}, {21117, "中继端口", "Relay", false}}, Wait: 90, YAML: `services:
+  hbbs:
+    image: ${SP_HUB}rustdesk/rustdesk-server:latest
+    restart: unless-stopped
+    command: hbbs
+    ports:
+      - "${SP_PORT1}:21116"
+      - "${SP_PORT1}:21116/udp"
+      - "21115:21115"
+    volumes:
+      - ${SP_DATA}/data:/root
+  hbbr:
+    image: ${SP_HUB}rustdesk/rustdesk-server:latest
+    restart: unless-stopped
+    command: hbbr
+    ports:
+      - "${SP_PORT2}:21117"
+    volumes:
+      - ${SP_DATA}/data:/root
+`},
+		notesZh: []string{"公钥位于数据目录 data/id_ed25519.pub，在客户端填写本机 IP 与公钥即可连接。"},
+		notesEn: []string{"Read the public key from data/id_ed25519.pub and enter it with this host IP in RustDesk clients."}},
 }
 
 func dockerEntries() []Entry {

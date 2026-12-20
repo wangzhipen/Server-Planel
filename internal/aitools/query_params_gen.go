@@ -694,6 +694,7 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"market.check":                           {{Name: "refresh"}},
 	"market.install":                         {},
 	"market.installed":                       {},
+	"market.sources":                         {{Name: "hostId"}, {Name: "refresh"}},
 	"market.uninstall":                       {},
 	"mcp.approval.decide":                    {},
 	"mcp.approvals":                          {},
