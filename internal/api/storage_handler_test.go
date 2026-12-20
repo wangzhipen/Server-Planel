@@ -84,8 +84,8 @@ func TestStorageErrorsMapToStatus(t *testing.T) {
 		t.Fatalf("swappiness without a value: %d", code)
 	}
 	windows := &hoststorage.Service{Run: service.Run, OS: func(hosts.User, string) (string, error) { return "Windows Server 2022", nil }}
-	if code, _ := storageCall(storageRouter("admin", windows), http.MethodGet, "/api/v8/hosts/h1/storage", ""); code != http.StatusConflict {
-		t.Fatalf("windows: %d", code)
+	if code, _ := storageCall(storageRouter("admin", windows), http.MethodPost, "/api/v8/hosts/h1/storage/grow", `{"mountpoint":"/"}`); code != http.StatusConflict {
+		t.Fatalf("windows grow: %d", code)
 	}
 	denied := &hoststorage.Service{Run: service.Run, OS: func(hosts.User, string) (string, error) { return "", hosts.ErrDenied }}
 	if code, _ := storageCall(storageRouter("admin", denied), http.MethodGet, "/api/v8/hosts/h1/storage", ""); code != http.StatusForbidden {

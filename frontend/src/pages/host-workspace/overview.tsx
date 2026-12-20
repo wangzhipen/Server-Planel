@@ -4,6 +4,7 @@ import { Activity, ChevronRight, HardDrive, Network } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
+import { PlainButton } from "@/components/ui/plain-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n, localize, listSep } from "@/i18n";
 import "@/i18n/pages/usability-fixes";
@@ -188,7 +189,7 @@ export function WorkspaceOverview({
                 const fs = String(d.fstype || d.filesystem || "");
                 const targetPath = windows && /^[A-Za-z]:$/.test(mount) ? `${mount}\\` : mount;
                 return (
-                  <button
+                  <PlainButton
                     key={`${mount}-${idx}`}
                     type="button"
                     onClick={() => hostId && onNavigate(`/hosts/${encodeURIComponent(hostId)}/files?path=${encodeURIComponent(targetPath)}`)}
@@ -205,7 +206,7 @@ export function WorkspaceOverview({
                       <span>{used !== undefined && total ? `${formatBytes(used)} / ${formatBytes(total)}` : total ? formatBytes(total) : "—"}</span>
                       <span>{free !== undefined ? `${tx("可用", "Free")} ${formatBytes(free)}` : fs}</span>
                     </div>
-                  </button>
+                  </PlainButton>
                 );
               })}
             </div>

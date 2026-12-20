@@ -285,7 +285,7 @@ export function FirewallPanel({ hostId, enabled, windowsHost = false }: { hostId
                         <tr key={rule.name} className="hover:bg-muted/30">
                           <td className="max-w-xs truncate px-2.5 py-1.5 font-medium" title={rule.displayName}>
                             {rule.displayName}
-                            {rule.origin === "panel" && <Badge variant="secondary" className="ml-1.5 text-[10px]">Panel</Badge>}
+                            {rule.origin === "panel" && <Badge variant="secondary" className="ml-1.5 text-micro">Panel</Badge>}
                           </td>
                           <td className="whitespace-nowrap px-2.5 py-1.5">
                             <span className="text-muted-foreground">{rule.direction}</span> · <Badge variant={rule.action === "Allow" ? "success" : "danger"}>{rule.action}</Badge>
