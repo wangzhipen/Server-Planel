@@ -1,5 +1,14 @@
 [
   {
+    "release": 549,
+    "date": "2026-12-20",
+    "items": [
+      {"area": "panel", "zh": "应用与软件模块大幅扩充开源软件生态：原生服务端与中间件新增 Valkey、Traefik、NATS Server、etcd、VictoriaMetrics、Alertmanager、Meilisearch、HashiCorp Vault、frp 与 Zig；系统软件新增 SQLite 3、Supervisor、Ansible、Podman、socat、rclone、btop、ripgrep、fzf；Docker 应用商店新增 Valkey、Meilisearch、Grafana Loki、Jaeger、Traefik、Ghost、Stirling PDF、FileBrowser、AnythingLLM、SonarQube CE 与 RustDesk Server", "en": "Expanded the Apps & Software open-source catalog: added Valkey, Traefik, NATS Server, etcd, VictoriaMetrics, Alertmanager, Meilisearch, HashiCorp Vault, frp, and Zig natively; added SQLite 3, Supervisor, Ansible, Podman, socat, rclone, btop, ripgrep, and fzf distribution packages; and added 11 popular Docker Compose apps including Valkey, Meilisearch, Grafana Loki, Jaeger, Traefik, Ghost, Stirling PDF, FileBrowser, AnythingLLM, SonarQube CE, and RustDesk Server"},
+      {"area": "panel", "zh": "新增「开源版本库」与「软件源实时监测」：版本库收录各开源软件的最新主线、LTS 长期支持及历史老版本（EOL）分支（覆盖 Nginx 1.24~1.31、MySQL 5.7~9.4、PostgreSQL 13~18、Redis 6.2~8.10、Node.js 16~26、Python 3.9~3.14、Go 1.21~1.25、OpenJDK 8~25、PHP 7.4~8.4 等）并支持任意版本一键安装；软件源监测实时并发探测国内镜像、容器加速站与官方上游源的 HTTP 下载连通性与响应延迟，支持 30 秒自动刷新与目标主机直连/面板代下载通道标识", "en": "Added Open-Source Version Library and Real-Time Source Monitor: browse Latest, LTS, and Legacy/EOL release lines across major open-source software (Nginx 1.24-1.31, MySQL 5.7-9.4, PostgreSQL 13-18, Redis 6.2-8.10, Node.js 16-26, Python 3.9-3.14, Go 1.21-1.25, OpenJDK 8-25, PHP 7.4-8.4, and more) with 1-click install; monitor live HTTP downloadability, response latency, and direct-vs-panel-relay delivery status across China mirrors, container registries, and upstream release hosts"},
+      {"area": "panel", "zh": "安装过程升级为实时流式日志终端：优化主机侧编译与包管理器增量日志回传频率，点击安装后直接在安装弹窗内嵌实时终端日志（支持脉冲输出状态、计时器、阶段分隔、关键字过滤、自动滚动、复制与 .log 下载，并可随时切至后台任务列表）", "en": "Upgraded software installation with live streaming terminal logs: accelerated host-side build and package-manager output streaming and embedded a live streaming install console directly inside the install dialog (with pulse status, elapsed timer, stage dividers, keyword filtering, auto-scroll lock, copy, .log download, and one-click background handoff)"}
+    ]
+  },
+  {
     "release": 548,
     "date": "2026-12-20",
     "items": [
