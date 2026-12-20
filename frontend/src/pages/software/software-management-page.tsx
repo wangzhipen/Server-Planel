@@ -27,6 +27,7 @@ import { checkName, checkStatus, compatibilityLabel, display, operationLabel, pl
 import { WindowsSoftwareWorkbench } from "@/pages/software/windows-software";
 import { isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
 import "@/i18n/pages/software-management-page";
+import "@/i18n/pages/windows-workbench";
 import { translate } from "@/i18n";
 
 export function SoftwareManagementPage({
@@ -35,7 +36,7 @@ export function SoftwareManagementPage({
   hostReadyMessage: requestedMessage,
   scope = "software",
 }: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; scope?: "docker" | "stacks" | "software" } = {}) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const host = useSoftwareHost(preferredHostId);
   const windowsHost = isWindowsHost(host.host?.os);
@@ -191,10 +192,10 @@ export function SoftwareManagementPage({
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
-            {scope === "docker" ? translate("softwareManagementPage.dockerAppStore") : scope === "stacks" ? translate("softwareManagementPage.oneClickStacks") : windowsHost ? tx("已安装程序与软件", "Installed programs & software") : t("software.title")}
+            {scope === "docker" ? translate("softwareManagementPage.dockerAppStore") : scope === "stacks" ? translate("softwareManagementPage.oneClickStacks") : windowsHost ? t("winWb.softWinTitle") : t("software.title")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {scope === "docker" ? translate("softwareManagementPage.pickAHostIt") : scope === "stacks" ? translate("softwareManagementPage.installAWholeStack") : windowsHost ? tx("查看 Windows 已安装程序、通过 Winget 安装/升级软件并快速管理常用配置。", "Browse Windows installed programs, install or upgrade packages via Winget, and manage configs.") : t("core.softwareDescription")}
+            {scope === "docker" ? translate("softwareManagementPage.pickAHostIt") : scope === "stacks" ? translate("softwareManagementPage.installAWholeStack") : windowsHost ? t("winWb.softWinDesc") : t("core.softwareDescription")}
           </p>
         </div>
         <PageBarActions>

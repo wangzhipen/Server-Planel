@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ClipboardCopy, ClipboardPaste, Download, Eraser, Lo
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
 import { SnippetSidebar } from "@/pages/terminal-snippets";
 import "@/i18n/pages/terminal-quick";
+import "@/i18n/pages/windows-workbench";
 
 // Loaded when the AI sidebar is first opened (plan I8).
 const TerminalAISidebar = lazy(() => import("@/pages/terminal/terminal-ai").then((module) => ({ default: module.TerminalAISidebar })));
@@ -528,13 +529,13 @@ export function TerminalPage({
           const isWin = /windows/i.test(String(activeHostObj?.os || host?.os || ""));
           const quickItems = isWin
             ? [
-                { label: tx("盘符空间", "Drives"), cmd: "Get-PSDrive -PSProvider FileSystem | Format-Table Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}} -AutoSize\r" },
-                { label: tx("进程 Top", "Top CPU"), cmd: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 12 Name,Id,@{n='MemMB';e={[math]::Round($_.WS/1MB,1)}} | Format-Table -AutoSize\r" },
-                { label: tx("监听端口", "Ports"), cmd: "Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize\r" },
-                { label: tx("运行服务", "Services"), cmd: "Get-Service | Where-Object Status -eq Running | Select-Object -First 25 Name,DisplayName | Format-Table -AutoSize\r" },
-                { label: tx("错误事件", "Event Errors"), cmd: "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2,3} -MaxEvents 20 | Format-Table TimeCreated,Id,ProviderName,Message -Wrap\r" },
-                { label: tx("切 CMD", "CMD"), cmd: "cmd.exe\r" },
-                { label: tx("切 pwsh 7", "pwsh 7"), cmd: "if (Get-Command pwsh -ErrorAction SilentlyContinue) { pwsh } else { Write-Warning 'PowerShell 7 (pwsh) is not installed' }\r" },
+                { label: t("winWb.termDrives"), cmd: "Get-PSDrive -PSProvider FileSystem | Format-Table Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}} -AutoSize\r" },
+                { label: t("winWb.termTopCpu"), cmd: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 12 Name,Id,@{n='MemMB';e={[math]::Round($_.WS/1MB,1)}} | Format-Table -AutoSize\r" },
+                { label: t("winWb.termPorts"), cmd: "Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize\r" },
+                { label: t("winWb.termServices"), cmd: "Get-Service | Where-Object Status -eq Running | Select-Object -First 25 Name,DisplayName | Format-Table -AutoSize\r" },
+                { label: t("winWb.termEventErrors"), cmd: "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2,3} -MaxEvents 20 | Format-Table TimeCreated,Id,ProviderName,Message -Wrap\r" },
+                { label: t("winWb.termSwitchCmd"), cmd: "cmd.exe\r" },
+                { label: t("winWb.termSwitchPwsh"), cmd: "if (Get-Command pwsh -ErrorAction SilentlyContinue) { pwsh } else { Write-Warning 'PowerShell 7 (pwsh) is not installed' }\r" },
               ]
             : [
                 { label: t("terminalQuick.diskTop"), cmd: "du -xhd1 / 2>/dev/null | sort -hr | head -n 15\n" },

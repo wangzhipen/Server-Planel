@@ -17,6 +17,7 @@ import { HostGuardCard } from "@/pages/host-workspace/host-guard";
 import { isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
 import { displayKernel, preferredAddresses, systemDisk } from "@/pages/host-workspace/overview-facts";
 import "@/i18n/pages/overview";
+import "@/i18n/pages/windows-workbench";
 import { translate } from "@/i18n";
 import "@/i18n/pages/shared-hosts";
 import "@/i18n/pages/shared-dashboard";
@@ -50,7 +51,7 @@ export function WorkspaceOverview({
   capabilities?: JsonRecord;
   onNavigate: (path: string) => void;
 }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const hostId = host?.id || "";
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
@@ -169,11 +170,11 @@ export function WorkspaceOverview({
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
               <HardDrive className="h-4 w-4 text-primary" />
-              {windows ? tx("磁盘分区概览", "Drives & partitions") : tx("挂载磁盘概览", "Mounted disks")}
+              {windows ? t("winWb.overviewWinDrives") : t("winWb.overviewLinuxDisks")}
             </CardTitle>
             {hostId && (
               <Button size="sm" variant="ghost" onClick={() => onNavigate(`/hosts/${encodeURIComponent(hostId)}/storage`)}>
-                {tx("磁盘与存储", "Disks & storage")}
+                {t("winWb.overviewDiskStorage")}
                 <ChevronRight className="h-4 w-4" />
               </Button>
             )}
@@ -204,7 +205,7 @@ export function WorkspaceOverview({
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-2 text-micro text-muted-foreground tabular-nums">
                       <span>{used !== undefined && total ? `${formatBytes(used)} / ${formatBytes(total)}` : total ? formatBytes(total) : "—"}</span>
-                      <span>{free !== undefined ? `${tx("可用", "Free")} ${formatBytes(free)}` : fs}</span>
+                      <span>{free !== undefined ? `${t("winWb.overviewFree")} ${formatBytes(free)}` : fs}</span>
                     </div>
                   </PlainButton>
                 );

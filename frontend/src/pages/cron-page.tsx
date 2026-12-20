@@ -27,6 +27,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { onPanelNavigate, prefillFor } from "@/lib/panel-links";
 import "@/i18n/pages/cron-page";
+import "@/i18n/pages/windows-workbench";
 
 type Run = { name: string; scope: Scope; started?: string; finished?: string; exitCode?: number; running: boolean; size: number };
 
@@ -408,11 +409,11 @@ function CronBody({ state }: { state: OperationState }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>{t("cronPage.tasks")}</CardTitle>
-              <CardDescription>{windows ? (scope === "system" ? tx("直接读取并管理 Windows 原生任务计划程序（Task Scheduler），Agent 停止后仍由系统调度。", "Manage native Windows Task Scheduler tasks directly; tasks run independently of the Agent.") : t("cronPage.windowsTheAgentSchedules")) : scope === "user" ? t("cronPage.runAsTheAccount") : t("cronPage.runAsRootEtc")}</CardDescription>
+              <CardDescription>{windows ? (scope === "system" ? t("winWb.cronWinSchedDesc") : t("cronPage.windowsTheAgentSchedules")) : scope === "user" ? t("cronPage.runAsTheAccount") : t("cronPage.runAsRootEtc")}</CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-lg border p-0.5 text-sm">
-                {(["user", "system"] as const).map((item) => <PlainButton key={item} type="button" onClick={() => switchScope(item)} className={cn("rounded-md px-3 py-1", scope === item ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{windows ? (item === "user" ? tx("Agent 定时任务", "Agent tasks") : tx("Windows 任务计划程序", "Task Scheduler")) : (item === "user" ? t("cronPage.account") : t("cronPage.systemRoot"))}</PlainButton>)}
+                {(["user", "system"] as const).map((item) => <PlainButton key={item} type="button" onClick={() => switchScope(item)} className={cn("rounded-md px-3 py-1", scope === item ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{windows ? (item === "user" ? t("winWb.cronAgentTasks") : t("winWb.cronWinSchedTab")) : (item === "user" ? t("cronPage.account") : t("cronPage.systemRoot"))}</PlainButton>)}
               </div>
               <PageActions primary={<Button size="sm" onClick={() => setDraft(newDraft(scope, windows))} disabled={!ready}><Plus className="h-4 w-4" />{t("cronPage.newTask")}</Button>}><Button variant="outline" size="sm" onClick={() => void list()} disabled={!ready || state.busy}><RefreshCw className={cn("h-4 w-4", state.busy && "animate-spin")} />{t("common.refresh")}</Button></PageActions>
             </div>
@@ -439,8 +440,8 @@ function CronBody({ state }: { state: OperationState }) {
                         </div>
                         {wt.command && <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={wt.command}>{wt.command}</p>}
                         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
-                          {wt.nextRun && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次运行", "Next")}: {wt.nextRun}</span>}
-                          {wt.lastRun && <span>{tx("上次运行", "Last")}: {wt.lastRun}</span>}
+                          {wt.nextRun && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{t("winWb.cronNext")}: {wt.nextRun}</span>}
+                          {wt.lastRun && <span>{t("winWb.cronLast")}: {wt.lastRun}</span>}
                         </div>
                       </div>
                       {canManage && (
@@ -457,7 +458,7 @@ function CronBody({ state }: { state: OperationState }) {
               </ul>
             ) : (
               <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
-                <p>{tx("未找到自定义 Windows 计划任务。", "No custom Windows scheduled tasks found.")}</p>
+                <p>{t("winWb.cronWinEmpty")}</p>
                 <Button size="sm" variant="outline" onClick={() => setDraft(newDraft("system", true))} disabled={!ready}><Plus className="h-4 w-4" />{t("cronPage.createTheFirstTask")}</Button>
               </div>
             )
@@ -579,7 +580,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken, windows =
   const finalCommand = draft.logged && !windows && NAME.test(draft.name) ? wrapCommand(draft.name, draft.scope, inner, guardOf(draft)) : inner;
   const timeoutValue = Number(draft.timeout || 0);
   const timeoutError = draft.logged && !windows && (!Number.isFinite(timeoutValue) || timeoutValue < 0 || timeoutValue > 1440) ? t("cronPage.theTimeLimitMust") : "";
-  const fieldError = built.error ? ({ path: windows ? tx("请输入完整的 Windows 绝对路径（例如 C:\\Backups）", "Enter a full Windows path (e.g. C:\\Backups)") : t("cronPage.enterAFullPath"), keep: t("cronPage.keep13650Days"), pattern: t("cronPage.thePatternMayUse"), days: t("cronPage.daysMustBe1"), url: t("cronPage.enterAnHttpS"), service: t("cronPage.serviceNamesMayUse") } as Record<string, string>)[built.error] : "";
+  const fieldError = built.error ? ({ path: windows ? t("winWb.cronWinPathErr") : t("cronPage.enterAFullPath"), keep: t("cronPage.keep13650Days"), pattern: t("cronPage.thePatternMayUse"), days: t("cronPage.daysMustBe1"), url: t("cronPage.enterAnHttpS"), service: t("cronPage.serviceNamesMayUse") } as Record<string, string>)[built.error] : "";
   const error = !NAME.test(draft.name) ? t("cronPage.namesMayUseLetters") : taken ? t("cronPage.aTaskWithThis") : !valid ? t("cronPage.theScheduleIsInvalid") : timeoutError || fieldError || (!inner ? t("cronPage.enterTheCommandTo") : /[\r\n]/.test(inner) ? t("cronPage.theCommandMustBe") : finalCommand.length > 1024 ? t("cronPage.theCommandIsToo") : "");
   const templates: [Template, [string, string], [string, string]][] = windows
     ? [

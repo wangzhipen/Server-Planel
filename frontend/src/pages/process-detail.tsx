@@ -15,6 +15,7 @@ import { NewServiceDialog } from "./services-unit";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import "@/i18n/pages/process-detail";
+import "@/i18n/pages/windows-workbench";
 
 /* One process in depth, its resource history, the process tree, and
    turning a process into a systemd service. */
@@ -122,7 +123,7 @@ export function TrendChart({ points }: { points: Point[] }) {
 }
 
 export function ProcessDetailDialog({ hostId, pid, windowsHost = false, onClose, onOpen }: { hostId: string; pid: number; windowsHost?: boolean; onClose: () => void; onOpen: (pid: number) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const [tab, setTab] = useState<"overview" | "network" | "files" | "env" | "history">("overview");
   const [daemon, setDaemon] = useState(false);
   const detail = useV8Query((signal) => v8Api.call<{ process: Detail }>("GET", `/api/v8/hosts/${encodeURIComponent(hostId)}/processes/${pid}`, undefined, { signal }).then((response) => response.process), [hostId, pid], { passSignal: true, timeoutMs: 40000, dedupKey: `process-${hostId}-${pid}` });
@@ -133,7 +134,7 @@ export function ProcessDetailDialog({ hostId, pid, windowsHost = false, onClose,
   const tabs: Array<[typeof tab, string]> = isWin
     ? [["overview", t("processDetail.overview")], ["network", t("processDetail.portsAndConnections", { n: (data?.listening.length || 0) + (data?.connections.length || 0) })], ["history", t("processDetail.history")]]
     : [["overview", t("processDetail.overview")], ["network", t("processDetail.portsAndConnections", { n: (data?.listening.length || 0) + (data?.connections.length || 0) })], ["files", t("processDetail.openFiles", { n: data?.fileCount || 0 })], ["env", t("processDetail.environment")], ["history", t("processDetail.history")]];
-  const facts: Array<[string, string]> = data ? [[t("processDetail.commandLine"), data.command], [t("processDetail.executable"), data.exe], [t("processDetail.workingDirectory"), data.cwd], [t("processDetail.user"), data.user], [t("processDetail.state"), data.state], [t("processDetail.started"), data.started], [t("processDetail.memoryRss"), formatBytes(data.rssKb * 1024)], [t("processDetail.threads"), String(data.threads)], [t("processDetail.parent"), String(data.ppid)], [isWin ? tx("关联 Windows 服务", "Windows service") : t("processDetail.systemdUnit"), data.unit || t("processDetail.none")]] : [];
+  const facts: Array<[string, string]> = data ? [[t("processDetail.commandLine"), data.command], [t("processDetail.executable"), data.exe], [t("processDetail.workingDirectory"), data.cwd], [t("processDetail.user"), data.user], [t("processDetail.state"), data.state], [t("processDetail.started"), data.started], [t("processDetail.memoryRss"), formatBytes(data.rssKb * 1024)], [t("processDetail.threads"), String(data.threads)], [t("processDetail.parent"), String(data.ppid)], [isWin ? t("winWb.procWinService") : t("processDetail.systemdUnit"), data.unit || t("processDetail.none")]] : [];
   return (
     <>
       <Dialog open onOpenChange={(open) => !open && onClose()}>

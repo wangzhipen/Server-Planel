@@ -4,6 +4,7 @@
 // host itself; /etc/fstab is backed up and put back if it stops working.
 import { PageActions } from "@/components/page-shell";
 import "@/i18n/pages/storage";
+import "@/i18n/pages/windows-workbench";
 import { useMemo, useState } from "react";
 import { HardDrive, Layers, MemoryStick, RefreshCw, Maximize2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -86,7 +87,7 @@ export function canMount(row: DeviceRow) {
 }
 
 export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }: { hostId: string; hostReady?: boolean; hostReadyMessage?: string }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [mounting, setMounting] = useState<StorageDevice | null>(null);
@@ -190,7 +191,7 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
     { key: "fstype", header: t("storage.disks.fstype"), value: (row) => row.fstype || "", cell: (row) => row.fstype || <span className="text-muted-foreground">{t("storage.disks.noFilesystem")}</span> },
     { key: "mountpoint", header: t("storage.disks.mountpoint"), value: (row) => row.mountpoint || "", cell: (row) => row.mountpoint || "—" },
     ...(isWindows
-      ? [{ key: "health", header: tx("健康 / 标签", "Health / Label"), value: (row: DeviceRow) => row.label || "", cell: (row: DeviceRow) => row.label ? <Badge variant={/healthy/i.test(row.label) ? "success" : /warning|unhealthy/i.test(row.label) ? "danger" : "outline"}>{row.label}</Badge> : "—" }]
+      ? [{ key: "health", header: t("winWb.storageHealthLabel"), value: (row: DeviceRow) => row.label || "", cell: (row: DeviceRow) => row.label ? <Badge variant={/healthy/i.test(row.label) ? "success" : /warning|unhealthy/i.test(row.label) ? "danger" : "outline"}>{row.label}</Badge> : "—" }]
       : []),
     { key: "model", header: t("storage.disks.model"), defaultHidden: !isWindows, value: (row) => row.model || "", cell: (row) => row.model || "—" },
     ...(isWindows ? [] : [{
@@ -206,7 +207,7 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
 
   const swapColumns: DataColumn<SwapEntry>[] = [
     { key: "path", header: t("storage.swap.path"), required: true, value: (row) => row.path, cell: (row) => <span className="font-mono text-xs">{row.path}</span> },
-    { key: "kind", header: t("storage.swap.kind"), value: (row) => row.kind, cell: (row) => (isWindows ? tx("页面文件", "Pagefile") : row.kind === "file" ? t("storage.swap.kindFile") : t("storage.swap.kindPartition")) },
+    { key: "kind", header: t("storage.swap.kind"), value: (row) => row.kind, cell: (row) => (isWindows ? t("winWb.storagePagefileKind") : row.kind === "file" ? t("storage.swap.kindFile") : t("storage.swap.kindPartition")) },
     { key: "size", header: t("storage.swap.size"), align: "right", value: (row) => row.size, cell: (row) => formatBytes(row.size) },
     { key: "used", header: t("storage.swap.used"), align: "right", value: (row) => row.used, cell: (row) => formatBytes(row.used) },
     ...(isWindows ? [] : [
@@ -230,16 +231,16 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Summary icon={<HardDrive className="h-4 w-4" />} label={t("storage.summary.disks")} value={overview ? t("storage.summary.disksValue", { count: disks.length, size: formatBytes(totalDisk) }) : "—"} />
-        <Summary icon={<Layers className="h-4 w-4" />} label={isWindows ? tx("逻辑盘符", "Logical drives") : t("storage.summary.mounted")} value={overview ? t("storage.summary.mountedValue", { count: overview.filesystems.length }) : "—"} />
+        <Summary icon={<Layers className="h-4 w-4" />} label={isWindows ? t("winWb.storageLogicalDrives") : t("storage.summary.mounted")} value={overview ? t("storage.summary.mountedValue", { count: overview.filesystems.length }) : "—"} />
         <Summary icon={<Maximize2 className="h-4 w-4" />} label={t("storage.summary.growable")} value={overview ? (growable.length ? t("storage.summary.growableValue", { count: growable.length }) : t("storage.summary.growableNone")) : "—"} tone={growable.length ? "warning" : undefined} />
-        <Summary icon={<MemoryStick className="h-4 w-4" />} label={isWindows ? tx("虚拟内存 / 页面文件", "Pagefile") : t("storage.summary.swap")} value={overview ? (overview.swap.total ? t("storage.summary.swapValue", { used: formatBytes(overview.swap.used), total: formatBytes(overview.swap.total) }) : t("storage.summary.swapNone")) : "—"} />
+        <Summary icon={<MemoryStick className="h-4 w-4" />} label={isWindows ? t("winWb.storagePagefileTitle") : t("storage.summary.swap")} value={overview ? (overview.swap.total ? t("storage.summary.swapValue", { used: formatBytes(overview.swap.used), total: formatBytes(overview.swap.total) }) : t("storage.summary.swapNone")) : "—"} />
       </div>
       {growable.length > 0 && <Alert tone="warning">{t("storage.growHint", { count: growable.length })}</Alert>}
       <DiskCleanupCard hostId={hostId} filesystems={overview?.filesystems || []} windows={isWindows} />
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
-          <div><CardTitle>{isWindows ? tx("逻辑盘符与卷", "Logical drives & volumes") : t("storage.filesystems.title")}</CardTitle><CardDescription>{isWindows ? tx("所有固定磁盘、可移动盘与网络映射盘的容量与使用率。", "Capacity and usage across all Windows logical drives.") : t("storage.filesystems.description")}</CardDescription></div>
+          <div><CardTitle>{isWindows ? t("winWb.storageLogicalDrivesTitle") : t("storage.filesystems.title")}</CardTitle><CardDescription>{isWindows ? t("winWb.storageLogicalDrivesDesc") : t("storage.filesystems.description")}</CardDescription></div>
           <PageActions><Button size="sm" variant="outline" onClick={() => query.reload()} loading={query.loading}><RefreshCw className="h-3.5 w-3.5" />{t("storage.refresh")}</Button></PageActions>
         </CardHeader>
         <CardContent>
@@ -260,8 +261,8 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
           <div>
-            <CardTitle>{isWindows ? tx("虚拟内存 / 页面文件", "Virtual memory / Pagefile") : t("storage.swap.title")}</CardTitle>
-            <CardDescription>{isWindows ? tx("Windows 页面文件（pagefile.sys）分配与当前使用情况。", "Windows pagefile allocation and current usage.") : t("storage.swap.description")}{overview ? ` ${t("storage.swap.memory", { total: formatBytes(overview.swap.memTotal), available: formatBytes(overview.swap.memAvailable) })}` : ""}</CardDescription>
+            <CardTitle>{isWindows ? t("winWb.storagePagefileTitle") : t("storage.swap.title")}</CardTitle>
+            <CardDescription>{isWindows ? t("winWb.storagePagefileDesc") : t("storage.swap.description")}{overview ? ` ${t("storage.swap.memory", { total: formatBytes(overview.swap.memTotal), available: formatBytes(overview.swap.memAvailable) })}` : ""}</CardDescription>
           </div>
           {!isWindows && <Button size="sm" onClick={() => setSwapDialog({ mode: "create" })} disabled={!overview}>{t("storage.swap.create")}</Button>}
         </CardHeader>

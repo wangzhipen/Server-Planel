@@ -41,6 +41,7 @@ import { Select } from "@/components/ui/select";
 import { ManagedApps } from "@/pages/services/managed-apps";
 import { useDefaultHost } from "@/lib/use-default-host";
 import "@/i18n/pages/services-page";
+import "@/i18n/pages/windows-workbench";
 import { translate } from "@/i18n";
 import "@/i18n/pages/shared-docker";
 
@@ -101,7 +102,7 @@ export function ServicesPage({
   hostReady?: boolean;
   hostReadyMessage?: string;
 } = {}) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
@@ -430,11 +431,11 @@ export function ServicesPage({
                           variant="ghost"
                           size="sm"
                           disabled={!effectiveHostReady}
-                          title={linuxHost ? t("servicesCraft.followTerminal") : tx("在 PowerShell 中查看服务状态与事件日志", "Watch service & event logs in PowerShell")}
+                          title={linuxHost ? t("servicesCraft.followTerminal") : t("winWb.svcWatchPs")}
                           onClick={() => openAppPath(`/hosts/${encodeURIComponent(activeHostId)}/terminal?command=${encodeURIComponent(linuxHost ? `journalctl -fu ${name} -n 100` : `Get-CimInstance Win32_Service -Filter "Name='${baseName(name)}'" | Format-List Name,DisplayName,State,StartMode,StartName,PathName,ProcessId; Get-WinEvent -LogName System -MaxEvents 200 | Where-Object { $_.Message -match '${baseName(name)}' } | Select-Object -First 20 TimeCreated,Id,Message | Format-Table -Wrap`)}`)}
                         >
                           <TerminalSquare className="h-4 w-4" />
-                          <span className="hidden xl:inline">{linuxHost ? t("servicesCraft.followShort") : tx("详情", "Inspect")}</span>
+                          <span className="hidden xl:inline">{linuxHost ? t("servicesCraft.followShort") : t("winWb.svcInspectShort")}</span>
                         </Button>
                       )}
                       {isAdmin && linuxHost && (
@@ -457,10 +458,10 @@ export function ServicesPage({
                         >
                           <option value="">{translate("servicesPage.more")}</option>
                           {running && service.canReload && <option value="reload">{translate("servicesPage.reloadConfig")}</option>}
-                          {service.canEnable && <option value="enable">{linuxHost ? translate("servicesPage.startOnBoot") : tx("自动启动", "Automatic")}</option>}
-                          {!linuxHost && service.canEnable && <option value="delayed">{tx("延迟自动启动", "Auto (Delayed)")}</option>}
-                          {!linuxHost && service.canEnable && <option value="manual">{tx("手动启动", "Manual")}</option>}
-                          {service.canDisable && <option value="disable">{linuxHost ? translate("servicesPage.donTStartOn") : tx("禁用", "Disabled")}</option>}
+                          {service.canEnable && <option value="enable">{linuxHost ? translate("servicesPage.startOnBoot") : t("winWb.svcAuto")}</option>}
+                          {!linuxHost && service.canEnable && <option value="delayed">{t("winWb.svcDelayed")}</option>}
+                          {!linuxHost && service.canEnable && <option value="manual">{t("winWb.svcManual")}</option>}
+                          {service.canDisable && <option value="disable">{linuxHost ? translate("servicesPage.donTStartOn") : t("winWb.svcDisabled")}</option>}
                         </Select>
                       )}
                     </div>

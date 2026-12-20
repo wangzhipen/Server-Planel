@@ -1,5 +1,6 @@
 import { FolderOpen, HardDrive, Sparkles, TerminalSquare, Trash2 } from "lucide-react";
 import "@/i18n/pages/disk-cleanup";
+import "@/i18n/pages/windows-workbench";
 import { useI18n } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ export function DiskCleanupCard({
   filesystems: StorageFilesystem[];
   windows?: boolean;
 }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const usedPct = (fs?: StorageFilesystem) => (fs && fs.size > 0 ? (fs.used / fs.size) * 100 : 0);
   const topMount = filesystems
     .filter((fs) => fs.mountpoint && !fs.mountpoint.startsWith("/boot"))
@@ -82,8 +83,8 @@ export function DiskCleanupCard({
 
           <div className="flex flex-col justify-between gap-2 rounded-xl border bg-muted/20 p-3">
             <div>
-              <p className="text-sm font-medium">{windows ? tx("清理系统临时文件", "Clean Windows Temp") : t("diskCleanup.pruneDocker")}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{windows ? tx("统计并清理 Windows Temp 与用户临时目录", "Inspect and clean Windows Temp folders") : t("diskCleanup.pruneDockerDesc")}</p>
+              <p className="text-sm font-medium">{windows ? t("winWb.storageCleanTempTitle") : t("diskCleanup.pruneDocker")}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{windows ? t("winWb.storageCleanTempDesc") : t("diskCleanup.pruneDockerDesc")}</p>
             </div>
             <div>
               <Button
@@ -97,15 +98,15 @@ export function DiskCleanupCard({
                 )}
               >
                 <HardDrive className="h-3.5 w-3.5" />
-                {windows ? tx("清理临时目录", "Clean Temp") : t("diskCleanup.pruneDocker")}
+                {windows ? t("winWb.storageCleanTempBtn") : t("diskCleanup.pruneDocker")}
               </Button>
             </div>
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-xl border bg-muted/20 p-3">
             <div>
-              <p className="text-sm font-medium">{windows ? tx("分析 Windows 更新缓存", "Analyze WinSxS / Update Cache") : t("diskCleanup.vacuumLogs")}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{windows ? tx("查看 SoftwareDistribution 与组件存储占用", "Check SoftwareDistribution & WinSxS reclaimable space") : t("diskCleanup.vacuumLogsDesc")}</p>
+              <p className="text-sm font-medium">{windows ? t("winWb.storageWinUpdateTitle") : t("diskCleanup.vacuumLogs")}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{windows ? t("winWb.storageWinUpdateDesc") : t("diskCleanup.vacuumLogsDesc")}</p>
             </div>
             <div>
               <Button
@@ -119,7 +120,7 @@ export function DiskCleanupCard({
                 )}
               >
                 <TerminalSquare className="h-3.5 w-3.5" />
-                {windows ? tx("检查更新缓存", "Analyze cache") : t("diskCleanup.vacuumLogs")}
+                {windows ? t("winWb.storageWinUpdateBtn") : t("diskCleanup.vacuumLogs")}
               </Button>
             </div>
           </div>

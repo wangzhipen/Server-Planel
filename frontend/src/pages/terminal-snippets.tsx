@@ -8,6 +8,7 @@ import { missingParams, placeholders, renderCommand, scriptsForHost } from "@/li
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import "@/i18n/pages/terminal-snippets";
+import "@/i18n/pages/windows-workbench";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type Snippet = { name: string; command: string };
@@ -29,21 +30,21 @@ const defaultSnippets = (tx: Tx): Snippet[] => [
   { name: tx("Docker 容器", "Docker containers"), command: "docker ps -a" },
 ];
 
-const defaultWindowsSnippets = (tx: Tx): Snippet[] => [
-  { name: tx("磁盘分区空间", "Disk drives"), command: "Get-PSDrive -PSProvider FileSystem | Format-Table Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}} -AutoSize" },
-  { name: tx("资源占用 Top 15", "Top processes"), command: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 15 Name,Id,@{n='CPU(s)';e={[math]::Round($_.CPU,1)}},@{n='MemMB';e={[math]::Round($_.WS/1MB,1)}} | Format-Table -AutoSize" },
-  { name: tx("监听端口", "Listening ports"), command: "Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize" },
-  { name: tx("运行中的服务", "Running services"), command: "Get-Service | Where-Object Status -eq Running | Sort-Object Name | Format-Table Name,Status,DisplayName -AutoSize" },
-  { name: tx("最近系统错误日志", "Recent System errors"), command: "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2,3} -MaxEvents 30 | Format-Table TimeCreated,Id,ProviderName,Message -Wrap" },
-  { name: tx("服务详情与重启", "Restart service"), command: "Restart-Service -Name '{{service}}' -Force; Get-Service -Name '{{service}}'" },
-  { name: tx("网络与 IP 配置", "Network config"), command: "ipconfig /all" },
-  { name: tx("计划任务列表", "Scheduled tasks"), command: "Get-ScheduledTask | Where-Object State -ne Disabled | Select-Object -First 30 TaskName,TaskPath,State | Format-Table -AutoSize" },
-  { name: tx("已安装软件 (Winget)", "Winget packages"), command: "winget list" },
+const defaultWindowsSnippets = (t: (key: string) => string): Snippet[] => [
+  { name: t("winWb.snipDrives"), command: "Get-PSDrive -PSProvider FileSystem | Format-Table Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}} -AutoSize" },
+  { name: t("winWb.snipTopProc"), command: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 15 Name,Id,@{n='CPU(s)';e={[math]::Round($_.CPU,1)}},@{n='MemMB';e={[math]::Round($_.WS/1MB,1)}} | Format-Table -AutoSize" },
+  { name: t("winWb.snipPorts"), command: "Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize" },
+  { name: t("winWb.snipServices"), command: "Get-Service | Where-Object Status -eq Running | Sort-Object Name | Format-Table Name,Status,DisplayName -AutoSize" },
+  { name: t("winWb.snipSysErrors"), command: "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2,3} -MaxEvents 30 | Format-Table TimeCreated,Id,ProviderName,Message -Wrap" },
+  { name: t("winWb.snipRestartSvc"), command: "Restart-Service -Name '{{service}}' -Force; Get-Service -Name '{{service}}'" },
+  { name: t("winWb.snipNetConfig"), command: "ipconfig /all" },
+  { name: t("winWb.snipSchedTasks"), command: "Get-ScheduledTask | Where-Object State -ne Disabled | Select-Object -First 30 TaskName,TaskPath,State | Format-Table -AutoSize" },
+  { name: t("winWb.snipWingetList"), command: "winget list" },
 ];
 
-function loadSnippets(windowsHost: boolean, tx: Tx): Snippet[] {
+function loadSnippets(windowsHost: boolean, tx: Tx, t: (key: string) => string): Snippet[] {
   const key = windowsHost ? windowsSnippetsKey : snippetsKey;
-  const fallback = windowsHost ? defaultWindowsSnippets(tx) : defaultSnippets(tx);
+  const fallback = windowsHost ? defaultWindowsSnippets(t) : defaultSnippets(tx);
   try {
     const stored = JSON.parse(window.localStorage.getItem(key) || "null") as Snippet[] | null;
     return Array.isArray(stored) ? stored.filter((item) => typeof item?.command === "string") : fallback;
@@ -59,9 +60,9 @@ function loadSnippets(windowsHost: boolean, tx: Tx): Snippet[] {
  */
 export function SnippetSidebar({ hostId, isAdmin, connected, windowsHost = false, onSend }: { hostId?: string; isAdmin: boolean; connected: boolean; windowsHost?: boolean; onSend: (text: string) => void }) {
   const { t, tx } = useI18n();
-  const [snippets, setSnippets] = useState<Snippet[]>(() => loadSnippets(windowsHost, tx));
+  const [snippets, setSnippets] = useState<Snippet[]>(() => loadSnippets(windowsHost, tx, t));
   useEffect(() => {
-    setSnippets(loadSnippets(windowsHost, tx));
+    setSnippets(loadSnippets(windowsHost, tx, t));
   }, [windowsHost]); // eslint-disable-line react-hooks/exhaustive-deps
   const [draft, setDraft] = useState({ name: "", command: "" });
   const [library, setLibrary] = useState<LibraryScript[] | null>(null);

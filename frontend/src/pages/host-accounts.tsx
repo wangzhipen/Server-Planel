@@ -1,5 +1,6 @@
 import { LoadingState } from "@/components/ui/states";
 import "@/i18n/pages/host-accounts";
+import "@/i18n/pages/windows-workbench";
 import { useCallback, useEffect, useState } from "react";
 import { FolderOpen, KeyRound, Loader2, Lock, Plus, RefreshCw, ShieldCheck, Trash2, Unlock, UserRound, Users } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -79,7 +80,7 @@ function sudoLabel(mode: SudoMode, t: ReturnType<typeof useI18n>["t"], sudoGroup
 }
 
 function SystemUsers({ hostId, onPlatform }: { hostId: string; onPlatform?: (windows: boolean) => void }) {
-  const { t, tx } = useI18n();
+  const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [accounts, setAccounts] = useState<Accounts | null>(null);
@@ -126,8 +127,8 @@ function SystemUsers({ hostId, onPlatform }: { hostId: string; onPlatform?: (win
       <CardContent className="space-y-3 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="flex items-center gap-2 text-sm font-semibold"><UserRound className="h-4 w-4" />{isWindows ? tx("Windows 本地用户与组", "Windows local users & groups") : t("hostAccounts.systemUsersSudo")}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{isWindows ? tx("管理 Windows 本地账号、密码、禁用状态、Administrators 与 Remote Desktop Users 组。", "Manage Windows local users, passwords, enabled state, Administrators and Remote Desktop Users.") : t("hostAccounts.panelChangesOnlyRegular")}</p>
+            <p className="flex items-center gap-2 text-sm font-semibold"><UserRound className="h-4 w-4" />{isWindows ? t("winWb.accWinTitle") : t("hostAccounts.systemUsersSudo")}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{isWindows ? t("winWb.accWinDesc") : t("hostAccounts.panelChangesOnlyRegular")}</p>
           </div>
           <div className="flex flex-wrap gap-1.5">
             <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground"><Checkbox checked={showSystem} onChange={(event) => setShowSystem(event.target.checked)} />{t("hostAccounts.showSystemAccounts")}</label>
@@ -154,10 +155,10 @@ function SystemUsers({ hostId, onPlatform }: { hostId: string; onPlatform?: (win
             {!draft.editing && <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.password8128")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></label>}
             {!draft.editing && <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.confirm")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={draft.again} onChange={(event) => setDraft({ ...draft, again: event.target.value })} /></label>}
             {!isWindows && <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.loginShell")}</span><Select className={`w-auto ${field}`} value={draft.shell} onChange={(event) => setDraft({ ...draft, shell: event.target.value })}>{shells.map((shell) => <option key={shell} value={shell}>{shell}{/nologin|false/.test(shell) ? t("hostAccounts.noLogin") : ""}</option>)}</Select></label>}
-            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{isWindows ? tx("管理员权限", "Administrator privilege") : t("hostAccounts.sudo")}</span><Select className={`w-auto ${field}`} value={draft.sudo} disabled={!accounts?.sudoReady && draft.sudo === "none"} onChange={(event) => setDraft({ ...draft, sudo: event.target.value as SudoMode })}>
+            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{isWindows ? t("winWb.accAdminPriv") : t("hostAccounts.sudo")}</span><Select className={`w-auto ${field}`} value={draft.sudo} disabled={!accounts?.sudoReady && draft.sudo === "none"} onChange={(event) => setDraft({ ...draft, sudo: event.target.value as SudoMode })}>
               <option value="none">{t("hostAccounts.none")}</option>
               {isWindows ? (
-                <option value="group">{tx("加入 Administrators 管理员组", "Add to Administrators")}</option>
+                <option value="group">{t("winWb.accAddAdmin")}</option>
               ) : (
                 <>
                   <option value="password">{t("hostAccounts.sudoAsksOwnPassword")}</option>
