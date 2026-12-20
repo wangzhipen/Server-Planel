@@ -1,6 +1,6 @@
 // A host's overview tab: state, resources and quick links.
 import { useEffect } from "react";
-import { Activity, ChevronRight, Network } from "lucide-react";
+import { Activity, ChevronRight, HardDrive, Network } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,7 @@ export function WorkspaceOverview({
   capabilities?: JsonRecord;
   onNavigate: (path: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const hostId = host?.id || "";
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
@@ -163,6 +163,55 @@ export function WorkspaceOverview({
           </div>
         </CardContent>
       </Card>
+      {(windows || disks.length > 1) && disks.length > 0 && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <HardDrive className="h-4 w-4 text-primary" />
+              {windows ? tx("磁盘分区概览", "Drives & partitions") : tx("挂载磁盘概览", "Mounted disks")}
+            </CardTitle>
+            {hostId && (
+              <Button size="sm" variant="ghost" onClick={() => onNavigate(`/hosts/${encodeURIComponent(hostId)}/storage`)}>
+                {tx("磁盘与存储", "Disks & storage")}
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {disks.map((d, idx) => {
+                const mount = String(d.mount || d.mountpoint || d.device || `#${idx + 1}`);
+                const total = finiteNumber(d.totalBytes ?? d.total_bytes);
+                const used = finiteNumber(d.usedBytes ?? d.used_bytes);
+                const free = finiteNumber(d.freeBytes ?? d.free_bytes);
+                const pct = finiteNumber(d.usagePercent ?? d.percent) ?? percentOf(used, total) ?? 0;
+                const fs = String(d.fstype || d.filesystem || "");
+                const targetPath = windows && /^[A-Za-z]:$/.test(mount) ? `${mount}\\` : mount;
+                return (
+                  <button
+                    key={`${mount}-${idx}`}
+                    type="button"
+                    onClick={() => hostId && onNavigate(`/hosts/${encodeURIComponent(hostId)}/files?path=${encodeURIComponent(targetPath)}`)}
+                    className="rounded-xl border border-border/70 bg-muted/30 p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-sm font-semibold">{mount}</span>
+                      <span className={`text-xs font-semibold tabular-nums ${pct >= 90 ? "text-destructive" : pct >= 75 ? "text-warning" : "text-muted-foreground"}`}>{Math.round(pct)}%</span>
+                    </div>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div className={`h-full rounded-full ${pct >= 90 ? "bg-destructive" : pct >= 75 ? "bg-warning" : "bg-primary"}`} style={{ width: `${Math.max(2, Math.min(100, Math.round(pct)))}%` }} />
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-2 text-micro text-muted-foreground tabular-nums">
+                      <span>{used !== undefined && total ? `${formatBytes(used)} / ${formatBytes(total)}` : total ? formatBytes(total) : "—"}</span>
+                      <span>{free !== undefined ? `${tx("可用", "Free")} ${formatBytes(free)}` : fs}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
       {hostId && <HostAuditCard hostId={hostId} isAdmin={isAdmin} />}
       {hostId && !windows && <HostGuardCard hostId={hostId} canEdit={isAdmin} />}
       {isAdmin && hostId && !windows && <HostClockCard hostId={hostId} />}

@@ -32,8 +32,122 @@ export function interfaceKind(name: string): NetworkInterfaceRow["kind"] {
 
 const kindOrder: Record<NetworkInterfaceRow["kind"], number> = { physical: 0, wireless: 1, other: 2, virtual: 3, docker: 4, loopback: 5 };
 
-/** Parses `ip -brief address; ip route; resolv.conf|resolvectl` output. */
+/** PowerShell Format-Table parser for Windows network status blocks. */
+function parsePsTables(output: string): Array<Array<Record<string, string>>> {
+  const lines = output.replace(/\r/g, "").split("\n");
+  const tables: Array<Array<Record<string, string>>> = [];
+  for (let index = 1; index < lines.length; index++) {
+    const dashes = lines[index];
+    if (!/^\s*-{2,}(\s+-{2,})*\s*$/.test(dashes)) continue;
+    const header = lines[index - 1];
+    const columns: Array<{ start: number; name: string }> = [];
+    const pattern = /-+/g;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(dashes))) columns.push({ start: match.index, name: "" });
+    columns.forEach((column, pos) => {
+      const next = columns[pos + 1];
+      column.name = header.slice(column.start, next ? next.start : undefined).trim();
+    });
+    const rows: Array<Record<string, string>> = [];
+    let row = index + 1;
+    for (; row < lines.length && lines[row].trim(); row++) {
+      const line = lines[row];
+      const record: Record<string, string> = {};
+      columns.forEach((column, pos) => {
+        const next = columns[pos + 1];
+        record[column.name] = line.slice(column.start, next ? next.start : undefined).trim();
+      });
+      rows.push(record);
+    }
+    if (columns.every((column) => column.name)) tables.push(rows);
+    index = row;
+  }
+  return tables;
+}
+
+function parseWindowsNetworkStatus(output: string): NetworkStatus {
+  const status: NetworkStatus = { interfaces: [], routes: [], dns: [], search: [] };
+  const tables = parsePsTables(output);
+  const adapterState = new Map<string, NetworkInterfaceRow["state"]>();
+  for (const table of tables) {
+    if (!table.length) continue;
+    const first = table[0];
+    if ("Name" in first && "Status" in first && !("IPAddress" in first)) {
+      for (const row of table) {
+        if (!row.Name) continue;
+        const st = /^up$/i.test(row.Status) ? "up" : /disconnected|down|disabled/i.test(row.Status) ? "down" : "unknown";
+        adapterState.set(row.Name, st);
+      }
+    }
+  }
+  const byName = new Map<string, NetworkInterfaceRow>();
+  const ensure = (name: string) => {
+    let item = byName.get(name);
+    if (!item) {
+      item = {
+        name,
+        kind: /loopback/i.test(name) ? "loopback" : interfaceKind(name),
+        state: adapterState.get(name) ?? "up",
+        ipv4: [],
+        ipv6: [],
+      };
+      byName.set(name, item);
+    }
+    return item;
+  };
+  for (const [name, state] of adapterState.entries()) {
+    byName.set(name, { name, kind: /loopback/i.test(name) ? "loopback" : interfaceKind(name), state, ipv4: [], ipv6: [] });
+  }
+  for (const table of tables) {
+    if (!table.length) continue;
+    const first = table[0];
+    if ("InterfaceAlias" in first && "IPAddress" in first) {
+      for (const row of table) {
+        const name = row.InterfaceAlias;
+        const ip = row.IPAddress;
+        if (!name || !ip) continue;
+        const entry = ensure(name);
+        const cidr = row.PrefixLength ? `${ip}/${row.PrefixLength}` : ip;
+        if (/ipv6/i.test(row.AddressFamily || "") || ip.includes(":")) {
+          if (!entry.ipv6.includes(cidr)) entry.ipv6.push(cidr);
+        } else {
+          if (!entry.ipv4.includes(cidr)) entry.ipv4.push(cidr);
+        }
+      }
+      continue;
+    }
+    if ("DestinationPrefix" in first && "NextHop" in first) {
+      for (const row of table) {
+        const dest = row.DestinationPrefix;
+        const via = row.NextHop && !/^(0\.0\.0\.0|::)$/.test(row.NextHop) ? row.NextHop : undefined;
+        const dev = row.InterfaceAlias || "";
+        if (!dest) continue;
+        status.routes.push({ destination: dest, dev, via });
+        if ((dest === "0.0.0.0/0" || dest === "::/0") && via) {
+          if (!status.gateway || (dest === "0.0.0.0/0" && status.gateway.via.includes(":"))) {
+            status.gateway = { via, dev };
+          }
+        }
+      }
+      continue;
+    }
+    if ("ServerAddresses" in first) {
+      for (const row of table) {
+        for (const addr of (row.ServerAddresses || "").replace(/[{}]/g, "").split(/[,\s]+/).filter(Boolean)) {
+          if (!status.dns.includes(addr)) status.dns.push(addr);
+        }
+      }
+    }
+  }
+  status.interfaces = [...byName.values()].sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind] || a.name.localeCompare(b.name));
+  return status;
+}
+
+/** Parses `ip -brief address; ip route; resolv.conf|resolvectl` output (Linux) or PowerShell Format-Table blocks (Windows). */
 export function parseNetworkStatus(output: string): NetworkStatus {
+  if (/^\s*-{3,}\s+-{3,}/m.test(output) && /(InterfaceAlias|DestinationPrefix|ServerAddresses|InterfaceDescription)/.test(output)) {
+    return parseWindowsNetworkStatus(output);
+  }
   const status: NetworkStatus = { interfaces: [], routes: [], dns: [], search: [] };
   for (const rawLine of output.replace(/\r/g, "").split("\n")) {
     const line = rawLine.trim();

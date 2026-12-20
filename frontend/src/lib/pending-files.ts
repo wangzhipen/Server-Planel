@@ -36,7 +36,7 @@ export function parentPath(path: string): string {
  */
 export function findPaths(text: string): { start: number; path: string }[] {
   const found: { start: number; path: string }[] = [];
-  const pattern = /(^|[\s'"=(\[<,])(\/[\w.@+~-]+(?:\/[\w.@+~-]*)*)/g;
+  const pattern = /(^|[\s'"=(\[<,])((?:[A-Za-z]:\\[^\s'"<>|;,]+)|(?:\/[\w.@+~-]+(?:\/[\w.@+~-]*)*))/g;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     let path = match[2].replace(/[.,]+$/, "");
     path = path.replace(/:\d+(?::\d+)?$/, "");

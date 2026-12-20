@@ -15,18 +15,22 @@ function openTerminalCommand(hostId: string, command: string) {
 export function DiskCleanupCard({
   hostId,
   filesystems,
+  windows = false,
 }: {
   hostId: string;
   filesystems: StorageFilesystem[];
+  windows?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const usedPct = (fs?: StorageFilesystem) => (fs && fs.size > 0 ? (fs.used / fs.size) * 100 : 0);
   const topMount = filesystems
     .filter((fs) => fs.mountpoint && !fs.mountpoint.startsWith("/boot"))
     .sort((a, b) => usedPct(b) - usedPct(a))[0];
-  const mount = topMount?.mountpoint || "/";
+  const mount = topMount?.mountpoint || (windows ? "C:\\" : "/");
   const pct = Math.round(usedPct(topMount));
-  const safeMount = /^\/[a-zA-Z0-9._/-]*$/.test(mount) ? mount : "/";
+  const safeMount = windows
+    ? (/^[A-Za-z]:\\?$/.test(mount) ? (mount.endsWith("\\") ? mount : `${mount}\\`) : "C:\\")
+    : (/^\/[a-zA-Z0-9._/-]*$/.test(mount) ? mount : "/");
 
   return (
     <Card>
@@ -55,7 +59,12 @@ export function DiskCleanupCard({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => openTerminalCommand(hostId, `du -xhd1 ${safeMount} 2>/dev/null | sort -hr | head -n 15`)}
+                onClick={() => openTerminalCommand(
+                  hostId,
+                  windows
+                    ? `Get-ChildItem '${safeMount}' -Directory -ErrorAction SilentlyContinue | ForEach-Object { $s=(Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; [pscustomobject]@{ Folder=$_.FullName; SizeGB=[math]::Round($s/1GB,2) } } | Sort-Object SizeGB -Descending | Select-Object -First 15 | Format-Table -AutoSize`
+                    : `du -xhd1 ${safeMount} 2>/dev/null | sort -hr | head -n 15`,
+                )}
               >
                 <TerminalSquare className="h-3.5 w-3.5" />
                 {t("diskCleanup.scanLargeDirs")}
@@ -73,34 +82,44 @@ export function DiskCleanupCard({
 
           <div className="flex flex-col justify-between gap-2 rounded-xl border bg-muted/20 p-3">
             <div>
-              <p className="text-sm font-medium">{t("diskCleanup.pruneDocker")}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{t("diskCleanup.pruneDockerDesc")}</p>
+              <p className="text-sm font-medium">{windows ? tx("清理系统临时文件", "Clean Windows Temp") : t("diskCleanup.pruneDocker")}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{windows ? tx("统计并清理 Windows Temp 与用户临时目录", "Inspect and clean Windows Temp folders") : t("diskCleanup.pruneDockerDesc")}</p>
             </div>
             <div>
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => openTerminalCommand(hostId, "docker system df && docker builder prune -f && docker image prune -f")}
+                onClick={() => openTerminalCommand(
+                  hostId,
+                  windows
+                    ? `foreach ($p in @('C:\\Windows\\Temp', $env:TEMP)) { $s=(Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum; Write-Output ("$p : " + [math]::Round($s/1MB,1) + ' MB'); Get-ChildItem $p -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }`
+                    : "docker system df && docker builder prune -f && docker image prune -f",
+                )}
               >
                 <HardDrive className="h-3.5 w-3.5" />
-                {t("diskCleanup.pruneDocker")}
+                {windows ? tx("清理临时目录", "Clean Temp") : t("diskCleanup.pruneDocker")}
               </Button>
             </div>
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-xl border bg-muted/20 p-3">
             <div>
-              <p className="text-sm font-medium">{t("diskCleanup.vacuumLogs")}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{t("diskCleanup.vacuumLogsDesc")}</p>
+              <p className="text-sm font-medium">{windows ? tx("分析 Windows 更新缓存", "Analyze WinSxS / Update Cache") : t("diskCleanup.vacuumLogs")}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{windows ? tx("查看 SoftwareDistribution 与组件存储占用", "Check SoftwareDistribution & WinSxS reclaimable space") : t("diskCleanup.vacuumLogsDesc")}</p>
             </div>
             <div>
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => openTerminalCommand(hostId, "journalctl --disk-usage && journalctl --vacuum-time=7d")}
+                onClick={() => openTerminalCommand(
+                  hostId,
+                  windows
+                    ? `$s=(Get-ChildItem 'C:\\Windows\\SoftwareDistribution\\Download' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum; Write-Output ('Update Download Cache: ' + [math]::Round($s/1MB,1) + ' MB'); dism /online /Cleanup-Image /AnalyzeComponentStore`
+                    : "journalctl --disk-usage && journalctl --vacuum-time=7d",
+                )}
               >
                 <TerminalSquare className="h-3.5 w-3.5" />
-                {t("diskCleanup.vacuumLogs")}
+                {windows ? tx("检查更新缓存", "Analyze cache") : t("diskCleanup.vacuumLogs")}
               </Button>
             </div>
           </div>

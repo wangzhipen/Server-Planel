@@ -121,16 +121,19 @@ export function TrendChart({ points }: { points: Point[] }) {
   );
 }
 
-export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: string; pid: number; onClose: () => void; onOpen: (pid: number) => void }) {
-  const { t } = useI18n();
+export function ProcessDetailDialog({ hostId, pid, windowsHost = false, onClose, onOpen }: { hostId: string; pid: number; windowsHost?: boolean; onClose: () => void; onOpen: (pid: number) => void }) {
+  const { t, tx } = useI18n();
   const [tab, setTab] = useState<"overview" | "network" | "files" | "env" | "history">("overview");
   const [daemon, setDaemon] = useState(false);
   const detail = useV8Query((signal) => v8Api.call<{ process: Detail }>("GET", `/api/v8/hosts/${encodeURIComponent(hostId)}/processes/${pid}`, undefined, { signal }).then((response) => response.process), [hostId, pid], { passSignal: true, timeoutMs: 40000, dedupKey: `process-${hostId}-${pid}` });
   const data = detail.data;
+  const isWin = windowsHost || /^[A-Za-z]:\\/.test(data?.exe || "");
   const now = Math.floor(Date.now() / 60000) * 60;
   const trend = useV8Query((signal) => data?.name ? v8Api.call<{ points: Point[] }>("GET", `/api/v8/monitoring/top?hostId=${encodeURIComponent(hostId)}&kind=process&name=${encodeURIComponent(data.name)}&from=${now - 86400}&to=${now}`, undefined, { signal }).then((response) => response.points || []) : Promise.resolve([] as Point[]), [hostId, data?.name, tab === "history"], { passSignal: true, enabled: tab === "history" && Boolean(data?.name), timeoutMs: 20000, dedupKey: `process-trend-${hostId}-${data?.name}` });
-  const tabs: Array<[typeof tab, string]> = [["overview", t("processDetail.overview")], ["network", t("processDetail.portsAndConnections", { n: (data?.listening.length || 0) + (data?.connections.length || 0) })], ["files", t("processDetail.openFiles", { n: data?.fileCount || 0 })], ["env", t("processDetail.environment")], ["history", t("processDetail.history")]];
-  const facts: Array<[string, string]> = data ? [[t("processDetail.commandLine"), data.command], [t("processDetail.executable"), data.exe], [t("processDetail.workingDirectory"), data.cwd], [t("processDetail.user"), data.user], [t("processDetail.state"), data.state], [t("processDetail.started"), data.started], [t("processDetail.memoryRss"), formatBytes(data.rssKb * 1024)], [t("processDetail.threads"), String(data.threads)], [t("processDetail.parent"), String(data.ppid)], [t("processDetail.systemdUnit"), data.unit || t("processDetail.none")]] : [];
+  const tabs: Array<[typeof tab, string]> = isWin
+    ? [["overview", t("processDetail.overview")], ["network", t("processDetail.portsAndConnections", { n: (data?.listening.length || 0) + (data?.connections.length || 0) })], ["history", t("processDetail.history")]]
+    : [["overview", t("processDetail.overview")], ["network", t("processDetail.portsAndConnections", { n: (data?.listening.length || 0) + (data?.connections.length || 0) })], ["files", t("processDetail.openFiles", { n: data?.fileCount || 0 })], ["env", t("processDetail.environment")], ["history", t("processDetail.history")]];
+  const facts: Array<[string, string]> = data ? [[t("processDetail.commandLine"), data.command], [t("processDetail.executable"), data.exe], [t("processDetail.workingDirectory"), data.cwd], [t("processDetail.user"), data.user], [t("processDetail.state"), data.state], [t("processDetail.started"), data.started], [t("processDetail.memoryRss"), formatBytes(data.rssKb * 1024)], [t("processDetail.threads"), String(data.threads)], [t("processDetail.parent"), String(data.ppid)], [isWin ? tx("关联 Windows 服务", "Windows service") : t("processDetail.systemdUnit"), data.unit || t("processDetail.none")]] : [];
   return (
     <>
       <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -150,7 +153,7 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
                     {facts.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="break-all font-mono text-xs">{value || "—"}</dd></div>)}
                   </dl>
                   {data.children.length > 0 && <div><p className="text-xs text-muted-foreground">{t("processDetail.children")}</p><div className="mt-1 flex flex-wrap gap-1">{data.children.map((child) => <PlainButton key={child.pid} type="button" onClick={() => onOpen(child.pid)} className="rounded-md border px-2 py-0.5 font-mono text-xs hover:border-primary">{child.name} {child.pid}</PlainButton>)}</div></div>}
-                  {!data.unit && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 text-sm"><span className="text-muted-foreground">{t("processDetail.systemdDoesNotManage")}</span><Button size="sm" onClick={() => setDaemon(true)}><ShieldPlus className="h-4 w-4" />{t("processDetail.makeItAService")}</Button></div>}
+                  {!isWin && !data.unit && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 text-sm"><span className="text-muted-foreground">{t("processDetail.systemdDoesNotManage")}</span><Button size="sm" onClick={() => setDaemon(true)}><ShieldPlus className="h-4 w-4" />{t("processDetail.makeItAService")}</Button></div>}
                 </div>
               )}
               {tab === "network" && (

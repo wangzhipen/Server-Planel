@@ -3,7 +3,7 @@ import { ProductTransfersPage } from "@/pages/control-pages";
 import { statusText } from "@/i18n/status";
 import { isDetachedWindow } from "@/lib/desktop";
 import { useEffect, useRef } from "react";
-import { Activity, Boxes, HardDrive, ChevronRight, Clock3, Database, Globe2, Network, PackageCheck, Files, ShieldAlert, Settings2, TerminalSquare, Users, Workflow } from "lucide-react";
+import { Activity, Boxes, HardDrive, ChevronRight, Clock3, Database, Globe2, Monitor, Network, PackageCheck, Files, ShieldAlert, Settings2, TerminalSquare, Users, Workflow } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -23,7 +23,7 @@ import { MonitoringPage } from "@/pages/monitoring-page";
 import { BackupCenterPage, ComposePage, HostAccountsPage, DatabaseManagementPage, FileManagerPage, NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductTerminalPage, ProductWebsitePage, RemoteDesktopPage, SoftwareManagementPage, StoragePage } from "@/pages/host-workspace/lazy-pages";
 import { DiagnosticPageAdapter, DockerPageAdapter, ServicesPageAdapter } from "@/pages/host-workspace/adapters";
 import { NavTab, NavUnderline, TileButton } from "@/components/ui/nav-tabs";
-import { isWindowsHost, visibleHostTabs } from "@/pages/host-workspace/workspace-tabs";
+import { hostModuleLabel, isHostModuleVisible, isWindowsHost, visibleHostTabs } from "@/pages/host-workspace/workspace-tabs";
 import { displayKernel } from "@/pages/host-workspace/overview-facts";
 import "@/i18n/pages/host-workspace";
 import "@/i18n/pages/host-workspace-page";
@@ -218,9 +218,10 @@ export function HostWorkspacePage({
   }, [current]);
   const system = record(record(capabilities).system);
   const windowsHost = isWindowsHost(system.os, host?.os);
-  const tabs = visibleHostTabs({ windows: windowsHost, agentCapabilities: connectionMode === "direct" ? undefined : agent?.capabilities });
+  const agentCapabilities = connectionMode === "direct" ? undefined : agent?.capabilities;
+  const tabs = visibleHostTabs({ windows: windowsHost, agentCapabilities });
   const hostSummary = [
-    `${host?.address || "—"}${host?.sshPort ? `:${host.sshPort}` : ""}`,
+    `${host?.address || "—"}${connectionMode === "direct" && host?.sshPort ? `:${host.sshPort}` : ""}`,
     stringValue(system.os || host?.os, ""),
     displayKernel(system.kernel, system.osVersion) || "",
     stringValue(system.architecture, ""),
@@ -232,7 +233,7 @@ export function HostWorkspacePage({
   return (
     <div className={current === "terminal" ? "host-module flex h-full min-h-0 flex-col gap-4" : "host-module flex flex-col gap-4"} data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
       {/* The page header already names the host and its status; this bar is
-          only the module switcher plus the two everyday shortcuts. */}
+          only the module switcher plus the everyday shortcuts. */}
       {/* A terminal in a window of its own is only that terminal. */}
       <section className={`flex shrink-0 items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1 ${current === "terminal" && isDetachedWindow() ? "hidden" : ""}`} title={hostSummary}>
         <nav ref={moduleNavRef} aria-label={translate("hostWorkspacePage.hostModules")} className="nav-sliding relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
@@ -252,8 +253,13 @@ export function HostWorkspacePage({
           })}
         </nav>
         <div className="flex shrink-0 gap-1.5 border-l border-border/70 py-1.5 pl-2">
-          <Button size="sm" variant="ghost" disabled={!sectionReady("terminal")} onClick={() => go("terminal")}><TerminalSquare className="h-4 w-4" />{t("core.terminal")}</Button>
-          <Button size="sm" variant="ghost" disabled={!hostReadyBase} onClick={() => go("files")}><Files className="h-4 w-4" />{t("core.files")}</Button>
+          {windowsHost && (
+            <Button size="sm" variant={current === "remote-desktop" ? "secondary" : "ghost"} disabled={!hostReadyBase} onClick={() => go("remote-desktop")}>
+              <Monitor className="h-4 w-4" />{t("remoteDesktop.title")}
+            </Button>
+          )}
+          <Button size="sm" variant={current === "terminal" ? "secondary" : "ghost"} disabled={!sectionReady("terminal")} onClick={() => go("terminal")}><TerminalSquare className="h-4 w-4" />{t("core.terminal")}</Button>
+          <Button size="sm" variant={current === "files" ? "secondary" : "ghost"} disabled={!hostReadyBase} onClick={() => go("files")}><Files className="h-4 w-4" />{t("core.files")}</Button>
         </div>
       </section>
       {!hostReadyBase && (
@@ -285,6 +291,8 @@ export function HostWorkspacePage({
         <WorkspaceGroupPage
           group="system"
           hostReady={hostReadyBase}
+          windows={windowsHost}
+          agentCapabilities={agentCapabilities}
           onNavigate={go}
         />
       )}
@@ -292,6 +300,8 @@ export function HostWorkspacePage({
         <WorkspaceGroupPage
           group="containers"
           hostReady={hostReadyBase}
+          windows={windowsHost}
+          agentCapabilities={agentCapabilities}
           onNavigate={go}
         />
       )}
@@ -299,6 +309,8 @@ export function HostWorkspacePage({
         <WorkspaceGroupPage
           group="data"
           hostReady={hostReadyBase}
+          windows={windowsHost}
+          agentCapabilities={agentCapabilities}
           onNavigate={go}
         />
       )}
@@ -404,8 +416,8 @@ export function HostWorkspacePage({
       {current === "storage" && (
         <StoragePage
           hostId={hostId}
-          hostReady={sectionReady(current) && !windowsHost}
-          hostReadyMessage={readinessMessage(current) || t("hostAvailability.storageLinuxOnly")}
+          hostReady={sectionReady(current)}
+          hostReadyMessage={readinessMessage(current)}
         />
       )}
       {current === "websites" && (
@@ -435,10 +447,14 @@ type WorkspaceGroup = "system" | "containers" | "data";
 function WorkspaceGroupPage({
   group,
   hostReady,
+  windows,
+  agentCapabilities,
   onNavigate,
 }: {
   group: WorkspaceGroup;
   hostReady: boolean;
+  windows: boolean;
+  agentCapabilities?: readonly string[];
   onNavigate: (path: WorkspaceSection | WorkspacePrimarySection) => void;
 }) {
   const { t } = useI18n();
@@ -448,13 +464,13 @@ function WorkspaceGroupPage({
       description: t("core.systemDescription"),
       icon: Settings2,
       entries: [
-        { path: "services", label: t("core.services"), description: t("core.servicesDescription"), icon: Settings2 },
-        { path: "accounts", label: t("hostWorkspace.accounts"), description: t("hostWorkspace.accountsDescription"), icon: Users },
+        { path: "services", label: t(hostModuleLabel("services", "core.services", windows)), description: t("core.servicesDescription"), icon: Settings2 },
+        { path: "accounts", label: t(hostModuleLabel("accounts", "hostWorkspace.accounts", windows)), description: t(windows ? "hostWorkspace.windowsAccountsDescription" : "hostWorkspace.accountsDescription"), icon: Users },
         { path: "processes", label: t("core.processes"), description: t("core.processesDescription"), icon: Activity },
         { path: "ports", label: t("core.ports"), description: t("core.portsDescription"), icon: Network },
         { path: "network", label: t("core.network"), description: t("core.networkDescription"), icon: Network },
-        { path: "storage", label: t("nav.storage.label"), description: t("core.storageDescription"), icon: HardDrive },
-        { path: "software", label: t("core.software"), description: t("core.softwareDescription"), icon: PackageCheck },
+        { path: "storage", label: t(hostModuleLabel("storage", "nav.storage.label", windows)), description: t(windows ? "hostWorkspace.windowsStorageDescription" : "core.storageDescription"), icon: HardDrive },
+        { path: "software", label: t(hostModuleLabel("software", "core.software", windows)), description: t("core.softwareDescription"), icon: PackageCheck },
         { path: "cron", label: t("core.cron"), description: t("core.cronDescription"), icon: Clock3 },
       ],
     },
@@ -478,6 +494,7 @@ function WorkspaceGroupPage({
     },
   };
   const value = groups[group];
+  const entries = value.entries.filter((entry) => isHostModuleVisible(entry.path, { windows, agentCapabilities }));
   const GroupIcon = value.icon;
   return (
     <div className="space-y-4">
@@ -490,7 +507,7 @@ function WorkspaceGroupPage({
           <Badge variant={hostReady ? "success" : "warning"}>{hostReady ? t("core.ready") : t("core.waitingForConnection")}</Badge>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {value.entries.map((entry) => {
+          {entries.map((entry) => {
             const EntryIcon = entry.icon;
             return (
               <TileButton

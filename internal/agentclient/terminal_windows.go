@@ -55,7 +55,7 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 	// immediately under a pseudo-console.  Run the UTF-8 setup as the startup
 	// command instead, and keep `-NoExit` so subsequent PTY input is consumed.
 	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
-		const utf8Setup = `$utf8=[Text.UTF8Encoding]::new($false);[Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8;$global:serverPanelPromptReady=$false;function global:prompt { if (-not $global:serverPanelPromptReady) { [Console]::Write('__SERVER_PANEL_TERMINAL_READY_51D6C2A8__'); $global:serverPanelPromptReady=$true }; "PS $($executionContext.SessionState.Path.CurrentLocation)> " }`
+		const utf8Setup = `$utf8=[Text.UTF8Encoding]::new($false);[Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8;$global:serverPanelPromptReady=$false;function global:prompt { if (-not $global:serverPanelPromptReady) { [Console]::Write('__SERVER_PANEL_TERMINAL_READY_51D6C2A8__'); $global:serverPanelPromptReady=$true }; $loc=$executionContext.SessionState.Path.CurrentLocation.ProviderPath; $osc=[char]27+']7;file:///' + ($loc -replace '\\','/') + [char]7; $osc + "PS $loc> " }`
 		args = []string{"-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", utf8Setup}
 	}
 	var ptyInput, commandInput windows.Handle

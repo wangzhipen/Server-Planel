@@ -21,7 +21,8 @@ func WindowsNetworkCommand(request protocol.OperationRequest) (string, error) {
 	target := psQuote(strings.TrimSpace(request.Domain))
 	switch strings.ToLower(strings.TrimSpace(request.Action)) {
 	case "status":
-		return "Get-NetIPAddress | Where-Object { $_.IPAddress -notlike 'fe80*' } | Sort-Object InterfaceAlias | Format-Table InterfaceAlias,AddressFamily,IPAddress,PrefixLength -AutoSize | Out-String -Width 200; " +
+		return "Get-NetAdapter | Sort-Object Name | Format-Table Name,Status -AutoSize | Out-String -Width 160; " +
+			"Get-NetIPAddress | Where-Object { $_.IPAddress -notlike 'fe80*' } | Sort-Object InterfaceAlias | Format-Table InterfaceAlias,AddressFamily,IPAddress,PrefixLength -AutoSize | Out-String -Width 200; " +
 			"Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue | Format-Table InterfaceAlias,DestinationPrefix,NextHop,RouteMetric -AutoSize | Out-String -Width 200; " +
 			"Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses } | Format-Table InterfaceAlias,AddressFamily,ServerAddresses -AutoSize | Out-String -Width 200", nil
 	case "interfaces":
@@ -68,28 +69,73 @@ func WindowsNetworkCommand(request protocol.OperationRequest) (string, error) {
 	return "", ErrInvalidRequest
 }
 
-// WindowsFirewallCommand manages inbound port rules in Windows Firewall.
-// Rules the panel opens are named "ServerPanel <spec>" so they can be
-// closed again without touching other rules.
+// WindowsFirewallCommand manages inbound/outbound rules in Windows Defender Firewall.
+// Rules created by the panel are named "ServerPanel ..." so they can be cleanly
+// removed without affecting system rules, while existing system rules can be
+// inspected and enabled/disabled via action="toggle".
 func WindowsFirewallCommand(request protocol.OperationRequest) (string, error) {
 	if err := validateFirewallRequest(request); err != nil {
 		return "", err
 	}
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	if action == "status" {
-		// Kept to the profiles and the panel's own rules: walking every
-		// rule's port filter takes longer than an operation may run.
-		return "Write-Output 'backend=windows-firewall'; Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction -AutoSize | Out-String -Width 160; " +
-			"'[panel rules]'; Get-NetFirewallRule -DisplayName 'ServerPanel *' -ErrorAction SilentlyContinue | ForEach-Object { $p = $_ | Get-NetFirewallPortFilter; $_.DisplayName + '  ' + $p.Protocol + ' ' + $p.LocalPort + '  ' + $_.Action + '  enabled=' + $_.Enabled }", nil
+		return "Write-Output 'backend=windows-firewall'; " +
+			"Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction,DefaultOutboundAction -AutoSize | Out-String -Width 180; " +
+			"$ports = @{}; Get-NetFirewallPortFilter -ErrorAction SilentlyContinue | ForEach-Object { $ports[$_.InstanceID] = $_ }; " +
+			"$addrs = @{}; Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue | ForEach-Object { $addrs[$_.InstanceID] = $_ }; " +
+			"Write-Output '[panel rules]'; " +
+			"Get-NetFirewallRule -DisplayName 'ServerPanel *' -ErrorAction SilentlyContinue | ForEach-Object { " +
+			"$p = $ports[$_.Name]; $a = $addrs[$_.Name]; " +
+			"$proto = if ($p) { $p.Protocol } else { 'Any' }; $lport = if ($p) { ($p.LocalPort -join ',') } else { 'Any' }; $raddr = if ($a) { ($a.RemoteAddress -join ',') } else { 'Any' }; " +
+			"Write-Output ('RULE|' + $_.Name + '|' + $_.DisplayName + '|' + $_.Direction + '|' + $_.Action + '|' + $proto + '|' + $lport + '|' + $raddr + '|' + $_.Enabled + '|panel') }; " +
+			"Write-Output '[system rules]'; " +
+			"Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -notlike 'ServerPanel *' -and $_.Direction -eq 'Inbound' } | ForEach-Object { " +
+			"$p = $ports[$_.Name]; if ($p -and $p.LocalPort -and $p.LocalPort -ne 'Any' -and $p.LocalPort -notlike 'RPC*') { " +
+			"$a = $addrs[$_.Name]; $raddr = if ($a) { ($a.RemoteAddress -join ',') } else { 'Any' }; " +
+			"[pscustomobject]@{ Enabled = ($_.Enabled -eq 'True'); Line = ('RULE|' + $_.Name + '|' + $_.DisplayName + '|' + $_.Direction + '|' + $_.Action + '|' + $p.Protocol + '|' + ($p.LocalPort -join ',') + '|' + $raddr + '|' + $_.Enabled + '|system') } } " +
+			"} | Sort-Object @{e={$_.Enabled};Descending=$true} | Select-Object -First 60 | ForEach-Object { $_.Line }", nil
+	}
+	if action == "toggle" {
+		ruleName := psQuote(strings.TrimSpace(request.Name))
+		if strings.EqualFold(strings.TrimSpace(request.Scope), "enable") {
+			return "Write-Output 'backend=windows-firewall'; Enable-NetFirewallRule -Name " + ruleName + " -ErrorAction Stop; Write-Output ('enabled ' + " + ruleName + ")", nil
+		}
+		return "Write-Output 'backend=windows-firewall'; Disable-NetFirewallRule -Name " + ruleName + " -ErrorAction Stop; Write-Output ('disabled ' + " + ruleName + ")", nil
 	}
 	low, high, proto, _ := ParsePortSpec(request.Name)
 	spec := strconv.Itoa(low)
 	if high != low {
 		spec += "-" + strconv.Itoa(high)
 	}
-	name := psQuote("ServerPanel " + spec + "/" + proto)
-	if action == "open" {
-		return "Write-Output 'backend=windows-firewall'; if (-not (Get-NetFirewallRule -DisplayName " + name + " -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName " + name + " -Direction Inbound -Action Allow -Protocol " + strings.ToUpper(proto) + " -LocalPort " + psQuote(spec) + " -Profile Any | Out-Null }; Write-Output ('opened ' + " + name + ")", nil
+	direction := "Inbound"
+	if strings.EqualFold(strings.TrimSpace(request.Scope), "outbound") {
+		direction = "Outbound"
 	}
-	return "Write-Output 'backend=windows-firewall'; Remove-NetFirewallRule -DisplayName " + name + " -ErrorAction SilentlyContinue; Write-Output ('closed ' + " + name + ")", nil
+	fwAction := "Allow"
+	if action == "block" {
+		fwAction = "Block"
+	}
+	remote := strings.TrimSpace(request.Domain)
+	displayName := "ServerPanel " + spec + "/" + proto
+	if direction == "Outbound" || fwAction == "Block" || remote != "" {
+		parts := []string{"ServerPanel", direction, fwAction, spec + "/" + proto}
+		if remote != "" {
+			parts = append(parts, "from", remote)
+		}
+		displayName = strings.Join(parts, " ")
+	}
+	name := psQuote(displayName)
+	if action == "open" || action == "block" {
+		remoteArg := ""
+		if remote != "" {
+			remoteArg = " -RemoteAddress " + psQuote(remote)
+		}
+		return "Write-Output 'backend=windows-firewall'; if (-not (Get-NetFirewallRule -DisplayName " + name + " -ErrorAction SilentlyContinue)) { " +
+			"New-NetFirewallRule -DisplayName " + name + " -Direction " + direction + " -Action " + fwAction + " -Protocol " + strings.ToUpper(proto) + " -LocalPort " + psQuote(spec) + remoteArg + " -Profile Any | Out-Null }; " +
+			"Write-Output ('" + action + " ' + " + name + ")", nil
+	}
+	legacyName := psQuote("ServerPanel " + spec + "/" + proto)
+	return "Write-Output 'backend=windows-firewall'; Remove-NetFirewallRule -DisplayName " + name + " -ErrorAction SilentlyContinue; " +
+		"if (" + name + " -ne " + legacyName + ") { Remove-NetFirewallRule -DisplayName " + legacyName + " -ErrorAction SilentlyContinue }; " +
+		"Write-Output ('closed ' + " + name + ")", nil
 }

@@ -63,6 +63,9 @@ func clipFront(value string, limit int) string {
 
 // Tree lists every process with its parent.
 func (s *Service) Tree(ctx context.Context, user hosts.User, hostID string) ([]TreeProcess, error) {
+	if s.isWindows(user, hostID) {
+		return s.windowsTree(ctx, user, hostID)
+	}
 	output, err := s.run(ctx, user, hostID, treeScript, 30*time.Second)
 	if err != nil {
 		return nil, err
@@ -230,6 +233,9 @@ func parseDetail(pid int, output string) ProcessDetail {
 func (s *Service) Process(ctx context.Context, user hosts.User, hostID string, pid int) (ProcessDetail, error) {
 	if pid < 1 || pid > 1<<22 {
 		return ProcessDetail{}, invalid("PID 无效")
+	}
+	if s.isWindows(user, hostID) {
+		return s.windowsProcess(ctx, user, hostID, pid)
 	}
 	output, err := s.run(ctx, user, hostID, strings.Replace(detailScript, "%d", strconv.Itoa(pid), 1), 30*time.Second)
 	if err != nil {

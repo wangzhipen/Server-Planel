@@ -79,3 +79,27 @@ func TestFirewallOperations(t *testing.T) {
 		t.Fatalf("status = %q %v", status, err)
 	}
 }
+
+func TestWindowsFirewallAndServicesCommands(t *testing.T) {
+	status, err := WindowsFirewallCommand(protocol.OperationRequest{Area: "firewall", Action: "status"})
+	if err != nil || !strings.Contains(status, "backend=windows-firewall") || !strings.Contains(status, "[system rules]") {
+		t.Fatalf("win fw status = %q %v", status, err)
+	}
+	block, err := WindowsFirewallCommand(protocol.OperationRequest{Area: "firewall", Action: "block", Name: "3389:tcp", Scope: "inbound", Domain: "10.0.0.0/8", Confirm: true})
+	if err != nil || !strings.Contains(block, "-Action Block") || !strings.Contains(block, "-RemoteAddress '10.0.0.0/8'") {
+		t.Fatalf("win fw block = %q %v", block, err)
+	}
+	toggle, err := WindowsFirewallCommand(protocol.OperationRequest{Area: "firewall", Action: "toggle", Name: "RemoteDesktop-UserMode-In-TCP", Scope: "disable", Confirm: true})
+	if err != nil || !strings.Contains(toggle, "Disable-NetFirewallRule -Name 'RemoteDesktop-UserMode-In-TCP'") {
+		t.Fatalf("win fw toggle = %q %v", toggle, err)
+	}
+	if !IsMutatingOperation(protocol.OperationRequest{Area: "firewall", Action: "toggle"}) || !IsMutatingOperation(protocol.OperationRequest{Area: "firewall", Action: "block"}) {
+		t.Fatal("windows firewall block/toggle must be mutating")
+	}
+	if cmd := WindowsServiceActionCommand("manual", "'Spooler'"); !strings.Contains(cmd, "-StartupType Manual") {
+		t.Fatalf("manual = %q", cmd)
+	}
+	if cmd := WindowsServiceActionCommand("delayed", "'Spooler'"); !strings.Contains(cmd, "delayed-auto") {
+		t.Fatalf("delayed = %q", cmd)
+	}
+}

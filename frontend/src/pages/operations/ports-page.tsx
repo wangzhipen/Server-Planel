@@ -206,8 +206,8 @@ function ListeningPorts({ hostId, address, linux, rows, all }: { hostId?: string
         {check && !validCheck && <span className="text-xs text-muted-foreground">{t("portsPage.portsRunFrom1")}</span>}
       </div>
       {hostId && validCheck && tcpHolders.length > 0 && <PortReach hostId={hostId} address={address} port={checkPort} localOnly={tcpHolders.every((row) => listenScope(row.address || "") === "local")} />}
-      {rows.length ? <PortTable rows={rows} connections={false} published={published} onProcess={linux ? setDetailPid : undefined} /> : <EmptyState title={t("portsPage.nothingMatches")} className="py-6" />}
-      {detailPid !== null && hostId && <ProcessDetailDialog hostId={hostId} pid={detailPid} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
+      {rows.length ? <PortTable rows={rows} connections={false} published={published} onProcess={hostId ? setDetailPid : undefined} /> : <EmptyState title={t("portsPage.nothingMatches")} className="py-6" />}
+      {detailPid !== null && hostId && <ProcessDetailDialog hostId={hostId} pid={detailPid} windowsHost={!linux} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
     </div>
   );
 }

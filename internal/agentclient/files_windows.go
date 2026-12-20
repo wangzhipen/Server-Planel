@@ -20,8 +20,7 @@ func CanonicalTestPath(value string) (string, error) {
 	return fileaccess.Policy{AllowedRoots: roots}.Resolve(value)
 }
 
-// DefaultFileRoots are the fixed drives (C:\, D:\ ...): the Windows file
-// manager serves the whole machine to administrators, as the terminal does.
+// DefaultFileRoots returns accessible local and mapped drives (C:\, D:\ ...).
 func DefaultFileRoots() []string {
 	var roots []string
 	mask, err := windows.GetLogicalDrives()
@@ -33,9 +32,17 @@ func DefaultFileRoots() []string {
 			continue
 		}
 		root := string(rune('A'+letter)) + `:\`
-		if path, _ := windows.UTF16PtrFromString(root); windows.GetDriveType(path) == windows.DRIVE_FIXED {
-			roots = append(roots, root)
+		if path, _ := windows.UTF16PtrFromString(root); path != nil {
+			dt := windows.GetDriveType(path)
+			if dt == windows.DRIVE_FIXED || dt == windows.DRIVE_REMOTE || dt == windows.DRIVE_REMOVABLE {
+				if _, statErr := os.Stat(root); statErr == nil {
+					roots = append(roots, root)
+				}
+			}
 		}
+	}
+	if len(roots) == 0 {
+		return []string{`C:\`}
 	}
 	return roots
 }

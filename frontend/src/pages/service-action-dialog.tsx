@@ -13,7 +13,7 @@ export type ServiceActionRun = { service: string; action: string; phase: "confir
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
 function verb(action: string, tx: Tx) {
-  const labels: Record<string, [string, string]> = { start: ["启动", "Start"], stop: ["停止", "Stop"], restart: ["重启", "Restart"], reload: ["重新加载", "Reload"], enable: ["设为开机自启", "Enable at boot"], disable: ["取消开机自启", "Disable at boot"] };
+  const labels: Record<string, [string, string]> = { start: ["启动", "Start"], stop: ["停止", "Stop"], restart: ["重启", "Restart"], reload: ["重新加载", "Reload"], enable: ["设为自动启动", "Automatic startup"], manual: ["设为手动启动", "Manual startup"], delayed: ["设为延迟自动启动", "Automatic (Delayed)"], disable: ["禁用启动", "Disable startup"] };
   const label = labels[action];
   return label ? tx(label[0], label[1]) : action;
 }

@@ -37,6 +37,8 @@ export const FILE_WINDOW_THRESHOLD = 300;
 
 export function FileListPane({ fm }: { fm: FileManagerController }) {
   const { allSelected, askLeave, beginArchive, beginExtract, beginRename, busy, classify, clipboard, createDirectory, createFile, dirSizes, download, downloadToLocal, dropEnabled, editOnComputer, entries, favourites, fileCapabilities, fileUnavailable, goToPath, host, linuxTools, listing, loadPath, localOpen, measureFolders, openFile, parent, paste, path, pathDraft, pickClipboard, removeSelected, roots, runSearch, search, searchDraft, selected, setBulkPermissions, setClipboard, setFavourites, setGrepOpen, setPathDraft, setPendingDelete, setPermissionEntry, setPermissionError, setPermissionMode, setSearch, setSearchDraft, setSelected, setSendPaths, setTrashOpen, socket, t, toggleLocal, upload, uploadInputRef, uploadLocal, visibleEntries } = fm;
+  const isWindows = /windows/i.test(String(host.host?.os || ""));
+  const showPermissionsCol = !isWindows || fileCapabilities.chmod === true;
   // A folder with thousands of entries draws only the rows in view.
   const scroller = useRef<HTMLDivElement>(null);
   const session = useSession();
@@ -102,7 +104,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
         <CardContent className="flex min-h-0 flex-1 flex-col">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <form className="flex min-w-0 flex-1 basis-72 items-center gap-1" onSubmit={(event) => { event.preventDefault(); goToPath(pathDraft ?? path); }}>
-              <Input aria-label={translate("fileListPane.currentPath")} value={pathDraft ?? path} onChange={(event) => setPathDraft(event.target.value)} onBlur={() => { if (pathDraft === path) setPathDraft(null); }} disabled={!socket} placeholder="/var/www" spellCheck={false} className="min-w-0 flex-1 font-mono" />
+              <Input aria-label={translate("fileListPane.currentPath")} value={pathDraft ?? path} onChange={(event) => setPathDraft(event.target.value)} onBlur={() => { if (pathDraft === path) setPathDraft(null); }} disabled={!socket} placeholder={isWindows ? "C:\\" : "/var/www"} spellCheck={false} className="min-w-0 flex-1 font-mono" />
               <Button type="submit" size="sm" variant="outline" disabled={!socket || listing || pathDraft === null || pathDraft === path}>{translate("fileListPane.go")}</Button>
               <Button type="button" size="sm" variant="ghost" aria-label={translate("fileListPane.refresh")} onClick={() => path && void loadPath(path)} disabled={!socket || !path || listing}><RefreshCw className={`h-4 w-4 ${listing ? "animate-spin" : ""}`} /></Button>
             </form>
@@ -202,7 +204,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                   <TableHead className="min-w-[12rem]">{t("core.name")}</TableHead>
                   <TableHead className="whitespace-nowrap">{t("core.type")}</TableHead>
                   <TableHead className="whitespace-nowrap">{t("core.size")}</TableHead>
-                  <TableHead className="whitespace-nowrap">{t("core.permissions")}</TableHead>
+                  {showPermissionsCol && <TableHead className="whitespace-nowrap">{t("core.permissions")}</TableHead>}
                   <TableHead className="whitespace-nowrap">{t("core.modifiedAt")}</TableHead>
                   <TableHead className="text-right">
                     {t("core.actions")}
@@ -249,7 +251,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                           "separator",
                           { label: t("core.rename"), disabled: !idle || !canMove, onSelect: () => beginRename(entry) },
                           { label: translate("fileListPane.moveTo"), disabled: !idle || !canMove, onSelect: () => beginRename(entry, true) },
-                          { label: translate("fileListPane.permissions"), disabled: busy || fileCapabilities.chmod !== true, onSelect: () => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); } },
+                          showPermissionsCol ? { label: translate("fileListPane.permissions"), disabled: busy || fileCapabilities.chmod !== true, onSelect: () => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); } } : null,
                           { label: translate("fileListPane.delete"), destructive: true, disabled: !idle || !entry.path, onSelect: () => setPendingDelete([entry]) },
                           "separator",
                           handFilesToAgent(checked ? visibleEntries.filter((item) => item.path && selected.includes(item.path)) : [entry], host.host?.name || host.hostId || "", t),
@@ -300,9 +302,11 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                           : fileCapabilities.dirSize === true ? <Button variant="link" size="inline" disabled={busy || listing} title={translate("fileListPane.countThisFolderS")} onClick={() => void measureFolders([entry])}>{translate("fileListPane.calculate")}</Button>
                           : "—"}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                        <span title={!entry.permissions && !entry.mode ? translate("fileListPane.thisTransportProvidesNo") : undefined}>{stringValue(entry.permissions || entry.mode)}</span>
-                      </TableCell>
+                      {showPermissionsCol && (
+                        <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                          <span title={!entry.permissions && !entry.mode ? translate("fileListPane.thisTransportProvidesNo") : undefined}>{stringValue(entry.permissions || entry.mode)}</span>
+                        </TableCell>
+                      )}
                       <TableCell className="whitespace-nowrap tabular-nums">{formatTimestamp(entry.modifiedAt)}</TableCell>
                       <TableCell>
                         <div className="file-row-actions flex justify-end gap-0.5 whitespace-nowrap">
@@ -317,7 +321,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                             {t("core.rename")}
                           </Button>
                           <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)} disabledReason={fileCapabilities.noReplaceMove !== true ? translate("fileListPane.thisExecutorDoesNot") : entry.directory && fileCapabilities.directoryMove === false ? translate("fileListPane.thisSftpServerDoes") : undefined} onClick={() => beginRename(entry, true)}>{translate("fileListPane.move")}</Button>
-                          <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.chmod !== true} disabledReason={fileCapabilities.chmod !== true ? translate("fileListPane.thisExecutorDoesNot2") : undefined} onClick={() => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); }}>{translate("fileListPane.permissions2")}</Button>
+                          {showPermissionsCol && <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.chmod !== true} disabledReason={fileCapabilities.chmod !== true ? translate("fileListPane.thisExecutorDoesNot2") : undefined} onClick={() => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); }}>{translate("fileListPane.permissions2")}</Button>}
                           {!entry.directory && /\.(zip|tar\.gz|tgz|tar)$/i.test(entry.name || "") && fileCapabilities.archive === true && <Button size="sm" variant="ghost" disabled={busy || listing || Boolean(search)} onClick={() => beginExtract(entry)}><FolderInput className="h-4 w-4" />{translate("fileListPane.extract")}</Button>}
                           {/* A folder can't be edited or downloaded whole, so it doesn't offer to. */}
                           {!entry.directory && <Button

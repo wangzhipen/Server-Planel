@@ -88,8 +88,8 @@ export function ProcessesPage({
         const allRows = processRows(state.result);
         const kernelCount = allRows.filter(isKernelThread).length;
         const rows = showKernel ? allRows : allRows.filter((row) => !isKernelThread(row));
-        // Detail, tree and turning a process into a service read /proc, so Linux only.
-        const linuxHost = Boolean(state.hostId) && !/windows/i.test(state.host?.os || "");
+        const windowsHost = /windows/i.test(state.host?.os || "");
+        const hasHost = Boolean(state.hostId);
         const columns: DataColumn<ProcessRow>[] = [
           { key: "pid", header: t("core.pid"), value: (row) => row.pid, className: "font-mono", cell: (row) => row.pid },
           { key: "user", header: t("core.user"), value: (row) => row.user, className: "whitespace-nowrap", cell: (row) => row.user },
@@ -109,7 +109,7 @@ export function ProcessesPage({
           {
             key: "actions", header: t("core.actions"), required: true, align: "right", className: "whitespace-nowrap",
             cell: (row) => <>
-              {linuxHost && <Button size="sm" variant="ghost" onClick={() => setDetailPid(Number(row.pid))} disabled={!state.ready}>{t("processesPage.details")}</Button>}
+              {hasHost && <Button size="sm" variant="ghost" onClick={() => setDetailPid(Number(row.pid))} disabled={!state.ready}>{t("processesPage.details")}</Button>}
               <Button
                 size="sm"
                 variant="ghost"
@@ -146,7 +146,7 @@ export function ProcessesPage({
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {linuxHost && <Button size="sm" variant={treeView ? "default" : "outline"} onClick={() => setTreeView(!treeView)} disabled={!state.ready} title={t("processesPage.showProcessesByParent")}><ListTree className="h-4 w-4" />{t("processesPage.tree")}</Button>}
+                    {hasHost && <Button size="sm" variant={treeView ? "default" : "outline"} onClick={() => setTreeView(!treeView)} disabled={!state.ready} title={t("processesPage.showProcessesByParent")}><ListTree className="h-4 w-4" />{t("processesPage.tree")}</Button>}
                     <PageActions><Button
                       variant="outline"
                       onClick={() => void state.run("list")}
@@ -159,7 +159,7 @@ export function ProcessesPage({
                 </div>
               </CardHeader>
               <CardContent>
-                {treeView && linuxHost && state.ready && state.hostId ? (
+                {treeView && hasHost && state.ready && state.hostId ? (
                   <ProcessTree hostId={state.hostId} onOpen={setDetailPid} />
                 ) : state.error ? (
                   <div
@@ -198,7 +198,7 @@ export function ProcessesPage({
                 )}
               </CardContent>
             </Card>
-            {detailPid !== null && state.hostId && <ProcessDetailDialog hostId={state.hostId} pid={detailPid} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
+            {detailPid !== null && state.hostId && <ProcessDetailDialog hostId={state.hostId} pid={detailPid} windowsHost={windowsHost} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
             <Dialog
               open={Boolean(selected)}
               onOpenChange={(open) => !open && setSelected(null)}

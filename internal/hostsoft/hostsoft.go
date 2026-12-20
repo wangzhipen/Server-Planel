@@ -41,6 +41,7 @@ type Files interface {
 type Service struct {
 	Run   Runner
 	Files Files
+	OS    func(user hosts.User, hostID string) (string, error)
 }
 
 func invalid(format string, args ...any) error {
@@ -167,6 +168,9 @@ func parseUpdates(output string) Updates {
 }
 
 func (s *Service) Updates(ctx context.Context, user hosts.User, hostID string) (Updates, error) {
+	if s.isWindows(user, hostID) {
+		return s.windowsUpdates(ctx, user, hostID)
+	}
 	output, err := s.run(ctx, user, hostID, updatesScript, 4*time.Minute)
 	if err != nil {
 		return Updates{}, err
@@ -199,6 +203,9 @@ awk -F '\t' -v at="$(date +%s)" 'NR==FNR {a[$1]=$2; h[$1,$2]=1; next} ($1 in a) 
 
 // Upgrade upgrades the named packages, or everything when names is empty.
 func (s *Service) Upgrade(ctx context.Context, user hosts.User, hostID string, names []string) (string, error) {
+	if s.isWindows(user, hostID) {
+		return s.windowsUpgrade(ctx, user, hostID, names)
+	}
 	quoted := make([]string, 0, len(names))
 	for _, name := range names {
 		if !packageName.MatchString(name) {

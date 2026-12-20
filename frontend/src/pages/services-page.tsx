@@ -101,7 +101,7 @@ export function ServicesPage({
   hostReady?: boolean;
   hostReadyMessage?: string;
 } = {}) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
@@ -369,7 +369,7 @@ export function ServicesPage({
               <RefreshCw className="h-4 w-4" />
               {t("common.refresh")}
             </Button>
-              {isAdmin && linuxHost && <Button size="sm" variant="outline" onClick={() => setBatchService("")} disabled={!effectiveHostReady}><Layers className="h-4 w-4" />{translate("servicesPage.manyHosts")}</Button>}
+              {isAdmin && <Button size="sm" variant="outline" onClick={() => setBatchService("")} disabled={!effectiveHostReady}><Layers className="h-4 w-4" />{translate("servicesPage.manyHosts")}</Button>}
             </PageActions>
           </div>
           {services.loading ? (
@@ -425,16 +425,16 @@ export function ServicesPage({
                       <Button variant="ghost" size="sm" disabled={!effectiveHostReady || !service.canViewLogs} onClick={() => setLogsService(name)}>
                         <FileText className="h-4 w-4" />{t("common.logs")}
                       </Button>
-                      {linuxHost && activeHostId && /^[a-zA-Z0-9@._:-]+$/.test(name) && (
+                      {activeHostId && /^[a-zA-Z0-9@._:-]+$/.test(name) && (
                         <Button
                           variant="ghost"
                           size="sm"
                           disabled={!effectiveHostReady}
-                          title={t("servicesCraft.followTerminal")}
-                          onClick={() => openAppPath(`/hosts/${encodeURIComponent(activeHostId)}/terminal?command=${encodeURIComponent(`journalctl -fu ${name} -n 100`)}`)}
+                          title={linuxHost ? t("servicesCraft.followTerminal") : tx("在 PowerShell 中查看服务状态与事件日志", "Watch service & event logs in PowerShell")}
+                          onClick={() => openAppPath(`/hosts/${encodeURIComponent(activeHostId)}/terminal?command=${encodeURIComponent(linuxHost ? `journalctl -fu ${name} -n 100` : `Get-CimInstance Win32_Service -Filter "Name='${baseName(name)}'" | Format-List Name,DisplayName,State,StartMode,StartName,PathName,ProcessId; Get-WinEvent -LogName System -MaxEvents 200 | Where-Object { $_.Message -match '${baseName(name)}' } | Select-Object -First 20 TimeCreated,Id,Message | Format-Table -Wrap`)}`)}
                         >
                           <TerminalSquare className="h-4 w-4" />
-                          <span className="hidden xl:inline">{t("servicesCraft.followShort")}</span>
+                          <span className="hidden xl:inline">{linuxHost ? t("servicesCraft.followShort") : tx("详情", "Inspect")}</span>
                         </Button>
                       )}
                       {isAdmin && linuxHost && (
@@ -442,7 +442,7 @@ export function ServicesPage({
                           <Settings2 className="h-4 w-4" />{translate("servicesPage.configure")}
                         </Button>
                       )}
-                      {isAdmin && linuxHost && (
+                      {isAdmin && (
                         <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={translate("servicesPage.runOneActionOn")} onClick={() => setBatchService(name)}>
                           <Layers className="h-4 w-4" />
                         </Button>
@@ -452,13 +452,15 @@ export function ServicesPage({
                           aria-label={translate("servicesPage.moreActions", { name })}
                           value=""
                           disabled={busy}
-                          onChange={(event) => { const action = event.target.value as "reload" | "enable" | "disable" | ""; if (action) setPending({ service: name, action, phase: "confirm" }); }}
-                          className="h-8 w-24 shrink-0 rounded-md border bg-background px-2 text-xs text-muted-foreground"
+                          onChange={(event) => { const action = event.target.value as "reload" | "enable" | "manual" | "delayed" | "disable" | ""; if (action) setPending({ service: name, action, phase: "confirm" }); }}
+                          className="h-8 w-28 shrink-0 rounded-md border bg-background px-2 text-xs text-muted-foreground"
                         >
                           <option value="">{translate("servicesPage.more")}</option>
                           {running && service.canReload && <option value="reload">{translate("servicesPage.reloadConfig")}</option>}
-                          {service.canEnable && <option value="enable">{translate("servicesPage.startOnBoot")}</option>}
-                          {service.canDisable && <option value="disable">{translate("servicesPage.donTStartOn")}</option>}
+                          {service.canEnable && <option value="enable">{linuxHost ? translate("servicesPage.startOnBoot") : tx("自动启动", "Automatic")}</option>}
+                          {!linuxHost && service.canEnable && <option value="delayed">{tx("延迟自动启动", "Auto (Delayed)")}</option>}
+                          {!linuxHost && service.canEnable && <option value="manual">{tx("手动启动", "Manual")}</option>}
+                          {service.canDisable && <option value="disable">{linuxHost ? translate("servicesPage.donTStartOn") : tx("禁用", "Disabled")}</option>}
                         </Select>
                       )}
                     </div>

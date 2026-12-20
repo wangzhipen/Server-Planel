@@ -64,6 +64,11 @@ func system(id int) bool { return id < 1000 || id >= 60000 }
 
 // List reads every user and group (at most 3000 of each).
 func (s *Service) List(ctx context.Context, hostID string) (Accounts, error) {
+	if win, err := s.isWindows(ctx, hostID); err != nil {
+		return Accounts{}, err
+	} else if win {
+		return s.listWindows(ctx, hostID)
+	}
 	output, err := s.run(ctx, hostID, sudoSetup+`echo "sudogroup|$SG|$SR|${SUDO_USER:-}"
 for sh in /bin/bash /bin/sh /bin/zsh /usr/bin/zsh /usr/bin/fish /usr/sbin/nologin /sbin/nologin /bin/false; do [ -x "$sh" ] && echo "shell|$sh"; done
 getent group | head -n 3000 | while IFS=: read -r n x g m; do echo "group|$n|$g|$m"; done
@@ -242,6 +247,11 @@ func withoutSudoGroup(groups []string, mode string) []string {
 
 // CreateUser adds a user with a home folder.
 func (s *Service) CreateUser(ctx context.Context, hostID string, input UserInput) error {
+	if win, err := s.isWindows(ctx, hostID); err != nil {
+		return err
+	} else if win {
+		return s.createWindowsUser(ctx, hostID, input)
+	}
 	if err := s.checkUser(&input, true); err != nil {
 		return err
 	}
@@ -273,6 +283,11 @@ const notSelf = `[ "$N" = "${SUDO_USER:-}" ] && fail self $N
 
 // UpdateUser changes a user's shell, note, groups, lock and sudo rule.
 func (s *Service) UpdateUser(ctx context.Context, hostID string, input UserInput) error {
+	if win, err := s.isWindows(ctx, hostID); err != nil {
+		return err
+	} else if win {
+		return s.updateWindowsUser(ctx, hostID, input)
+	}
 	if err := s.checkUser(&input, false); err != nil {
 		return err
 	}
@@ -309,6 +324,11 @@ chage -E -1 "$N" >/dev/null 2>&1 || usermod -e '' "$N" >/dev/null 2>&1 || true
 
 // SetPassword changes a user's password.
 func (s *Service) SetPassword(ctx context.Context, hostID, name, password string) error {
+	if win, err := s.isWindows(ctx, hostID); err != nil {
+		return err
+	} else if win {
+		return s.setWindowsPassword(ctx, hostID, name, password)
+	}
 	if err := checkName("用户名", name); err != nil {
 		return err
 	}
@@ -324,6 +344,11 @@ echo __OK__
 
 // DeleteUser removes a user, its sudo rule and, when asked, its home folder.
 func (s *Service) DeleteUser(ctx context.Context, hostID, name string, removeHome bool) error {
+	if win, err := s.isWindows(ctx, hostID); err != nil {
+		return err
+	} else if win {
+		return s.deleteWindowsUser(ctx, hostID, name)
+	}
 	if err := checkName("用户名", name); err != nil {
 		return err
 	}
@@ -342,6 +367,11 @@ echo __OK__
 
 // CreateGroup adds a group.
 func (s *Service) CreateGroup(ctx context.Context, hostID, name string) error {
+	if win, err := s.isWindows(ctx, hostID); err != nil {
+		return err
+	} else if win {
+		return s.createWindowsGroup(ctx, hostID, name)
+	}
 	if err := checkName("用户组名", name); err != nil {
 		return err
 	}
@@ -355,6 +385,11 @@ echo __OK__
 
 // DeleteGroup removes a group that no user has as its primary group.
 func (s *Service) DeleteGroup(ctx context.Context, hostID, name string) error {
+	if win, err := s.isWindows(ctx, hostID); err != nil {
+		return err
+	} else if win {
+		return s.deleteWindowsGroup(ctx, hostID, name)
+	}
 	if err := checkName("用户组名", name); err != nil {
 		return err
 	}

@@ -151,7 +151,7 @@ func (s *Service) recordMutation(ctx context.Context, user hosts.User, hostID st
 func IsMutatingOperation(request protocol.OperationRequest) bool {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
 	if area == "services" {
-		return action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable"
+		return action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable" || action == "manual" || action == "delayed"
 	}
 	if area == "processes" {
 		return action == "terminate"
@@ -163,7 +163,7 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable" || action == "install" || action == "access" || action == "app_wordpress"
 	}
 	if area == "firewall" {
-		return action == "open" || action == "close"
+		return action == "open" || action == "close" || action == "block" || action == "toggle"
 	}
 	if area == "market" {
 		return marketMutations[action]
@@ -230,8 +230,14 @@ func validate(request protocol.OperationRequest) error {
 	} else if request.Version != "" || request.Job != "" || request.Offset != 0 {
 		return ErrInvalidRequest
 	}
-	if request.Name != "" && !safeName(request.Name) {
-		return ErrInvalidRequest
+	if request.Name != "" {
+		if area == "firewall" && action == "toggle" {
+			if !safeFirewallRuleName(strings.TrimSpace(request.Name)) {
+				return ErrInvalidRequest
+			}
+		} else if !safeName(request.Name) {
+			return ErrInvalidRequest
+		}
 	}
 	if request.User != "" && !safeName(request.User) {
 		return ErrInvalidRequest
@@ -1082,10 +1088,8 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 				serviceAction = "restart"
 			}
 			command = serviceAction + "-Service -Name " + name
-		case "enable":
-			command = "Set-Service -Name " + name + " -StartupType Automatic"
-		case "disable":
-			command = "Set-Service -Name " + name + " -StartupType Disabled"
+		case "enable", "manual", "delayed", "disable":
+			command = WindowsServiceActionCommand(request.Action, name)
 		case "logs":
 			command = "Get-WinEvent -LogName System -MaxEvents 100 | Format-List TimeCreated,Id,ProviderName,Message"
 		default:

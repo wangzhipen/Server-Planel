@@ -25,13 +25,23 @@ func newHostSoft(exec *hostexec.Executor) *hostsoft.Service {
 	if exec == nil {
 		return nil
 	}
-	return &hostsoft.Service{
+	svc := &hostsoft.Service{
 		Run: func(ctx context.Context, user hosts.User, hostID, script string, timeout time.Duration) (string, int, error) {
 			result, err := exec.RunRoot(ctx, user, hostID, script, timeout)
 			return result.Output, result.ExitCode, err
 		},
 		Files: hostSoftFiles{exec},
 	}
+	if exec.Hosts != nil {
+		svc.OS = func(user hosts.User, hostID string) (string, error) {
+			host, err := exec.Hosts.AuthorizeHost(user, hostID)
+			if err != nil {
+				return "", hosts.ErrDenied
+			}
+			return host.OS, nil
+		}
+	}
+	return svc
 }
 
 type hostSoftFiles struct{ exec *hostexec.Executor }

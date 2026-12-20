@@ -24,6 +24,8 @@ import { DataTable } from "@/components/data-table";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { checkName, checkStatus, compatibilityLabel, display, operationLabel, platformSummary, requireSuccess, rows, SoftwareTaskObservation, taskIsActive, useSoftwareHost } from "@/pages/software/parts";
+import { WindowsSoftwareWorkbench } from "@/pages/software/windows-software";
+import { isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
 import "@/i18n/pages/software-management-page";
 import { translate } from "@/i18n";
 
@@ -33,9 +35,10 @@ export function SoftwareManagementPage({
   hostReadyMessage: requestedMessage,
   scope = "software",
 }: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; scope?: "docker" | "stacks" | "software" } = {}) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const host = useSoftwareHost(preferredHostId);
+  const windowsHost = isWindowsHost(host.host?.os);
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user.role === "admin";
   const ready = requestedReady ?? host.ready;
@@ -188,10 +191,10 @@ export function SoftwareManagementPage({
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
-            {scope === "docker" ? translate("softwareManagementPage.dockerAppStore") : scope === "stacks" ? translate("softwareManagementPage.oneClickStacks") : t("software.title")}
+            {scope === "docker" ? translate("softwareManagementPage.dockerAppStore") : scope === "stacks" ? translate("softwareManagementPage.oneClickStacks") : windowsHost ? tx("已安装程序与软件", "Installed programs & software") : t("software.title")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {scope === "docker" ? translate("softwareManagementPage.pickAHostIt") : scope === "stacks" ? translate("softwareManagementPage.installAWholeStack") : t("core.softwareDescription")}
+            {scope === "docker" ? translate("softwareManagementPage.pickAHostIt") : scope === "stacks" ? translate("softwareManagementPage.installAWholeStack") : windowsHost ? tx("查看 Windows 已安装程序、通过 Winget 安装/升级软件并快速管理常用配置。", "Browse Windows installed programs, install or upgrade packages via Winget, and manage configs.") : t("core.softwareDescription")}
           </p>
         </div>
         <PageBarActions>
@@ -223,7 +226,14 @@ export function SoftwareManagementPage({
           </Button>
         </PageBarActions>
       </div>
-      {scope !== "software" ? <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} scope={scope} /> : <Tabs defaultValue="market">
+      {scope !== "software" ? <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} scope={scope} /> : windowsHost && host.hostId ? (
+        <WindowsSoftwareWorkbench
+          hostId={host.hostId}
+          installedRaw={rows(installed.data, "installed")}
+          loading={installed.loading}
+          isAdmin={isAdmin}
+        />
+      ) : <Tabs defaultValue="market">
         <TabsList>
           <TabsTrigger value="market"><Store className="h-4 w-4" />{translate("softwareManagementPage.softwareMarket")}</TabsTrigger>
           <TabsTrigger value="classic"><Package className="h-4 w-4" />{translate("softwareManagementPage.systemPackages")}</TabsTrigger>

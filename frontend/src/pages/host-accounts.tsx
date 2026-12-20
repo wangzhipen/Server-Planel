@@ -33,6 +33,7 @@ const field = "h-9 w-full rounded-lg border bg-background px-2.5 text-sm";
  * only; the panel changes the host as root through the Agent or SSH. */
 export function HostAccountsPage({ hostId, hostReady = true, hostReadyMessage = "" }: { hostId: string; hostReady?: boolean; hostReadyMessage?: string }) {
   const { t } = useI18n();
+  const [isWindows, setIsWindows] = useState(false);
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   if (!hostReady) return <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">{hostReadyMessage || t("hostAccounts.hostUnavailableRightNow")}</p>;
   if (session.data && session.data.user?.role !== "admin") {
@@ -40,8 +41,8 @@ export function HostAccountsPage({ hostId, hostReady = true, hostReadyMessage = 
   }
   return (
     <div className="space-y-4" key={hostId} data-ai-avoid-ai>
-      <SystemUsers hostId={hostId} />
-      <FTPAccounts hostId={hostId} />
+      <SystemUsers hostId={hostId} onPlatform={setIsWindows} />
+      {!isWindows && <FTPAccounts hostId={hostId} />}
     </div>
   );
 }
@@ -77,8 +78,8 @@ function sudoLabel(mode: SudoMode, t: ReturnType<typeof useI18n>["t"], sudoGroup
   }
 }
 
-function SystemUsers({ hostId }: { hostId: string }) {
-  const { t } = useI18n();
+function SystemUsers({ hostId, onPlatform }: { hostId: string; onPlatform?: (windows: boolean) => void }) {
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [accounts, setAccounts] = useState<Accounts | null>(null);
@@ -94,22 +95,24 @@ function SystemUsers({ hostId }: { hostId: string }) {
     try {
       const response = await v8Api.call<{ accounts: Accounts }>("GET", `${base}/system-users`);
       setAccounts(response.accounts);
+      onPlatform?.(response.accounts?.sudoGroup === "Administrators");
     } catch (value) {
       setAccounts(null);
       setError(errorMessage(value, t));
     }
-  }, [base, t]);
+  }, [base, onPlatform, t]);
   useEffect(() => { void load(); }, [load]);
   const { busy, run } = useRunner(load);
 
-  const shells = accounts?.shells.length ? accounts.shells : ["/bin/bash"];
+  const isWindows = accounts?.sudoGroup === "Administrators";
+  const shells = accounts?.shells.length ? accounts.shells : [isWindows ? "powershell.exe" : "/bin/bash"];
   const users = (accounts?.users || []).filter((user) => showSystem || !user.system);
   const groups = (accounts?.groups || []).filter((value) => showSystem || !value.system);
 
   async function save() {
     if (!draft) return;
     if (!draft.editing && draft.password !== draft.again) { toast(t("hostAccounts.passwordsDoNotMatch")); return; }
-    const body = { name: draft.name.trim(), password: draft.editing ? undefined : draft.password, shell: draft.shell, comment: draft.comment.trim(), groups: draft.groups.split(/[\s,，]+/).filter(Boolean), sudo: draft.sudo, locked: draft.locked };
+    const body = { name: draft.name.trim(), password: draft.editing ? undefined : draft.password, shell: draft.shell, comment: draft.comment.trim(), groups: draft.groups.split(/[,，]+/).map((s) => s.trim()).filter(Boolean), sudo: draft.sudo, locked: draft.locked };
     const ok = draft.editing
       ? await run("save", () => v8Api.call("PUT", `${base}/system-users/${encodeURIComponent(body.name)}`, body), t("hostAccounts.userUpdated"))
       : await run("save", () => v8Api.call("POST", `${base}/system-users`, body), t("hostAccounts.userCreated"));
@@ -123,14 +126,14 @@ function SystemUsers({ hostId }: { hostId: string }) {
       <CardContent className="space-y-3 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="flex items-center gap-2 text-sm font-semibold"><UserRound className="h-4 w-4" />{t("hostAccounts.systemUsersSudo")}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{t("hostAccounts.panelChangesOnlyRegular")}</p>
+            <p className="flex items-center gap-2 text-sm font-semibold"><UserRound className="h-4 w-4" />{isWindows ? tx("Windows 本地用户与组", "Windows local users & groups") : t("hostAccounts.systemUsersSudo")}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{isWindows ? tx("管理 Windows 本地账号、密码、禁用状态、Administrators 与 Remote Desktop Users 组。", "Manage Windows local users, passwords, enabled state, Administrators and Remote Desktop Users.") : t("hostAccounts.panelChangesOnlyRegular")}</p>
           </div>
           <div className="flex flex-wrap gap-1.5">
             <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground"><Checkbox checked={showSystem} onChange={(event) => setShowSystem(event.target.checked)} />{t("hostAccounts.showSystemAccounts")}</label>
             <Button size="sm" variant="ghost" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{t("common.refresh")}</Button>
             <Button size="sm" variant="outline" disabled={!accounts} onClick={() => setGroup("")}><Users className="h-3.5 w-3.5" />{t("hostAccounts.newGroup")}</Button>
-            <Button size="sm" disabled={!accounts} onClick={() => setDraft({ name: "", password: "", again: "", shell: shells.includes("/bin/bash") ? "/bin/bash" : shells[0], comment: "", groups: "", sudo: "none", locked: false, editing: false })}><Plus className="h-3.5 w-3.5" />{t("hostAccounts.newUser")}</Button>
+            <Button size="sm" disabled={!accounts} onClick={() => setDraft({ name: "", password: "", again: "", shell: shells.includes("/bin/bash") ? "/bin/bash" : shells[0], comment: "", groups: isWindows ? "Remote Desktop Users" : "", sudo: "none", locked: false, editing: false })}><Plus className="h-3.5 w-3.5" />{t("hostAccounts.newUser")}</Button>
           </div>
         </div>
         {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive">{error}</p>}
@@ -147,17 +150,23 @@ function SystemUsers({ hostId }: { hostId: string }) {
 
         {draft && (
           <div className="grid gap-2 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.userName")}</span><Input autoFocus={!draft.editing} disabled={draft.editing} className={`w-auto ${field}`} autoComplete="off" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value.trim() })} placeholder="deploy" /></label>
+            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.userName")}</span><Input autoFocus={!draft.editing} disabled={draft.editing} className={`w-auto ${field}`} autoComplete="off" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value.trim() })} placeholder={isWindows ? "opsuser" : "deploy"} /></label>
             {!draft.editing && <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.password8128")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></label>}
             {!draft.editing && <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.confirm")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={draft.again} onChange={(event) => setDraft({ ...draft, again: event.target.value })} /></label>}
-            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.loginShell")}</span><Select className={`w-auto ${field}`} value={draft.shell} onChange={(event) => setDraft({ ...draft, shell: event.target.value })}>{shells.map((shell) => <option key={shell} value={shell}>{shell}{/nologin|false/.test(shell) ? t("hostAccounts.noLogin") : ""}</option>)}</Select></label>
-            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.sudo")}</span><Select className={`w-auto ${field}`} value={draft.sudo} disabled={!accounts?.sudoReady && draft.sudo === "none"} onChange={(event) => setDraft({ ...draft, sudo: event.target.value as SudoMode })}>
+            {!isWindows && <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.loginShell")}</span><Select className={`w-auto ${field}`} value={draft.shell} onChange={(event) => setDraft({ ...draft, shell: event.target.value })}>{shells.map((shell) => <option key={shell} value={shell}>{shell}{/nologin|false/.test(shell) ? t("hostAccounts.noLogin") : ""}</option>)}</Select></label>}
+            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{isWindows ? tx("管理员权限", "Administrator privilege") : t("hostAccounts.sudo")}</span><Select className={`w-auto ${field}`} value={draft.sudo} disabled={!accounts?.sudoReady && draft.sudo === "none"} onChange={(event) => setDraft({ ...draft, sudo: event.target.value as SudoMode })}>
               <option value="none">{t("hostAccounts.none")}</option>
-              <option value="password">{t("hostAccounts.sudoAsksOwnPassword")}</option>
-              <option value="nopasswd">{t("hostAccounts.sudoWithoutPassword")}</option>
-              <option value="group">{t("hostAccounts.joinGGroup",  { g: accounts?.sudoGroup || "sudo" })}</option>
+              {isWindows ? (
+                <option value="group">{tx("加入 Administrators 管理员组", "Add to Administrators")}</option>
+              ) : (
+                <>
+                  <option value="password">{t("hostAccounts.sudoAsksOwnPassword")}</option>
+                  <option value="nopasswd">{t("hostAccounts.sudoWithoutPassword")}</option>
+                  <option value="group">{t("hostAccounts.joinGGroup", { g: accounts?.sudoGroup || "sudo" })}</option>
+                </>
+              )}
             </Select></label>
-            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.extraGroupsCommaSeparated")}</span><Input className={`w-auto ${field}`} value={draft.groups} onChange={(event) => setDraft({ ...draft, groups: event.target.value })} placeholder="docker, www-data" /></label>
+            <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.extraGroupsCommaSeparated")}</span><Input className={`w-auto ${field}`} value={draft.groups} onChange={(event) => setDraft({ ...draft, groups: event.target.value })} placeholder={isWindows ? "Remote Desktop Users" : "docker, www-data"} /></label>
             <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hostAccounts.comment")}</span><Input className={`w-auto ${field}`} value={draft.comment} onChange={(event) => setDraft({ ...draft, comment: event.target.value })} placeholder={t("hostAccounts.opsAlex")} /></label>
             {draft.editing && <label className="flex items-center gap-2 pt-5 text-xs"><Checkbox checked={draft.locked} onChange={(event) => setDraft({ ...draft, locked: event.target.checked })} />{t("hostAccounts.lockedCannotSign")}</label>}
             <div className="flex items-end gap-1.5 sm:col-span-2 lg:col-span-3">

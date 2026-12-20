@@ -433,7 +433,11 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     // uploads land in the right place.
     const cwdHandler = terminal.parser.registerOscHandler(7, (value) => {
       try {
-        cwdRef.current = decodeURIComponent(new URL(value).pathname);
+        let dir = decodeURIComponent(new URL(value).pathname);
+        if (/^\/[A-Za-z]:\//.test(dir)) {
+          dir = dir.slice(1).replace(/\//g, "\\");
+        }
+        cwdRef.current = dir;
       } catch {
         /* not a file URL */
       }

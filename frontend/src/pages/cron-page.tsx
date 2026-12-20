@@ -50,10 +50,53 @@ const guardOf = (draft: Draft) => (draft.logged ? { timeout: Math.round(Number(d
 
 const NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const PATH = /^(\/|\$HOME\/?)[A-Za-z0-9._\-/]*$/;
+const WIN_PATH = /^[A-Za-z]:\\[A-Za-z0-9._\-\s\\]*$/;
 const inputClass = "h-9 w-full rounded-lg border bg-background px-3 text-sm";
 
-function templateCommand(template: Template, fields: Record<string, string>, name: string): { command: string; error?: string } {
+function psQuoteCron(value: string) {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+function templateCommand(template: Template, fields: Record<string, string>, name: string, windows = false): { command: string; error?: string } {
   const f = (key: string) => (fields[key] || "").trim();
+  if (windows) {
+    switch (template) {
+      case "backup": {
+        const source = f("source").replace(/\\+$/, "");
+        const dest = f("dest").replace(/\\+$/, "");
+        const keep = Number(f("keep") || 7);
+        if (!WIN_PATH.test(source) || /^[A-Za-z]:$/.test(source) || !WIN_PATH.test(dest)) return { command: "", error: "path" };
+        if (!Number.isInteger(keep) || keep < 1 || keep > 3650) return { command: "", error: "keep" };
+        const prefix = name || "backup";
+        return {
+          command: `powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path ${psQuoteCron(dest)} | Out-Null; Compress-Archive -Path ${psQuoteCron(source)} -DestinationPath (${psQuoteCron(dest + "\\" + prefix + "-")} + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip') -Force; Get-ChildItem ${psQuoteCron(dest)} -Filter ${psQuoteCron(prefix + "-*.zip")} | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-${keep}) } | Remove-Item -Force"`,
+        };
+      }
+      case "cleanup": {
+        const dir = f("dir").replace(/\\+$/, "");
+        const pattern = f("pattern") || "*.log";
+        const days = Number(f("days") || 30);
+        if (!WIN_PATH.test(dir) || /^[A-Za-z]:$/.test(dir)) return { command: "", error: "path" };
+        if (!/^[A-Za-z0-9*?._-]+$/.test(pattern)) return { command: "", error: "pattern" };
+        if (!Number.isInteger(days) || days < 1 || days > 3650) return { command: "", error: "days" };
+        return {
+          command: `powershell -NoProfile -Command "Get-ChildItem ${psQuoteCron(dir)} -Filter ${psQuoteCron(pattern)} -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-${days}) } | Remove-Item -Force"`,
+        };
+      }
+      case "url": {
+        const url = f("url");
+        if (!/^https?:\/\/[^\s'"`$;|&<>\\]+$/.test(url)) return { command: "", error: "url" };
+        return { command: `powershell -NoProfile -Command "(Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri ${psQuoteCron(url)}).StatusCode"` };
+      }
+      case "restart": {
+        const service = f("service");
+        if (!/^[A-Za-z0-9@._-]+$/.test(service)) return { command: "", error: "service" };
+        return { command: `powershell -NoProfile -Command "Restart-Service -Name ${psQuoteCron(service)} -Force; (Get-Service -Name ${psQuoteCron(service)}).Status"` };
+      }
+      default:
+        return { command: f("command") };
+    }
+  }
   switch (template) {
     case "backup": {
       const source = f("source").replace(/\/+$/, "");
@@ -90,8 +133,42 @@ function templateCommand(template: Template, fields: Record<string, string>, nam
   }
 }
 
-function newDraft(scope: Scope): Draft {
-  return { existing: false, name: "", scope, plan: { ...DEFAULT_PLAN }, template: "custom", command: "", logged: true, timeout: "", lock: false, fields: { command: "", source: "/var/www", dest: scope === "system" ? "/var/backups/server-panel" : "$HOME/backups", keep: "7", dir: "/var/log", pattern: "*.log", days: "30", url: "https://", service: "nginx" } };
+function newDraft(scope: Scope, windows = false): Draft {
+  return {
+    existing: false,
+    name: "",
+    scope,
+    plan: { ...DEFAULT_PLAN },
+    template: "custom",
+    command: "",
+    logged: true,
+    timeout: "",
+    lock: false,
+    fields: windows
+      ? { command: "", source: "C:\\inetpub\\wwwroot", dest: "C:\\Backups\\ServerPanel", keep: "7", dir: "C:\\Logs", pattern: "*.log", days: "30", url: "https://", service: "W3SVC" }
+      : { command: "", source: "/var/www", dest: scope === "system" ? "/var/backups/server-panel" : "$HOME/backups", keep: "7", dir: "/var/log", pattern: "*.log", days: "30", url: "https://", service: "nginx" },
+  };
+}
+
+type WinSchedTask = { path: string; name: string; state: string; nextRun: string; lastRun: string; command: string };
+
+function parseWindowsScheduledTasks(output: string): WinSchedTask[] {
+  const rows: WinSchedTask[] = [];
+  for (const raw of output.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    if (!line.startsWith("WINTASK|")) continue;
+    const parts = line.split("|");
+    if (parts.length < 7) continue;
+    rows.push({
+      path: parts[1],
+      name: parts[2],
+      state: parts[3],
+      nextRun: parts[4],
+      lastRun: parts[5],
+      command: parts.slice(6).join("|"),
+    });
+  }
+  return rows;
 }
 
 function timeText(value?: string) {
@@ -144,18 +221,25 @@ function CronBody({ state }: { state: OperationState }) {
   // with cmd.exe and log each run themselves.
   const windows = /windows/i.test(String((state.capabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? ""));
 
+  const [winTasks, setWinTasks] = useState<WinSchedTask[] | null>(null);
   // Keep the last parsed list; other actions replace the shared output.
   useEffect(() => {
     if (state.lastAction !== "list" || state.busy) return;
-    if (scope === "system") {
+    if (windows && scope === "system") {
+      setWinTasks(parseWindowsScheduledTasks(state.output));
+      setTasks([]);
+      setOther([]);
+    } else if (scope === "system") {
+      setWinTasks(null);
       setTasks(parseSystemCron(state.output));
       setOther(state.output.split("\n"));
     } else {
+      setWinTasks(null);
       const parsed = parseCronList(state.output);
       setTasks(parsed.tasks);
       setOther(parsed.other);
     }
-  }, [state.output, state.lastAction, state.busy, scope]);
+  }, [state.output, state.lastAction, state.busy, scope, windows]);
 
   const loadRuns = useCallback(async () => {
     if (!hostId || !state.ready) return;
@@ -214,7 +298,7 @@ function CronBody({ state }: { state: OperationState }) {
 
   async function save() {
     if (!draft) return;
-    const built = templateCommand(draft.template, draft.fields, draft.name);
+    const built = templateCommand(draft.template, draft.fields, draft.name, windows);
     const inner = draft.template === "custom" ? draft.command.trim() : built.command;
     const command = draft.logged && !windows ? wrapCommand(draft.name, draft.scope, inner, guardOf(draft)) : inner;
     const schedule = planToExpr(draft.plan);
@@ -312,7 +396,7 @@ function CronBody({ state }: { state: OperationState }) {
 
   function edit(task: CronTask) {
     const { command, logged, timeout, lock } = unwrapCommand(task.command);
-    const base = newDraft(scope);
+    const base = newDraft(scope, windows);
     setDraft({ ...base, existing: true, name: task.name, plan: exprToPlan(task.schedule), command, logged, timeout: timeout ? String(Math.round(timeout / 6) / 10) : "", lock, fields: { ...base.fields, command } });
   }
 
@@ -324,19 +408,60 @@ function CronBody({ state }: { state: OperationState }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>{t("cronPage.tasks")}</CardTitle>
-              <CardDescription>{windows ? t("cronPage.windowsTheAgentSchedules") : scope === "user" ? t("cronPage.runAsTheAccount") : t("cronPage.runAsRootEtc")}</CardDescription>
+              <CardDescription>{windows ? (scope === "system" ? tx("直接读取并管理 Windows 原生任务计划程序（Task Scheduler），Agent 停止后仍由系统调度。", "Manage native Windows Task Scheduler tasks directly; tasks run independently of the Agent.") : t("cronPage.windowsTheAgentSchedules")) : scope === "user" ? t("cronPage.runAsTheAccount") : t("cronPage.runAsRootEtc")}</CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className={cn("inline-flex rounded-lg border p-0.5 text-sm", windows && "hidden")}>
-                {(["user", "system"] as const).map((item) => <PlainButton key={item} type="button" onClick={() => switchScope(item)} className={cn("rounded-md px-3 py-1", scope === item ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{item === "user" ? t("cronPage.account") : t("cronPage.systemRoot")}</PlainButton>)}
+              <div className="inline-flex rounded-lg border p-0.5 text-sm">
+                {(["user", "system"] as const).map((item) => <PlainButton key={item} type="button" onClick={() => switchScope(item)} className={cn("rounded-md px-3 py-1", scope === item ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{windows ? (item === "user" ? tx("Agent 定时任务", "Agent tasks") : tx("Windows 任务计划程序", "Task Scheduler")) : (item === "user" ? t("cronPage.account") : t("cronPage.systemRoot"))}</PlainButton>)}
               </div>
-              <PageActions primary={<Button size="sm" onClick={() => setDraft(newDraft(scope))} disabled={!ready}><Plus className="h-4 w-4" />{t("cronPage.newTask")}</Button>}><Button variant="outline" size="sm" onClick={() => void list()} disabled={!ready || state.busy}><RefreshCw className={cn("h-4 w-4", state.busy && "animate-spin")} />{t("common.refresh")}</Button></PageActions>
+              <PageActions primary={<Button size="sm" onClick={() => setDraft(newDraft(scope, windows))} disabled={!ready}><Plus className="h-4 w-4" />{t("cronPage.newTask")}</Button>}><Button variant="outline" size="sm" onClick={() => void list()} disabled={!ready || state.busy}><RefreshCw className={cn("h-4 w-4", state.busy && "animate-spin")} />{t("common.refresh")}</Button></PageActions>
             </div>
           </div>
         </CardHeader>
         <CardContent>
           {state.error && !draft ? <ErrorNotice error={state.error} compact className="mb-3" /> : null}
-          {tasks === null ? (
+          {windows && scope === "system" ? (
+            winTasks === null ? (
+              <LoadingState />
+            ) : winTasks.length ? (
+              <ul className="divide-y rounded-xl border">
+                {winTasks.map((wt) => {
+                  const enabled = !/disabled/i.test(wt.state);
+                  const canManage = NAME.test(wt.name);
+                  const asTask: CronTask = { name: wt.name, schedule: "", command: wt.command, enabled };
+                  return (
+                    <li key={`${wt.path}${wt.name}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3">
+                      <div className="min-w-0 flex-1 basis-72">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">{wt.name}</span>
+                          <Badge variant={enabled ? "success" : "secondary"}>{enabled ? t("cronPage.enabled") : t("cronPage.disabled")}</Badge>
+                          <span className="font-mono text-xs text-muted-foreground">{wt.path}</span>
+                        </div>
+                        {wt.command && <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={wt.command}>{wt.command}</p>}
+                        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
+                          {wt.nextRun && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次运行", "Next")}: {wt.nextRun}</span>}
+                          {wt.lastRun && <span>{tx("上次运行", "Last")}: {wt.lastRun}</span>}
+                        </div>
+                      </div>
+                      {canManage && (
+                        <div className="flex flex-wrap justify-end gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => void runNow(asTask)} disabled={!ready || state.busy}>{busyTask === wt.name ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{t("cronPage.run")}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => void showLog(asTask, true)}><FileText className="h-4 w-4" />{t("cronPage.log")}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => void toggle(asTask)} disabled={!ready || state.busy}>{enabled ? t("cronPage.disable") : t("cronPage.enable")}</Button>
+                          {!wt.path.startsWith("\\Microsoft\\") && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void remove(asTask)} disabled={!ready || state.busy} aria-label={t("cronPage.delete")}><Trash2 className="h-4 w-4" /></Button>}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
+                <p>{tx("未找到自定义 Windows 计划任务。", "No custom Windows scheduled tasks found.")}</p>
+                <Button size="sm" variant="outline" onClick={() => setDraft(newDraft("system", true))} disabled={!ready}><Plus className="h-4 w-4" />{t("cronPage.createTheFirstTask")}</Button>
+              </div>
+            )
+          ) : tasks === null ? (
             <LoadingState />
           ) : tasks.length ? (
             <ul className="divide-y rounded-xl border">
@@ -375,7 +500,7 @@ function CronBody({ state }: { state: OperationState }) {
           ) : (
             <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
               <p>{t("cronPage.noTasksCreatedBy")}</p>
-              <Button size="sm" variant="outline" onClick={() => setDraft(newDraft(scope))} disabled={!ready}><Plus className="h-4 w-4" />{t("cronPage.createTheFirstTask")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setDraft(newDraft(scope, windows))} disabled={!ready}><Plus className="h-4 w-4" />{t("cronPage.createTheFirstTask")}</Button>
             </div>
           )}
           {external.length > 0 && (
@@ -449,20 +574,28 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken, windows =
   const expr = planToExpr(plan);
   const valid = Boolean(parseExpr(expr));
   const upcoming = useMemo(() => (valid ? nextRuns(expr, 3) : []), [expr, valid]);
-  const built = templateCommand(draft.template, draft.fields, draft.name);
+  const built = templateCommand(draft.template, draft.fields, draft.name, windows);
   const inner = draft.template === "custom" ? draft.command.trim() : built.command;
   const finalCommand = draft.logged && !windows && NAME.test(draft.name) ? wrapCommand(draft.name, draft.scope, inner, guardOf(draft)) : inner;
   const timeoutValue = Number(draft.timeout || 0);
   const timeoutError = draft.logged && !windows && (!Number.isFinite(timeoutValue) || timeoutValue < 0 || timeoutValue > 1440) ? t("cronPage.theTimeLimitMust") : "";
-  const fieldError = built.error ? ({ path: t("cronPage.enterAFullPath"), keep: t("cronPage.keep13650Days"), pattern: t("cronPage.thePatternMayUse"), days: t("cronPage.daysMustBe1"), url: t("cronPage.enterAnHttpS"), service: t("cronPage.serviceNamesMayUse") } as Record<string, string>)[built.error] : "";
+  const fieldError = built.error ? ({ path: windows ? tx("请输入完整的 Windows 绝对路径（例如 C:\\Backups）", "Enter a full Windows path (e.g. C:\\Backups)") : t("cronPage.enterAFullPath"), keep: t("cronPage.keep13650Days"), pattern: t("cronPage.thePatternMayUse"), days: t("cronPage.daysMustBe1"), url: t("cronPage.enterAnHttpS"), service: t("cronPage.serviceNamesMayUse") } as Record<string, string>)[built.error] : "";
   const error = !NAME.test(draft.name) ? t("cronPage.namesMayUseLetters") : taken ? t("cronPage.aTaskWithThis") : !valid ? t("cronPage.theScheduleIsInvalid") : timeoutError || fieldError || (!inner ? t("cronPage.enterTheCommandTo") : /[\r\n]/.test(inner) ? t("cronPage.theCommandMustBe") : finalCommand.length > 1024 ? t("cronPage.theCommandIsToo") : "");
-  const templates: [Template, [string, string], [string, string]][] = [
-    ["custom", ["自定义命令", "Custom command"], ["执行任意 Shell 命令", "Any shell command"]],
-    ["backup", ["备份目录", "Back up a folder"], ["打包成 tar.gz 并只保留最近几天", "tar.gz archives, keep recent days"]],
-    ["cleanup", ["清理旧文件", "Clean old files"], ["删除超过天数的日志等文件", "Delete files older than N days"]],
-    ["url", ["访问网址", "Call a URL"], ["定时请求接口或页面", "Request an endpoint on schedule"]],
-    ["restart", ["重启服务", "Restart a service"], ["systemctl restart（需系统级）", "systemctl restart (system scope)"]],
-  ];
+  const templates: [Template, [string, string], [string, string]][] = windows
+    ? [
+        ["custom", ["自定义命令", "Custom command"], ["执行 PowerShell 或 CMD 命令", "Any PowerShell or CMD command"]],
+        ["backup", ["备份目录", "Back up a folder"], ["使用 Compress-Archive 打包成 .zip 并按天清理", "Zip archive and prune older files"]],
+        ["cleanup", ["清理旧文件", "Clean old files"], ["按 PowerShell 清理超过天数的日志或缓存", "Remove files older than N days"]],
+        ["url", ["访问网址", "Call a URL"], ["使用 Invoke-WebRequest 定时请求接口", "Invoke-WebRequest on schedule"]],
+        ["restart", ["重启 Windows 服务", "Restart a service"], ["执行 Restart-Service 定时重启服务", "Restart-Service on schedule"]],
+      ]
+    : [
+        ["custom", ["自定义命令", "Custom command"], ["执行任意 Shell 命令", "Any shell command"]],
+        ["backup", ["备份目录", "Back up a folder"], ["打包成 tar.gz 并只保留最近几天", "tar.gz archives, keep recent days"]],
+        ["cleanup", ["清理旧文件", "Clean old files"], ["删除超过天数的日志等文件", "Delete files older than N days"]],
+        ["url", ["访问网址", "Call a URL"], ["定时请求接口或页面", "Request an endpoint on schedule"]],
+        ["restart", ["重启服务", "Restart a service"], ["systemctl restart（需系统级）", "systemctl restart (system scope)"]],
+      ];
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl">

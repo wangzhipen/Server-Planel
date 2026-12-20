@@ -131,6 +131,7 @@ docker compose up -d --build
 
 | 版本 | 日期 | 核心更新内容 |
 | :--- | :--- | :--- |
+| **`v1.3.0 (r548)`** | 2026-12-20 | **Windows 主机工作台全链路完善**：统一顶栏/资源树/分组页 Windows 模块与文案并置顶远程桌面快捷入口；修复网络概览解析并增强 Windows Defender 防火墙规则启停与出站/IP 拦截；补齐 PowerShell 快捷命令栏/代码片段/OSC 7 拖拽上传与路径跳转、多盘符概览与磁盘存储页、Win32 进程树/详情及端口联动、Windows 服务四种启动类型与双事件日志、已安装程序+Winget 工作台、PowerShell 模板+原生 Task Scheduler 与统一 Windows 本地账号管理 |
 | **`v1.3.0 (r547)`** | 2026-12-19 | **主程序剥离 SQLite、高频域原生 `pgxpool` 与签名信任根解耦**：`cmd/panel` / `panel-admin` / `panelctl` 彻底移除 `modernc.org/sqlite` 链接并加测试门禁；AI 评估沙箱改用临时 PostgreSQL Schema；认证会话、Agent 心跳/指标/离线巡检、主机读写与鉴权直连 `pgxpool`；`panelctl` 下线旧 SQLite 路径；`signupdate`/`releasesign` 全面支持多公钥轮换校验，`deploy.yml` 解耦 `RELEASE_SIGNING_KEY` 并将 SSH `known_hosts` 改为默认 fail-closed |
 | **`v1.3.0 (r546)`** | 2026-12-19 | **远程桌面底层协议与画质跃迁**：Agent/Panel/Relay 隧道支持协商式 `binary-v1` WebSocket 二进制直传（消除 `+33%` Base64 膨胀并向后兼容旧 Agent）；Windows 内置屏幕共享新增 Tight 无损文字/超清编码、多显示器切换与 DXGI Desktop Duplication 抓屏（自动回退 GDI）；RDP 支持 `audio/L16` 远端声音按需开关，工具栏新增 VNC 实时切画质与画质/RTT/FPS 胶囊 |
 | **`v1.3.0 (r545)`** | 2026-12-19 | **远程桌面被控端交互流畅度优化**：RDP 前端鼠标移动按 `requestAnimationFrame` 合并节流且点击零延迟直发；RDP 会话录屏改为独立有界异步写盘队列不阻塞实时出帧；Agent 桌面数据写入改为每会话独立有界异步写队列防慢回压阻塞隧道；Windows 内置屏幕共享新增高优先级输入通道（鼠标/键盘/剪贴板抢占抓帧轮询） |

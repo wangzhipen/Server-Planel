@@ -1,5 +1,14 @@
 [
   {
+    "release": 548,
+    "date": "2026-12-20",
+    "items": [
+      {"area": "panel", "zh": "Windows 主机工作台全面拉齐与深度适配：统一顶部模块栏、左侧主机资源树与分组页的 Windows 模块显示和文案，将远程桌面提升为 Windows 快捷入口；修复网络概览 PowerShell 输出解析与防火墙 `windows-firewall` 标签截断，支持 Defender 防火墙入/出站放行/拦截、来源 IP 策略与系统规则启停", "en": "Comprehensive Windows host workbench upgrade: unified Windows module visibility and labels across the top tab strip, host resource tree, and group pages, promoting Remote Desktop to a primary shortcut; fixed Windows network status parsing and firewall backend badge truncation, and added Defender Firewall Allow/Block, direction, remote IP/CIDR, and system rule enable/disable controls"},
+      {"area": "panel", "zh": "补齐 Windows 高频与深度运维能力：新增 Windows 逻辑盘符概览与原生磁盘存储视图（物理盘健康、分区、页面文件与 Temp/WinSxS 缓存分析）；接入 Win32 进程树、进程详情与端口 PID 下钻；服务管理支持自动/延迟自动/手动/禁用与 System+Application 双日志及批量操作；软件页升级为 Windows 已安装程序清单 + Winget 安装升级；计划任务支持 PowerShell 模板与原生 Windows 任务计划程序；开放 Windows 本地用户与组统一管理", "en": "Expanded Windows operational parity: added multi-drive overview and Windows storage view (logical drives, disk health, partitions, pagefile, and Temp/Update cache tools), Win32 process tree/details with port PID drilldown, Windows service Automatic/Delayed/Manual/Disabled modes with System+Application event logs and batch actions, a dedicated Windows Installed Programs + Winget workbench, PowerShell cron templates + native Task Scheduler management, and unified Windows local users & groups"},
+      {"area": "agent", "zh": "Windows Agent 终端、文件与任务计划增强：PowerShell ConPTY 提示符自动上报 OSC 7 工作目录以支持拖拽上传与 Windows 路径点击跳转；文件根目录扩展支持固定盘、可移动盘与网络映射盘；原生接入 Windows Task Scheduler 读写与启停执行", "en": "Windows Agent enhancements: PowerShell ConPTY prompt now emits OSC 7 working directory for drag-and-drop uploads and clickable Windows paths, default file roots now include ready fixed/removable/network drives, and scheduled tasks integrate natively with Windows Task Scheduler"}
+    ]
+  },
+  {
     "release": 547,
     "date": "2026-12-19",
     "items": [

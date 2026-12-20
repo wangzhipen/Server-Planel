@@ -523,35 +523,50 @@ export function TerminalPage({
             <PlainButton type="button" className="rounded px-1.5 hover:bg-amber-500/20" onClick={() => setBroadcast(false)}>{t("terminalPage.turnOff")}</PlainButton>
           </div>
         )}
-        {connected && !/windows/i.test(String(host?.os || "")) && (
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b bg-muted/20 px-2.5 py-1 text-xs">
-            <span className="shrink-0 font-medium text-muted-foreground">{t("terminalQuick.label")}:</span>
-            {[
-              { label: t("terminalQuick.diskTop"), cmd: "du -xhd1 / 2>/dev/null | sort -hr | head -n 15\n" },
-              { label: t("terminalQuick.memLoad"), cmd: "free -h && uptime\n" },
-              { label: t("terminalQuick.ports"), cmd: "ss -tulpn\n" },
-              { label: t("terminalQuick.dockerPs"), cmd: "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'\n" },
-              { label: t("terminalQuick.nginxReload"), cmd: "nginx -t && systemctl reload nginx\n" },
-              { label: t("terminalQuick.errLogs"), cmd: "journalctl -p err -n 40 --no-pager\n" },
-            ].map((item) => (
+        {connected && (() => {
+          const activeHostObj = activeState?.hostId ? hostList.find((item) => item.id === activeState.hostId) : host;
+          const isWin = /windows/i.test(String(activeHostObj?.os || host?.os || ""));
+          const quickItems = isWin
+            ? [
+                { label: tx("盘符空间", "Drives"), cmd: "Get-PSDrive -PSProvider FileSystem | Format-Table Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}} -AutoSize\r" },
+                { label: tx("进程 Top", "Top CPU"), cmd: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 12 Name,Id,@{n='MemMB';e={[math]::Round($_.WS/1MB,1)}} | Format-Table -AutoSize\r" },
+                { label: tx("监听端口", "Ports"), cmd: "Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize\r" },
+                { label: tx("运行服务", "Services"), cmd: "Get-Service | Where-Object Status -eq Running | Select-Object -First 25 Name,DisplayName | Format-Table -AutoSize\r" },
+                { label: tx("错误事件", "Event Errors"), cmd: "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2,3} -MaxEvents 20 | Format-Table TimeCreated,Id,ProviderName,Message -Wrap\r" },
+                { label: tx("切 CMD", "CMD"), cmd: "cmd.exe\r" },
+                { label: tx("切 pwsh 7", "pwsh 7"), cmd: "if (Get-Command pwsh -ErrorAction SilentlyContinue) { pwsh } else { Write-Warning 'PowerShell 7 (pwsh) is not installed' }\r" },
+              ]
+            : [
+                { label: t("terminalQuick.diskTop"), cmd: "du -xhd1 / 2>/dev/null | sort -hr | head -n 15\n" },
+                { label: t("terminalQuick.memLoad"), cmd: "free -h && uptime\n" },
+                { label: t("terminalQuick.ports"), cmd: "ss -tulpn\n" },
+                { label: t("terminalQuick.dockerPs"), cmd: "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'\n" },
+                { label: t("terminalQuick.nginxReload"), cmd: "nginx -t && systemctl reload nginx\n" },
+                { label: t("terminalQuick.errLogs"), cmd: "journalctl -p err -n 40 --no-pager\n" },
+              ];
+          return (
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b bg-muted/20 px-2.5 py-1 text-xs">
+              <span className="shrink-0 font-medium text-muted-foreground">{t("terminalQuick.label")}:</span>
+              {quickItems.map((item) => (
+                <PlainButton
+                  key={item.label}
+                  type="button"
+                  onClick={() => current?.send(item.cmd)}
+                  className="shrink-0 rounded-md border border-border/70 bg-background px-2 py-0.5 text-micro text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                >
+                  {item.label}
+                </PlainButton>
+              ))}
               <PlainButton
-                key={item.label}
                 type="button"
-                onClick={() => current?.send(item.cmd)}
-                className="shrink-0 rounded-md border border-border/70 bg-background px-2 py-0.5 text-micro text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                onClick={() => setSnippetsOpen((v) => !v)}
+                className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-micro text-primary hover:underline"
               >
-                {item.label}
+                {t("terminalQuick.moreSnippets")}
               </PlainButton>
-            ))}
-            <PlainButton
-              type="button"
-              onClick={() => setSnippetsOpen((v) => !v)}
-              className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-micro text-primary hover:underline"
-            >
-              {t("terminalQuick.moreSnippets")}
-            </PlainButton>
-          </div>
-        )}
+            </div>
+          );
+        })()}
         <div className="flex min-h-0 flex-1">
           <div className={`relative flex min-w-0 flex-1 ${panes ? "gap-px bg-border" : ""} ${compact ? "min-h-[320px]" : "min-h-72"}`}>
             {hostId ? tabs.map((tab) => {
@@ -583,15 +598,15 @@ export function TerminalPage({
                   onRisk={askRisk}
                   onInput={(data) => fanOut(tab.id, data)}
                   onZmodem={local ? undefined : (request) => startZmodem(tab, request)}
-                  onDropFiles={local || windowsHost ? undefined : (files, cwd, entries) => setZmodem({ kind: "upload", line: "", cwd, hostId: tabHostId, dir: cwd, files, entries })}
-                  onOpenPath={local || windowsHost ? undefined : (path) => openInFiles(tabHostId, path)}
+                  onDropFiles={local ? undefined : (files, cwd, entries) => setZmodem({ kind: "upload", line: "", cwd: cwd || (windowsHost ? "C:\\" : ""), hostId: tabHostId, dir: cwd || (windowsHost ? "C:\\" : ""), files, entries })}
+                  onOpenPath={local ? undefined : (path) => openInFiles(tabHostId, path)}
                   onPointer={() => { if (tab.id !== activeTab) setActiveTab(tab.id); }}
                 />
               );
             }) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>
           {aiOpen && <Suspense fallback={null}><TerminalAISidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} connected={connected} snapshot={snapshot} onInsert={(command) => current?.paste(command)} /></Suspense>}
-          {snippetsOpen && <SnippetSidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} isAdmin={isAdmin} connected={connected} onSend={(text) => current?.send(text)} />}
+          {snippetsOpen && <SnippetSidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} isAdmin={isAdmin} connected={connected} windowsHost={/windows/i.test(String((activeState?.hostId ? hostList.find((item) => item.id === activeState.hostId)?.os : host?.os) || ""))} onSend={(text) => current?.send(text)} />}
           {emergencyOpen && <EmergencySshDialog onClose={() => setEmergencyOpen(false)} onChanged={() => void fetchEmergencyHosts().then(setEmergencyHosts)} />}
         </div>
         {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The

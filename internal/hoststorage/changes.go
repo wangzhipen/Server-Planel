@@ -38,6 +38,9 @@ type MountRequest struct {
 
 // Mount mounts a formatted, unmounted device on an empty directory.
 func (s *Service) Mount(ctx context.Context, user hosts.User, hostID string, request MountRequest) (Result, error) {
+	if err := s.linux(user, hostID); err != nil {
+		return Result{}, err
+	}
 	mountpoint, err := cleanPath(request.Mountpoint)
 	if err != nil {
 		return Result{}, err
@@ -132,6 +135,9 @@ type UnmountRequest struct {
 }
 
 func (s *Service) Unmount(ctx context.Context, user hosts.User, hostID string, request UnmountRequest) (Result, error) {
+	if err := s.linux(user, hostID); err != nil {
+		return Result{}, err
+	}
 	mountpoint, err := cleanPath(request.Mountpoint)
 	if err != nil {
 		return Result{}, err
@@ -197,6 +203,9 @@ type FormatRequest struct {
 }
 
 func (s *Service) Format(ctx context.Context, user hosts.User, hostID string, request FormatRequest) (Result, error) {
+	if err := s.linux(user, hostID); err != nil {
+		return Result{}, err
+	}
 	fstype := strings.ToLower(strings.TrimSpace(request.FSType))
 	if fstype != "ext4" && fstype != "xfs" {
 		return Result{}, invalid("文件系统只能是 ext4 或 xfs")
@@ -294,6 +303,9 @@ type GrowRequest struct {
 // filesystem (resize2fs or xfs_growfs). Each step that has nothing to do
 // is skipped.
 func (s *Service) Grow(ctx context.Context, user hosts.User, hostID string, request GrowRequest) (Result, error) {
+	if err := s.linux(user, hostID); err != nil {
+		return Result{}, err
+	}
 	mountpoint, err := cleanPath(request.Mountpoint)
 	if err != nil {
 		return Result{}, err
@@ -492,6 +504,9 @@ func (s *Service) swapFile(path string) (string, error) {
 
 // CreateSwap creates a swap file, turns it on and adds it to /etc/fstab.
 func (s *Service) CreateSwap(ctx context.Context, user hosts.User, hostID string, request SwapRequest) (Result, error) {
+	if err := s.linux(user, hostID); err != nil {
+		return Result{}, err
+	}
 	path, err := s.swapFile(request.Path)
 	if err != nil {
 		return Result{}, err
@@ -544,6 +559,9 @@ fi
 
 // ResizeSwap recreates a swap file with a new size.
 func (s *Service) ResizeSwap(ctx context.Context, user hosts.User, hostID string, request SwapRequest) (Result, error) {
+	if err := s.linux(user, hostID); err != nil {
+		return Result{}, err
+	}
 	path, err := s.swapFile(request.Path)
 	if err != nil {
 		return Result{}, err
@@ -591,6 +609,9 @@ echo "__DONE__"
 // RemoveSwap turns swap off, removes its /etc/fstab entry and, for a swap
 // file when asked, the file.
 func (s *Service) RemoveSwap(ctx context.Context, user hosts.User, hostID string, request SwapRequest) (Result, error) {
+	if err := s.linux(user, hostID); err != nil {
+		return Result{}, err
+	}
 	path := strings.TrimSpace(request.Path)
 	overview, err := s.Overview(ctx, user, hostID)
 	if err != nil {

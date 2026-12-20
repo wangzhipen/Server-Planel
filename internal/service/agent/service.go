@@ -680,7 +680,7 @@ func (s *Service) serviceAction(ctx context.Context, actor hosts.User, hostID, s
 		return "", hosts.ErrDenied
 	}
 	action = strings.ToLower(strings.TrimSpace(action))
-	if action != "start" && action != "stop" && action != "restart" && action != "reload" && action != "enable" && action != "disable" {
+	if action != "start" && action != "stop" && action != "restart" && action != "reload" && action != "enable" && action != "disable" && action != "manual" && action != "delayed" {
 		return "", hostoperations.ErrInvalidRequest
 	}
 	if !confirm {
@@ -713,7 +713,7 @@ func (s *Service) serviceAction(ctx context.Context, actor hosts.User, hostID, s
 
 // serviceActionMessage says in words what the audit entry records.
 func serviceActionMessage(action, serviceName string, err error) string {
-	verb := map[string]string{"start": "启动", "stop": "停止", "restart": "重启", "reload": "重新加载配置", "enable": "设为开机自启", "disable": "取消开机自启"}[action]
+	verb := map[string]string{"start": "启动", "stop": "停止", "restart": "重启", "reload": "重新加载配置", "enable": "设为自动启动", "manual": "设为手动启动", "delayed": "设为延迟自动启动", "disable": "禁用启动"}[action]
 	if err != nil {
 		return verb + "服务 " + serviceName + " 失败：" + err.Error()
 	}
@@ -983,7 +983,7 @@ func serviceCapabilityAllows(services []ServiceCapability, name, action string) 
 			return service.CanRestart
 		case "reload":
 			return service.CanReload
-		case "enable":
+		case "enable", "manual", "delayed":
 			return service.CanEnable
 		case "disable":
 			return service.CanDisable

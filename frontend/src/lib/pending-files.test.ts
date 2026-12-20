@@ -8,6 +8,7 @@ describe("pending files", () => {
     expect(findPaths("see https://example.com/a/b")).toEqual([]);
     expect(findPaths("a / b")).toEqual([]);
     expect(findPaths("x/y/z")).toEqual([]);
+    expect(findPaths(`error in C:\\ProgramData\\ssh\\sshd_config:18 near`)).toEqual([{ start: 9, path: `C:\\ProgramData\\ssh\\sshd_config` }]);
   });
   it("finds a path's folder", () => {
     expect(parentPath("/etc/hosts")).toBe("/etc");

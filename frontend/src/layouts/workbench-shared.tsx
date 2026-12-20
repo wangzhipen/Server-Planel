@@ -13,6 +13,8 @@ import { moduleSectionOf } from "@/layouts/host-module-section";
 import { readHostStatus } from "@/lib/host-availability";
 import { useAppStore } from "@/stores/app-store";
 import type { V8Host } from "@/api/v8";
+import { hostModuleLabel, isHostModuleVisible, isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
+import "@/i18n/pages/host-workspace";
 import "@/i18n/pages/workbench-layout";
 
 export const workspaceModules: Array<{ section: string; route: RouteKey }> = [
@@ -20,6 +22,7 @@ export const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "monitoring", route: "monitor" },
   { section: "terminal", route: "terminal" },
   { section: "files", route: "files" },
+  { section: "remote-desktop", route: "desktop" },
   { section: "services", route: "services" },
   { section: "accounts", route: "accounts" },
   { section: "processes", route: "processes" },
@@ -27,13 +30,11 @@ export const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "ports", route: "ports" },
   { section: "network", route: "network" },
   { section: "storage", route: "storage" },
-  // Server software, Compose and manifest deployments are tabs of 应用.
-  { section: "apps", route: "apps" },
+  { section: "software", route: "software" },
   { section: "docker", route: "docker" },
   { section: "websites", route: "websites" },
   { section: "database", route: "database" },
   { section: "backups", route: "backups" },
-  { section: "remote-desktop", route: "desktop" },
 ];
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
@@ -76,6 +77,7 @@ export function HostResourceTree({
   hosts,
   activeHostId,
   activeHostStatus,
+  activeHostCapabilities,
   hostStatuses,
   activePath,
   query,
@@ -89,6 +91,7 @@ export function HostResourceTree({
   hosts: V8Host[];
   activeHostId: string;
   activeHostStatus: string;
+  activeHostCapabilities?: readonly string[];
   /** Every host's status from the fleet overview, by host ID. */
   hostStatuses: Record<string, string>;
   activePath: string;
@@ -128,12 +131,17 @@ export function HostResourceTree({
           const isExpanded = expanded.has(host.id) || Boolean(needle);
           const selected = activeHostId === host.id;
           const hostMatches = `${host.name || ""} ${host.address || ""} ${host.id}`.toLowerCase().includes(needle);
-          const sections = workspaceModules.filter((module) => {
-            // Disks, LVM and mounts are Linux tools.
-            if ((module.section === "storage" || module.section === "accounts") && /windows/i.test(String(host.os || ""))) return false;
+          const windows = isWindowsHost(host.os);
+          const caps = host.id === activeHostId && host.connectionMode !== "direct" ? activeHostCapabilities : undefined;
+          const orderedModules = windows
+            ? workspaceModules
+            : [...workspaceModules.filter((m) => m.section !== "remote-desktop"), ...workspaceModules.filter((m) => m.section === "remote-desktop")];
+          const sections = orderedModules.filter((module) => {
+            if (!isHostModuleVisible(module.section, { windows, agentCapabilities: caps })) return false;
             if (!needle || hostMatches) return true;
             const item = routeByKey.get(module.route);
-            return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle);
+            const label = item ? t(hostModuleLabel(module.section, item.labelKey, windows)) : "";
+            return `${module.section} ${label}`.toLowerCase().includes(needle);
           });
           return <div key={host.id} data-workbench-host={host.id} className="mb-1">
             <div className={`group flex min-w-0 items-center rounded-lg transition-colors ${selected ? "bg-accent/80 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]" : "hover:bg-muted/80"}`}>
@@ -148,10 +156,11 @@ export function HostResourceTree({
               {sections.map((module) => {
                 const item = routeByKey.get(module.route);
                 if (!item) return null;
-                const path = `/hosts/${encodeURIComponent(host.id)}/${module.section}`;
-                const isActive = pathHostId(activePath) === host.id && moduleSectionOf(appRelativePath(activePath).split("?", 1)[0].match(/^\/hosts\/[^/]+\/([^/]+)\/?$/)?.[1] || "") === module.section;
+                const activeSec = appRelativePath(activePath).split("?", 1)[0].match(/^\/hosts\/[^/]+\/([^/]+)\/?$/)?.[1] || "";
+                const isActive = pathHostId(activePath) === host.id && (activeSec === module.section || moduleSectionOf(activeSec) === module.section);
+                const label = t(hostModuleLabel(module.section, item.labelKey, windows));
                 const Icon = item.icon;
-                return <PlainButton key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : translate("workbenchLayout.hostIsDisabledRe")} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></PlainButton>;
+                return <PlainButton key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? label : translate("workbenchLayout.hostIsDisabledRe")} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{label}</span></PlainButton>;
               })}
             </div>}
           </div>;

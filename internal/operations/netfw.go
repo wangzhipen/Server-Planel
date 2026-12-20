@@ -140,12 +140,54 @@ elif command -v iptables >/dev/null 2>&1; then FW=iptables
 else FW=none; fi
 `
 
+func safeRemoteAddress(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) > 64 {
+		return false
+	}
+	for _, char := range value {
+		if !(char == '.' || char == ':' || char == '/' || char == '-' || char >= '0' && char <= '9' || char >= 'a' && char <= 'f' || char >= 'A' && char <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func safeFirewallRuleName(value string) bool {
+	if value == "" || len(value) > 160 {
+		return false
+	}
+	for _, char := range value {
+		if !(char == '-' || char == '_' || char == '.' || char == '@' || char == ':' || char == '/' || char == '{' || char == '}' || char == ' ' || char == '(' || char == ')' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
 func validateFirewallRequest(request protocol.OperationRequest) error {
 	switch strings.ToLower(strings.TrimSpace(request.Action)) {
 	case "status":
 		return nil
-	case "open", "close":
+	case "open", "close", "block":
 		if _, _, _, ok := ParsePortSpec(request.Name); !ok {
+			return ErrInvalidRequest
+		}
+		if scope := strings.ToLower(strings.TrimSpace(request.Scope)); scope != "" && scope != "inbound" && scope != "outbound" {
+			return ErrInvalidRequest
+		}
+		if !safeRemoteAddress(strings.TrimSpace(request.Domain)) {
+			return ErrInvalidRequest
+		}
+		return nil
+	case "toggle":
+		if !safeFirewallRuleName(strings.TrimSpace(request.Name)) {
+			return ErrInvalidRequest
+		}
+		scope := strings.ToLower(strings.TrimSpace(request.Scope))
+		if scope != "enable" && scope != "disable" {
 			return ErrInvalidRequest
 		}
 		return nil

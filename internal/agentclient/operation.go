@@ -402,7 +402,7 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 			command = hostoperations.WindowsServicesListCommand()
 		case "status":
 			command = "Get-Service -Name " + name + " | Format-List Name,Status,StartType,DisplayName"
-		case "start", "stop", "restart", "reload", "enable", "disable":
+		case "start", "stop", "restart", "reload", "enable", "disable", "manual", "delayed":
 			command = hostoperations.WindowsServiceActionCommand(action, name)
 		case "logs":
 			command = hostoperations.WindowsServiceLogsCommand(name)

@@ -240,6 +240,11 @@ func sections(output string) map[string][]string {
 
 // Overview reads disks, filesystems, fstab and swap in one round trip.
 func (s *Service) Overview(ctx context.Context, user hosts.User, hostID string) (Overview, error) {
+	if win, err := s.isWindows(user, hostID); err != nil {
+		return Overview{}, err
+	} else if win {
+		return s.windowsOverview(ctx, user, hostID)
+	}
 	output, err := s.run(ctx, user, hostID, overviewScript, readTimeout)
 	if err != nil {
 		return Overview{}, err

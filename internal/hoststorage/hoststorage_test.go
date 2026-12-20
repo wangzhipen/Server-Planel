@@ -126,13 +126,37 @@ func TestOverviewReadsDisksFilesystemsFstabAndSwap(t *testing.T) {
 	}
 }
 
-func TestWindowsHostIsRefused(t *testing.T) {
+func TestWindowsHostIsRefusedOnLinuxMutations(t *testing.T) {
 	host := &fakeHost{os: "Windows 10 Home China"}
-	if _, err := host.service().Overview(context.Background(), admin, "h1"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("err = %v", err)
+	if _, err := host.service().Grow(context.Background(), admin, "h1", GrowRequest{Mountpoint: "/"}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("grow err = %v", err)
+	}
+	if _, err := host.service().SetSwappiness(context.Background(), admin, "h1", 10); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("swappiness err = %v", err)
 	}
 	if len(host.scripts) != 0 {
-		t.Fatal("nothing should run on a Windows host")
+		t.Fatal("linux storage mutations should not run on a Windows host")
+	}
+}
+
+func TestParseWindowsOverview(t *testing.T) {
+	sample := `__WIN_STORAGE_JSON__
+{"systemDrive":"C:","memTotalKB":16777216,"memFreeKB":8388608,"disks":[{"number":0,"model":"Samsung SSD 980","size":512110190592,"unallocated":0,"readOnly":false,"mediaType":"SSD","health":"Healthy","bus":"NVMe"}],"partitions":[{"diskNumber":0,"partNumber":1,"letter":"C","size":256000000000,"type":"Basic"},{"diskNumber":0,"partNumber":2,"letter":"D","size":256000000000,"type":"Basic"}],"volumes":[{"id":"C:","label":"Windows","fs":"NTFS","size":256000000000,"free":100000000000,"driveType":3},{"id":"D:","label":"Data","fs":"NTFS","size":256000000000,"free":200000000000,"driveType":3}],"pagefiles":[{"name":"C:\\pagefile.sys","allocatedMB":4096,"usedMB":512}]}`
+	ov, err := parseWindowsOverview(sample)
+	if err != nil {
+		t.Fatalf("parseWindowsOverview: %v", err)
+	}
+	if !ov.Tools["windows"] {
+		t.Fatalf("expected windows tool flag, got %v", ov.Tools)
+	}
+	if len(ov.Filesystems) != 2 || ov.Filesystems[0].Mountpoint != `C:\` || !ov.Filesystems[0].Protected || ov.Filesystems[1].Protected {
+		t.Fatalf("filesystems = %+v", ov.Filesystems)
+	}
+	if len(ov.Devices) != 3 || ov.Devices[0].Type != "disk" || ov.Devices[0].Label != "Healthy" {
+		t.Fatalf("devices = %+v", ov.Devices)
+	}
+	if ov.Swap.Total != 4096*1024*1024 || ov.Swap.Used != 512*1024*1024 {
+		t.Fatalf("swap = %+v", ov.Swap)
 	}
 }
 

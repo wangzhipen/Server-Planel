@@ -30,6 +30,8 @@ export const hostModuleTabs: HostTab[] = [
 const windowsLabels: Record<string, string> = {
   services: "hostWorkspace.windowsServices",
   software: "hostWorkspace.installedPrograms",
+  storage: "hostWorkspace.windowsStorage",
+  accounts: "hostWorkspace.windowsAccounts",
 };
 
 /** Tabs a Windows host shows only when its Agent reports the capability. */
@@ -43,6 +45,27 @@ export function isWindowsHost(...values: unknown[]) {
   return values.some((value) => /windows/i.test(String(value ?? "")));
 }
 
+export function hostModuleLabel(section: string, fallback: string, windows: boolean): string {
+  return windows && windowsLabels[section] ? windowsLabels[section] : fallback;
+}
+
+export function isHostModuleVisible(
+  section: string,
+  {
+    windows,
+    agentCapabilities,
+  }: {
+    windows: boolean;
+    /** Undefined while unknown: nothing is hidden then. */
+    agentCapabilities?: readonly string[];
+  },
+): boolean {
+  if (!windows) return true;
+  if (!agentCapabilities) return true;
+  const required = windowsCapabilityTabs[section];
+  return !required || hasCapability(agentCapabilities, required);
+}
+
 export function visibleHostTabs({
   windows,
   agentCapabilities,
@@ -52,11 +75,15 @@ export function visibleHostTabs({
   agentCapabilities?: readonly string[];
 }): HostTab[] {
   if (!windows) return hostModuleTabs;
-  return hostModuleTabs
-    // Disks, LVM and mounts are Linux tools; Windows drives are on the overview and in monitoring.
-    .filter(([key]) => key !== "storage")
-    // Windows sign-in accounts live with the remote desktop; FTP and sudo are Linux.
-    .filter(([key]) => key !== "accounts")
-    .filter(([key]) => !agentCapabilities || !windowsCapabilityTabs[key] || hasCapability(agentCapabilities, windowsCapabilityTabs[key]))
-    .map(([key, label]): HostTab => [key, windowsLabels[key] ?? label]);
+  const filtered = hostModuleTabs
+    .filter(([key]) => isHostModuleVisible(key, { windows, agentCapabilities }))
+    .map(([key, label]): HostTab => [key, hostModuleLabel(key, label, true)]);
+  // Promote Remote Desktop right after Files on Windows hosts so the #1 daily action is never buried.
+  const desktopIndex = filtered.findIndex(([key]) => key === "remote-desktop");
+  const filesIndex = filtered.findIndex(([key]) => key === "files");
+  if (desktopIndex > filesIndex + 1 && filesIndex >= 0) {
+    const [desktopTab] = filtered.splice(desktopIndex, 1);
+    filtered.splice(filesIndex + 1, 0, desktopTab);
+  }
+  return filtered;
 }

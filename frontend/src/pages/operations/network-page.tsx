@@ -28,8 +28,8 @@ const interfaceKindLabels: Record<string, [string, string]> = {
   other: ["其他", "Other"],
 };
 
-// Per-container and overlay interfaces: dozens on a Docker or Kubernetes host.
-const virtualInterface = /^(veth|cali|cni|flannel|docker\d|br-|virbr|vnet|tap|tun|kube-|cilium|vxlan|weave|lxc)/;
+// Per-container, overlay and Windows virtual/loopback interfaces.
+const virtualInterface = /^(veth|cali|cni|flannel|docker\d|br-|virbr|vnet|tap|tun|kube-|cilium|vxlan|weave|lxc|vethernet|vmware|virtualbox|hyper-v|loopback pseudo|wintun|npcap)/i;
 
 function NetworkOverview({ output }: { output: string }) {
   const { t, tx } = useI18n();
@@ -159,7 +159,7 @@ function NetworkOutputPage({
           </Card>
           {area === "network" ? <>
             <NetworkToolsPanel hostId={state.hostId} enabled={state.ready} />
-            <FirewallPanel hostId={state.hostId} enabled={state.ready} />
+            <FirewallPanel hostId={state.hostId} enabled={state.ready} windowsHost={/windows/i.test(state.host?.os || "")} />
             {state.hostId && state.ready && <NetworkTrends hostId={state.hostId} />}
             {/* Counters, resolver comparison and speed tests run Linux tools on the host. */}
             {state.hostId && state.ready && !/windows/i.test(state.host?.os || "") && <>

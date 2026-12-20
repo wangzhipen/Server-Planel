@@ -86,7 +86,7 @@ export function canMount(row: DeviceRow) {
 }
 
 export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }: { hostId: string; hostReady?: boolean; hostReadyMessage?: string }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [mounting, setMounting] = useState<StorageDevice | null>(null);
@@ -101,6 +101,7 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
     { enabled: Boolean(hostId) && hostReady, passSignal: true },
   );
   const overview = query.data;
+  const isWindows = Boolean(overview?.tools?.windows);
   const devices = useMemo(() => deviceTree(overview?.devices || []), [overview]);
   const growable = overview?.filesystems.filter((item) => item.growable) || [];
   const disks = devices.filter((item) => item.type === "disk");
@@ -152,18 +153,20 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
       },
     },
     { key: "available", header: t("storage.filesystems.available"), align: "right", value: (row) => row.available, cell: (row) => formatBytes(row.available) },
-    { key: "inodes", header: t("storage.filesystems.inodes"), align: "right", defaultHidden: true, value: (row) => row.inodesUsedPercent, cell: (row) => `${row.inodesUsedPercent}%` },
-    { key: "boot", header: t("storage.filesystems.boot"), value: (row) => (row.inFstab ? 1 : 0), csv: (row) => (row.inFstab ? "yes" : "no"), cell: (row) => (row.inFstab ? t("storage.filesystems.bootYes") : <span className="text-muted-foreground">{t("storage.filesystems.bootNo")}</span>) },
-    {
-      key: "actions", header: t("storage.filesystems.actions"), align: "right",
-      cell: (row) => (
-        <div className="flex justify-end gap-1">
-          {row.growable && <Button size="sm" variant="outline" loading={growing === row.mountpoint} onClick={() => void grow(row)}><Maximize2 className="h-3.5 w-3.5" />{t("storage.filesystems.grow")}</Button>}
-          {!row.growable && !row.protected && ["ext2", "ext3", "ext4", "xfs"].includes(row.type) && <Button size="sm" variant="ghost" loading={growing === row.mountpoint} onClick={() => void grow(row)}>{t("storage.filesystems.grow")}</Button>}
-          {!row.protected && <Button size="sm" variant="ghost" onClick={() => setUnmounting(row)}>{t("storage.filesystems.unmount")}</Button>}
-        </div>
-      ),
-    },
+    ...(isWindows ? [] : [
+      { key: "inodes", header: t("storage.filesystems.inodes"), align: "right" as const, defaultHidden: true, value: (row: StorageFilesystem) => row.inodesUsedPercent, cell: (row: StorageFilesystem) => `${row.inodesUsedPercent}%` },
+      { key: "boot", header: t("storage.filesystems.boot"), value: (row: StorageFilesystem) => (row.inFstab ? 1 : 0), csv: (row: StorageFilesystem) => (row.inFstab ? "yes" : "no"), cell: (row: StorageFilesystem) => (row.inFstab ? t("storage.filesystems.bootYes") : <span className="text-muted-foreground">{t("storage.filesystems.bootNo")}</span>) },
+      {
+        key: "actions", header: t("storage.filesystems.actions"), align: "right" as const,
+        cell: (row: StorageFilesystem) => (
+          <div className="flex justify-end gap-1">
+            {row.growable && <Button size="sm" variant="outline" loading={growing === row.mountpoint} onClick={() => void grow(row)}><Maximize2 className="h-3.5 w-3.5" />{t("storage.filesystems.grow")}</Button>}
+            {!row.growable && !row.protected && ["ext2", "ext3", "ext4", "xfs"].includes(row.type) && <Button size="sm" variant="ghost" loading={growing === row.mountpoint} onClick={() => void grow(row)}>{t("storage.filesystems.grow")}</Button>}
+            {!row.protected && <Button size="sm" variant="ghost" onClick={() => setUnmounting(row)}>{t("storage.filesystems.unmount")}</Button>}
+          </div>
+        ),
+      },
+    ]),
   ];
 
   const kindLabel = (type: string) => {
@@ -186,33 +189,38 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
     { key: "size", header: t("storage.disks.size"), align: "right", value: (row) => row.size, cell: (row) => formatBytes(row.size) },
     { key: "fstype", header: t("storage.disks.fstype"), value: (row) => row.fstype || "", cell: (row) => row.fstype || <span className="text-muted-foreground">{t("storage.disks.noFilesystem")}</span> },
     { key: "mountpoint", header: t("storage.disks.mountpoint"), value: (row) => row.mountpoint || "", cell: (row) => row.mountpoint || "—" },
-    { key: "model", header: t("storage.disks.model"), defaultHidden: true, value: (row) => row.model || "", cell: (row) => row.model || "—" },
-    {
-      key: "actions", header: t("storage.disks.actions"), align: "right",
-      cell: (row) => overview && (
+    ...(isWindows
+      ? [{ key: "health", header: tx("健康 / 标签", "Health / Label"), value: (row: DeviceRow) => row.label || "", cell: (row: DeviceRow) => row.label ? <Badge variant={/healthy/i.test(row.label) ? "success" : /warning|unhealthy/i.test(row.label) ? "danger" : "outline"}>{row.label}</Badge> : "—" }]
+      : []),
+    { key: "model", header: t("storage.disks.model"), defaultHidden: !isWindows, value: (row) => row.model || "", cell: (row) => row.model || "—" },
+    ...(isWindows ? [] : [{
+      key: "actions", header: t("storage.disks.actions"), align: "right" as const,
+      cell: (row: DeviceRow) => overview && (
         <div className="flex justify-end gap-1">
           {canMount(row) && <Button size="sm" variant="outline" onClick={() => setMounting(row)}>{t("storage.disks.mount")}</Button>}
           {canFormat(row, overview) && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setFormatting(row)}>{t("storage.disks.format")}</Button>}
         </div>
       ),
-    },
+    }]),
   ];
 
   const swapColumns: DataColumn<SwapEntry>[] = [
     { key: "path", header: t("storage.swap.path"), required: true, value: (row) => row.path, cell: (row) => <span className="font-mono text-xs">{row.path}</span> },
-    { key: "kind", header: t("storage.swap.kind"), value: (row) => row.kind, cell: (row) => (row.kind === "file" ? t("storage.swap.kindFile") : t("storage.swap.kindPartition")) },
+    { key: "kind", header: t("storage.swap.kind"), value: (row) => row.kind, cell: (row) => (isWindows ? tx("页面文件", "Pagefile") : row.kind === "file" ? t("storage.swap.kindFile") : t("storage.swap.kindPartition")) },
     { key: "size", header: t("storage.swap.size"), align: "right", value: (row) => row.size, cell: (row) => formatBytes(row.size) },
     { key: "used", header: t("storage.swap.used"), align: "right", value: (row) => row.used, cell: (row) => formatBytes(row.used) },
-    { key: "boot", header: t("storage.swap.boot"), value: (row) => (row.inFstab ? 1 : 0), cell: (row) => (row.inFstab ? t("storage.filesystems.bootYes") : t("storage.filesystems.bootNo")) },
-    {
-      key: "actions", header: t("storage.disks.actions"), align: "right",
-      cell: (row) => (
-        <div className="flex justify-end gap-1">
-          {row.kind === "file" && <Button size="sm" variant="ghost" onClick={() => setSwapDialog({ mode: "resize", entry: row })}>{t("storage.swap.resize")}</Button>}
-          <Button size="sm" variant="ghost" onClick={() => setSwapDialog({ mode: "remove", entry: row })}>{t("storage.swap.remove")}</Button>
-        </div>
-      ),
-    },
+    ...(isWindows ? [] : [
+      { key: "boot", header: t("storage.swap.boot"), value: (row: SwapEntry) => (row.inFstab ? 1 : 0), cell: (row: SwapEntry) => (row.inFstab ? t("storage.filesystems.bootYes") : t("storage.filesystems.bootNo")) },
+      {
+        key: "actions", header: t("storage.disks.actions"), align: "right" as const,
+        cell: (row: SwapEntry) => (
+          <div className="flex justify-end gap-1">
+            {row.kind === "file" && <Button size="sm" variant="ghost" onClick={() => setSwapDialog({ mode: "resize", entry: row })}>{t("storage.swap.resize")}</Button>}
+            <Button size="sm" variant="ghost" onClick={() => setSwapDialog({ mode: "remove", entry: row })}>{t("storage.swap.remove")}</Button>
+          </div>
+        ),
+      },
+    ]),
   ];
 
   if (!hostReady) return <Alert tone="warning">{hostReadyMessage || t("storage.linuxOnly")}</Alert>;
@@ -222,16 +230,16 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Summary icon={<HardDrive className="h-4 w-4" />} label={t("storage.summary.disks")} value={overview ? t("storage.summary.disksValue", { count: disks.length, size: formatBytes(totalDisk) }) : "—"} />
-        <Summary icon={<Layers className="h-4 w-4" />} label={t("storage.summary.mounted")} value={overview ? t("storage.summary.mountedValue", { count: overview.filesystems.length }) : "—"} />
+        <Summary icon={<Layers className="h-4 w-4" />} label={isWindows ? tx("逻辑盘符", "Logical drives") : t("storage.summary.mounted")} value={overview ? t("storage.summary.mountedValue", { count: overview.filesystems.length }) : "—"} />
         <Summary icon={<Maximize2 className="h-4 w-4" />} label={t("storage.summary.growable")} value={overview ? (growable.length ? t("storage.summary.growableValue", { count: growable.length }) : t("storage.summary.growableNone")) : "—"} tone={growable.length ? "warning" : undefined} />
-        <Summary icon={<MemoryStick className="h-4 w-4" />} label={t("storage.summary.swap")} value={overview ? (overview.swap.total ? t("storage.summary.swapValue", { used: formatBytes(overview.swap.used), total: formatBytes(overview.swap.total) }) : t("storage.summary.swapNone")) : "—"} />
+        <Summary icon={<MemoryStick className="h-4 w-4" />} label={isWindows ? tx("虚拟内存 / 页面文件", "Pagefile") : t("storage.summary.swap")} value={overview ? (overview.swap.total ? t("storage.summary.swapValue", { used: formatBytes(overview.swap.used), total: formatBytes(overview.swap.total) }) : t("storage.summary.swapNone")) : "—"} />
       </div>
       {growable.length > 0 && <Alert tone="warning">{t("storage.growHint", { count: growable.length })}</Alert>}
-      <DiskCleanupCard hostId={hostId} filesystems={overview?.filesystems || []} />
+      <DiskCleanupCard hostId={hostId} filesystems={overview?.filesystems || []} windows={isWindows} />
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
-          <div><CardTitle>{t("storage.filesystems.title")}</CardTitle><CardDescription>{t("storage.filesystems.description")}</CardDescription></div>
+          <div><CardTitle>{isWindows ? tx("逻辑盘符与卷", "Logical drives & volumes") : t("storage.filesystems.title")}</CardTitle><CardDescription>{isWindows ? tx("所有固定磁盘、可移动盘与网络映射盘的容量与使用率。", "Capacity and usage across all Windows logical drives.") : t("storage.filesystems.description")}</CardDescription></div>
           <PageActions><Button size="sm" variant="outline" onClick={() => query.reload()} loading={query.loading}><RefreshCw className="h-3.5 w-3.5" />{t("storage.refresh")}</Button></PageActions>
         </CardHeader>
         <CardContent>
@@ -246,20 +254,20 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
         </CardContent>
       </Card>
 
-      <RaidCard hostId={hostId} />
+      {!isWindows && <RaidCard hostId={hostId} />}
       <DiskHealthCard hostId={hostId} />
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
           <div>
-            <CardTitle>{t("storage.swap.title")}</CardTitle>
-            <CardDescription>{t("storage.swap.description")}{overview ? ` ${t("storage.swap.memory", { total: formatBytes(overview.swap.memTotal), available: formatBytes(overview.swap.memAvailable) })}` : ""}</CardDescription>
+            <CardTitle>{isWindows ? tx("虚拟内存 / 页面文件", "Virtual memory / Pagefile") : t("storage.swap.title")}</CardTitle>
+            <CardDescription>{isWindows ? tx("Windows 页面文件（pagefile.sys）分配与当前使用情况。", "Windows pagefile allocation and current usage.") : t("storage.swap.description")}{overview ? ` ${t("storage.swap.memory", { total: formatBytes(overview.swap.memTotal), available: formatBytes(overview.swap.memAvailable) })}` : ""}</CardDescription>
           </div>
-          <Button size="sm" onClick={() => setSwapDialog({ mode: "create" })} disabled={!overview}>{t("storage.swap.create")}</Button>
+          {!isWindows && <Button size="sm" onClick={() => setSwapDialog({ mode: "create" })} disabled={!overview}>{t("storage.swap.create")}</Button>}
         </CardHeader>
         <CardContent className="space-y-4">
           <DataTable id="storage-swap" columns={swapColumns} rows={overview?.swap.entries} rowKey={(row) => row.path} loading={query.loading && !overview} error={query.error} onRetry={query.reload} emptyTitle={t("storage.swap.empty")} paged={false} />
-          {overview && <SwappinessForm hostId={hostId} current={overview.swap.swappiness} onDone={done} />}
+          {!isWindows && overview && <SwappinessForm hostId={hostId} current={overview.swap.swappiness} onDone={done} />}
         </CardContent>
       </Card>
 

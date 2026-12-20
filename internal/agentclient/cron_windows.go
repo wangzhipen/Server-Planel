@@ -135,8 +135,14 @@ func formatCronLine(entry cronLine) string {
 }
 
 // windowsCronOperation serves the cron area on Windows.
+// Scope "system" talks directly to the native Windows Task Scheduler
+// (Get-ScheduledTask / Register-ScheduledTask / Start-ScheduledTask);
+// scope "user" (default) uses the Agent's crontab file.
 func windowsCronOperation(request protocol.OperationRequest) (string, error) {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if strings.EqualFold(strings.TrimSpace(request.Scope), "system") {
+		return windowsTaskSchedulerOperation(action, request)
+	}
 	cronFileMu.Lock()
 	defer cronFileMu.Unlock()
 	lines := readCrontab()
@@ -194,6 +200,124 @@ func windowsCronOperation(request protocol.OperationRequest) (string, error) {
 		return "started; output goes to the task log", nil
 	}
 	return "", errOperationInvalid
+}
+
+func runWinSchedulerPS(script string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	full := "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " + script
+	out, err := exec.CommandContext(ctx, powershellExecutable(), "-NoProfile", "-NonInteractive", "-Command", full).CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		if text != "" {
+			return text, errors.New(text)
+		}
+		return "", err
+	}
+	return text, nil
+}
+
+func windowsTaskSchedulerOperation(action string, request protocol.OperationRequest) (string, error) {
+	switch action {
+	case "list":
+		return runWinSchedulerPS(`$ErrorActionPreference='SilentlyContinue'
+Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\Windows\*' } | Select-Object -First 200 | ForEach-Object {
+  $info = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
+  $act = $_.Actions | Select-Object -First 1
+  $cmd = if ($act) { ($act.Execute + ' ' + $act.Arguments).Trim() } else { '' }
+  $cmd = $cmd -replace '\|','/' -replace '[\r\n]+',' '
+  $next = if ($info -and $info.NextRunTime -and $info.NextRunTime.Year -gt 2000) { $info.NextRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }
+  $last = if ($info -and $info.LastRunTime -and $info.LastRunTime.Year -gt 2000) { $info.LastRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }
+  Write-Output ('WINTASK|' + $_.TaskPath + '|' + $_.TaskName + '|' + $_.State + '|' + $next + '|' + $last + '|' + $cmd)
+}`)
+	case "create", "update":
+		if !validWindowsCronName(request.Name) {
+			return "", errors.New("invalid task name")
+		}
+		cmdText := strings.TrimSpace(request.Command)
+		if cmdText == "" {
+			return "", errors.New("command is required")
+		}
+		trigger := windowsTriggerFromCron(request.Schedule)
+		ps := fmt.Sprintf(`$ErrorActionPreference='Stop'
+$act = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument %s
+$trg = %s
+$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask -TaskPath '\ServerPanel\' -TaskName %s -Action $act -Trigger $trg -Settings $set -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Write-Output 'saved'`, powershellQuote("/d /s /c "+cmdText), trigger, powershellQuote(request.Name))
+		return runWinSchedulerPS(ps)
+	case "run", "enable", "disable", "delete":
+		name := strings.TrimSpace(request.Name)
+		if !validWindowsCronName(name) {
+			return "", errors.New("invalid task name")
+		}
+		quoted := powershellQuote(name)
+		switch action {
+		case "run":
+			return runWinSchedulerPS("$t = Get-ScheduledTask -TaskName " + quoted + " -ErrorAction Stop | Select-Object -First 1; Start-ScheduledTask -InputObject $t; Write-Output 'started'")
+		case "enable":
+			return runWinSchedulerPS("$t = Get-ScheduledTask -TaskName " + quoted + " -ErrorAction Stop | Select-Object -First 1; Enable-ScheduledTask -InputObject $t | Out-Null; Write-Output 'enabled'")
+		case "disable":
+			return runWinSchedulerPS("$t = Get-ScheduledTask -TaskName " + quoted + " -ErrorAction Stop | Select-Object -First 1; Disable-ScheduledTask -InputObject $t | Out-Null; Write-Output 'disabled'")
+		case "delete":
+			return runWinSchedulerPS("$t = Get-ScheduledTask -TaskName " + quoted + " -ErrorAction Stop | Where-Object { $_.TaskPath -notlike '\\Microsoft\\*' } | Select-Object -First 1; if (-not $t) { throw 'task not found or protected' }; Unregister-ScheduledTask -InputObject $t -Confirm:$false; Write-Output 'deleted'")
+		}
+	case "logs":
+		name := strings.TrimSpace(request.Name)
+		if !validWindowsCronName(name) {
+			return "", errors.New("invalid task name")
+		}
+		quoted := powershellQuote(name)
+		return runWinSchedulerPS(`$ErrorActionPreference='SilentlyContinue'
+$t = Get-ScheduledTask -TaskName ` + quoted + ` | Select-Object -First 1
+if (-not $t) { Write-Output 'Task not found'; exit 0 }
+$info = $t | Get-ScheduledTaskInfo
+Write-Output ('Task: ' + $t.TaskPath + $t.TaskName + '  State: ' + $t.State)
+Write-Output ('LastRun: ' + $info.LastRunTime + '  LastResult: ' + $info.LastTaskResult + '  NextRun: ' + $info.NextRunTime)
+Write-Output '---'
+Get-WinEvent -LogName 'Microsoft-Windows-TaskScheduler/Operational' -MaxEvents 400 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match [regex]::Escape($t.TaskName) } | Select-Object -First 50 | Sort-Object TimeCreated | ForEach-Object { $_.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss') + ' [' + $_.Id + '] ' + (($_.Message -split [char]10 | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ' ') }`)
+	}
+	return "", errOperationInvalid
+}
+
+func windowsTriggerFromCron(expr string) string {
+	fields := strings.Fields(expr)
+	if len(fields) != 5 {
+		return "New-ScheduledTaskTrigger -Daily -At '03:00'"
+	}
+	min, hour, _, _, dow := fields[0], fields[1], fields[2], fields[3], fields[4]
+	if strings.HasPrefix(min, "*/") && hour == "*" {
+		n := strings.TrimPrefix(min, "*/")
+		if n != "" {
+			return fmt.Sprintf("New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes %s) -RepetitionDuration ([TimeSpan]::MaxValue)", n)
+		}
+	}
+	if hour == "*" {
+		return "New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration ([TimeSpan]::MaxValue)"
+	}
+	hh, mm := "03", "00"
+	if len(hour) <= 2 && hour != "*" {
+		if len(hour) == 1 {
+			hh = "0" + hour
+		} else {
+			hh = hour
+		}
+	}
+	if len(min) <= 2 && min != "*" {
+		if len(min) == 1 {
+			mm = "0" + min
+		} else {
+			mm = min
+		}
+	}
+	at := hh + ":" + mm
+	if dow != "*" {
+		days := map[string]string{"0": "Sunday", "1": "Monday", "2": "Tuesday", "3": "Wednesday", "4": "Thursday", "5": "Friday", "6": "Saturday", "7": "Sunday"}
+		if day, ok := days[dow]; ok {
+			return fmt.Sprintf("New-ScheduledTaskTrigger -Weekly -DaysOfWeek %s -At '%s'", day, at)
+		}
+	}
+	return fmt.Sprintf("New-ScheduledTaskTrigger -Daily -At '%s'", at)
 }
 
 func tailFile(path string, lines int) string {

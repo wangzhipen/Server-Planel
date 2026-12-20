@@ -28,6 +28,39 @@ describe("parseNetworkStatus", () => {
     expect(status.dns).toEqual(["192.168.64.2"]);
     expect(primaryAddress(status)).toBe("192.168.64.125");
   });
+  it("parses Windows PowerShell network status tables", () => {
+    const winSample = `
+Name      Status
+----      ------
+Ethernet0 Up
+Wi-Fi     Disconnected
+
+InterfaceAlias AddressFamily IPAddress     PrefixLength
+-------------- ------------- ---------     ------------
+Ethernet0      IPv4          192.168.1.50  24
+Ethernet0      IPv6          2408:8207::1  64
+Loopback Pseudo-Interface 1 IPv4 127.0.0.1 8
+
+InterfaceAlias DestinationPrefix NextHop     RouteMetric
+-------------- ----------------- -------     -----------
+Ethernet0      0.0.0.0/0         192.168.1.1 25
+
+InterfaceAlias AddressFamily ServerAddresses
+-------------- ------------- ---------------
+Ethernet0      IPv4          {223.5.5.5, 119.29.29.29}
+`;
+    const status = parseNetworkStatus(winSample);
+    expect(status.interfaces.find((item) => item.name === "Ethernet0")).toMatchObject({
+      kind: "physical",
+      state: "up",
+      ipv4: ["192.168.1.50/24"],
+      ipv6: ["2408:8207::1/64"],
+    });
+    expect(status.interfaces.find((item) => item.name === "Wi-Fi")).toMatchObject({ kind: "wireless", state: "down" });
+    expect(status.gateway).toEqual({ via: "192.168.1.1", dev: "Ethernet0" });
+    expect(status.dns).toEqual(["223.5.5.5", "119.29.29.29"]);
+    expect(primaryAddress(status)).toBe("192.168.1.50");
+  });
 });
 
 describe("ports", () => {

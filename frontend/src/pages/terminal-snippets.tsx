@@ -15,6 +15,7 @@ type LibraryScript = { id: string; name: string; description?: string; body: str
 type Filling = { name: string; command: string; labels: Record<string, string>; values: Record<string, string>; run: boolean };
 
 const snippetsKey = "server-panel-terminal-snippets-v1";
+const windowsSnippetsKey = "server-panel-terminal-snippets-win-v1";
 
 const defaultSnippets = (tx: Tx): Snippet[] => [
   { name: tx("系统负载", "Load"), command: "uptime" },
@@ -28,21 +29,40 @@ const defaultSnippets = (tx: Tx): Snippet[] => [
   { name: tx("Docker 容器", "Docker containers"), command: "docker ps -a" },
 ];
 
+const defaultWindowsSnippets = (tx: Tx): Snippet[] => [
+  { name: tx("磁盘分区空间", "Disk drives"), command: "Get-PSDrive -PSProvider FileSystem | Format-Table Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}} -AutoSize" },
+  { name: tx("资源占用 Top 15", "Top processes"), command: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 15 Name,Id,@{n='CPU(s)';e={[math]::Round($_.CPU,1)}},@{n='MemMB';e={[math]::Round($_.WS/1MB,1)}} | Format-Table -AutoSize" },
+  { name: tx("监听端口", "Listening ports"), command: "Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize" },
+  { name: tx("运行中的服务", "Running services"), command: "Get-Service | Where-Object Status -eq Running | Sort-Object Name | Format-Table Name,Status,DisplayName -AutoSize" },
+  { name: tx("最近系统错误日志", "Recent System errors"), command: "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2,3} -MaxEvents 30 | Format-Table TimeCreated,Id,ProviderName,Message -Wrap" },
+  { name: tx("服务详情与重启", "Restart service"), command: "Restart-Service -Name '{{service}}' -Force; Get-Service -Name '{{service}}'" },
+  { name: tx("网络与 IP 配置", "Network config"), command: "ipconfig /all" },
+  { name: tx("计划任务列表", "Scheduled tasks"), command: "Get-ScheduledTask | Where-Object State -ne Disabled | Select-Object -First 30 TaskName,TaskPath,State | Format-Table -AutoSize" },
+  { name: tx("已安装软件 (Winget)", "Winget packages"), command: "winget list" },
+];
+
+function loadSnippets(windowsHost: boolean, tx: Tx): Snippet[] {
+  const key = windowsHost ? windowsSnippetsKey : snippetsKey;
+  const fallback = windowsHost ? defaultWindowsSnippets(tx) : defaultSnippets(tx);
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(key) || "null") as Snippet[] | null;
+    return Array.isArray(stored) ? stored.filter((item) => typeof item?.command === "string") : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * The terminal's snippet sidebar: this browser's own snippets and, for
  * administrators, the shared script library. {{name}} placeholders are
  * filled in before the command is typed.
  */
-export function SnippetSidebar({ hostId, isAdmin, connected, onSend }: { hostId?: string; isAdmin: boolean; connected: boolean; onSend: (text: string) => void }) {
+export function SnippetSidebar({ hostId, isAdmin, connected, windowsHost = false, onSend }: { hostId?: string; isAdmin: boolean; connected: boolean; windowsHost?: boolean; onSend: (text: string) => void }) {
   const { t, tx } = useI18n();
-  const [snippets, setSnippets] = useState<Snippet[]>(() => {
-    try {
-      const stored = JSON.parse(window.localStorage.getItem(snippetsKey) || "null") as Snippet[] | null;
-      return Array.isArray(stored) ? stored.filter((item) => typeof item?.command === "string") : defaultSnippets(tx);
-    } catch {
-      return defaultSnippets(tx);
-    }
-  });
+  const [snippets, setSnippets] = useState<Snippet[]>(() => loadSnippets(windowsHost, tx));
+  useEffect(() => {
+    setSnippets(loadSnippets(windowsHost, tx));
+  }, [windowsHost]); // eslint-disable-line react-hooks/exhaustive-deps
   const [draft, setDraft] = useState({ name: "", command: "" });
   const [library, setLibrary] = useState<LibraryScript[] | null>(null);
   const [hostTags, setHostTags] = useState<string[]>([]);
@@ -50,11 +70,11 @@ export function SnippetSidebar({ hostId, isAdmin, connected, onSend }: { hostId?
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(snippetsKey, JSON.stringify(snippets));
+      window.localStorage.setItem(windowsHost ? windowsSnippetsKey : snippetsKey, JSON.stringify(snippets));
     } catch {
       /* snippets are optional */
     }
-  }, [snippets]);
+  }, [snippets, windowsHost]);
 
   useEffect(() => {
     if (!isAdmin) return;

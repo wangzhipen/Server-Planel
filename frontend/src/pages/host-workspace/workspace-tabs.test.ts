@@ -8,24 +8,28 @@ describe("visibleHostTabs", () => {
   it("keeps every tab on Linux", () => {
     expect(visibleHostTabs({ windows: false, agentCapabilities: [] })).toEqual(hostModuleTabs);
   });
-  it("hides storage and unreported Docker and database on Windows", () => {
+  it("hides unreported Docker and database on Windows while keeping storage, accounts and promoting remote desktop", () => {
     const tabs = keys(visibleHostTabs({ windows: true, agentCapabilities: ["monitoring", "cron", "website"] }));
-    expect(tabs).not.toContain("storage");
     expect(tabs).not.toContain("docker");
     expect(tabs).not.toContain("compose");
     expect(tabs).not.toContain("database");
+    expect(tabs).toContain("storage");
+    expect(tabs).toContain("accounts");
     expect(tabs).toContain("cron");
     expect(tabs).toContain("websites");
     expect(tabs).toContain("remote-desktop");
+    expect(tabs.indexOf("remote-desktop")).toBe(tabs.indexOf("files") + 1);
   });
   it("shows Docker when Docker Desktop is found", () => {
     const tabs = keys(visibleHostTabs({ windows: true, agentCapabilities: ["docker", "docker_compose", "database_management"] }));
     expect(tabs).toEqual(expect.arrayContaining(["docker", "compose", "database"]));
   });
-  it("renames services and software on Windows", () => {
+  it("renames services, software, storage and accounts on Windows", () => {
     const labels = Object.fromEntries(visibleHostTabs({ windows: true }));
     expect(labels.services).toBe("hostWorkspace.windowsServices");
     expect(labels.software).toBe("hostWorkspace.installedPrograms");
+    expect(labels.storage).toBe("hostWorkspace.windowsStorage");
+    expect(labels.accounts).toBe("hostWorkspace.windowsAccounts");
   });
 });
 
