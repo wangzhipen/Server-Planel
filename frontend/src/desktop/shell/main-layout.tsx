@@ -415,7 +415,7 @@ export function MainLayout({
     : description;
 
   return (
-    <div data-testid="workbench-shell" className={cn("dt-shell workbench-frame", fullscreen && "dt-fullscreen", !native.focused && "dt-blurred", dragging && "select-none")}>
+    <div data-testid="workbench-shell" className={cn("dt-shell workbench-frame", fullscreen && "dt-fullscreen", native.maximized && "dt-maximized", !native.focused && "dt-blurred", dragging && "select-none")}>
       <header className="dt-titlebar" {...dragHandlers()}>
         <ResizeGrips />
         {!native.detached && <PanelSwitcher panelName={panelLabel} onOpenSettings={() => setSettingsOpen(true)} onOpenShortcuts={() => setShortcutsOpen(true)} />}

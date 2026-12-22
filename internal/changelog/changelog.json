@@ -1,5 +1,12 @@
 [
   {
+    "release": 550,
+    "date": "2026-12-22",
+    "items": [
+      {"area": "client", "zh": "优化 Windows 桌面端外边框与界面层级轮廓：接入 Win32 DWM 原生圆角、顶部 1px 延展阴影与随浅/深色主题和聚焦状态自适应的窗口外边框色（DWMWA_BORDER_COLOR）；为无边框窗口壳层增加 1px 自适应外框收口（最大化/全屏自动隐藏），全面提升主工作区悬浮卡片、主机树、AI 停靠栏、标签页、搜索栏与底部状态栏在浅色和壁纸主题下的边框清晰度与层次感", "en": "Refined Windows desktop outer window borders and surface elevation: integrated Win32 DWM rounded corners, 1px top shadow restoration, and theme-/focus-aware DWMWA_BORDER_COLOR; added an adaptive 1px outer shell outline (auto-hidden when maximized/fullscreen) and strengthened border contrast and depth shadows for the floating workspace sheet, host tree, AI dock, active tab, search bar, and status bar across light and backdrop themes"}
+    ]
+  },
+  {
     "release": 549,
     "date": "2026-12-20",
     "items": [

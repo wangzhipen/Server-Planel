@@ -16,6 +16,10 @@ var (
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	ole32    = windows.NewLazySystemDLL("ole32.dll")
 	comdlg32 = windows.NewLazySystemDLL("comdlg32.dll")
+	dwmapi   = windows.NewLazySystemDLL("dwmapi.dll")
+
+	procDwmSetWindowAttribute         = dwmapi.NewProc("DwmSetWindowAttribute")
+	procDwmExtendFrameIntoClientArea  = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
 
 	procRegisterClassExW         = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW          = user32.NewProc("CreateWindowExW")
@@ -223,7 +227,82 @@ const (
 	scMove            = 0xF010
 	scSize            = 0xF000
 	scRestore         = 0xF120
+
+	dwmwaUseImmersiveDarkMode   = 20
+	dwmwaWindowCornerPreference = 33
+	dwmwaBorderColor            = 34
+	dwmwcpRound                 = 2
 )
+
+type dwmMargins struct {
+	Left, Right, Top, Bottom int32
+}
+
+// frameBorderColor computes a crisp, theme-aware 1px outer window border color
+// for Windows 11 DWMWA_BORDER_COLOR so light and dark frameless windows stand
+// out cleanly against matching wallpapers or neighboring windows.
+func frameBorderColor(bg [3]uint8, dark, active bool) [3]uint8 {
+	var target uint8 = 48
+	weight := 0.34
+	if !active {
+		weight = 0.20
+	}
+	if dark {
+		target = 230
+		weight = 0.26
+		if !active {
+			weight = 0.15
+		}
+	}
+	blend := func(c uint8) uint8 {
+		v := float64(c)*(1-weight) + float64(target)*weight
+		if v < 0 {
+			return 0
+		}
+		if v > 255 {
+			return 255
+		}
+		return uint8(v + 0.5)
+	}
+	return [3]uint8{blend(bg[0]), blend(bg[1]), blend(bg[2])}
+}
+
+// applyWindowFrame configures Windows 10/11 DWM visual frame attributes:
+// subtle 1px top DWM shadow/border extension, rounded corners, dark-mode title
+// styling, and a theme-matched outer border color. Silently no-ops on older
+// Windows builds that do not support newer attributes.
+func applyWindowFrame(hwnd uintptr, bg [3]uint8, dark, active bool) {
+	if hwnd == 0 {
+		return
+	}
+	if procDwmExtendFrameIntoClientArea.Find() == nil {
+		// 1px top margin restores the crisp DWM top border & drop shadow lost
+		// when WM_NCCALCSIZE removes the standard caption bar.
+		m := dwmMargins{Top: 1}
+		_, _, _ = procDwmExtendFrameIntoClientArea.Call(hwnd, uintptr(unsafe.Pointer(&m)))
+	}
+	if procDwmSetWindowAttribute.Find() != nil {
+		return
+	}
+	var darkVal uint32
+	if dark {
+		darkVal = 1
+	}
+	_, _, _ = procDwmSetWindowAttribute.Call(hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&darkVal)), unsafe.Sizeof(darkVal))
+	corner := uint32(dwmwcpRound)
+	_, _, _ = procDwmSetWindowAttribute.Call(hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&corner)), unsafe.Sizeof(corner))
+	bc := frameBorderColor(bg, dark, active)
+	col := uint32(colorRef(bc[0], bc[1], bc[2]))
+	_, _, _ = procDwmSetWindowAttribute.Call(hwnd, dwmwaBorderColor, uintptr(unsafe.Pointer(&col)), unsafe.Sizeof(col))
+}
+
+func isForegroundWindow(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	fg, _, _ := procGetForegroundWindow.Call()
+	return fg == hwnd
+}
 
 type point struct{ X, Y int32 }
 

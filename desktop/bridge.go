@@ -693,6 +693,7 @@ func (a *App) setTheme(theme Theme) {
 		if window.view != nil {
 			window.view.SetBackgroundColour(theme.BgRGB[0], theme.BgRGB[1], theme.BgRGB[2], 255)
 		}
+		window.applyFrame(isForegroundWindow(window.hwnd))
 	}
 }
 

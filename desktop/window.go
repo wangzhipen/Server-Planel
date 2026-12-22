@@ -77,9 +77,19 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 	x, y, width, height = fitRestored(x, y, width, height)
 	w.hwnd = createWindow(0, windowClass, "Server Panel", wsOverlappedWindow, x, y, width, height, 0)
 	w.wanted = [4]int32{x, y, width, height}
+	// Apply DWM rounded corners, top shadow extension and themed 1px outer border.
+	w.applyFrame(true)
 	// Recompute the frame now that the proc is in charge of WM_NCCALCSIZE.
 	procSetWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpFrameChanged)
 	return w
+}
+
+func (w *Window) applyFrame(active bool) {
+	if w == nil || w.hwnd == 0 || w.app == nil {
+		return
+	}
+	theme := w.app.config.Theme
+	applyWindowFrame(w.hwnd, theme.BgRGB, theme.Dark, active)
 }
 
 func (w *Window) detached() bool { return detachedID.MatchString(w.id) }
@@ -555,6 +565,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		}
 	case wmActivate:
 		active := wp&0xFFFF != waInactive
+		w.applyFrame(active)
 		w.pushState()
 		if active {
 			w.focusContent()
