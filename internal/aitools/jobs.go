@@ -130,21 +130,16 @@ func (d *Deps) jobStatus(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, err
 	}
 	lines := intArg(call.Arguments, "lines", 60, 1, 400)
-	script := jobStatusScript(jobDir, id, lines)
-	result, err := d.Exec.Run(ctx, d.user(call), hostID, script, 30*time.Second)
+	wait := intArg(call.Arguments, "waitSeconds", 0, 0, 120)
+	// Wait on the host. Opening an Agent or SSH command channel every
+	// three seconds would read and transfer the same log up to 41 times.
+	script := jobStatusScript(jobDir, id, lines, wait)
+	result, err := d.Exec.Run(ctx, d.user(call), hostID, script, time.Duration(wait+30)*time.Second)
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(time.Duration(intArg(call.Arguments, "waitSeconds", 0, 0, 120)) * time.Second)
-	for strings.HasPrefix(result.Output, "RUNNING") && time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(3 * time.Second):
-		}
-		if result, err = d.Exec.Run(ctx, d.user(call), hostID, script, 30*time.Second); err != nil {
-			return nil, err
-		}
+	if result.TimedOut {
+		return nil, errors.New("读取后台任务状态超时，任务可能仍在运行，请勿重复启动")
 	}
 	header, output, _ := strings.Cut(result.Output, "---\n")
 	out := map[string]any{"hostId": hostID, "jobId": id, "output": output}
@@ -222,18 +217,26 @@ date +%%s > "$d/$id.started"
 echo STARTED`, dir, id, base64.StdEncoding.EncodeToString([]byte(command)), minutes)
 }
 
-func jobStatusScript(dir, id string, lines int) string {
+func jobStatusScript(dir, id string, lines, waitSeconds int) string {
 	return fmt.Sprintf(`d=%s; id=%s
 [ -f "$d/$id.sh" ] || { echo MISSING; exit 0; }
+pid=$(cat "$d/$id.pid" 2>/dev/null)
+left=%d
+while [ "$left" -gt 0 ] && [ ! -f "$d/$id.exit" ] && kill -0 "$pid" 2>/dev/null; do
+  delay=3
+  [ "$left" -ge 3 ] || delay=$left
+  sleep "$delay" || break
+  left=$((left-delay))
+done
 if [ -f "$d/$id.exit" ]; then echo "EXIT $(cat "$d/$id.exit")"
-elif kill -0 "$(cat "$d/$id.pid" 2>/dev/null)" 2>/dev/null; then echo RUNNING
+elif kill -0 "$pid" 2>/dev/null; then echo RUNNING
 else echo LOST; fi
 echo "STARTED $(cat "$d/$id.started" 2>/dev/null)"
 echo "NOW $(date +%%s)"
 if [ -f "$d/$id.log" ]; then echo "SIZE $(wc -c < "$d/$id.log")"; else echo "SIZE 0"; fi
 echo ---
 tail -n %d "$d/$id.log" 2>/dev/null
-true`, dir, id, lines)
+true`, dir, id, waitSeconds, lines)
 }
 
 func jobStopScript(dir, id string) string {

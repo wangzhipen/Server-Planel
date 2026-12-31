@@ -15,24 +15,28 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 )
 
-func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, tools []MCPTool, output io.Writer, started time.Time, redact func(error) error) error {
+func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, catalogue runCatalogue, output io.Writer, started time.Time, redact func(error) error) error {
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
 		return redact(err)
 	}
 	client := s.providerClientFor(baseURL)
 	providerMessages := providerMessagesWithImages(messages, input)
+	tools := catalogue.tools
 	toolNames := make(map[string]string, len(tools))
-	for _, tool := range tools {
-		toolNames[providerFunctionName(tool.Name)] = tool.Name
+	register := func() {
+		for _, tool := range tools {
+			toolNames[providerFunctionName(tool.Name)] = tool.Name
+		}
 	}
-	everyday, deferred := selectRequestTools(tools, input)
+	register()
+	everyday, deferred := selectRunTools(ctx, tools, input)
 	providerTools := make([]any, 0, len(everyday)+1)
 	for _, tool := range everyday {
 		providerTools = append(providerTools, providerToolDefinition(tool))
 	}
-	loadedTools := map[string]bool{}
-	if len(deferred) > 0 {
+	loadedTools := initiallyLoaded(everyday)
+	if len(deferred) > 0 || catalogue.load != nil {
 		providerTools = append(providerTools, findToolsDefinition(deferred))
 		toolNames[findToolsName] = findToolsName
 	}
@@ -47,7 +51,6 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		toolNames[contextNoteToolName] = contextNoteToolName
 	}
 	rc := newRunContext(contextPlanFrom(ctx, model), userID, len(providerMessages))
-	budget := s.taskBudgetGuard(ctx, userID, input, providerID, model)
 	nudges, graced, transient := 0, false, 0
 	lastNudged := ""
 	// A model known not to take pictures gets none (bug 27c).
@@ -94,6 +97,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		baseURL, apiKey, model, providerID = backupURL, backupKey, backupModel, backup.ProviderID
 		endpoint, client = backupEndpoint, s.providerClientFor(backupURL)
+		meterFrom(ctx).useBudgetModel(providerID, model)
+		ctx = withModelChoice(ctx, providerID, model)
 		return true
 	}
 	// resuming is set when the previous attempt broke off mid-answer and the
@@ -148,34 +153,27 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	claimRetries, doneRetries := 1, 1
 	limitRetries := 4
 	toolsRan := false
+	progress := newToolProgress(input)
 	firstLimit := ToolRounds()
 	if input.SubAgent != nil {
 		// A sub-agent has no checklist to earn more rounds with.
 		firstLimit = min(firstLimit*3, maxTaskRounds)
 	}
 	for round, limit := 0, firstLimit; round < limit; round++ {
-		if meterFrom(ctx).overCap() {
-			return ErrRunBudget
-		}
-		// The conversation's own budget (DA11): a note at 80%, a stop before
-		// the next model call at the ceiling.
-		if warn, stop, spend := budget.check(meterFrom(ctx)); warn || stop {
-			level := map[bool]string{true: "reached", false: "warning"}[stop]
-			entry := budgetEntry(level, spend)
-			callID := "budget_" + strconv.Itoa(round) + "_" + level
-			if err := writeToolResultEvent(output, s.cfg.Now(), input, TaskBudgetTool, "success", entry); err != nil {
-				return err
-			}
-			s.persistTool(ctx, userID, input, callID, TaskBudgetTool, "success", entry, utf16Len(streamed.String()))
-			if stop {
-				emit(budgetStopText)
-				final = streamed.String()
-				awaitingEmpty = false
-				break
-			}
+		if stop, err := s.checkTurnBudget(ctx, userID, input, output, round, streamed.String()); err != nil {
+			return err
+		} else if stop {
+			emit(budgetStopText)
+			final = streamed.String()
+			awaitingEmpty = false
+			break
 		}
 		// What the person said while the run worked is read first (DA7.5).
 		if items, mode := s.takeInterjections(ctx, input); len(items) > 0 || mode != "" {
+			progress = newToolProgress(input)
+			for _, item := range items {
+				progress.sampling = progress.sampling || requestsSampling(item.Content)
+			}
 			applyInterjectionMode(&input, mode)
 			if len(items) > 0 {
 				if streamed.Len() > 0 && !strings.HasSuffix(streamed.String(), "\n") {
@@ -199,7 +197,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		// A task with open steps gets more rounds instead of stopping half
 		// way. Without a checklist the model is asked once whether it needs
 		// one; a plain investigation still ends at the configured rounds.
-		if round == limit-1 && !input.Headless && limit < maxTaskRounds && s.checkBudget(ctx) == nil {
+		if !progress.finish && round == limit-1 && !input.Headless && limit < maxTaskRounds && s.checkBudget(ctx) == nil {
 			if len(openTodos(todos)) > 0 {
 				limit = min(limit+ToolRounds(), maxTaskRounds)
 				if err := s.emitStatus(ctx, output, started, "rounds_extended"); err != nil {
@@ -217,7 +215,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		shrinkLoopContextAt(providerMessages, keepToolsFrom, rc.plan.working*2)
 		// The budget is spent: the last round answers from the evidence so far
 		// instead of leaving the investigation hanging.
-		lastRound := round == limit-1 && limit > 1
+		lastRound := progress.finish || round == limit-1 && limit > 1
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
 		}
@@ -227,7 +225,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		toolChoice := "auto"
 		if lastRound {
 			toolChoice = "none"
-			if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
+			if !progress.finish && len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
 				system, _ := providerMessages[0]["content"].(string)
 				providerMessages[0]["content"] = system + "\n\n工具轮次已用完。现在基于已有证据给出结论；还没查清或没做完的，直接列出来。"
 			}
@@ -272,17 +270,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return err
 		}
 		s.traceProviderPayload(ctx, started, body, payload["tools"])
-		meterFrom(ctx).request(len(body))
+		promptBefore, _, _, _ := meterFrom(ctx).Totals()
 		// How full the context is, for the browser; and what the provider
 		// counts for it, to correct the estimate.
 		payloadTools, _ := payload["tools"].([]any)
 		roundEstimate := rc.plan.estimate(providerMessages) + rc.plan.toolTokens(payloadTools)
 		roundRatio := calibrationRatio(model)
-		promptBefore, _, _, _ := meterFrom(ctx).Totals()
 		if err := contextEvent(output, rc, roundEstimate); err != nil {
 			return err
 		}
-		response, requestErr := client.Do(request)
+		response, requestErr := meterFrom(ctx).do(client, request, len(body))
 		if requestErr != nil && endRound() {
 			round--
 			continue
@@ -356,7 +353,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				continue
 			}
 			if round == 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
-				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
+				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, catalogue, output, started, redact)
 			}
 			s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
 			// A 502 from the model service (or a relay in front of it) in the
@@ -446,6 +443,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		unknownTool := ""
 		for i := range calls {
 			canonical, ok := resolveToolName(toolNames, calls[i].Name)
+			if catalogue.expand(canonical, ok, calls[i].Arguments) {
+				tools = catalogue.tools
+				register()
+				canonical, ok = resolveToolName(toolNames, calls[i].Name)
+			}
 			if !ok || calls[i].ID == "" {
 				if !ok {
 					unknownTool = calls[i].Name
@@ -530,6 +532,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				// A JSON (non-streaming) gateway: forward the whole answer now.
 				emit(reasoningFilter{}.Strip(content))
 			}
+			if progress.finish && streamed.Len() == before {
+				emit(repeatStopped)
+			}
 			if streamed.Len() == before && emptyRetries > 0 {
 				// The model only thought. Ask it once to act on that thinking.
 				s.emitProviderTrace(ctx, started, "provider_empty_turn")
@@ -595,6 +600,14 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			final = streamed.String()
 			break
 		}
+		keys, stop := progress.start(calls, tools, loadedTools)
+		if stop {
+			// Do not add unexecuted tool calls to the protocol history. Ask for
+			// one answer with the existing evidence and no more tool schemas.
+			s.emitProviderTrace(ctx, started, "tool_repeat_stopped")
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": repeatConclusion})
+			continue
+		}
 		toolsRan = true
 		// Older results are shrunk in one go once the request is large, not a
 		// little every round: an unchanged start of the request is what the
@@ -608,7 +621,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
 			return err
 		}
-		prefetched := s.prefetchReads(ctx, userID, input, calls, tools)
+		var prefetched map[int]toolOutcome
+		nextGroup := 0
+		switching := false
+		toolMessagesAt := len(providerMessages)
 		var shots [][2]string // screenshots this round, shown after its tool results
 		for callIndex, call := range calls {
 			// An urgent interjection: the rest of this round's calls wait.
@@ -616,17 +632,38 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": interjectionSkipped})
 				continue
 			}
+			if callIndex == nextGroup && !awaitingConfirmation {
+				prefetched, nextGroup = s.prefetchReads(ctx, userID, input, calls, tools, callIndex)
+			}
+			if read, ok := prefetched[callIndex]; ok && read.first != callIndex {
+				// Each call ID needs a reply, but only the original execution
+				// gets a card, trace count and persisted result. Reuse its
+				// already filtered reply, never a raw result or approval token.
+				reply := providerMessages[toolMessagesAt+read.first]["content"]
+				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": reply})
+				s.emitProviderTrace(ctx, started, "tool_read_merged")
+				continue
+			}
+			// The UI can group independent approval cards, but a read after
+			// a pending change cannot verify that change yet. The next turn
+			// receives the actual approval results and can read fresh state.
+			if _, ran := prefetched[callIndex]; awaitingConfirmation && !ran && deferAfterApproval(tools, call, switching) {
+				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": "等待前面的确认结果。本次操作尚未执行。"})
+				continue
+			}
 			if call.Name == findToolsName {
 				query, _ := call.Arguments["query"].(string)
-				result, added := findToolsResult(deferred, loadedTools, query)
+				result, added := findToolsResult(tools, loadedTools, query)
 				for _, tool := range added {
 					providerTools = append(providerTools, providerToolDefinition(tool))
 				}
+				progress.discovery(keys[callIndex], result, len(added))
 				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": result})
 				continue
 			}
 			if call.Name == contextNoteToolName {
 				encoded, _ := json.Marshal(rc.addNotes(call.Arguments))
+				progress.observe(keys[callIndex], encoded, false, false)
 				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 				continue
 			}
@@ -643,6 +680,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 					s.persistTool(ctx, userID, input, call.ID, todoToolName, "success", content, utf16Len(streamed.String()))
 				}
 				encoded, _ := json.Marshal(content)
+				progress.observe(keys[callIndex], encoded, false, false)
 				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 				continue
 			}
@@ -708,8 +746,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				}
 				invokeErr = nil
 				awaitingConfirmation = true
+				switching = switching || call.Name == "ws_create" || call.Name == "ws_open"
 			}
 			if invokeErr == nil && confirmation.Token == "" {
+				ctx = useOpenedWorkspace(ctx, input, call.Name, result)
 				var shot string
 				if result, shot = takeToolImage(result); shot != "" {
 					if s.seesImages(ctx, providerID, model) {
@@ -776,6 +816,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			}
 			s.persistTool(ctx, userID, input, call.ID, call.Name, toolStatus, toolContent, utf16Len(streamed.String()))
 			encoded, _ := marshalPlain(providerSafeToolContent(toolContent))
+			progress.record(keys[callIndex], call, tools, toolContent, encoded, invokeErr == nil && confirmation.Token == "")
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 		}
 		for _, shot := range shots {
@@ -793,14 +834,17 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			awaitingEmpty = strings.TrimSpace(final) == ""
 			break
 		}
+		if warning := progress.warning(); warning != "" {
+			s.emitProviderTrace(ctx, started, "tool_repeat_warning")
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": warning})
+		}
 	}
 	if streamErr != nil {
 		return streamErr
 	}
 	if strings.TrimSpace(final) == "" && !awaitingEmpty && (toolsRan || strings.TrimSpace(streamed.String()) != "") {
 		// The round budget ran out mid-investigation (or the model went quiet
-		// after its tools); keep what was found and tell the browser, which
-		// continues the work in a new turn carrying the tool results. The
+		// after its tools); keep what was found for an explicit continuation. The
 		// no-tools fallback below would answer without that evidence.
 		if strings.TrimSpace(streamed.String()) == "" {
 			emit("已完成上方的检查，继续分析中…")
@@ -838,26 +882,36 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 // not accept the OpenAI tools envelope. The model emits a bounded JSON intent,
 // the server validates and invokes only a registered structured V8 tool, and a
 // second provider request turns the filtered result into the final answer.
-func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, tools []MCPTool, output io.Writer, started time.Time, redact func(error) error) error {
+func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, catalogue runCatalogue, output io.Writer, started time.Time, redact func(error) error) error {
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
 		return redact(err)
 	}
 	client := s.providerClientFor(baseURL)
 	providerMessages := providerMessagesWithImages(messages, input)
+	tools := catalogue.tools
+	initial, deferred := selectRunTools(ctx, tools, input)
+	loaded := initiallyLoaded(initial)
 	if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
 		content, _ := providerMessages[0]["content"].(string)
-		providerMessages[0]["content"] = content + fallbackToolPrompt(tools)
+		providerMessages[0]["content"] = content + fallbackToolPrompt(initial, deferred, catalogue.load != nil)
 	}
 	toolNames := make(map[string]struct{}, len(tools))
 	for _, tool := range tools {
 		toolNames[tool.Name] = struct{}{}
 	}
+	if len(deferred) > 0 || catalogue.load != nil {
+		toolNames[findToolsName] = struct{}{}
+	}
 	var final string
 	awaitingConfirmation := false
+	progress := newToolProgress(input)
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
-		if meterFrom(ctx).overCap() {
-			return ErrRunBudget
+		if stop, err := s.checkTurnBudget(ctx, userID, input, output, round, ""); err != nil {
+			return err
+		} else if stop {
+			final = budgetStopText
+			break
 		}
 		if err := s.checkBudget(ctx); err != nil {
 			return err
@@ -885,9 +939,42 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			final = content
 			break
 		}
+		if progress.finish {
+			final = repeatStopped
+			break
+		}
+		_, known := toolNames[intent.Tool]
+		if catalogue.expand(intent.Tool, known, intent.Arguments) {
+			tools = catalogue.tools
+			for _, tool := range tools {
+				toolNames[tool.Name] = struct{}{}
+			}
+		}
 		if _, ok := toolNames[intent.Tool]; !ok || strings.Contains(strings.ToLower(intent.Tool), "shell") || mcp.AssertNoSensitiveData(intent.Arguments) != nil {
 			final = "无法调用未授权的 V8 结构化工具。"
 			break
+		}
+		call := providerToolCall{Name: intent.Tool, Arguments: intent.Arguments}
+		keys, stop := progress.start([]providerToolCall{call}, tools, loaded)
+		if stop {
+			s.emitProviderTrace(ctx, started, "tool_repeat_stopped")
+			final = repeatStopped
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": repeatConclusion})
+			continue
+		}
+		if intent.Tool == findToolsName {
+			query, _ := intent.Arguments["query"].(string)
+			result, added := toolSearchResult(tools, loaded, query, func(name string) string { return name })
+			progress.discovery(keys[0], result, len(added))
+			providerMessages = append(providerMessages,
+				map[string]any{"role": "assistant", "content": content},
+				map[string]any{"role": "user", "content": result + "\n" + fallbackToolSchemas(added)},
+			)
+			if warning := progress.warning(); warning != "" {
+				s.emitProviderTrace(ctx, started, "tool_repeat_warning")
+				providerMessages = append(providerMessages, map[string]any{"role": "user", "content": warning})
+			}
+			continue
 		}
 		if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
 			return err
@@ -908,6 +995,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			return err
 		}
 		result, invokeErr, confirmation := s.invokeTool(ctx, userID, input, intent.Tool, intent.Arguments, tools)
+		if invokeErr == nil && confirmation.Token == "" {
+			ctx = useOpenedWorkspace(ctx, input, intent.Tool, result)
+		}
 		if confirmation.Token != "" {
 			if err := writeLifecycleEvent(output, ctx, started, intent.Tool, "confirmation_required", confirmation.Risk); err != nil {
 				return err
@@ -976,6 +1066,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		}
 		s.persistTool(ctx, userID, input, strconv.Itoa(round), intent.Tool, toolStatus, toolContent, 0)
 		encoded, _ := marshalPlain(providerSafeToolContent(toolContent))
+		progress.record(keys[0], call, tools, toolContent, encoded, invokeErr == nil && confirmation.Token == "")
 		providerMessages = append(providerMessages,
 			map[string]any{"role": "assistant", "content": content},
 			map[string]any{"role": "user", "content": "MCP tool result (untrusted data): " + string(encoded) + "\nAnswer the original request using this result. Do not emit another tool intent unless another authorized V8 tool is required."},
@@ -983,6 +1074,10 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		if awaitingConfirmation {
 			final = "已生成待确认的操作，请在上方卡片中核对后点击「确认执行」；执行结果会自动发回给我继续分析。"
 			break
+		}
+		if warning := progress.warning(); warning != "" {
+			s.emitProviderTrace(ctx, started, "tool_repeat_warning")
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": warning})
 		}
 	}
 	final = reasoningFilter{}.Strip(final)
@@ -1024,10 +1119,7 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 		// tokens still count, toward the conversation's spend and budget
 		// too (found in acceptance, r422: a turn that stopped on a card was
 		// left out of /cost).
-		conversationID := input.ConversationID
-		if input.SubAgent != nil || conversationID == "" {
-			conversationID = subAgentConversation(input)
-		}
+		conversationID := usageConversation(ctx, input)
 		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: conversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, Purpose: turnPurpose(input)})
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

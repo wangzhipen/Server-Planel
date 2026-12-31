@@ -161,7 +161,17 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 			}
 			fmt.Fprintf(&summary, "计划：%s（共 %d 步，按顺序执行，失败即停止）", title, len(steps))
 			prepared := make([]any, 0, len(steps))
+			switching := false
 			for index, step := range steps {
+				// Approval can be completed in a different run. Resolve each
+				// workspace now, including read-only verification steps. A
+				// future ws_create cannot supply an ID for this preview yet.
+				if takesWorkspace(step.tool) && (workspaceOpenRequired(ctx) || switching && stringArgument(step.arguments, "workspaceId") == "") {
+					return "", nil, fmt.Errorf("第 %d 步需要先打开目标工作区，再提交依赖它的操作", index+1)
+				}
+				switching = switching || step.tool.Name == "ws_create" || step.tool.Name == "ws_open"
+				stepCtx := withToolWorkspace(ctx, step.arguments)
+				step.arguments = pinWorkspace(stepCtx, step.tool, step.arguments)
 				hostID := stepHost(step, call.HostID)
 				if err := s.CheckHostAccess(ctx, []string{hostID}, !step.check); err != nil {
 					return "", nil, fmt.Errorf("step %d: %w", index+1, err)
@@ -171,7 +181,7 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 					stepSummary = step.tool.Summary(step.arguments)
 				}
 				if step.tool.Prepare != nil && !step.check {
-					text, arguments, err := step.tool.Prepare(ctx, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments})
+					text, arguments, err := step.tool.Prepare(stepCtx, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments})
 					if err != nil {
 						return "", nil, fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
 					}
@@ -179,7 +189,7 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 						stepSummary = text
 					}
 					if arguments != nil {
-						step.arguments = arguments
+						step.arguments = pinWorkspace(stepCtx, step.tool, arguments)
 					}
 				}
 				if step.check {
@@ -216,7 +226,7 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 				}
 				if err := s.CheckHostAccess(ctx, []string{hostID}, !step.check); err != nil {
 					failed = fmt.Errorf("step %d: %w", index+1, err)
-				} else if value, err, change := s.runPlanStep(ctx, step.tool, step.check, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments}); err != nil {
+				} else if value, err, change := s.runPlanStep(withToolWorkspace(ctx, step.arguments), step.tool, step.check, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments}); err != nil {
 					failed = fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
 				} else {
 					entry["status"] = "success"

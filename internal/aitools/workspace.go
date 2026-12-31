@@ -176,14 +176,18 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 		}
 		ws = found
 	} else {
+		// A selected host can hold several unrelated projects. While a run
+		// is in progress only consider its own workspaces, including when
+		// the run deliberately has none until a new project is opened.
+		used, inRun := ai.RunWorkspacesOf(ctx)
+		if inRun && len(used) == 0 {
+			return workspaceCall{}, ai.ErrWorkspaceNotFound
+		}
 		items, err := d.AI.Workspaces(ctx, call.UserID)
 		if err != nil {
 			return workspaceCall{}, err
 		}
-		// Without a host, only a workspace this conversation already works
-		// in: any other is a guess (found in acceptance, r422, where a
-		// terminal opened in an unrelated workspace on another host).
-		if used, inRun := ai.RunWorkspacesOf(ctx); inRun && call.HostID == "" {
+		if inRun {
 			items = usedWorkspaces(items, used)
 		}
 		for _, item := range items {
@@ -290,7 +294,7 @@ func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
 		return nil
 	}
 	tools := []ai.LocalTool{
-		{Name: "ws_open", ReadOnly: true, Description: "打开（绑定）主机上的一个项目目录作为工作区，并探测它：属主、是否 git 仓库、语言与包管理器、package.json 脚本 / Makefile 目标、主机上可用的 rg/git/node/go/python/docker、文件数与体积。之后 code_* / git_* 工具都在这个目录里工作，路径用相对路径。读懂或修改一个真实项目前先调用。主机工作区只支持 Linux；用户在客户端里对话时，root 也可以是用户电脑上的文件夹（Windows 路径，如 D:\\code\\shop，必须是用户在客户端里允许 AI 使用的文件夹），工具在那台电脑上用 Git Bash 运行。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "root": str("项目目录的绝对路径：主机上如 /srv/apps/shop；用户电脑上如 D:\\code\\shop"), "deviceId": str("打开用户另一台电脑上的文件夹时填那台电脑的设备 ID；不填就是当前客户端")}, "root"), Run: d.wsOpen},
+		{Name: "ws_open", ReadOnly: true, Description: "把已有的 Linux 主机目录或客户端授权的 Windows 文件夹打开为工作区，返回属主、git、语言、包管理器、脚本和可用工具。已选目标工作区不重复打开。后续 code_* / git_* 使用返回的 workspaceId 和相对路径。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "root": str("项目目录的绝对路径：主机上如 /srv/apps/shop；用户电脑上如 D:\\code\\shop"), "deviceId": str("打开用户另一台电脑上的文件夹时填那台电脑的设备 ID；不填就是当前客户端"), "inventory": map[string]any{"type": "boolean", "description": "仅在需要文件数和目录体积时开启，会遍历目录"}}, "root"), Run: d.wsOpen},
 		{Name: "ws_list", ReadOnly: true, Description: "列出你打开过的工作区（主机、目录、探测结果、最近使用时间）。", Parameters: object(map[string]any{}), Run: d.wsList},
 		{Name: "ws_summary", ReadOnly: true, Description: "一次读懂工作区：前两层目录树、主要语言占比、入口与构建 / 测试 / 运行命令、README 开头、最近 10 条提交。读一个陌生的大项目时第一步调用。", Parameters: wsParams(map[string]any{}), Run: d.wsSummary},
 	}
@@ -324,7 +328,8 @@ func (d *Deps) wsOpen(ctx context.Context, call ai.LocalCall) (any, error) {
 	if err := d.linuxHostForAI(ctx, call, hostID); err != nil {
 		return nil, err
 	}
-	output, _, err := d.runInWorkspace(ctx, workspaceCall{ws: ai.Workspace{HostID: hostID, Root: root}, call: call}, probeScript, 60*time.Second)
+	inventory, _ := call.Arguments["inventory"].(bool)
+	output, _, err := d.runInWorkspace(ctx, workspaceCall{ws: ai.Workspace{HostID: hostID, Root: root}, call: call}, workspaceProbeScript(inventory), 60*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +348,11 @@ func (d *Deps) wsOpen(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, err
 	}
 	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
-	return map[string]any{"workspace": ws, "next": "先用 ws_summary 读懂项目结构，再用 code_grep / code_read 看具体代码", "howToWork": ai.WorkspaceModeGuide}, nil
+	return openedWorkspace(ws), nil
+}
+
+func openedWorkspace(ws ai.Workspace) map[string]any {
+	return map[string]any{"workspace": ws, "next": "直接用返回的 workspaceId 读取已知文件或搜索相关代码；陌生项目需要概览时再用 ws_summary。", "howToWork": ai.WorkspaceModeGuide}
 }
 
 // probeScript prints KEY value lines about the workspace at R.
@@ -356,9 +365,19 @@ var probeScript = strings.Join([]string{
 	`for c in rg fd git node npm pnpm yarn bun go python3 pip3 java mvn php composer cargo docker ctags gopls typescript-language-server basedpyright-langserver pyright-langserver pylsp rust-analyzer clangd jdtls; do command -v "$c" >/dev/null 2>&1 && echo "CMD $c"; done`,
 	`[ -f package.json ] && sed -n '/"scripts"[[:space:]]*:/,/}/p' package.json | head -n 40 | sed 's/^/PKG /'`,
 	`[ -f Makefile ] && grep -E '^[A-Za-z0-9_.-]+:' Makefile | cut -d: -f1 | head -n 30 | sed 's/^/MAKE /'`,
-	`echo "COUNT $(timeout 15 find . ` + pruneExpr() + ` -o -type f -print 2>/dev/null | head -n 200001 | wc -l)"`,
-	`echo "SIZE $(timeout 15 du -sh . 2>/dev/null | cut -f1)"`,
+	`true`,
 }, "\n")
+
+// Neither locating a project nor opening a file requires walking the tree.
+// Keep full counts available on request, including on older shell clients.
+func workspaceProbeScript(inventory bool) string {
+	if !inventory {
+		return probeScript
+	}
+	return probeScript + "\n" +
+		`echo "COUNT $(timeout 15 find . ` + pruneExpr() + ` -o -type f -print 2>/dev/null | head -n 200001 | wc -l)"` + "\n" +
+		`echo "SIZE $(timeout 15 du -sh . 2>/dev/null | cut -f1)"`
+}
 
 type workspaceProbe struct {
 	root, owner string

@@ -89,6 +89,94 @@ func TestWritingAgentsGetWorktrees(t *testing.T) {
 	}
 }
 
+func TestDelegationPinsActiveProject(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := withRunConversation(context.Background(), "conv")
+	project, err := s.SaveWorkspace(ctx, Workspace{UserID: "u", HostID: "host", Root: "/srv/current", Git: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := Workspace{ID: "other", HostID: "host", Writable: true, Git: true}
+	if ws, ok := agentWorktreeParent(WithActiveWorkspace(ctx, "gone"), []Workspace{other}); ok {
+		t.Errorf("missing selected project fell back to %q", ws.ID)
+	}
+	ctx = WithRunWorkspaces(ctx, []Workspace{other, project})
+	call := LocalCall{UserID: "u", Role: "admin", HostID: "host", Arguments: map[string]any{"agent": "general", "task": "review source"}}
+	runs := 0
+	run := func(ctx context.Context, uid string, req ChatRequest, observe func(streamEvent)) (string, []string, error) {
+		runs++
+		scoped, ok := RunWorkspacesOf(ctx)
+		if !ok || len(scoped) != 1 || scoped[0].ID != project.ID || len(req.SubAgent.Workspaces) != 1 || req.SubAgent.Workspaces[0].ID != project.ID {
+			t.Errorf("different project in child: %+v %+v", scoped, req.SubAgent.Workspaces)
+		}
+		return "没有修改文件，未测试", []string{"code_read"}, nil
+	}
+	selected := WithActiveWorkspace(ctx, project.ID)
+	out, err := s.runAgentTasks(selected, call, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := out.(map[string]any)
+	row := obj["agents"].([]AgentResult)[0]
+	note, _ := obj["note"].(string)
+	if row.Status != "done" || row.Next == "" || !strings.Contains(note, "验收") {
+		t.Errorf("no handoff to parent: %+v", obj)
+	}
+	badHost := call
+	badHost.HostID = "different"
+	for _, tc := range []struct {
+		ctx  context.Context
+		call LocalCall
+	}{
+		{WithActiveWorkspace(ctx, "gone"), call},
+		{context.WithValue(ctx, workspaceOpenRequiredKey{}, true), call},
+		{selected, badHost},
+	} {
+		if _, err := s.runAgentTasks(tc.ctx, tc.call, run); err == nil {
+			t.Errorf("started a mis-scoped batch")
+		}
+	}
+	if runs != 1 {
+		t.Errorf("ran %d children", runs)
+	}
+}
+
+func TestStoppedQueuedAgentDoesNotMakeWorktree(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := withRunConversation(context.Background(), "conv")
+	ws, err := s.SaveWorkspace(ctx, Workspace{UserID: "u", HostID: "h", Root: "/srv/code", Git: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetWorkspaceWritable(ctx, "u", ws.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	ctx = WithActiveWorkspace(ctx, ws.ID)
+	var made atomic.Int32
+	s.SetWorktreeMaker(func(ctx context.Context, uid, role string, from Workspace, task string) (Workspace, error) {
+		made.Add(1)
+		return Workspace{ID: "tree", ParentID: from.ID, HostID: from.HostID}, nil
+	})
+	tasks := []any{map[string]any{"agent": "general", "task": "one"}, map[string]any{"agent": "general", "task": "two"}}
+	run := func(ctx context.Context, uid string, req ChatRequest, observe func(streamEvent)) (string, []string, error) {
+		for _, view := range s.SubAgents("u", "conv") {
+			if view.Status == "queued" {
+				if err := s.StopSubAgent("u", "conv", view.ID); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		return "reviewed", nil, nil
+	}
+	out, err := s.runAgentTasks(ctx, LocalCall{UserID: "u", HostID: "h", Arguments: map[string]any{"tasks": tasks, "concurrency": float64(1)}}, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made.Load() != 1 || out.(map[string]any)["statusCounts"].(map[string]int)["stopped"] != 1 {
+		t.Fatalf("created %d worktrees, result %+v", made.Load(), out)
+	}
+}
+
 func TestWorktreeLimitAndRecords(t *testing.T) {
 	s, _ := newTestService(t)
 	ctx := context.Background()

@@ -5,6 +5,33 @@ import (
 	"strings"
 )
 
+type projectHostContextKey struct{}
+
+// ProjectHostContext tells the panel it only needs to authorize and identify
+// the host for this prompt. Metrics and operations tools remain available.
+func ProjectHostContext(ctx context.Context) bool {
+	light, _ := ctx.Value(projectHostContextKey{}).(bool)
+	return light
+}
+
+func projectOnly(ctx context.Context, input ChatRequest, query string) bool {
+	if input.HostID == "" || input.Headless || input.SubAgent != nil || actionResultTurn(input) {
+		return false
+	}
+	text := requestToolIntent(query)
+	if !mentions(text, "项目", "工作区", "代码", "仓库", "开发", "测试", "修复", "修改", "编译", "构建", "前端", "后端", "project", "code", "repo", "workspace", "test", "fix", "edit", "build") {
+		return false
+	}
+	if mentions(text, "状态", "监控", "告警", "故障", "日志", "负载", "部署", "上线", "发布", "重启", "端口", "域名", "status", "monitor", "alert", "logs", "deploy", "restart") {
+		return false
+	}
+	if input.WorkspaceID == "" {
+		input.WorkspaceID = ActiveWorkspace(ctx)
+	}
+	focus := taskTools(input, text)
+	return focus["code_read"] && !focus["host_diagnose"] && !focus["host_metrics"] && !focus["host_profile"]
+}
+
 // Short, general conversations do not need the full operations manual. This
 // selects instructions only; tools, authorization and confirmations stay intact.
 func compactConversation(input ChatRequest, history []ChatMessage) bool {

@@ -45,6 +45,11 @@ func TestWorkspaceFS(t *testing.T) {
 			t.Fatalf("probe lacks %q:\n%s", want, probe)
 		}
 	}
+	// The panel can open a folder without recursively counting its files.
+	quick := fsCall(t, root, fsArgs{Action: "probe", QuickProbe: true})["output"].(string)
+	if !strings.Contains(quick, "FILE package.json") || !strings.Contains(quick, "PKG") || strings.Contains(quick, "COUNT ") || strings.Contains(quick, "SIZE ") {
+		t.Fatalf("unexpected quick probe: %s", quick)
+	}
 
 	tree := fsCall(t, root, fsArgs{Action: "tree", Depth: 1, Hidden: true, Skip: []string{".git", ".server-panel"}})["output"].(string)
 	if !strings.Contains(tree, "d 0 src") || !strings.Contains(tree, "d 0 node_modules") || !strings.Contains(tree, "f 4 .env") || strings.Contains(tree, ".git") || strings.Contains(tree, "main.go") {

@@ -141,7 +141,7 @@ func (s *Service) SetWorktreeMaker(maker WorktreeMaker) {
 
 // agentWorktreeParent is the workspace a writing sub-agent's worktree is
 // made from: the run's working folder if it is a git repository the person
-// let the assistant change, otherwise the first such workspace. Worktrees
+// let the assistant change, or the first such workspace when none is selected. Worktrees
 // are never made from worktrees.
 func agentWorktreeParent(ctx context.Context, workspaces []Workspace) (Workspace, bool) {
 	usable := func(ws Workspace) bool { return ws.Git && ws.Writable && ws.ParentID == "" }
@@ -151,6 +151,7 @@ func agentWorktreeParent(ctx context.Context, workspaces []Workspace) (Workspace
 				return ws, usable(ws)
 			}
 		}
+		return Workspace{}, false
 	}
 	for _, ws := range workspaces {
 		if usable(ws) {
@@ -187,21 +188,10 @@ func (s *Service) agentWorktree(ctx context.Context, call LocalCall, workspaces 
 	return made, true
 }
 
-// withoutWorkspace is list without the workspace id.
-func withoutWorkspace(list []Workspace, id string) []Workspace {
-	out := make([]Workspace, 0, len(list))
-	for _, ws := range list {
-		if ws.ID != id {
-			out = append(out, ws)
-		}
-	}
-	return out
-}
-
 // worktreeNote tells a sub-agent it works in a worktree.
 func worktreeNote(tree *AgentWorktree) string {
 	if tree == nil {
 		return ""
 	}
-	return "\n你在 git worktree " + tree.WorkspaceID + "（分支 " + tree.Branch + "）里工作：所有改动都写在这个工作区里，不影响用户的工作区。工具的 workspaceId 用 " + tree.WorkspaceID + "。不要提交，主 Agent 会检查后合并。"
+	return "\n你在 git worktree " + tree.WorkspaceID + "（分支 " + tree.Branch + "）里工作。仅使用此 workspaceId。没有执行的改动或测试要明确写明，不要提交。"
 }

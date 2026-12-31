@@ -7,47 +7,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 type windowsTerminal struct {
-	input        *windowsPipe
-	output       *windowsPipe
-	initial      []byte
-	readErr      error
-	console      windows.Handle
-	waitMu       sync.Mutex
-	process      windows.Handle
-	waitDone     chan struct{}
-	waitDoneOnce sync.Once
-	consoleOnce  sync.Once
-	closeOnce    sync.Once
-	cleanupOnce  sync.Once
+	input       *os.File
+	output      *os.File
+	initial     []byte
+	readErr     error
+	console     windows.Handle
+	waitMu      sync.Mutex
+	process     windows.Handle
+	waitOnce    sync.Once
+	waitErr     error
+	consoleOnce sync.Once
+	closeOnce   sync.Once
+	closed      chan struct{}
 }
-
-type windowsPipe struct {
-	handle windows.Handle
-}
-
-func (p *windowsPipe) Read(value []byte) (int, error) {
-	var read uint32
-	err := windows.ReadFile(p.handle, value, &read, nil)
-	return int(read), err
-}
-
-func (p *windowsPipe) Write(value []byte) (int, error) {
-	var written uint32
-	err := windows.WriteFile(p.handle, value, &written, nil)
-	return int(written), err
-}
-
-func (p *windowsPipe) Close() error { return windows.CloseHandle(p.handle) }
 
 func startTerminal(ctx context.Context, command string, args []string, cols, rows int) (terminalProcess, error) {
 	// PowerShell must remain interactive when attached to a ConPTY.  The
@@ -119,11 +102,13 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 	_ = windows.CloseHandle(ptyInput)
 	_ = windows.CloseHandle(ptyOutput)
 	terminal := &windowsTerminal{
-		input:    &windowsPipe{handle: commandInput},
-		output:   &windowsPipe{handle: commandOutput},
-		console:  console,
-		process:  process.Process,
-		waitDone: make(chan struct{}),
+		// os.File coordinates cancellation and handle lifetime with concurrent
+		// pipe reads/writes, including a reader about to issue its next read.
+		input:   os.NewFile(uintptr(commandInput), "conpty-input"),
+		output:  os.NewFile(uintptr(commandOutput), "conpty-output"),
+		console: console,
+		process: process.Process,
+		closed:  make(chan struct{}),
 	}
 	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
 		// A loaded host (antivirus scans, many sessions, a saturated CPU) can
@@ -137,8 +122,11 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 		}
 	}
 	go func() {
-		<-ctx.Done()
-		_ = terminal.Close()
+		select {
+		case <-ctx.Done():
+			_ = terminal.Close()
+		case <-terminal.closed:
+		}
 	}()
 	return terminal, nil
 }
@@ -249,31 +237,23 @@ func (t *windowsTerminal) Resize(cols, rows int) error {
 	return windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)})
 }
 func (t *windowsTerminal) Wait() error {
-	t.waitMu.Lock()
-	proc := t.process
-	if proc == 0 {
+	// One waiter owns the process handle. Never time out and close a handle
+	// underneath a concurrent WaitForSingleObject.
+	t.waitOnce.Do(func() {
+		result, err := windows.WaitForSingleObject(t.process, windows.INFINITE)
+		t.waitMu.Lock()
+		_ = windows.CloseHandle(t.process)
+		t.process = 0
 		t.waitMu.Unlock()
-		return nil
-	}
-	t.waitMu.Unlock()
-	result, err := windows.WaitForSingleObject(proc, windows.INFINITE)
-	t.markWaitDone()
-	if err != nil {
-		return err
-	}
-	if result != windows.WAIT_OBJECT_0 {
-		return errors.New("PowerShell pseudo console wait failed")
-	}
-	t.cleanup()
-	return nil
-}
-
-func (t *windowsTerminal) markWaitDone() {
-	t.waitDoneOnce.Do(func() {
-		if t.waitDone != nil {
-			close(t.waitDone)
+		t.waitErr = err
+		if err == nil && result != windows.WAIT_OBJECT_0 {
+			t.waitErr = errors.New("PowerShell pseudo console wait failed")
 		}
+		// Natural exit must also release the PTY writer. Return immediately
+		// so the session owner can enforce its output drain deadline.
+		go t.closeConsole()
 	})
+	return t.waitErr
 }
 
 func (t *windowsTerminal) closeConsole() {
@@ -282,43 +262,30 @@ func (t *windowsTerminal) closeConsole() {
 
 func (t *windowsTerminal) Close() error {
 	t.closeOnce.Do(func() {
-		// ClosePseudoConsole waits for attached clients to exit. Terminate the
-		// child and cancel pipe I/O first, then perform the bounded cleanup in a
-		// separate goroutine after Wait() observes process exit.
+		// Do not wait for a pipe read to finish before scheduling console
+		// cleanup: that very read may be waiting for the console to close.
 		t.waitMu.Lock()
-		proc := t.process
-		t.waitMu.Unlock()
-		if proc != 0 {
-			_ = windows.TerminateProcess(proc, 1)
+		if t.process != 0 {
+			_ = windows.TerminateProcess(t.process, 1)
 		}
-		_ = windows.CancelIoEx(t.input.handle, nil)
-		_ = windows.CancelIoEx(t.output.handle, nil)
-		_ = t.input.Close()
-		_ = t.output.Close()
-		go t.cleanup()
+		t.waitMu.Unlock()
+		go func() {
+			defer close(t.closed)
+			var pipes sync.WaitGroup
+			pipes.Go(func() { _ = t.input.Close() })
+			// ConPTY can write a final frame while ClosePseudoConsole is
+			// waiting. Keep the read end open and draining even after the
+			// session's ordinary output consumer has stopped.
+			pipes.Go(func() {
+				_, _ = io.Copy(io.Discard, t.output)
+				_ = t.output.Close()
+			})
+			// Close also owns cleanup if startup was cancelled before a
+			// session waiter was installed.
+			t.closeConsole()
+			_ = t.Wait()
+			pipes.Wait()
+		}()
 	})
 	return nil
-}
-
-func (t *windowsTerminal) cleanup() {
-	t.cleanupOnce.Do(func() {
-		if t.waitDone != nil {
-			select {
-			case <-t.waitDone:
-			case <-time.After(5 * time.Second):
-			}
-		}
-		t.waitMu.Lock()
-		proc := t.process
-		t.process = 0
-		t.waitMu.Unlock()
-		if proc == 0 {
-			return
-		}
-		result, _ := windows.WaitForSingleObject(proc, 5_000)
-		if result == windows.WAIT_OBJECT_0 {
-			t.closeConsole()
-		}
-		_ = windows.CloseHandle(proc)
-	})
 }

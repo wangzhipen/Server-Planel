@@ -42,7 +42,7 @@ type todoItem struct {
 func todoDefinition() map[string]any {
 	return map[string]any{"type": "function", "function": map[string]any{
 		"name":        todoToolName,
-		"description": "长任务的进度清单。任务要 3 步以上（如设计并开发前后端网站、部署到服务器、验证上线）时，开始前先列出全部步骤；每开始或完成一步就再调用一次，提交完整清单和最新状态。清单里还有没完成的步骤时，不要结束回答，也不要问用户是否继续。",
+		"description": "仅用于复杂多阶段任务。提交完整的里程碑清单，把完成当前步骤和开始下一步合并为一次更新。状态未变不调用。简单检查或局部改动直接执行。遇到阻塞如实说明。",
 		"parameters": map[string]any{"type": "object", "properties": map[string]any{
 			"items": map[string]any{"type": "array", "description": "完整清单，按执行顺序", "items": map[string]any{"type": "object", "properties": map[string]any{
 				"title":  map[string]any{"type": "string", "description": "这一步做什么，一句话"},

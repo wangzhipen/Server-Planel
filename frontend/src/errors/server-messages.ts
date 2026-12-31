@@ -4,6 +4,8 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["探针已执行（%s），工作流未更新，请先核对进度，勿重复执行变更: %w", "The probe ran ($1), but the workflow was not updated. Check progress before repeating any change. $2"],
+  ["工作流回执未保存。请核对实际资源，勿重复执行。", "The workflow receipt could not be saved. Check the resource before repeating this change."],
   ["命令太长或含有控制字符", "The command is too long or has control characters"],
   ["终端没有打开", "The terminal did not open"],
   ["先选一台主机", "Pick a host first"],
@@ -151,6 +153,14 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["不能删除工作区根目录、.git 或面板目录", "The workspace root, .git and the panel's own folder cannot be deleted"],
   ["这是二进制文件，不能按文本修改", "This is a binary file and cannot be edited as text"],
   ["这个工作区的主机不允许 AI 修改", "The workspace's host does not allow AI changes"],
+  ["所选工作区不可用或不属于当前主机，请重新选择项目", "The selected workspace is unavailable or belongs to a different host. Select the project again."],
+  ["请先用 ws_open 打开指定的项目，再分派子任务", "Open the requested project with ws_open before delegating."],
+  ["当前工作区不可用或不属于所选主机，未分派子任务", "The workspace is unavailable or belongs to another host. No tasks were delegated."],
+  ["子任务只能使用当前项目，请由主助手先选择工作区", "Subtasks can only use the current project. The main assistant must select the workspace first."],
+  ["子任务只能使用分配的主机", "Subtasks can only use the assigned host."],
+  ["第 %d 步需要先打开目标工作区，再提交依赖它的操作", "Open the target workspace before submitting step $1."],
+  ["尚未打开用户指定的主机项目，请先用 ws_open 核对项目根目录", "Open the requested host project with ws_open and check its root directory first."],
+  ["读取后台任务状态超时，任务可能仍在运行，请勿重复启动", "The status check timed out. The job may still be running. Do not start it again."],
   ["old 与 new 相同", "old and new are the same"],
   ["移动的源和目标不合法", "The move's source or destination is not valid"],
   ["需要提交说明（不超过 2000 字符）", "A commit message is needed (at most 2000 characters)"],
@@ -993,6 +1003,7 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["启动虚拟机 %s", "Start VM $1"],
   ["新建的目录可能已经放了文件；需要时在文件页删除", "Files may already be in the new folder; delete it on the files page if needed"],
   ["无法检查服务状态", "Cannot check the service state"],
+  ["数据库备份回执缺失或与请求不符", "The database backup receipt is missing or does not match the request"],
   ["无法读取告警规则", "Cannot read the alert rules"],
   ["无法读取定时任务", "Cannot read the scheduled tasks"],
   ["无法读取端口映射", "Cannot read the port mappings"],

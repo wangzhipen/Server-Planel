@@ -431,7 +431,7 @@ func (d *Deps) projectDeploy(ctx context.Context, call ai.LocalCall) (any, error
 }
 
 func (d *Deps) projectTools(operator bool) []ai.LocalTool {
-	if d.AI == nil {
+	if !d.definitions && d.AI == nil {
 		return nil
 	}
 	file := map[string]any{"type": "object", "properties": map[string]any{
@@ -455,7 +455,7 @@ func (d *Deps) projectTools(operator bool) []ai.LocalTool {
 			"lines":     integer("和 startLine 一起用：读多少行，默认 400"),
 		}, "project"), Run: d.projectRead},
 	}
-	if operator && d.Operations != nil && d.Exec != nil {
+	if operator && (d.definitions || d.Operations != nil && d.Exec != nil) {
 		tools = append(tools, ai.LocalTool{
 			Name: "project_deploy", ReadOnly: false, Risk: "L2",
 			Description: "把项目部署成主机上的网站（Linux），一步完成：需要时安装 nginx、建站、上传全部文件、从主机上验证。用户确认一次即可。静态站只需 project 和 domain；有后端时 proxy 指向后端地址，然后用 plan_submit 安装依赖并启动后端。前端在子目录时用 publicDir。",

@@ -2,6 +2,7 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
+  shortened: "已精简明细",
   title: "{total} 台主机并行检查",
   host: "主机",
   status: "结果",
@@ -12,6 +13,7 @@ const zh = {
 };
 
 const en = {
+  shortened: "Details shortened",
   title: "{total} hosts checked in parallel",
   host: "Host",
   status: "Result",

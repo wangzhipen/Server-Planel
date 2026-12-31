@@ -136,6 +136,11 @@ func sizeText(raw string) string {
 	return fmt.Sprintf("%d B", size)
 }
 
+// Keep paths usable by code_read on Windows too. Git Bash would otherwise
+// turn the separator argument into its installation path. Only have rg format
+// the filename, so literal backslashes in source lines stay intact.
+const workspaceRG = "MSYS2_ARG_CONV_EXCL=--path-separator= rg --path-separator=/"
+
 func (d *Deps) codeGlob(ctx context.Context, call ai.LocalCall) (any, error) {
 	w, err := d.workspace(ctx, call)
 	if err != nil {
@@ -157,7 +162,7 @@ func (d *Deps) codeGlob(ctx context.Context, call ai.LocalCall) (any, error) {
 		findTest = "-path " + shQuote("./"+strings.TrimPrefix(findPattern, "./"))
 	}
 	body := fmt.Sprintf("inside %s\ncd -- \"$P\" 2>/dev/null || { echo 'ERR not a directory'; exit 3; }\n"+
-		"if command -v rg >/dev/null 2>&1; then rg --files --hidden -g '!.git' -g %s --sortr modified 2>/dev/null | head -n %d\n"+
+		"if command -v rg >/dev/null 2>&1; then "+workspaceRG+" --files --hidden -g '!.git' -g %s --sortr modified 2>/dev/null | head -n %d\n"+
 		"else find . %s -o -type f %s -printf '%%T@ %%P\\n' 2>/dev/null | sort -rn | cut -d' ' -f2- | head -n %d; fi",
 		shQuote(target), shQuote(pattern), limit, findPrune(true), findTest, limit)
 	output, _, err := d.runInWorkspace(ctx, w, body, 60*time.Second)
@@ -203,7 +208,7 @@ func (d *Deps) codeGrep(ctx context.Context, call ai.LocalCall) (any, error) {
 	filesOnly, _ := call.Arguments["filesOnly"].(bool)
 	contextLines := intArg(call.Arguments, "context", 0, 0, 5)
 	limit := intArg(call.Arguments, "limit", 200, 1, 1000)
-	rg := []string{"rg", "-n", "--no-heading", "--color", "never", "--hidden", "-g", "'!.git'", "-M", "300", "--max-columns-preview"}
+	rg := []string{workspaceRG, "-n", "--no-heading", "--color", "never", "--hidden", "-g", "'!.git'", "-M", "300", "--max-columns-preview"}
 	grep := []string{"grep", "-rIn"}
 	for _, name := range workspaceSkipDirs {
 		rg = append(rg, "-g", shQuote("!"+name+"/"))

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -107,7 +108,9 @@ func TestHiccupsAcrossManyRoundsDoNotEndRun(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if calls < 20 {
-			_, _ = io.WriteString(w, hostToolStream("tool_calls", `"{\"hostId\":\"host-1\"}"`))
+			// Each recovered round investigates a different host. Retrying
+			// a connection must not disable detection of repeated evidence.
+			_, _ = io.WriteString(w, hostToolStream("tool_calls", `"{\"hostId\":\"host-`+strconv.Itoa(calls/2)+`\"}"`))
 			return
 		}
 		_, _ = io.WriteString(w, answerStream("finished"))

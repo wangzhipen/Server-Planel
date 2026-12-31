@@ -32,23 +32,19 @@ func TestJobScriptsRunStatusAndStop(t *testing.T) {
 	if out := runShell(t, jobStartScript(dir, id, command, 5)); !strings.Contains(out, "STARTED") {
 		t.Fatalf("start: %s", out)
 	}
-	if out := runShell(t, jobStatusScript(dir, id, 10)); !strings.HasPrefix(out, "RUNNING") {
+	if out := runShell(t, jobStatusScript(dir, id, 10, 0)); !strings.HasPrefix(out, "RUNNING") {
 		t.Fatalf("a fresh job is running: %s", out)
+	}
+	start := time.Now()
+	if out := runShell(t, jobStatusScript(dir, id, 10, 1)); !strings.HasPrefix(out, "RUNNING") || time.Since(start) < time.Second {
+		t.Fatalf("bounded wait must report the current job without stopping it: %s", out)
 	}
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Under a full CI run each shell start takes seconds on Windows, and the
-	// job was still RUNNING at a 10-second deadline (r391, stage 3). The loop
-	// ends as soon as the job does, so a long deadline costs nothing.
-	deadline := time.Now().Add(60 * time.Second)
-	var out string
-	for time.Now().Before(deadline) {
-		if out = runShell(t, jobStatusScript(dir, id, 10)); strings.HasPrefix(out, "EXIT") {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	// One shell round trip must wait for completion and read the final log.
+	// Allow a busy Windows CI host up to a minute (r391, stage 3).
+	out := runShell(t, jobStatusScript(dir, id, 10, 60))
 	if !strings.HasPrefix(out, "EXIT 3") || !strings.Contains(out, "its working") || !strings.Contains(out, "done") {
 		t.Fatalf("finished job: %s", out)
 	}
@@ -58,10 +54,10 @@ func TestJobScriptsRunStatusAndStop(t *testing.T) {
 	if out := runShell(t, jobStopScript(dir, long)); !strings.Contains(out, "STOPPED") {
 		t.Fatalf("stop: %s", out)
 	}
-	if out := runShell(t, jobStatusScript(dir, long, 5)); !strings.HasPrefix(out, "EXIT") {
+	if out := runShell(t, jobStatusScript(dir, long, 5, 0)); !strings.HasPrefix(out, "EXIT") {
 		t.Fatalf("a stopped job reports an exit code: %s", out)
 	}
-	if out := runShell(t, jobStatusScript(dir, newJobID(), 5)); !strings.HasPrefix(out, "MISSING") {
+	if out := runShell(t, jobStatusScript(dir, newJobID(), 5, 60)); !strings.HasPrefix(out, "MISSING") {
 		t.Fatalf("unknown job: %s", out)
 	}
 }

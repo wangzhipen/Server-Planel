@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, Download, Pause, Play, RefreshCw, RotateCcw, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { CheckCircle2, Download, Pause, Play, RefreshCw, ShieldCheck, X } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n, translate } from "@/i18n";
 import "@/i18n/pages/ai-workflow-bar";
+import type { ChatItem } from "@/pages/ai/transcript";
 
 type WorkflowStep = {
   index: number;
@@ -25,15 +25,11 @@ type WorkflowStep = {
 
 type AgentWorkflow = {
   id: string;
+  conversationId: string;
   goal: string;
   scenario?: string;
   status: string;
   currentStep: number;
-  contract: {
-    approved: boolean;
-    maxRisk: string;
-    autoRollback: boolean;
-  };
   steps: WorkflowStep[];
   updatedAt: string;
 };
@@ -61,39 +57,39 @@ function statusBadge(status: string) {
   }
 }
 
-/**
- * Compact live control bar for durable AI Agent workflows (Stage 1):
- * shows active multi-step execution progress, post-action verification badges,
- * and 1-click Approve Contract / Pause / Resume / Rollback controls.
- * Renders nothing when there are no active workflows.
- */
-export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
+// Only completed tool calls that can change the workflow invalidate the view.
+const workflowTools = new Set(["panel_workflow_manage", "panel_verify_action", "host_service_action", "db_backup_now"]);
+
+export function workflowRevision(items: readonly ChatItem[]) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const { key, tool } = items[i];
+    if (!tool || !workflowTools.has(tool.toolName)) continue;
+    if (tool.status === "success" || tool.status === "failed" || tool.status === "error" ||
+        tool.resolution === "confirmed" || tool.resolution === "failed") return key;
+  }
+  return "";
+}
+
+export function AIWorkflowBar({ conversationId, items }: { conversationId: string; items: readonly ChatItem[] }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [busyId, setBusyId] = useState("");
-  const [sandboxFirst, setSandboxFirst] = useState(false);
+  const revision = workflowRevision(items);
   const query = useV8Query(
-    `ai-workflows:${conversationId || "all"}`,
+    `ai-workflows:${conversationId}:${revision}`,
     async (signal) =>
       (
         await v8Api.call<{ workflows: AgentWorkflow[] }>("GET", "/api/v8/ai/workflows", undefined, {
           signal,
-          query: conversationId ? { conversationId } : undefined,
+          query: { conversationId, limit: 1 },
         })
       ).workflows || [],
-    [conversationId],
+    [conversationId, revision],
+    { enabled: Boolean(conversationId), cacheTtlMs: 0, staleWhileRevalidate: false },
   );
 
-  const active = (query.data || []).find((wf) => ACTIVE_STATES.has(wf.status));
-  const isLive = Boolean(active && (active.status === "running" || active.status === "verifying"));
-  useEffect(() => {
-    if (!isLive) return;
-    const timer = window.setInterval(() => {
-      query.reload();
-    }, 4000);
-    return () => window.clearInterval(timer);
-  }, [isLive, query]);
-  if (!active) return null;
+  const active = query.data?.[0];
+  if (!active || active.conversationId !== conversationId || !ACTIVE_STATES.has(active.status)) return null;
 
   const doneCount = active.steps.filter((s) => s.status === "succeeded" || s.status === "skipped").length;
   const runAction = async (action: "approve" | "pause" | "resume" | "rollback") => {
@@ -101,24 +97,24 @@ export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
     try {
       const body =
         action === "approve"
-          ? { maxRisk: "L2", autoRollback: true, sandboxFirst, timeoutSeconds: 900 }
+          ? { maxRisk: "L1", expectedUpdatedAt: active.updatedAt }
           : action === "rollback"
-            ? { reason: "operator requested rollback" }
+            ? { reason: "operator closed workflow" }
             : undefined;
       await v8Api.call("POST", `/api/v8/ai/workflows/${encodeURIComponent(active.id)}/${action}`, body);
       toast(
         action === "approve"
-          ? translate("ai-workflow-bar.approvedExecutionContractMax")
+          ? translate("ai-workflow-bar.planApproved")
           : action === "pause"
             ? translate("ai-workflow-bar.workflowPaused")
             : action === "resume"
               ? translate("ai-workflow-bar.workflowResumed")
               : translate("ai-workflow-bar.workflowRolledBack"),
       );
-      query.reload();
     } catch (reason) {
       toast(errorMessage(reason, t), "error");
     } finally {
+      query.reload();
       setBusyId("");
     }
   };
@@ -181,17 +177,11 @@ export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {active.status === "waiting_approval" && (
-          <>
-            <label className="inline-flex cursor-pointer items-center gap-1 text-micro text-muted-foreground">
-              <Checkbox checked={sandboxFirst} onChange={(e) => setSandboxFirst(e.target.checked)} />
-              <span>{translate("ai-workflow-bar.sandboxFirst")}</span>
-            </label>
-            <Button size="sm" className="h-6 px-2 text-micro" disabled={busyId === active.id} onClick={() => runAction("approve")}>
-              <ShieldCheck className="h-3 w-3" />
-              {translate("ai-workflow-bar.approveRun")}
-            </Button>
-          </>
+        {(active.status === "waiting_approval" || active.status === "planned") && (
+          <Button size="sm" className="h-6 px-2 text-micro" disabled={busyId === active.id} onClick={() => runAction("approve")}>
+            <ShieldCheck className="h-3 w-3" />
+            {translate("ai-workflow-bar.approveRun")}
+          </Button>
         )}
         {(active.status === "running" || active.status === "verifying") && (
           <Button size="sm" variant="outline" className="h-6 px-2 text-micro" disabled={busyId === active.id} onClick={() => runAction("pause")}>
@@ -210,7 +200,7 @@ export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
           {translate("ai-workflow-bar.exportEval")}
         </Button>
         <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-micro text-destructive" disabled={busyId === active.id} onClick={() => runAction("rollback")}>
-          <RotateCcw className="h-3 w-3" />
+          <X className="h-3 w-3" />
           {translate("ai-workflow-bar.rollback")}
         </Button>
       </div>

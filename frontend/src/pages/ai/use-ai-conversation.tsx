@@ -9,7 +9,7 @@ import type { SSEMessage } from "@/lib/sse";
 import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/lib/ai-run";
 import { routeFromPath } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
-import { clientOffer, clientToolHost, pendingClientCall, runClientCall, type ClientToolResult, type PendingClientCall } from "@/lib/client-tools";
+import { ClientCallChain, clientOffer, clientToolHost, pendingClientCall, runClientCall, type ClientToolResult, type PendingClientCall } from "@/lib/client-tools";
 import { adoptWorkspaceChoice, workspaceChoice, workspacePickSettled } from "@/lib/ai-workspace-choice";
 import { composerCommand } from "@/lib/ai-composer-commands";
 import "@/i18n/pages/ai-project-memory";
@@ -28,8 +28,7 @@ import { expandCommand, isBuiltinSlash, parseSlash } from "@/lib/ai-slash";
 import { attachReferences } from "@/pages/ai/at-references";
 
 export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
-  // Client tools a turn asked for, and the cards last answered (plan CA2).
-  const liveClientCalls = useRef<PendingClientCall[]>([]);
+  // Client tool cards last answered (plan CA2).
   const answeredClient = useRef<string[]>([]);
   const { slashRef, extensionCommands, references, setReferences, pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, reviewEdits, queued, setQueued, queuedRef, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
@@ -200,22 +199,30 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   /** Runs the client tools a turn asked for on this computer (each behind
    * the client's own question) and sends what they found back; a skipped
    * one tells the model it did not run, so it goes another way. */
-  async function answerClientCalls(calls: PendingClientCall[], conversation: string, skip?: "refused" | "unavailable") {
+  async function answerClientCalls(calls: PendingClientCall[], conversation: string, skip?: "refused" | "unavailable", chain = new ClientCallChain()) {
     if (!calls.length) return;
-    const since = Date.now();
-    for (const call of calls) updateCard(call.token, (tool) => ({ ...tool, resolution: "running", since }));
+    const opening = openRef.current;
     const results: ClientToolResult[] = [];
-    for (const call of calls) results.push(skip ? { token: call.token, ok: false, error: skip } : await runClientCall(call));
-    for (const result of results) updateCard(result.token, (tool) => settleClientCard(tool, result));
+    for (const call of calls) {
+      if (opening !== openRef.current || scopeChangeRef.current) return;
+      if (!chain.start(call)) continue;
+      const since = Date.now();
+      updateCard(call.token, (tool) => ({ ...tool, resolution: "running", since }));
+      const result = skip ? { token: call.token, ok: false, error: skip } : await runClientCall(call);
+      if (!result.ok) chain.refuse(call.tool);
+      results.push(result);
+      updateCard(result.token, (tool) => settleClientCard(tool, result));
+    }
+    if (!results.length || opening !== openRef.current) return;
     answeredClient.current = results.map((result) => result.token);
     // The page catches up with the finished turn before the next one starts.
     await new Promise((resolve) => window.setTimeout(resolve, 30));
-    await sendRef.current("", { clientResults: results, conversation });
+    if (opening === openRef.current && !scopeChangeRef.current) await sendRef.current("", { clientResults: results, conversation, clientChain: chain });
   }
   /** Reads a turn to its end. The turn runs on the panel, so a dropped
    * connection only loses the view: it attaches again and reads on from the
    * last event seen. "gone" means the panel no longer holds the turn. */
-  async function followRun(runId: string, first: Response | null, controller: AbortController, onFirst?: (event: Record<string, unknown>) => void): Promise<"done" | "gone"> {
+  async function followRun(runId: string, first: Response | null, controller: AbortController, onFirst?: (event: Record<string, unknown>) => void, clientCalls = new Map<string, PendingClientCall>()): Promise<"done" | "gone"> {
     runRef.current = runId;
     let started = false;
     // Text and reasoning arrive a few characters at a time; re-rendering
@@ -244,6 +251,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       if (!flushTimer) flushTimer = window.setTimeout(flushStream, 50);
     };
     const consume = (message: SSEMessage) => {
+      if (abortRef.current !== controller) return;
       if (message.type === "done") {
         flushStream();
         return;
@@ -311,7 +319,10 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
           setQueued((current) => current.filter((item) => item.id !== read));
         }
         const clientCall = pendingClientCall(tool);
-        if (clientCall) liveClientCalls.current.push(clientCall);
+        if (clientCall) {
+          if (clientCalls.has(clientCall.token)) return;
+          clientCalls.set(clientCall.token, clientCall);
+        }
         // The answer reads top to bottom: text written before the tool stays
         // above its card, and what the model writes next continues below it.
         setItems((current) => {
@@ -491,7 +502,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       toast(t("aiProjectMemory.saveFailed"), errorMessage(error, t));
     }
   }
-  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; conversation?: string; permissionMode?: PermissionMode; expanded?: boolean } = {}) {
+  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; clientChain?: ClientCallChain; conversation?: string; permissionMode?: PermissionMode; expanded?: boolean } = {}) {
     const answering = options.clientResults?.length ? options.clientResults : undefined;
     // Approving a card or answering a client tool adds no question.
     const confirming = options.confirm?.length ? options.confirm : undefined;
@@ -572,7 +583,8 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     if (attached.length) setImages([]);
     let activeConversation = options.conversation || conversationId;
     runRef.current = requestId;
-    liveClientCalls.current = [];
+    const clientCalls = new Map<string, PendingClientCall>();
+    let completed = false;
     turnStartedRef.current = startedAt;
     try {
       // A folder still being opened goes with this message.
@@ -585,7 +597,8 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         adoptWorkspaceChoice(activeConversation);
       }
       const page = pageChipState.payload();
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, ...(contextWindow > 0 ? { contextWindow } : {}), requestId, ...permissionPayload(options.permissionMode || permissionMode), ...(reviewEdits ? { reviewEdits: true } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
+      const client = clientOffer(options.clientChain);
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, ...(contextWindow > 0 ? { contextWindow } : {}), requestId, ...permissionPayload(options.permissionMode || permissionMode), ...(reviewEdits ? { reviewEdits: true } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(client ? { client } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;
@@ -601,16 +614,18 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
           await new Promise((resolve) => window.setTimeout(resolve, 1500 * (attempt + 1)));
         }
       }
-      const outcome = await followRun(requestId, response, controller);
-      if (abortRef.current === controller) await settleTurn(outcome, activeConversation);
+      const outcome = await followRun(requestId, response, controller, undefined, clientCalls);
+      if (abortRef.current === controller) {
+        await settleTurn(outcome, activeConversation);
+        completed = outcome === "done" && abortRef.current === controller;
+      }
     } catch (error) {
       failTurn(error, controller);
     } finally {
       endTurn(controller);
     }
     // The client runs what the turn asked of it; a stopped turn asks nothing.
-    const calls = liveClientCalls.current.splice(0);
-    if (calls.length && clientToolHost() && !controller.signal.aborted && activeConversation) void answerClientCalls(calls, activeConversation);
+    if (completed && clientCalls.size && clientToolHost() && !controller.signal.aborted && activeConversation) void answerClientCalls([...clientCalls.values()], activeConversation, undefined, options.clientChain);
   }
   /** Sends a message into the running turn; urgent cuts off the current step. */
   async function interject(text: string, urgent: boolean) {

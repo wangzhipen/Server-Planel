@@ -63,11 +63,12 @@ func (d *Deps) wsOpenLocal(ctx context.Context, call ai.LocalCall, deviceID, raw
 	probeWS := ai.Workspace{UserID: call.UserID, Backend: ai.WorkspaceOnClient, DeviceID: deviceID, HostID: ai.ClientWorkspaceHost(deviceID), Root: root}
 	w := newWorkspaceCall(probeWS, call)
 	var output string
+	inventory, _ := call.Arguments["inventory"].(bool)
 	if d.nativeFS(w) {
 		// The client looks at the folder itself: no Git Bash needed (r519).
-		output, _, err = d.nativeOutput(ctx, w, "probe", map[string]any{})
+		output, _, err = d.nativeOutput(ctx, w, "probe", map[string]any{"quickProbe": !inventory})
 	} else {
-		output, _, err = d.runInWorkspace(ctx, w, probeScript, 60*time.Second)
+		output, _, err = d.runInWorkspace(ctx, w, workspaceProbeScript(inventory), 60*time.Second)
 	}
 	if err != nil {
 		return nil, err
@@ -82,7 +83,7 @@ func (d *Deps) wsOpenLocal(ctx context.Context, call ai.LocalCall, deviceID, raw
 		return nil, err
 	}
 	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
-	return map[string]any{"workspace": ws, "next": "先用 ws_summary 读懂项目结构，再用 code_grep / code_read 看具体代码", "howToWork": ai.WorkspaceModeGuide}, nil
+	return openedWorkspace(ws), nil
 }
 
 // WorkspaceOpenLocal opens a folder the person picked in the client (the

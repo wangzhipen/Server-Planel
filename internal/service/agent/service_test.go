@@ -144,6 +144,32 @@ func TestCapabilitiesAllowsDirectHostWithoutAgentRecord(t *testing.T) {
 	}
 }
 
+type formerAgent struct{ calls int }
+
+func (a *formerAgent) ByHost(context.Context, string) (agentmodel.Record, error) {
+	a.calls++
+	return agentmodel.Record{AgentID: "retired", Version: "8.1.0", Status: "offline", Identity: protocol.Identity{Hostname: "old-agent"}}, nil
+}
+
+func TestDirectCapabilitiesIgnorePreviousAgent(t *testing.T) {
+	previous := &formerAgent{}
+	service := NewService(directAccess{}, previous, fakeInventory{}, Options{
+		Monitor:          fakeMonitor{sample: monitoring.Sample{Hostname: "live-ssh", OS: "Linux"}},
+		Software:         fakeSoftwareInventory{},
+		DirectFileAccess: fakeDirectFileAccess{available: true},
+	})
+	result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if previous.calls != 0 || result.Agent.Status != "online" || result.Agent.Version != "direct" || result.Agent.AgentID != "" || result.System.Hostname != "live-ssh" {
+		t.Errorf("direct probe replaced by old Agent, lookups=%d status=%+v hostname=%q", previous.calls, result.Agent, result.System.Hostname)
+	}
+	if len(result.Services) != 0 || len(result.Software) != 2 || result.Software[1].Status != "absent" || result.Software[1].Source != "direct" {
+		t.Errorf("stale inventory on direct connection: software=%v services=%v", result.Software, result.Services)
+	}
+}
+
 func TestDirectFilesCapabilityRequiresConfiguredServerRoots(t *testing.T) {
 	for _, test := range []struct {
 		name      string

@@ -37,7 +37,7 @@ import (
 )
 
 type Monitor interface {
-	Collect(context.Context, hosts.User, string) (monitoring.Sample, error)
+	Snapshot(context.Context, hosts.User, string) (monitoring.Sample, error)
 	History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
 }
 
@@ -49,8 +49,10 @@ type Deps struct {
 	Alerts     *alerts.Service
 	Tasks      *taskcenter.Service
 	Audit      *audit.Service
-	Docker     *docker.Service
-	Agents     interface {
+	Docker     interface {
+		Refresh(context.Context, hosts.User, string) (docker.Snapshot, error)
+	}
+	Agents interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
 	Memory   *ai.MemoryStore
@@ -460,7 +462,7 @@ func (d *Deps) overview(ctx context.Context, call ai.LocalCall) (any, error) {
 			defer func() { <-slots }()
 			collectCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
-			sample, sampleErr := d.Monitor.Collect(collectCtx, d.user(call), host.ID)
+			sample, sampleErr := d.Monitor.Snapshot(collectCtx, d.user(call), host.ID)
 			if sampleErr != nil {
 				rows[index]["reachable"] = false
 				rows[index]["error"] = truncate(sampleErr.Error(), 160)
@@ -469,6 +471,10 @@ func (d *Deps) overview(ctx context.Context, call ai.LocalCall) (any, error) {
 			if strings.EqualFold(sample.ConnectionStatus, "offline") {
 				rows[index]["reachable"] = false
 				rows[index]["error"] = "agent offline; last sample at " + sample.CapturedAt.UTC().Format(time.RFC3339) + " is stale and must not be reported as current"
+				return
+			}
+			if sample.StaleAgentReport(time.Now()) {
+				rows[index]["error"] = "agent sample at " + sample.CapturedAt.UTC().Format(time.RFC3339) + " is not current"
 				return
 			}
 			maxDisk := 0.0
@@ -544,7 +550,7 @@ func (d *Deps) hostMetrics(ctx context.Context, call ai.LocalCall) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	sample, err := d.Monitor.Collect(ctx, d.user(call), hostID)
+	sample, err := d.Monitor.Snapshot(ctx, d.user(call), hostID)
 	if err != nil {
 		return nil, err
 	}
@@ -552,6 +558,9 @@ func (d *Deps) hostMetrics(ctx context.Context, call ai.LocalCall) (any, error) 
 	result["hostId"] = hostID
 	if strings.EqualFold(sample.ConnectionStatus, "offline") {
 		return map[string]any{"hostId": hostID, "online": false, "note": "Agent 离线，以下为离线前最后一次样本，不代表当前状态", "lastSample": result}, nil
+	}
+	if sample.StaleAgentReport(time.Now()) {
+		return map[string]any{"hostId": hostID, "note": "Agent 样本时间异常或过期，无法确认当前状态", "lastSample": result}, nil
 	}
 	return result, nil
 }
@@ -732,8 +741,8 @@ func (d *Deps) serviceAction(ctx context.Context, call ai.LocalCall) (any, error
 	if err != nil {
 		return nil, err
 	}
-	status, _ := d.Operations.Run(ctx, d.user(call), hostID, protocol.OperationRequest{Area: "services", Action: "status", Name: service})
-	return map[string]any{"hostId": hostID, "service": service, "action": action, "output": truncate(result.Output, 2000), "statusAfter": truncate(status.Output, 2000)}, nil
+	// verifyServiceAction records statusAfter from the post-change probe.
+	return map[string]any{"hostId": hostID, "service": service, "action": action, "output": truncate(result.Output, 2000)}, nil
 }
 
 func (d *Deps) listAlerts(ctx context.Context, call ai.LocalCall) (any, error) {
@@ -786,9 +795,11 @@ func (d *Deps) dockerStatus(ctx context.Context, call ai.LocalCall) (any, error)
 	if _, err := d.Hosts.AuthorizeHost(d.user(call), hostID); err != nil {
 		return nil, hosts.ErrDenied
 	}
-	snapshot, err := d.Docker.Snapshot(ctx, hostID)
+	// The AI catalogue does not refresh Docker as a side effect. Obtain the
+	// current authorized state here, including when verifying a change.
+	snapshot, err := d.Docker.Refresh(ctx, d.user(call), hostID)
 	if err != nil {
-		return map[string]any{"hostId": hostID, "available": false, "note": "没有 Docker 快照；可在 Docker 页面刷新，或用 host_exec 执行 docker ps -a"}, nil
+		return nil, err
 	}
 	containers := make([]map[string]any, 0, len(snapshot.Containers))
 	for _, item := range snapshot.Containers {
@@ -798,7 +809,7 @@ func (d *Deps) dockerStatus(ctx context.Context, call ai.LocalCall) (any, error)
 	for _, item := range snapshot.Images {
 		images = append(images, map[string]any{"repository": item.Repository, "tag": item.Tag, "size": item.Size})
 	}
-	return map[string]any{"hostId": hostID, "installed": snapshot.Host.Installed, "running": snapshot.Host.Running, "containers": containers, "images": images}, nil
+	return map[string]any{"hostId": hostID, "capturedAt": snapshot.Host.UpdatedAt.UTC().Format(time.RFC3339), "installed": snapshot.Host.Installed, "running": snapshot.Host.Running, "containers": containers, "images": images}, nil
 }
 
 func (d *Deps) saveMemory(ctx context.Context, call ai.LocalCall) (any, error) {

@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -13,6 +14,83 @@ import (
 // rest are named in one line and loaded when the model asks for them.
 
 const findToolsName = "find_tools"
+
+type panelToolsOnlyKey struct{}
+
+// PanelToolsOnly tells the panel toolset to skip external and personal MCP
+// discovery. It is set only while assembling a focused first catalogue.
+func PanelToolsOnly(ctx context.Context) bool {
+	only, _ := ctx.Value(panelToolsOnlyKey{}).(bool)
+	return only
+}
+
+type runCatalogue struct {
+	tools []MCPTool
+	load  func() []MCPTool
+}
+
+// Listing the MCP bridge can trigger live inventory, monitoring and Docker
+// probes. When a selected host has the dedicated tool already, do that work
+// only if this run asks for another capability. Both paths use the same
+// memory setting, mode filters and actor-specific catalogue.
+func (s *Service) runTools(ctx context.Context, input ChatRequest, useMemory bool) runCatalogue {
+	filter := func(tools []MCPTool) []MCPTool {
+		if !useMemory {
+			tools = slices.DeleteFunc(tools, func(tool MCPTool) bool { return tool.Name == "memory_save" })
+		}
+		if input.Headless {
+			tools = headlessTools(tools, input.Autonomy == HeadlessConfirm || input.Autonomy == HeadlessAuto)
+		}
+		if input.SubAgent != nil {
+			tools = subAgentTools(tools, input.SubAgent)
+		}
+		if input.PermissionMode == PermissionPlan {
+			tools = planModeTools(tools)
+		}
+		return selectNamedReadOnlyTool(input, tools)
+	}
+	load := sync.OnceValue(func() []MCPTool {
+		return filter(append(s.localTools(ctx, input), s.availableTools(ctx, input.UserID, input)...))
+	})
+	// Sub-agents use headless execution but share the parent's selected
+	// project. A batch of local reads shouldn't discover every MCP server
+	// once per child. Keep autonomous runs on the full catalogue.
+	if s.local != nil && (!input.Headless || input.SubAgent != nil) && !actionResultTurn(input) && len(input.Messages) > 0 {
+		text := requestToolIntent(input.Messages[len(input.Messages)-1].Content)
+		scope := input
+		if scope.WorkspaceID == "" {
+			scope.WorkspaceID = ActiveWorkspace(ctx)
+		}
+		focus := taskTools(scope, text)
+		if (scope.HostID != "" || scope.WorkspaceID != "") && len(focus) > 0 && !mentions(text, "mcp", "必须调用", "must call", ExternalToolPrefix, "v8_", "linux.", "docker.", "service.", "software.", "file.") {
+			local := filter(s.localTools(context.WithValue(ctx, panelToolsOnlyKey{}, true), input))
+			for _, tool := range local {
+				if focus[tool.Name] {
+					return runCatalogue{tools: local, load: load}
+				}
+			}
+		}
+	}
+	return runCatalogue{tools: load()}
+}
+
+// The model can either look up a missing schema or name a tool directly.
+// Expand once before resolving such calls, including JSON compatibility mode.
+func (c *runCatalogue) expand(name string, known bool, arguments map[string]any) bool {
+	if c.load == nil || known && name != findToolsName {
+		return false
+	}
+	if name == findToolsName {
+		query := strings.TrimSpace(stringArgument(arguments, "query"))
+		for _, tool := range c.tools {
+			if exactToolName(tool.Name, query) {
+				return false
+			}
+		}
+	}
+	c.tools, c.load = c.load(), nil
+	return true
+}
 
 var everydayTools = map[string]bool{
 	"host_exec": true, "host_query": true, "host_metrics": true, "host_metrics_history": true,
@@ -47,8 +125,7 @@ func splitTools(tools []MCPTool) (everyday, deferred []MCPTool) {
 	return everyday, deferred
 }
 
-// findToolsDefinition is the one tool that reaches the others.
-func findToolsDefinition(deferred []MCPTool) map[string]any {
+func toolGroups(deferred []MCPTool) string {
 	groups := map[string]bool{}
 	for _, tool := range deferred {
 		name := tool.Name
@@ -62,21 +139,36 @@ func findToolsDefinition(deferred []MCPTool) map[string]any {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	return strings.Join(names, "、")
+}
+
+// findToolsDefinition is the one tool that reaches the others.
+func findToolsDefinition(deferred []MCPTool) map[string]any {
 	return map[string]any{"type": "function", "function": map[string]any{
 		"name":        findToolsName,
-		"description": "加载当前列表之外的工具后才能调用。可用分类：" + strings.Join(names, "、") + "。找不到所需能力时，用工具名、分类或任务关键词加载；已加载的工具不必重复查找。",
+		"description": "查找未列出的工具，包括已授权的 MCP 工具。按工具名、分类或任务关键词加载，已有工具直接使用。分类：" + toolGroups(deferred),
 		"parameters": map[string]any{"type": "object", "properties": map[string]any{
 			"query": map[string]any{"type": "string", "description": "要找的能力，用分类名或关键词，如 security、k8s、备份"},
 		}, "required": []string{"query"}},
 	}}
 }
 
-// matchTools picks the deferred tools a query is about.
-func matchTools(deferred []MCPTool, query string) []MCPTool {
+func exactToolName(name, query string) bool {
+	return strings.EqualFold(name, query) || strings.HasPrefix(strings.ToLower(query), "v8_") && strings.EqualFold(providerFunctionName(name), query)
+}
+
+// Search the whole authorized catalogue, including schemas already in the
+// request. A tool that mentions another in its help text must not hide it.
+func matchTools(catalogue []MCPTool, query string) []MCPTool {
 	query = strings.ToLower(strings.TrimSpace(query))
+	for _, tool := range catalogue {
+		if exactToolName(tool.Name, query) {
+			return []MCPTool{tool}
+		}
+	}
 	words := strings.FieldsFunc(query, func(r rune) bool { return r == ' ' || r == ',' || r == '，' || r == '、' || r == '/' })
 	matched := []MCPTool{}
-	for _, tool := range deferred {
+	for _, tool := range catalogue {
 		text := strings.ToLower(tool.Name + " " + tool.Description)
 		for _, word := range words {
 			if word != "" && strings.Contains(text, word) {
@@ -116,29 +208,61 @@ type toolOutcome struct {
 	value        any
 	err          error
 	confirmation MCPConfirmation
+	first        int // index of the call which actually ran
 }
 
 const maxParallelReads = 6
 
-// prefetchReads runs the read-only calls of one round at the same time: the
-// model asked for them together and none depends on another. Their results
-// are reported in the order the model asked.
-func (s *Service) prefetchReads(ctx context.Context, userID string, input ChatRequest, calls []providerToolCall, tools []MCPTool) map[int]toolOutcome {
+// A tool with a dynamic ConfirmWhen may run immediately in a trusted folder.
+// Do not probe that folder, run validation on old files, or pin a change to
+// the wrong project while a switch is waiting. Independent changes can
+// still be presented as a group of approval cards.
+func deferAfterApproval(tools []MCPTool, call providerToolCall, switching bool) bool {
+	if isClientTool(tools, call.Name) {
+		return false
+	}
+	if readsOnly(tools, call.Name, call.Arguments) {
+		return true
+	}
+	switch call.Name {
+	case "run_command", "run_test", "run_build", "run_lint", "git_commit", "ws_deploy":
+		return true
+	}
+	if switching {
+		if call.Name == planToolName {
+			return true
+		}
+		for _, tool := range tools {
+			if tool.Name == call.Name && tool.local != nil {
+				return takesWorkspace(*tool.local)
+			}
+		}
+	}
+	return false
+}
+
+// Run one consecutive group of reads concurrently. Positions refer to the
+// original batch. A new group can start only after the intervening action
+// has executed, with the updated workspace and no outstanding approval.
+func (s *Service) prefetchReads(ctx context.Context, userID string, input ChatRequest, calls []providerToolCall, tools []MCPTool, start int) (map[int]toolOutcome, int) {
 	reads := []int{}
-	for index, call := range calls {
+	next := len(calls)
+	for index := start; index < len(calls); index++ {
+		call := calls[index]
 		if call.Name == findToolsName || call.Name == todoToolName || call.Name == contextNoteToolName {
 			continue
 		}
 		// A later read may be a verification of this mutation. Do not move it
 		// ahead of the action/confirmation boundary, even when another read follows.
 		// A client tool waits for the user's own computer: never run ahead.
-		if isClientTool(tools, call.Name) || !readsOnly(tools, call.Name, call.Arguments) || call.Name == "memory_save" || call.Name == "knowledge_save" {
+		if isClientTool(tools, call.Name) || !readsOnly(tools, call.Name, call.Arguments) || changesReadScope(call.Name) {
+			next = index + 1
 			break
 		}
 		reads = append(reads, index)
 	}
 	if len(reads) < 2 {
-		return nil
+		return nil, next
 	}
 	groups := [][]int{}
 	byKey := map[string]int{}
@@ -174,7 +298,7 @@ func (s *Service) prefetchReads(ctx context.Context, userID string, input ChatRe
 			case <-ctx.Done():
 				mu.Lock()
 				for _, i := range indices {
-					outcomes[i] = toolOutcome{err: ctx.Err()}
+					outcomes[i] = toolOutcome{first: indices[0], err: ctx.Err()}
 				}
 				mu.Unlock()
 				return
@@ -184,27 +308,43 @@ func (s *Service) prefetchReads(ctx context.Context, userID string, input ChatRe
 			value, err, confirmation := s.invokeTool(ctx, userID, input, calls[index].Name, calls[index].Arguments, tools)
 			mu.Lock()
 			for _, i := range indices {
-				outcomes[i] = toolOutcome{value: value, err: err, confirmation: confirmation}
+				outcomes[i] = toolOutcome{first: index, value: value, err: err, confirmation: confirmation}
 			}
 			mu.Unlock()
 		}(group)
 	}
 	wait.Wait()
-	return outcomes
+	return outcomes, next
 }
 
-// findToolsResult answers a find_tools call and returns the loaded tools.
-func findToolsResult(deferred []MCPTool, loaded map[string]bool, query string) (string, []MCPTool) {
-	matched := matchTools(deferred, query)
+func initiallyLoaded(initial []MCPTool) map[string]bool {
+	loaded := make(map[string]bool, len(initial))
+	for _, tool := range initial {
+		loaded[tool.Name] = true
+	}
+	return loaded
+}
+
+// findToolsResult answers a native find_tools call and returns only new schemas.
+func findToolsResult(catalogue []MCPTool, loaded map[string]bool, query string) (string, []MCPTool) {
+	return toolSearchResult(catalogue, loaded, query, providerFunctionName)
+}
+
+func toolSearchResult(catalogue []MCPTool, loaded map[string]bool, query string, nameFor func(string) string) (string, []MCPTool) {
+	matched := matchTools(catalogue, query)
 	names := []string{}
 	added := []MCPTool{}
 	for _, tool := range matched {
-		names = append(names, providerFunctionName(tool.Name))
+		names = append(names, nameFor(tool.Name))
 		if !loaded[tool.Name] {
 			loaded[tool.Name] = true
 			added = append(added, tool)
 		}
 	}
-	encoded, _ := json.Marshal(map[string]any{"loaded": names, "note": map[bool]string{true: "没有匹配的工具，换个关键词，或用已有工具完成。", false: "这些工具现在可以调用了。"}[len(names) == 0]})
+	note := "列表中的工具已经可用，请直接调用所需工具，无需重复查找。"
+	if len(names) == 0 {
+		note = "没有匹配的工具，换个关键词，或用已有工具完成。"
+	}
+	encoded, _ := json.Marshal(map[string]any{"loaded": names, "note": note})
 	return string(encoded), added
 }

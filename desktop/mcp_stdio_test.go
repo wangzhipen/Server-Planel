@@ -101,6 +101,7 @@ func TestMCPHelperProcess(t *testing.T) {
 		return
 	}
 	reader := bufio.NewReader(os.Stdin)
+	listings := 0
 	send := func(message map[string]any) {
 		encoded, _ := json.Marshal(message)
 		_, _ = os.Stdout.Write(append(encoded, '\n'))
@@ -118,7 +119,16 @@ func TestMCPHelperProcess(t *testing.T) {
 		case "initialize":
 			send(map[string]any{"jsonrpc": "2.0", "id": message["id"], "result": map[string]any{"serverInfo": map[string]any{"name": "fake-stdio"}}})
 		case "tools/list":
-			send(map[string]any{"jsonrpc": "2.0", "id": message["id"], "result": map[string]any{"tools": []any{map[string]any{"name": "echo"}}}})
+			listings++
+			params, _ := message["params"].(map[string]any)
+			tools := []any{map[string]any{"name": "echo"}}
+			if listings == 2 && params["cursor"] == "page-two" {
+				tools = append(tools, map[string]any{"name": "second"})
+			} else if listings > 1 {
+				tools = append(tools, map[string]any{"name": "unexpected-page"})
+			}
+			// Repeats a tool on page two, then returns the same cursor.
+			send(map[string]any{"jsonrpc": "2.0", "id": message["id"], "result": map[string]any{"tools": tools, "nextCursor": "page-two"}})
 		case "tools/call":
 			send(map[string]any{"jsonrpc": "2.0", "id": "srv-1", "method": "ping"})
 			answer, _ := reader.ReadBytes('\n')
@@ -155,7 +165,8 @@ func TestAIMCPOverStdio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if listed.(map[string]any)["serverName"] != "fake-stdio" || len(listed.(map[string]any)["tools"].([]json.RawMessage)) != 1 {
+	tools := listed.(map[string]any)["tools"].([]json.RawMessage)
+	if listed.(map[string]any)["serverName"] != "fake-stdio" || len(tools) != 2 || !strings.Contains(string(tools[0]), "echo") || !strings.Contains(string(tools[1]), "second") {
 		t.Fatalf("tools: %v", listed)
 	}
 	call := map[string]any{"source": "workspace", "root": root, "name": "fake", "fingerprint": fingerprint, "tool": "echo", "arguments": map[string]any{"msg": "42"}}

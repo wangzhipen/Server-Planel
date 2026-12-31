@@ -343,7 +343,9 @@ type usageRecord struct {
 	CreatedAt                                              time.Time
 }
 
-func recordUsage(ctx context.Context, db *sql.DB, item usageRecord) error {
+func recordUsage(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, item usageRecord) error {
 	purpose := item.Purpose
 	if purpose == "" {
 		purpose = PurposeChat

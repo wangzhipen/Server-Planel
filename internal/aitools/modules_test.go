@@ -144,7 +144,7 @@ func TestModuleToolsByRole(t *testing.T) {
 	if _, ok := member["fw_change"]; !ok {
 		t.Fatal("operator lacks fw_change")
 	}
-	for _, name := range []string{"backup_restore", "storage_grow", "user_list", "site_cert_issue"} {
+	for _, name := range []string{"db_backup_now", "backup_restore", "storage_grow", "user_list", "site_cert_issue"} {
 		if _, ok := member[name]; ok {
 			t.Fatalf("member gets admin tool %s", name)
 		}
@@ -160,6 +160,41 @@ func TestModuleToolsByRole(t *testing.T) {
 	}
 	if moduleTool(t, deps, "admin", "backup_restore").Risk != "L3" {
 		t.Fatal("restore is not L3")
+	}
+}
+
+func TestServiceStopRequiresInactiveState(t *testing.T) {
+	result := map[string]any{}
+	for _, state := range []string{"inactive", "active", "failed", "unknown", "", "inactive\nfailed"} {
+		v := serviceActionReceipt("nginx", "inactive", state+"\n", result)
+		if v.OK != (state == "inactive") || result["statusAfter"] != state {
+			t.Errorf("state %q, verification %+v, result %+v", state, v, result)
+		}
+	}
+}
+
+func TestDatabaseBackupVerificationRequiresMatchingReceipt(t *testing.T) {
+	deps, _ := moduleDeps(nil)
+	backup := moduleTool(t, deps, "admin", "db_backup_now")
+	call := ai.LocalCall{HostID: "h", Arguments: map[string]any{"database": "shop", "engine": "pg"}}
+	item := map[string]any{"ID": "id", "HostID": "h", "Database": "shop", "Engine": "postgresql", "SHA256": strings.Repeat("ab", 32)}
+	body := map[string]any{"success": true, "backup": item}
+	reply := map[string]any{"ok": true, "status": 200, "result": body}
+	verified := func() bool { return backup.Verify(context.Background(), call, reply).OK }
+	if !verified() {
+		t.Fatal("valid backup receipt rejected")
+	}
+	for key, bad := range map[string]string{"ID": "", "HostID": "other", "Database": "other", "Engine": "mysql", "SHA256": strings.Repeat("x", 64)} {
+		original := item[key]
+		item[key] = bad
+		if verified() {
+			t.Errorf("accepted invalid %s", key)
+		}
+		item[key] = original
+	}
+	body["success"] = false
+	if verified() {
+		t.Fatal("accepted failed backup")
 	}
 }
 

@@ -598,6 +598,8 @@ func opMCPTools(ctx context.Context, _ *Gateway, raw json.RawMessage) (any, erro
 	}
 	tools := []json.RawMessage{}
 	cursor := ""
+	cursors := map[string]bool{}
+	names := map[string]bool{}
 	for page := 0; page < 5; page++ {
 		params := map[string]any{}
 		if cursor != "" {
@@ -614,11 +616,20 @@ func opMCPTools(ctx context.Context, _ *Gateway, raw json.RawMessage) (any, erro
 		if err := json.Unmarshal(result, &listing); err != nil {
 			return nil, errors.New("MCP server returned an invalid tool list")
 		}
-		tools = append(tools, listing.Tools...)
-		if listing.NextCursor == "" {
+		for _, tool := range listing.Tools {
+			var descriptor struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(tool, &descriptor) == nil && descriptor.Name != "" && !names[descriptor.Name] {
+				names[descriptor.Name] = true
+				tools = append(tools, tool)
+			}
+		}
+		if listing.NextCursor == "" || cursors[listing.NextCursor] {
 			break
 		}
 		cursor = listing.NextCursor
+		cursors[cursor] = true
 	}
 	server.mu.Lock()
 	name := server.name

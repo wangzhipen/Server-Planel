@@ -10,6 +10,43 @@ import (
 	"time"
 )
 
+func TestDelegatedToolScope(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := WithActiveWorkspace(context.Background(), "current")
+	run := func(ctx context.Context, call LocalCall) (any, error) { return true, nil }
+	child := ChatRequest{Headless: true, HostID: "one", SubAgent: &SubAgentRun{}}
+	host := ChatRequest{Headless: true, HostID: "one", ContextType: "ai-fanout"}
+	parent := ChatRequest{HostID: "one"}
+	for _, tc := range []struct {
+		input ChatRequest
+		name  string
+		args  map[string]any
+		want  bool
+	}{
+		{child, "code_read", map[string]any{"workspaceId": "current"}, true},
+		{child, "code_read", map[string]any{"workspaceId": "other"}, false},
+		{child, "host_metrics", map[string]any{"hostId": "two"}, false},
+		{child, "host_metrics", map[string]any{"hostIds": []any{"one", "two"}}, false},
+		{host, "host_metrics", map[string]any{"hostId": "one"}, true},
+		{host, "host_metrics", map[string]any{"hostId": "two"}, false},
+		{host, "panel_api_read", map[string]any{"pathParams": map[string]any{"hostId": "two"}}, false},
+		{child, "panel_api_read", map[string]any{"query": map[string]any{"hostId": "two"}}, false},
+		{child, "panel_api_read", map[string]any{"body": map[string]any{"workspaceId": "other"}}, false},
+		{host, "code_read", map[string]any{"workspaceId": "current"}, false},
+		{child, "list_alerts", nil, true},
+		{parent, "host_metrics", map[string]any{"hostId": "two"}, true},
+		{parent, agentToolName, map[string]any{"hostId": "two"}, false},
+		{parent, agentToolName, map[string]any{"workspaceId": "other"}, false},
+		{parent, fanoutToolName, map[string]any{"hostIds": []any{"one", "two"}}, true},
+	} {
+		local := LocalTool{Name: tc.name, ReadOnly: true, Run: run}
+		val, err, _ := s.invokeTool(ctx, "u", tc.input, tc.name, tc.args, []MCPTool{{Name: tc.name, ReadOnly: true, local: &local}})
+		if (val == true && err == nil) != tc.want {
+			t.Errorf("%s %+v: result=%v, err=%v, want allowed=%t", tc.name, tc.args, val, err, tc.want)
+		}
+	}
+}
+
 func TestParseAgentDef(t *testing.T) {
 	def, ok := ParseAgentDef(".server-panel/agents/DB-Expert.md", "---\r\nname: db-expert\r\ndescription: \"Knows the schema\"\r\ntools: [code_read, code_grep, run_command]\r\nmodel: light\r\n---\r\nYou know the database.\r\n", "workspace")
 	if !ok || def.Name != "db-expert" || def.Description != "Knows the schema" || def.Model != "light" || len(def.Tools) != 3 || !def.Writes || def.Prompt != "You know the database." {
@@ -201,15 +238,15 @@ func TestAgentTasks(t *testing.T) {
 }
 
 func TestAgentBudgetAndRunLimit(t *testing.T) {
-	if agentBudget(nil, 3) != agentDefaultBudget {
+	if agentBudget(nil, 3).tokens != agentDefaultBudget {
 		t.Fatal("default budget")
 	}
-	parent := &usageMeter{tokenCap: 100000, total: 40000}
-	if got := agentBudget(parent, 2); got != 30000 {
+	parent := &usageMeter{tokenCap: 100000, total: 40000, reported: true}
+	if got := agentBudget(parent, 2).tokens; got != 30000 {
 		t.Fatalf("shared budget %d", got)
 	}
-	if got := agentBudget(&usageMeter{tokenCap: 10000, total: 9000}, 4); got != agentMinBudget {
-		t.Fatalf("minimum budget %d", got)
+	if got := agentBudget(&usageMeter{tokenCap: 10000, total: 9000, reported: true}, 4).tokens; got != 250 {
+		t.Fatalf("share exceeded the parent cap: %d", got)
 	}
 	defer SetMaxRuns(0)
 	if MaxRuns() != 3 {

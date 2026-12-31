@@ -16,6 +16,36 @@ func (c historyCollector) Collect(context.Context, hosts.User, string) (Sample, 
 	return c.sample, nil
 }
 
+type sampleCounts struct {
+	HistoryRepository
+	saves, evaluations int
+}
+
+func (s *sampleCounts) Save(context.Context, string, Sample) error {
+	s.saves++
+	return nil
+}
+
+func (s *sampleCounts) Evaluate(context.Context, hosts.User, string, Sample) error {
+	s.evaluations++
+	return nil
+}
+
+func TestMonitoringSnapshotDoesNotRecordOrEvaluate(t *testing.T) {
+	counts := new(sampleCounts)
+	service := NewService(historyCollector{sample: Sample{CPU: CPUSample{Cores: 8, Usage: 22}}}, counts)
+	service.Alerts = counts
+	ctx := context.Background()
+	user := hosts.User{ID: "user-1"}
+	sample, err := service.Snapshot(ctx, user, "h1")
+	if err != nil || sample.CPU.Usage != 22 || counts.saves != 0 || counts.evaluations != 0 || service.Cores("h1") != 0 {
+		t.Fatalf("unexpected preview: %v %v %+v", err, sample.CPU, counts)
+	}
+	if _, err := service.Collect(ctx, user, "h1"); err != nil || counts.saves != 1 || counts.evaluations != 1 || service.Cores("h1") != 8 {
+		t.Fatalf("actual monitoring lost side effects: %v %+v", err, counts)
+	}
+}
+
 func TestHistoryRepositoryAggregatesPersistedSamples(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

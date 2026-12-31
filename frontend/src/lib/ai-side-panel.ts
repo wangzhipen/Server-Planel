@@ -279,7 +279,7 @@ export function agentsLive(items: Array<{ pending?: boolean; status?: string }>,
 }
 
 /** One row of agent_task's result, as the transcript card shows it. */
-export type AgentResultRow = { id: string; agent: string; title: string; status: AgentStatus; answer: string; tokens: number; elapsedMs: number; tools: string[]; error?: string; worktree?: AgentWorktree };
+export type AgentResultRow = { id: string; agent: string; title: string; status: AgentStatus; answer: string; tokens: number; elapsedMs: number; tools: string[]; truncated?: boolean; error?: string; worktree?: AgentWorktree };
 
 /** The rows of an agent_task result, wherever the card keeps them. */
 export function agentResultRows(result: unknown): AgentResultRow[] {
@@ -294,6 +294,7 @@ export function agentResultRows(result: unknown): AgentResultRow[] {
     tokens: Number(row.tokens) || 0,
     elapsedMs: Number(row.elapsedMs) || 0,
     tools: Array.isArray(row.tools) ? row.tools.map(String) : [],
+    truncated: row.truncated === true || undefined,
     error: typeof row.error === "string" && row.error ? row.error : undefined,
     worktree: parseWorktree(row.worktree),
   }));

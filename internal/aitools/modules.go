@@ -608,9 +608,6 @@ func (d *Deps) moduleTools(operator, admin bool) []ai.LocalTool {
 				}
 				return "L2"
 			}, Prepare: d.prepareFirewall, Run: d.fwChange},
-			ai.LocalTool{Name: "db_backup_now", Risk: "L2", Description: "立即备份一个数据库（备份文件保存在主机上，可在数据库页下载或恢复）。", Parameters: object(map[string]any{"hostId": host, "engine": dbEngine, "database": str("数据库名")}, "database"), Summary: func(arguments map[string]any) string {
-				return "立即备份数据库 " + arg(arguments, "database")
-			}, Run: d.dbBackupNow},
 			ai.LocalTool{Name: "vm_power", Risk: "L2", Description: "启动、关机或重启一台实验室虚拟机。", Parameters: object(map[string]any{"instanceId": str("虚拟机 ID（vm_list 返回）"), "action": enum("操作", "start", "stop", "restart")}, "instanceId", "action"), Summary: func(arguments map[string]any) string {
 				return "虚拟机 " + arg(arguments, "instanceId") + "：" + arg(arguments, "action")
 			}, Run: d.vmPower},
@@ -618,6 +615,9 @@ func (d *Deps) moduleTools(operator, admin bool) []ai.LocalTool {
 	}
 	if admin {
 		tools = append(tools,
+			ai.LocalTool{Name: "db_backup_now", Risk: "L2", Description: "立即备份一个数据库（备份文件保存在主机上，可在数据库页下载或恢复）。", Parameters: object(map[string]any{"hostId": host, "engine": dbEngine, "database": str("数据库名")}, "database"), Summary: func(arguments map[string]any) string {
+				return "立即备份数据库 " + arg(arguments, "database")
+			}, Run: d.dbBackupNow},
 			ai.LocalTool{Name: "db_replication_status", ReadOnly: true, Description: "读取数据库主从复制状态（角色、延迟、错误）。", Parameters: object(map[string]any{"hostId": host, "engine": str("mysql（默认）、mariadb 或 postgresql")}), Run: d.dbReplicationStatus},
 			ai.LocalTool{Name: "storage_overview", ReadOnly: true, Description: "读取主机的磁盘、分区、挂载和 LVM 情况。", Parameters: object(map[string]any{"hostId": host}), Run: d.storageOverview},
 			ai.LocalTool{Name: "cert_list", ReadOnly: true, Description: "列出面板管理的网站证书（域名、到期时间、自动续期）。", Parameters: object(map[string]any{}), Run: d.certList},
@@ -683,7 +683,7 @@ func (d *Deps) moduleChangeContracts() map[string]changeContract {
 				return ai.UndoPlan{Tool: "fw_change", Arguments: map[string]any{"hostId": firstNonEmpty(arg(call.Arguments, "hostId"), call.HostID), "action": inverse, "port": arg(call.Arguments, "port")}, Summary: verb + arg(call.Arguments, "port")}
 			},
 		},
-		"db_backup_now":   {verify: apiCallVerified, noUndo: "新建的备份不改动现有数据，无需撤销；不需要时在数据库页删除"},
+		"db_backup_now":   {verify: verifyDatabaseBackup, noUndo: "新建的备份不改动现有数据，无需撤销；不需要时在数据库页删除"},
 		"vm_power":        {verify: apiCallVerified, undo: undoVMPower},
 		"site_cert_issue": {verify: apiCallVerified, noUndo: "签发的证书不能撤回；不需要时在网站的 SSL 设置里移除"},
 		"cert_renew":      {verify: apiCallVerified, noUndo: "续期后的证书替换了旧证书，不能恢复旧证书"},

@@ -46,17 +46,41 @@ type extensionEntry struct {
 	at    time.Time
 }
 
+func extensionScope(ctx context.Context, userID, role string, workspaces []Workspace) string {
+	ids := make([]string, 0, len(workspaces))
+	for _, ws := range workspaces {
+		ids = append(ids, ws.ID)
+	}
+	return userID + "|" + role + "|" + ClientDeviceOf(ctx) + "|" + strings.Join(ids, ",")
+}
+
+type catalogueFilesKey struct{}
+type catalogueFiles struct {
+	scope string
+	files []ExtensionFile
+}
+
+// The personal MCP list and skills prompt are built together. Share this
+// one read even on an offline source, but do not pass the snapshot on to
+// a tool invocation, approval, or the next turn.
+func (s *Service) catalogueContext(ctx context.Context, userID, role string, workspaces []Workspace) context.Context {
+	if s.extensionFiles == nil {
+		return ctx
+	}
+	snapshot := catalogueFiles{scope: extensionScope(ctx, userID, role, workspaces), files: s.ExtensionFiles(ctx, userID, role, workspaces)}
+	return context.WithValue(ctx, catalogueFilesKey{}, snapshot)
+}
+
 // ExtensionFiles are the files this run can use, read again at most every
 // two minutes.
 func (s *Service) ExtensionFiles(ctx context.Context, userID, role string, workspaces []Workspace) []ExtensionFile {
 	if s == nil || s.extensionFiles == nil {
 		return nil
 	}
-	ids := make([]string, 0, len(workspaces))
-	for _, ws := range workspaces {
-		ids = append(ids, ws.ID)
+	key := extensionScope(ctx, userID, role, workspaces)
+	if snapshot, ok := ctx.Value(catalogueFilesKey{}).(catalogueFiles); ok && snapshot.scope == key {
+		return snapshot.files
 	}
-	key := userID + "|" + ClientDeviceOf(ctx) + "|" + strings.Join(ids, ",")
 	extensionCache.Lock()
 	entry, ok := extensionCache.items[key]
 	extensionCache.Unlock()

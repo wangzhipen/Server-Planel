@@ -24,12 +24,27 @@ type usageMeter struct {
 	total         int64
 	cached        int64
 	reported      bool
+	pending       bool // current request has no provider usage yet
+	estimated     bool // at least one earlier response had no usage
 	requestBytes  int64
 	responseBytes int64
 	calls         int
 	recorded      bool
 	// tokenCap ends a run that spent this many tokens (0: no cap).
 	tokenCap int64
+	// Children have their own usage records. Track their reservations and
+	// settled spend separately so Totals never charges them a second time.
+	guard     *budgetGuard
+	reserved  TaskSpend
+	delegated TaskSpend
+	choice    modelChoice
+	previous  []modelUsageSegment // allocated only when switching providers/models
+}
+
+type modelUsageSegment struct {
+	modelChoice
+	prompt, completion, total int64
+	reported                  bool
 }
 
 func (m *usageMeter) setCap(limit int64) {
@@ -46,13 +61,12 @@ func (m *usageMeter) overCap() bool {
 		return false
 	}
 	m.mu.Lock()
-	limit := m.tokenCap
-	m.mu.Unlock()
-	if limit <= 0 {
+	defer m.mu.Unlock()
+	if m.tokenCap <= 0 {
 		return false
 	}
-	_, _, total, _ := m.Totals()
-	return total >= limit
+	_, _, total, _ := m.totalsLocked()
+	return total+m.delegated.Tokens >= m.tokenCap
 }
 
 type usageMeterKey struct{}
@@ -70,12 +84,33 @@ func meterFrom(ctx context.Context) *usageMeter {
 	return meter
 }
 
+// Count rejected attempts for failure reporting, but only estimate missing
+// usage for accepted requests. A 400 for an unsupported option may be retried
+// with nearly the same prompt. Charging both can exhaust the budget by itself.
+func (m *usageMeter) do(client *http.Client, req *http.Request, size int) (*http.Response, error) {
+	res, err := client.Do(req)
+	if err == nil && res.StatusCode >= 200 && res.StatusCode < 300 {
+		m.request(size)
+	} else if m != nil {
+		m.mu.Lock()
+		m.calls++
+		m.mu.Unlock()
+	}
+	return res, err
+}
+
 func (m *usageMeter) request(size int) {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
-	m.requestBytes += int64(size)
+	// Keep earlier estimates even when a later round supplies usage.
+	if m.pending {
+		m.prompt, m.completion, m.total, _ = m.activeTotalsLocked()
+		m.estimated = true
+	}
+	m.pending = true
+	m.requestBytes, m.responseBytes = int64(size), 0
 	m.calls++
 	m.mu.Unlock()
 }
@@ -101,12 +136,16 @@ func (m *usageMeter) observe(usage map[string]any) {
 	if total == 0 {
 		return
 	}
+	if prompt == 0 && completion == 0 {
+		prompt = total
+	}
 	m.mu.Lock()
 	m.cached += cachedTokens(usage)
 	m.prompt += prompt
 	m.completion += completion
 	m.total += total
 	m.reported = true
+	m.pending = false
 	m.mu.Unlock()
 }
 
@@ -149,12 +188,32 @@ func (m *usageMeter) Totals() (int64, int64, int64, bool) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.reported {
-		return m.prompt, m.completion, m.total, true
+	return m.totalsLocked()
+}
+
+func (m *usageMeter) totalsLocked() (int64, int64, int64, bool) {
+	prompt, completion, total, reported := m.activeTotalsLocked()
+	for _, part := range m.previous {
+		reported = part.reported && (reported || total == 0)
+		prompt += part.prompt
+		completion += part.completion
+		total += part.total
 	}
-	prompt := int64(float64(m.requestBytes) / bytesPerToken)
-	completion := int64(float64(m.responseBytes) / bytesPerToken)
-	return prompt, completion, prompt + completion, false
+	return prompt, completion, total, reported
+}
+
+func (m *usageMeter) activeTotalsLocked() (int64, int64, int64, bool) {
+	if !m.pending {
+		return m.prompt, m.completion, m.total, m.reported && !m.estimated
+	}
+	p := int64(float64(m.requestBytes) / bytesPerToken)
+	c := int64(float64(m.responseBytes) / bytesPerToken)
+	return m.prompt + p, m.completion + c, m.total + p + c, false
+}
+
+func (m *usageMeter) segmentLocked() modelUsageSegment {
+	p, c, total, reported := m.activeTotalsLocked()
+	return modelUsageSegment{m.choice, p, c, total, reported}
 }
 
 // usageReader passes a provider response through unchanged while picking
@@ -654,6 +713,7 @@ func sortModels(items []UsageModel) {
 // the meter collected over all of its provider calls.
 func (s *Service) recordTurnUsage(ctx context.Context, record usageRecord) error {
 	meter := meterFrom(ctx)
+	var previous []modelUsageSegment
 	if meter != nil {
 		meter.mu.Lock()
 		if meter.recorded {
@@ -661,16 +721,44 @@ func (s *Service) recordTurnUsage(ctx context.Context, record usageRecord) error
 			return nil
 		}
 		meter.recorded = true
+		active := meter.segmentLocked()
+		previous = meter.previous
+		noCalls := meter.calls == 0
 		meter.mu.Unlock()
+		if active.total == 0 && noCalls && len(previous) == 0 {
+			// A budget stop before the first request isn't a model request.
+			return nil
+		}
+		active.fill(&record)
 	}
-	usageFields(ctx, &record)
 	record.CreatedAt = s.cfg.Now().UTC()
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if cached := meter.Cached(); cached > 0 && s.extensions() {
 		_, _ = s.db.ExecContext(storeCtx, `INSERT INTO ai_usage_cache (created_at, cached_tokens) VALUES (?, ?)`, formatTime(record.CreatedAt), cached)
 	}
-	return s.RecordUsage(storeCtx, record)
+	if len(previous) == 0 {
+		return s.RecordUsage(storeCtx, record)
+	}
+	// A fallback may have a different price. Commit both segments together.
+	tx, err := s.db.BeginTx(storeCtx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, part := range previous {
+		earlier := usageRecord{UserID: record.UserID, ConversationID: record.ConversationID, CreatedAt: record.CreatedAt, Purpose: record.Purpose, Streaming: record.Streaming, ErrorCode: "AI_PROVIDER_FALLBACK"}
+		part.fill(&earlier)
+		if err := recordUsage(storeCtx, tx, earlier); err != nil {
+			return err
+		}
+	}
+	if record.TotalTokens.Valid {
+		if err := recordUsage(storeCtx, tx, record); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // retryWithoutUsage drops stream_options after a 400/422 on the first
@@ -688,16 +776,17 @@ func retryWithoutUsage(response *http.Response, payload map[string]any, attempt 
 	return true
 }
 
-// usageFields fills a usage record from the meter of this request.
-func usageFields(ctx context.Context, record *usageRecord) {
-	prompt, completion, total, reported := meterFrom(ctx).Totals()
-	if total <= 0 {
+func (part modelUsageSegment) fill(record *usageRecord) {
+	if part.model != "" {
+		record.ProviderID, record.Model = part.providerID, part.model
+	}
+	if part.total <= 0 {
 		return
 	}
-	record.PromptTokens = sqlInt64(prompt)
-	record.CompletionTokens = sqlInt64(completion)
-	record.TotalTokens = sqlInt64(total)
-	if !reported && record.Success {
+	record.PromptTokens = sqlInt64(part.prompt)
+	record.CompletionTokens = sqlInt64(part.completion)
+	record.TotalTokens = sqlInt64(part.total)
+	if !part.reported && record.Success {
 		record.ErrorCode = usageEstimatedCode
 	}
 }

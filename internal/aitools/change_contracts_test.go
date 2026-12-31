@@ -29,7 +29,7 @@ import (
 // everyDeps wires every service so the full tool list is built; no tool
 // runs here.
 func everyDeps() *Deps {
-	return &Deps{Hosts: &hosts.AccessResolver{}, Exec: &hostexec.Executor{}, Operations: &operations.Service{}, Alerts: &alerts.Service{}, Tasks: &taskcenter.Service{}, Audit: &audit.Service{}, Docker: &docker.Service{},
+	return &Deps{Hosts: &hosts.AccessResolver{}, Exec: &hostexec.Executor{}, Operations: &operations.Service{}, Alerts: &alerts.Service{}, Tasks: &taskcenter.Service{}, Audit: &audit.Service{}, Docker: &docker.Controller{},
 		Memory: &ai.MemoryStore{}, Market: &marketrun.Service{Catalog: &market.Discoverer{}}, Security: &security.Service{}, Probe: &probe.Service{}, Backups: &backupcenter.Service{}, Knowledge: &aiops.KnowledgeStore{},
 		Scheduled: &aiauto.Service{}, PortMap: &portmap.Service{}, K8s: &k8s.Service{}, AI: &ai.Service{},
 		PanelAPI: func(context.Context, string, string, string, url.Values, []byte) (int, []byte, error) {

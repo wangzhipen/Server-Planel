@@ -7,6 +7,38 @@ import (
 	"testing"
 )
 
+func TestPlanRetainsWorkspaceUntilApproval(t *testing.T) {
+	ctx := WithActiveWorkspace(context.Background(), "ws-1")
+	s := NewService(streamTestDB(t), Config{})
+	var got []string
+	capture := func(ctx context.Context, call LocalCall) (any, error) {
+		if ActiveWorkspace(ctx) != stringArgument(call.Arguments, "workspaceId") {
+			t.Error("step context and approved workspace differ")
+		}
+		got = append(got, stringArgument(call.Arguments, "workspaceId"))
+		return "ok", nil
+	}
+	params := map[string]any{"properties": map[string]any{"workspaceId": map[string]any{}}}
+	s.SetLocalTools(func(context.Context, string, string, string, string) []LocalTool {
+		return []LocalTool{{Name: "code_write", Parameters: params, Run: capture}, {Name: "run_test", Parameters: params, Run: capture}, {Name: "ws_create", Run: capture}}
+	})
+	input := ChatRequest{UserID: "u", UserRole: "admin", HostID: "h"}
+	tools := s.localTools(ctx, input)
+	step := func(name string) map[string]any { return map[string]any{"tool": name, "arguments": map[string]any{}} }
+	plan := map[string]any{"steps": []any{step("code_write"), step("run_test")}}
+	_, err, card := s.invokeTool(ctx, "u", input, planToolName, plan, tools)
+	if err != nil || card.Token == "" || len(got) != 0 {
+		t.Fatalf("expected one confirmation: %v", err)
+	}
+	if _, err := s.ConfirmAction(WithActiveWorkspace(context.Background(), "ws-2"), "u", "admin", card.Token); err != nil || strings.Join(got, ",") != "ws-1,ws-1" {
+		t.Fatalf("plan moved while waiting: %v %v", got, err)
+	}
+	plan["steps"] = []any{step("ws_create"), step("code_write")}
+	if _, err, card := s.invokeTool(ctx, "u", input, planToolName, plan, tools); err == nil || card.Token != "" {
+		t.Error("accepted an implicit write to the old project after a future workspace switch")
+	}
+}
+
 func TestPlanRunsStepsInOrderAfterOneConfirmation(t *testing.T) {
 	ctx := context.Background()
 	service := NewService(streamTestDB(t), Config{})

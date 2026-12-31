@@ -2,6 +2,8 @@ package ai
 
 import (
 	"context"
+	"path"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -42,33 +44,115 @@ func (s *Service) ConversationWorkspaces(ctx context.Context, userID, conversati
 	if !s.extensions() || conversationID == "" {
 		return out, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT w.workspace_id, MAX(w.created_at) AS used FROM ai_run_workspaces w JOIN ai_runs r ON r.id = w.run_id WHERE w.user_id=? AND r.user_id=? AND r.conversation_id=? GROUP BY w.workspace_id ORDER BY used DESC LIMIT 10`, userID, userID, conversationID)
+	// Fetch the workspaces in the same query as their last-use order. Keeping
+	// both user predicates also excludes a stale record of another user's ID.
+	rows, err := s.db.QueryContext(ctx, `SELECT `+workspaceColumns+` FROM ai_workspaces
+		JOIN (SELECT w.workspace_id, MAX(w.created_at) AS last_seen
+		      FROM ai_run_workspaces w JOIN ai_runs r ON r.id = w.run_id
+		      WHERE w.user_id=? AND r.user_id=? AND r.conversation_id=?
+		      GROUP BY w.workspace_id) AS recent ON recent.workspace_id=ai_workspaces.id
+		WHERE ai_workspaces.user_id=? ORDER BY recent.last_seen DESC, ai_workspaces.id LIMIT 10`,
+		userID, userID, conversationID, userID)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	ids := []string{}
+	defer rows.Close()
 	for rows.Next() {
-		var id, used string
-		if err := rows.Scan(&id, &used); err != nil {
-			rows.Close()
-			return out, err
+		ws, err := scanWorkspace(rows)
+		if err != nil {
+			return nil, err
 		}
-		ids = append(ids, id)
+		out = append(out, ws)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
-	for _, id := range ids {
-		if ws, err := s.Workspace(ctx, userID, id); err == nil {
-			out = append(out, ws)
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
-// workspacePrompt is the system prompt's section for a conversation that
-// works in workspaces (design §8). Ordinary questions never carry it.
+// The list is most-recent-first for this conversation. A folder on another
+// computer must still be explicitly picked, even if it was recently opened.
+func recentHostWorkspace(used []Workspace, hostID string) string {
+	if hostID == "" && len(used) > 0 && used[0].Backend == WorkspaceOnClient {
+		return ""
+	}
+	for _, ws := range used {
+		if ws.Backend != WorkspaceOnClient && (hostID == "" || ws.HostID == hostID) {
+			return ws.ID
+		}
+	}
+	return ""
+}
+
+// Only infer a path from an explicit project task and an absolute host path.
+// A URL, API endpoint, or slash in a relative filename is not a project switch.
+var hostProjectPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_./-])(/(?:srv|var/www|opt|home|www|data|root|mnt|app|workspace|projects)/[^\s,，;；。!！?？:："'\x60“”‘’<>()（）\[\]]+)`)
+
+func hostProjectPath(text string) string {
+	if !mentions(strings.ToLower(text), "修复", "开发", "修改", "测试", "打开", "项目", "工作区", "代码", "仓库", "构建", "创建", "新建", "fix", "edit", "test", "open", "project", "workspace", "build", "repo") {
+		return ""
+	}
+	m := hostProjectPattern.FindStringSubmatchIndex(text)
+	if m == nil {
+		return ""
+	}
+	// A sibling such as /srv/shop新版 or "/srv/shop staging" must never
+	// be truncated to the previously used /srv/shop.
+	quote := text[m[2]:m[3]]
+	if end := map[string]string{"'": "'", `"`: `"`, "`": "`", "“": "”", "‘": "’"}[quote]; end != "" {
+		if quoted, _, ok := strings.Cut(text[m[4]:], end); ok {
+			return path.Clean(quoted)
+		}
+	}
+	return path.Clean(strings.TrimSuffix(text[m[4]:m[5]], "."))
+}
+
+type workspaceOpenRequiredKey struct{}
+
+func workspaceOpenRequired(ctx context.Context) bool {
+	required, _ := ctx.Value(workspaceOpenRequiredKey{}).(bool)
+	return required && ActiveWorkspace(ctx) == ""
+}
+
+// Bind an explicit path to the most specific matching root in this
+// conversation, never to a sibling, a different host or another chat.
+// If it is new, withhold the old project's instructions, tools and hooks.
+func scopeHostProject(ctx context.Context, input ChatRequest, used []Workspace) (context.Context, []Workspace) {
+	if input.HostID == "" || input.WorkspaceID != "" || ActiveWorkspace(ctx) != "" || len(input.Messages) == 0 || actionResultTurn(input) {
+		return ctx, used
+	}
+	target := hostProjectPath(positiveClauses(input.Messages[len(input.Messages)-1].Content))
+	if target == "" {
+		return ctx, used
+	}
+	var best Workspace
+	for _, ws := range used {
+		root := strings.TrimRight(ws.Root, "/")
+		if ws.HostID != input.HostID || ws.Backend == WorkspaceOnClient || root == "" || len(root) <= len(best.Root) {
+			continue
+		}
+		if target == root || strings.HasPrefix(target, root+"/") {
+			best = ws
+		}
+	}
+	if best.ID != "" {
+		return ctx, []Workspace{best}
+	}
+	return context.WithValue(ctx, workspaceOpenRequiredKey{}, true), nil
+}
+
+// A successful ws_open can be followed by reads in the same turn, before
+// conversation history is rebuilt. Pin the actual workspace returned by the
+// local tool, never an ID from model text. An explicit picker choice wins.
+func useOpenedWorkspace(ctx context.Context, input ChatRequest, tool string, value any) context.Context {
+	if (tool != "ws_open" && tool != "ws_create") || input.WorkspaceID != "" {
+		return ctx
+	}
+	result, _ := value.(map[string]any)
+	ws, ok := result["workspace"].(Workspace)
+	if !ok || ws.ID == "" || ws.UserID != input.UserID || input.HostID != "" && ws.HostID != input.HostID {
+		return ctx
+	}
+	return withToolWorkspace(ctx, map[string]any{"workspaceId": ws.ID})
+}
+
 // clientBashRoot is a Windows folder as Git Bash names it.
 func clientBashRoot(root string) string {
 	value := strings.ReplaceAll(root, "\\", "/")
@@ -78,6 +162,8 @@ func clientBashRoot(root string) string {
 	return strings.TrimRight(value, "/")
 }
 
+// workspacePrompt is the system prompt's section for a conversation that
+// works in workspaces (design §8). Ordinary questions never carry it.
 func workspacePrompt(workspaces []Workspace) string {
 	if len(workspaces) == 0 {
 		return ""
@@ -101,14 +187,14 @@ func workspacePrompt(workspaces []Workspace) string {
 
 // WorkspaceModeGuide is also given with ws_open, for the run that opens the
 // first workspace (its prompt was built before).
-const WorkspaceModeGuide = `1. 先读懂：ws_summary → server_inspect（端口、已有站点、运行时）→ 需要时 code_tree / code_grep / code_outline / code_read。已经弄清楚的架构、端口、命令用 context_note 记下。找定义、查谁在用、看类型时优先用语言服务器：lsp_definition / lsp_references / lsp_hover / lsp_symbols（给文件、行号和这一行里的名字，比 grep 准）；没装语言服务器时它们会自动改用 grep。
-2. 先写计划：todo_update 列出全部步骤；会用到的新端口、新服务、新域名写进计划。
+const WorkspaceModeGuide = `1. 用当前工作区，不重复打开。已知文件直接 code_read，定位实现用 code_grep 或语言服务器，陌生项目才用一次 ws_summary。相关文件可同轮读。只有需要主机环境信息时才用 server_inspect 并指定所需 sections。
+2. 多阶段任务按里程碑合并更新 todo_update。小改动直接读、改、验证。
 3. 小步改、马上验证：用 code_edit / code_write 改（语言服务器在运行时，结果里的 diagnostics 会列出这次修改带来的新错误，先修好；改名用 lsp_rename，所有引用一起改），每改完一块就 run_build / run_test；失败先读 firstError 再改。同一个错误连续 3 次没修好就停下，在对话里说明原因并给出选项。
 4. 预览：前端改完用 preview_start（静态站先构建；需要后端时 kind=dev），用户在右侧面板直接打开。
    亲自检查页面（在客户端里对话时有 AI 浏览器）：browser_open 打开预览地址（/ai-preview/...）或本机开发服务器（如 http://localhost:5173/）→ browser_console 看脚本错误和失败的请求 → browser_snapshot 读页面、browser_click / browser_type 走一遍主要操作 → browser_screenshot 看布局，需要时 browser_resize 看手机和深色模式。有报错或显示不对就改完再看一遍，确认没问题再告诉用户。网页版里没有 AI 浏览器，用 run_command 运行 curl 检查。
    需要长时间运行或要交互的命令（开发服务器、watch、REPL、会提问的脚手架如 npm create、ssh、数据库命令行）用终端：term_open 开一个 → term_send 输入命令或按键（waitFor 等到出现的文字）→ term_read 看新输出 → 用完 term_close。终端保持目录和环境变量；用户能在右侧工作面板看到并输入。终端在等密码时不要代填，请用户在面板里自己输入；一次性的命令仍用 run_command。
 5. 上线链路：deps_install → 后端用 service_setup 建成 systemd 服务 → site_proxy 建 nginx 站点（反代到服务端口，或指向静态目录）→ 以后每次发布用 ws_deploy（静态站按版本目录发布，失败自动回滚；服务构建后重启并做健康检查）。ws_deploy 和 site_proxy 都会从主机内验证；最后提醒用户外网访问要放行安全组 / 防火墙并配好 DNS。
-6. 收尾：git 仓库就 git_commit；用几句话说明改了哪些文件、访问地址、怎么回滚（ws_revert、ws_deploy rollback=true）。
+6. 只执行与用户目标相关的步骤，提交、上线和发布须有授权。说明改了哪些文件、验证结果及仍未完成的部分；部署后给出访问地址和回滚办法。
 新建项目时按需要选模板直接写出完整代码：静态站；Vite + React（vite.config 里 base: './'）；Node Express API；Go net/http API；Python FastAPI；前后端一体（前端构建产物由后端或 nginx 托管，API 走 /api）。后端只监听 127.0.0.1，端口从环境变量 PORT 读取。`
 
 // conversationWorkspaces is ConversationWorkspaces for the prompt: a lookup

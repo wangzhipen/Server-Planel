@@ -19,6 +19,7 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 	var mu sync.Mutex
 	prompts := map[string]string{}
 	ids := map[string]int{}
+	ctx, parent := withUsageMeter(withModelChoice(WithRequestID(context.Background(), "req-parent"), "prov-chat", "model-chat"))
 	run := func(ctx context.Context, request TaskRequest) (TaskResult, error) {
 		now := atomic.AddInt32(&running, 1)
 		for {
@@ -29,8 +30,11 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 		atomic.AddInt32(&running, -1)
-		if meterFrom(ctx) != nil {
+		if meterFrom(ctx) == parent {
 			t.Error("a sub-run must not share the parent's meter")
+		}
+		if workspaces, ok := RunWorkspacesOf(ctx); !ok || len(workspaces) != 0 || ActiveWorkspace(ctx) != "" || workspaceOpenRequired(ctx) {
+			t.Errorf("host %s inherited parent project %q %+v", request.HostID, ActiveWorkspace(ctx), workspaces)
 		}
 		// The parent's retries are spent; each host still gets its own.
 		own := withProviderRetryBudget(ctx)
@@ -65,12 +69,13 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		}
 		return TaskResult{Content: "```json\n{\"summary\":\"一切正常\",\"issues\":false,\"changes\":[]}\n```", Tokens: 500}, nil
 	}
-	ctx, parent := withUsageMeter(withModelChoice(WithRequestID(context.Background(), "req-parent"), "prov-chat", "model-chat"))
 	parent.setCap(100000)
 	ctx = withProviderRetryBudget(ctx)
 	for try := 0; try < providerRetriesPerRound; try++ {
 		_ = requireProviderRetry(ctx)
 	}
+	ctx = WithRunWorkspaces(WithActiveWorkspace(ctx, "parent"), []Workspace{{ID: "parent", HostID: "h1"}})
+	ctx = context.WithValue(ctx, workspaceOpenRequiredKey{}, true)
 	out, err := service.runFanout(ctx, LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"task": "看磁盘", "concurrency": float64(2), "hostIds": []any{"h1", "h2", "h3", "h4", "h-off", "h1", "h5"}}}, run)
 	if err != nil {
 		t.Fatal(err)
@@ -107,8 +112,8 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 	if !strings.Contains(prompts["h1"], "h1") || !strings.Contains(prompts["h1"], "不做任何修改") {
 		t.Fatalf("sub-task prompt: %s", prompts["h1"])
 	}
-	if result["tokenBudgetEach"].(int64) != 100000/7 && result["tokenBudgetEach"].(int64) != 100000/6 {
-		t.Logf("budget each: %v", result["tokenBudgetEach"])
+	if result["tokenBudgetEach"].(int64) != 100000/6 {
+		t.Fatalf("budget each: %v", result["tokenBudgetEach"])
 	}
 	if result["note"] == nil {
 		t.Fatal("proposals need the note that they have not run")
@@ -116,15 +121,15 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 }
 
 func TestFanoutBudgetAndLimits(t *testing.T) {
-	if got := fanoutBudget(nil, 10); got != fanoutDefaultBudget {
+	if got := fanoutBudget(nil, 10).tokens; got != fanoutDefaultBudget {
 		t.Fatalf("no parent cap: %d", got)
 	}
-	parent := &usageMeter{tokenCap: 100000, total: 20000}
-	if got := fanoutBudget(parent, 4); got != 20000 {
+	parent := &usageMeter{tokenCap: 100000, total: 20000, reported: true}
+	if got := fanoutBudget(parent, 4).tokens; got != 20000 {
 		t.Fatalf("split of what is left: %d", got)
 	}
-	if got := fanoutBudget(&usageMeter{tokenCap: 10000}, 20); got != fanoutMinBudget {
-		t.Fatalf("floor: %d", got)
+	if got := fanoutBudget(&usageMeter{tokenCap: 10000}, 20).tokens; got != 500 {
+		t.Fatalf("share exceeded the parent cap: %d", got)
 	}
 	service := NewService(streamTestDB(t), Config{})
 	never := func(context.Context, TaskRequest) (TaskResult, error) {

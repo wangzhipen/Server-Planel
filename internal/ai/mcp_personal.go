@@ -162,8 +162,9 @@ func (s *Service) PersonalMCPServers(ctx context.Context, userID, role string, w
 	device := ClientDeviceOf(ctx)
 	seen := map[string]bool{}
 	out := []PersonalMCP{}
+	files := s.ExtensionFiles(ctx, userID, role, workspaces)
 	for _, source := range []string{"workspace", "user"} {
-		for _, file := range s.ExtensionFiles(ctx, userID, role, workspaces) {
+		for _, file := range files {
 			if file.Kind != "mcp" || file.Source != source {
 				continue
 			}

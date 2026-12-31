@@ -65,6 +65,7 @@ var (
 type fsArgs struct {
 	Action     string   `json:"action"`
 	Root       string   `json:"root"`
+	QuickProbe bool     `json:"quickProbe"`
 	Path       string   `json:"path"`
 	To         string   `json:"to"`
 	Snap       string   `json:"snap"`
@@ -110,7 +111,7 @@ func opWorkspaceFS(ctx context.Context, _ *Gateway, raw json.RawMessage) (any, e
 func runFS(ctx context.Context, root string, args fsArgs) (any, error) {
 	switch args.Action {
 	case "probe":
-		return fsProbe(ctx, root), nil
+		return fsProbe(ctx, root, args.QuickProbe), nil
 	case "tree":
 		return fsTree(root, args)
 	case "read":
@@ -172,7 +173,7 @@ func fsExists(full string) bool {
 
 // fsProbe reports what the panel's probe script prints on a host, as the
 // same KEY value lines.
-func fsProbe(ctx context.Context, root string) map[string]any {
+func fsProbe(ctx context.Context, root string, skipInventory bool) map[string]any {
 	lines := []string{"ROOT " + root}
 	if fsExists(filepath.Join(root, ".git")) {
 		lines = append(lines, "GIT")
@@ -212,8 +213,10 @@ func fsProbe(ctx context.Context, root string) map[string]any {
 			}
 		}
 	}
-	count, size := fsCount(ctx, root)
-	lines = append(lines, "COUNT "+strconv.Itoa(count), "SIZE "+fsSizeText(size))
+	if !skipInventory {
+		count, size := fsCount(ctx, root)
+		lines = append(lines, "COUNT "+strconv.Itoa(count), "SIZE "+fsSizeText(size))
+	}
 	return map[string]any{"output": strings.Join(lines, "\n")}
 }
 

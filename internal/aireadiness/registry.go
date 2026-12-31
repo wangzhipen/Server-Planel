@@ -162,8 +162,21 @@ func (r *Registry) ForHost(ctx context.Context, hostID string) []ModuleAIReadine
 }
 
 func (r *Registry) ForUser(ctx context.Context, userID, role, hostID string) []ModuleAIReadiness {
+	return r.evaluate(ctx, userID, role, hostID).modules
+}
+
+// A single request sees one set of bindings and host capabilities. Keeping
+// this local avoids caching a principal's tool permissions across requests.
+type evaluation struct {
+	modules     []ModuleAIReadiness
+	definitions []mcp.ToolDefinition
+	statuses    map[string]string
+	host        HostSnapshot
+}
+
+func (r *Registry) evaluate(ctx context.Context, userID, role, hostID string) evaluation {
 	if r == nil {
-		return nil
+		return evaluation{}
 	}
 	snapshot := HostSnapshot{}
 	hostID = strings.TrimSpace(hostID)
@@ -177,8 +190,10 @@ func (r *Registry) ForUser(ctx context.Context, userID, role, hostID string) []M
 	}
 	tools := map[string]mcp.ToolDefinition{}
 	statuses := map[string]string{}
+	var definitions []mcp.ToolDefinition
 	if r.source != nil {
-		for _, tool := range r.source.Tools(ctx) {
+		definitions = r.source.Tools(ctx)
+		for _, tool := range definitions {
 			name := strings.ToLower(strings.TrimSpace(tool.Name))
 			tools[name] = tool
 			statuses[name] = strings.ToUpper(strings.TrimSpace(r.source.ToolStatus(name)))
@@ -262,7 +277,7 @@ func (r *Registry) ForUser(ctx context.Context, userID, role, hostID string) []M
 		}
 		result = append(result, item)
 	}
-	return result
+	return evaluation{modules: result, definitions: definitions, statuses: statuses, host: snapshot}
 }
 
 func (r *Registry) ExplainUnavailable(ctx context.Context, module string, userID, role, hostID string) string {
@@ -283,31 +298,43 @@ func (r *Registry) GetForUser(ctx context.Context, module, userID, role, hostID 
 }
 
 func (r *Registry) ToolAvailable(ctx context.Context, userID, role, hostID string, tool mcp.ToolDefinition) bool {
-	if r == nil || r.source == nil || strings.ToUpper(strings.TrimSpace(r.source.ToolStatus(tool.Name))) != "AVAILABLE" {
+	if r == nil || r.source == nil || !permissionReady(role, tool.Permission) {
 		return false
 	}
-	if !permissionReady(role, tool.Permission) {
-		return false
+	return r.evaluate(ctx, userID, role, hostID).allows(role, hostID, tool)
+}
+
+// AvailableTools builds the assistant's catalogue in a single pass. Execution
+// still performs the gateway's live authorization and plan checks.
+func (r *Registry) AvailableTools(ctx context.Context, userID, role, hostID string) []mcp.ToolDefinition {
+	e := r.evaluate(ctx, userID, role, hostID)
+	result := make([]mcp.ToolDefinition, 0, len(e.definitions))
+	for _, tool := range e.definitions {
+		if e.allows(role, hostID, tool) {
+			result = append(result, tool)
+		}
 	}
-	module := ModuleForTool(tool.Name)
-	item := r.GetForUser(ctx, module, userID, role, hostID)
-	if item.Status != Ready {
+	return result
+}
+
+func (e evaluation) allows(role, hostID string, tool mcp.ToolDefinition) bool {
+	name := strings.ToLower(strings.TrimSpace(tool.Name))
+	if e.statuses[name] != "AVAILABLE" || !permissionReady(role, tool.Permission) {
 		return false
 	}
 	if tool.HostRequired && strings.TrimSpace(hostID) == "" {
 		return false
 	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tool.Name)), "docker.") && !tool.ReadOnly {
-		if hostID == "" || r.probe == nil {
-			return false
-		}
-		key := strings.Join([]string{userID, role, strings.TrimSpace(hostID)}, "\x00")
-		snapshot := r.probed(ctx, key, userID, role, strings.TrimSpace(hostID))
-		if !snapshot.Online || !snapshot.Capabilities["docker.write"] {
-			return false
+	if strings.HasPrefix(name, "docker.") && !tool.ReadOnly && (!e.host.Online || !e.host.Capabilities["docker.write"]) {
+		return false
+	}
+	module := ModuleForTool(name)
+	for _, item := range e.modules {
+		if item.Module == module {
+			return item.Status == Ready
 		}
 	}
-	return true
+	return false
 }
 
 func ModuleForTool(tool string) string {

@@ -31,6 +31,27 @@ func WithLive(ctx context.Context) context.Context { return context.WithValue(ct
 
 func isLive(ctx context.Context) bool { live, _ := ctx.Value(liveKey{}).(bool); return live }
 
+// AgentReport decodes a heartbeat already read for an authorized host. This
+// never runs a remote command or records a new monitoring observation.
+func AgentReport(record agent.Record) (Sample, error) {
+	var sample Sample
+	if len(record.LatestSample) == 0 || json.Unmarshal(record.LatestSample, &sample) != nil {
+		return Sample{}, ErrAgentNoData
+	}
+	sample.Source = "agent"
+	sample.AgentVersion = record.Version
+	sample.ConnectionStatus = record.Status
+	sample.ServiceStatus = record.Status
+	return sample, nil
+}
+
+// StaleAgentReport guards incidental use as current evidence. A heartbeat
+// can remain online while its metrics stop updating or its clock is wrong.
+func (s Sample) StaleAgentReport(now time.Time) bool {
+	age := now.Sub(s.CapturedAt)
+	return s.Source == "agent" && (s.ConnectionStatus != "online" || age < 0 || age > agent.OfflineAfter)
+}
+
 func (c *AgentCollector) Collect(ctx context.Context, user hosts.User, hostID string) (Sample, error) {
 	if c == nil || c.Hosts == nil || c.Agents == nil {
 		return Sample{}, errors.New("agent monitoring collector is not configured")
@@ -43,24 +64,22 @@ func (c *AgentCollector) Collect(ctx context.Context, user hosts.User, hostID st
 		return Sample{}, agent.ErrHostUnavailable
 	}
 	record, err := c.Agents.ByHost(ctx, host.ID)
-	if err != nil || len(record.LatestSample) == 0 {
+	if err != nil {
 		return Sample{}, ErrAgentNoData
 	}
-	var sample Sample
-	if err := json.Unmarshal(record.LatestSample, &sample); err != nil {
-		return Sample{}, ErrAgentNoData
+	sample, err := AgentReport(record)
+	if err != nil {
+		return Sample{}, err
 	}
 	if c.Live != nil && isLive(ctx) && record.Status == "online" && unixLike(sample.OS) {
 		if live, liveErr := c.collectLive(ctx, user, host.ID); liveErr == nil {
 			// Keep identity fields the shell script does not report.
 			live.OS, live.OSVersion, live.Architecture = sample.OS, sample.OSVersion, firstNonEmpty(live.Architecture, sample.Architecture)
+			live.Source, live.AgentVersion = sample.Source, sample.AgentVersion
+			live.ConnectionStatus, live.ServiceStatus = sample.ConnectionStatus, sample.ServiceStatus
 			sample = live
 		}
 	}
-	sample.Source = "agent"
-	sample.AgentVersion = record.Version
-	sample.ConnectionStatus = record.Status
-	sample.ServiceStatus = record.Status
 	if sample.ProcessStatus == "" {
 		if sample.ProcessCount > 0 {
 			sample.ProcessStatus = "healthy"

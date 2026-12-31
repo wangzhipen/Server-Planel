@@ -7,6 +7,7 @@ package aitools
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -440,6 +441,22 @@ func undoHostChange(call ai.LocalCall, result any) ai.UndoPlan {
 	return ai.UndoPlan{Reason: "这个操作不能一键撤销"}
 }
 
+func verifyDatabaseBackup(_ context.Context, call ai.LocalCall, result any) ai.Verification {
+	reply := asMap(result)
+	body := asMap(reply["result"])
+	item := asMap(body["backup"])
+	host, hostErr := hostArg(call)
+	engine, engineErr := dbEngineArg(call.Arguments)
+	database := arg(call.Arguments, "database")
+	digest, err := hex.DecodeString(field(item, "SHA256"))
+	if reply["ok"] != true || field(reply, "status") != "200" || body["success"] != true ||
+		hostErr != nil || host != field(item, "HostID") || engineErr != nil || engine != field(item, "Engine") ||
+		database == "" || database != field(item, "Database") || field(item, "ID") == "" || err != nil || len(digest) != 32 {
+		return ai.Verification{Detail: "数据库备份回执缺失或与请求不符"}
+	}
+	return ai.Verification{OK: true, Detail: database + " · SHA256 " + field(item, "SHA256")}
+}
+
 func (d *Deps) verifyServiceAction(ctx context.Context, call ai.LocalCall, result any) ai.Verification {
 	service, action := arg(call.Arguments, "service"), strings.ToLower(arg(call.Arguments, "action"))
 	if d.Exec == nil || !serviceName.MatchString(service) {
@@ -459,12 +476,15 @@ func (d *Deps) verifyServiceAction(ctx context.Context, call ai.LocalCall, resul
 	if err != nil {
 		return ai.Verification{OK: false, Detail: "读不到服务状态"}
 	}
-	state := strings.TrimSpace(out.Output)
-	if line := strings.SplitN(state, "\n", 2); len(line) > 0 {
-		state = strings.TrimSpace(line[0])
+	return serviceActionReceipt(service, want, out.Output, asMap(result))
+}
+
+func serviceActionReceipt(service, want, output string, result map[string]any) ai.Verification {
+	state := strings.TrimSpace(output)
+	if result != nil {
+		result["statusAfter"] = truncate(state, 2000)
 	}
-	ok := state == want || (want == "inactive" && (state == "failed" || state == "unknown"))
-	return ai.Verification{OK: ok, Detail: service + "：" + firstNonEmpty(state, "无输出")}
+	return ai.Verification{OK: state == want, Detail: service + "：" + firstNonEmpty(cut(state, 200), "无输出")}
 }
 
 func undoServiceAction(call ai.LocalCall, result any) ai.UndoPlan {

@@ -275,7 +275,7 @@ export function statusLabel(status: string, tx: Tx) {
     rounds_extended: ["任务较长，继续执行", "Long task, carrying on"],
     task_continue: ["继续执行剩余步骤", "Carrying on with the remaining steps"],
     agents_started: ["子 Agent 正在工作，进度见工作面板", "Sub-agents at work; follow them in the work panel"],
-    agents_finished: ["子 Agent 已完成，正在汇总", "Sub-agents finished; putting it together"],
+    agents_finished: ["正在汇总子 Agent 的结果", "Summarizing sub-agent results"],
   };
   const label = labels[status];
   return label ? tx(label[0], label[1]) : tx("处理中", "Working");

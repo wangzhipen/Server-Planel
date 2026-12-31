@@ -139,8 +139,8 @@ func (d *Deps) runIncidentInvestigate(ctx context.Context, call ai.LocalCall) (a
 			if d.Monitor == nil {
 				return ""
 			}
-			sample, err := d.Monitor.Collect(ctx, user, hostID)
-			if err != nil {
+			sample, err := d.Monitor.Snapshot(ctx, user, hostID)
+			if err != nil || sample.StaleAgentReport(time.Now()) {
 				return ""
 			}
 			return fmt.Sprintf("CPU %.1f%%, Mem %.1f%%, Load %.2f", sample.CPU.Usage, sample.Memory.Usage, sample.Load.One)

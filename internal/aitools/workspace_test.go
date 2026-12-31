@@ -46,7 +46,7 @@ func TestWorkspaceScriptsParse(t *testing.T) {
 	if err != nil {
 		t.Skip("no sh")
 	}
-	scripts := []string{resolveScript("/srv/it's/app") + probeScript, appMapNginx, appMapPort}
+	scripts := []string{resolveScript("/srv/it's/app") + probeScript, resolveScript("/srv/shop") + workspaceProbeScript(true), appMapNginx, appMapPort}
 	for _, script := range inspectScripts {
 		scripts = append(scripts, script)
 	}
@@ -148,6 +148,17 @@ func wsCall(ws ai.Workspace, arguments map[string]any) ai.LocalCall {
 func TestWorkspaceOpenAndRead(t *testing.T) {
 	deps, ws, _ := workspaceDeps(t)
 	ctx := context.Background()
+	if ws.Detected["size"] != nil || ws.Detected["files"] != nil {
+		t.Fatal("ordinary ws_open must not walk the full tree")
+	}
+	extra, err := deps.wsOpen(ctx, ai.LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"hostId": ws.HostID, "root": ws.Root, "inventory": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := extra.(map[string]any)["workspace"].(ai.Workspace).Detected
+	if inventory["size"] == nil || inventory["files"] == nil {
+		t.Fatalf("explicit inventory missing: %v", inventory)
+	}
 	stack, _ := ws.Detected["stack"].(map[string]any)
 	if ws.HostID != "h1" || stack["packageManager"] != "npm" || !strings.Contains(strings.Join(anyStrings(ws.Detected["scripts"]), ","), "build: vite build") {
 		t.Fatalf("probe: %+v", ws.Detected)

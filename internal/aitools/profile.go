@@ -22,7 +22,7 @@ const profileDays = 7
 func (d *Deps) profileTool() ai.LocalTool {
 	return ai.LocalTool{
 		Name: "host_profile", ReadOnly: true,
-		Description: "主机档案：面板已知的这台主机的事实——系统、连接方式、Agent、你记下的用途和备注、最近 7 天的告警和面板里对它的变更。只读面板记录，不连接主机，很快。开始排查或处理某台主机前先调用一次，不用再探测这些；需要实时状态再用 host_diagnose 等工具。",
+		Description: "缺少主机档案时读取面板记录的系统、连接方式、Agent、用途、备注、最近 7 天告警和变更。不连接主机。实时状态直接用 host_diagnose 或 host_metrics。",
 		Parameters:  object(map[string]any{"hostId": str(hostIDHelp)}),
 		Run:         d.hostProfile,
 	}

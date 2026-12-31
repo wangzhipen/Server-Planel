@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,21 @@ func TestHostTerminal(t *testing.T) {
 	}
 	sh, _ := exec.LookPath("sh")
 	shimPath, _ := exec.Command(sh, "-c", `cd "$1" && pwd`, "sh", filepath.ToSlash(shim)).Output()
+	if runtime.GOOS == "windows" {
+		// Git Bash ps only has the MSYS table format. Emulate the one
+		// procps query used by termClose, or it can only signal the parent
+		// and every run of this fixture leaves a shell and tail -f behind.
+		standPS := `#!/bin/sh
+if [ "$1" = -o ] && [ "$2" = pgid= ] && [ "$3" = -p ]; then
+  /usr/bin/ps -l | awk -v p="$4" '$1==p {print $3}' | tee "$0.group"
+else
+  exec /usr/bin/ps "$@"
+fi
+`
+		if err := os.WriteFile(filepath.Join(shim, "ps"), []byte(standPS), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	deps.workspaceRun = func(ctx context.Context, hostID, script string) (hostexec.Result, error) {
 		if strings.Contains(script, "\t") {
 			t.Error("tab in a host script")
@@ -142,6 +158,21 @@ func TestHostTerminal(t *testing.T) {
 	}
 	if _, err := deps.termCloseTool(ctx, wsCall(ws, map[string]any{"termId": id})); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		group, err := os.ReadFile(filepath.Join(shim, "ps.group"))
+		if err != nil || len(strings.TrimSpace(string(group))) == 0 {
+			t.Fatalf("missing MSYS terminal process group: %v", err)
+		}
+		waitForExit := `for i in 1 2 3 4 5; do
+  left=$(/usr/bin/ps -l | awk -v g="$1" '$3==g {print $1,$NF}')
+  [ -z "$left" ] && exit 0
+  sleep 1
+done
+echo "$left"; exit 1`
+		if out, err := exec.Command(sh, "-c", waitForExit, "sh", strings.TrimSpace(string(group))).CombinedOutput(); err != nil {
+			t.Fatalf("terminal process group survived term_close: %v %s", err, out)
+		}
 	}
 	if _, err := deps.termReadTool(ctx, wsCall(ws, map[string]any{"termId": "t0000000000"})); !errors.Is(err, errTermMissing) {
 		t.Fatalf("missing terminal = %v", err)

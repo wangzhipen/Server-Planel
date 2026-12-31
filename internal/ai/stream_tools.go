@@ -41,6 +41,10 @@ func compactToolMessages(messages []map[string]any, limit int) {
 		if !ok || len(content) <= limit {
 			continue
 		}
+		if summary, ok := compactDelegation(content, limit); ok {
+			message["content"] = summary
+			continue
+		}
 		cut := limit
 		for cut > 0 && !utf8.RuneStart(content[cut]) {
 			cut--
@@ -59,9 +63,9 @@ const maxToolEvidence = 6000
 // model could not edit the code it was shown and gave up.
 func toolEvidenceLimit(name string) int {
 	switch name {
-	case "project_read", "config_read", "web_fetch", "browser_snapshot", "browser_console":
+	case "project_read", "config_read", "web_fetch", "browser_snapshot", "browser_console", "code_read":
 		return 48000
-	case "host_exec", "host_query", "host_service_logs", "host_job_status", "file_browse", "term_open", "term_send", "term_read":
+	case "host_exec", "host_query", "host_service_logs", "host_job_status", "file_browse", "term_open", "term_send", "term_read", "host_diagnose", "ws_summary":
 		return 16000
 	// panel_api_read pages a list to fit 14 KiB itself and says whether more
 	// is left; cutting it again here would hide that (audit F-04).
@@ -78,6 +82,11 @@ func boundedToolResult(value any, limit int) any {
 	encoded, err := marshalPlain(value)
 	if err != nil || len(encoded) <= limit {
 		return value
+	}
+	if object, ok := value.(map[string]any); ok {
+		if result, ok := boundedDelegation(object, limit); ok {
+			return result
+		}
 	}
 	// Cutting the one long text field keeps the rest readable as it was; a
 	// cut through the encoded JSON hands the model escaped fragments.

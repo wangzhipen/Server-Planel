@@ -5,7 +5,6 @@ package agent
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -205,45 +204,34 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		result.Agent.Status = "online"
 		result.Agent.Version = "direct"
 	}
-	if s.agents != nil {
+	// A host can switch from Agent to SSH without losing its enrollment
+	// history. Neither that identity nor its saved inventory describes the
+	// active SSH connection. Keep the probe above authoritative for Direct.
+	if !isDirect && s.agents != nil {
 		record, err := s.agents.ByHost(ctx, hostID)
 		if err != nil {
-			// Direct SSH hosts are valid without an enrolled Agent. Their
-			// operational capabilities are served by OperationsRunner; an
-			// absent Agent record must not turn the V8 capabilities read model
-			// into a 500 response.
-			if !errors.Is(err, sql.ErrNoRows) || !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
-				return Capabilities{}, err
-			}
-		} else {
-			result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: NormalizeCapabilities(record.Identity.Capabilities)}
-			if !record.LastHeartbeat.IsZero() {
-				result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
-			}
-			result.System = SystemInfo{Hostname: record.Identity.Hostname, OS: record.Identity.OS, OSVersion: record.Identity.OSVersion, Kernel: record.Identity.Kernel, Architecture: record.Identity.Architecture}
-			for _, ip := range record.Identity.IPs {
-				if strings.TrimSpace(ip.Address) != "" {
-					result.System.IPs = append(result.System.IPs, ip.Address)
-				}
+			return Capabilities{}, err
+		}
+		result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: NormalizeCapabilities(record.Identity.Capabilities)}
+		if !record.LastHeartbeat.IsZero() {
+			result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
+		}
+		result.System = SystemInfo{Hostname: record.Identity.Hostname, OS: record.Identity.OS, OSVersion: record.Identity.OSVersion, Kernel: record.Identity.Kernel, Architecture: record.Identity.Architecture}
+		for _, ip := range record.Identity.IPs {
+			if strings.TrimSpace(ip.Address) != "" {
+				result.System.IPs = append(result.System.IPs, ip.Address)
 			}
 		}
 	}
-	if s.inventory != nil {
+	if !isDirect && s.inventory != nil {
 		items, err := s.inventory.List(ctx, hostID)
 		if err != nil {
 			return Capabilities{}, err
 		}
-		storedSoftware, storedServices := inventoryCapabilities(items)
-		if len(storedSoftware) > 0 || len(result.Software) == 0 {
-			result.Software = storedSoftware
-		}
-		result.Services = storedServices
+		result.Software, result.Services = inventoryCapabilities(items)
 		applySystemInventory(&result.System, items)
 	}
-	if isDirect && s.software != nil && len(result.Software) == 0 {
-		// Direct hosts do not have Agent inventory rows. Use the existing
-		// read-only software inventory executor so the V8 software page still
-		// reports real package/service presence instead of an empty list.
+	if isDirect && s.software != nil {
 		installed, inventoryErr := s.probes.get(ctx, directProbeKey("software", host), loadSoftware)
 		if inventoryErr == nil {
 			result.Software = softwareCapabilities(installed.([]softwareservice.Installation))

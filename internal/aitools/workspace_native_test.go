@@ -74,7 +74,7 @@ func (f *fakeComputer) exec(_ context.Context, _, _, op string, rawArgs, out any
 	encoded, _ := json.Marshal(rawArgs)
 	var args struct {
 		Action, Root, Path, To, Snap, Trash, Data, Expected, Pattern string
-		Move, WithData                                               bool
+		Move, WithData, QuickProbe                                   bool
 		Depth, Offset, Length                                        int
 		Also                                                         []string
 	}
@@ -87,6 +87,9 @@ func (f *fakeComputer) exec(_ context.Context, _, _, op string, rawArgs, out any
 	var result any
 	switch args.Action {
 	case "probe":
+		if !args.QuickProbe {
+			return errors.New("expected a lightweight workspace open")
+		}
 		result = map[string]any{"output": "ROOT D:\\code\\shop\nFILE package.json\nCOUNT 2\nSIZE 1K"}
 	case "tree":
 		lines := []string{}

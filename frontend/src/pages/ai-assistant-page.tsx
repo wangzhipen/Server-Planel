@@ -116,7 +116,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
             line of their own that scrolls sideways rather than wrapping. */}
         {compact && meters && <div className="no-scrollbar -mt-1 flex shrink-0 items-center gap-1.5 overflow-x-auto px-2 pb-1" data-testid="ai-header-meters">{meters}</div>}
         {tabbed && tabs.tabs.length > 1 && <ConversationTabs tabs={tabs.tabs} active={conversationId} titles={titles} states={sessionStates} onOpen={(id) => { if (id !== conversationId) void openConversation({ id }); }} onClose={closeConversationTab} onNew={newConversation} />}
-        {!docked && <AIWorkflowBar conversationId={conversationId || undefined} />}
+        {conversationId && <AIWorkflowBar key={conversationId} conversationId={conversationId} items={items} />}
         {/* The jump-to-bottom button lives in the transcript area, so it always
             sits just above the composer whatever the composer's height. */}
         <div className="relative min-h-0 flex-1">

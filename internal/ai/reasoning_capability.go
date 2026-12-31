@@ -160,8 +160,7 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, provider, model
 				stop()
 				return "unknown"
 			}
-			meter.request(len(data))
-			res, err := client.Do(req)
+			res, err := meter.do(client, req, len(data))
 			state := "unknown"
 			if err == nil {
 				body, readErr := io.ReadAll(io.LimitReader(meteredBody(ctx, res.Body, res.Header.Get("Content-Type")), 64<<10))

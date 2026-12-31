@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -150,7 +151,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		_ = writeEvent(statusOutput, streamEvent{Type: "status", Status: status, RequestID: statusRequest, Result: result})
 	})
 	// The working folder picked for the conversation and the computer the
-	// run came from (DA1); a workspace that is not the user's is ignored.
+	// run came from (DA1).
 	if input.Client != nil && clientDeviceID.MatchString(strings.TrimSpace(input.Client.Device)) && !input.Headless {
 		ctx = WithClientDevice(ctx, strings.TrimSpace(input.Client.Device))
 	}
@@ -159,13 +160,30 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		ctx = withRunConversation(ctx, input.ConversationID)
 	}
 	if id := strings.TrimSpace(input.WorkspaceID); id != "" && s.extensions() {
-		if _, err := s.Workspace(ctx, userID, id); err == nil {
-			ctx = WithActiveWorkspace(ctx, id)
-			s.NoteRunWorkspace(ctx, userID, id)
+		// An explicit but unavailable project must never fall back to one
+		// that happened to be used earlier. A desktop folder may accompany
+		// a remote host, for example when deploying a local project.
+		ws, err := s.Workspace(ctx, userID, id)
+		if err != nil && !errors.Is(err, ErrWorkspaceNotFound) {
+			return err
 		}
+		if err != nil || (ws.Backend != WorkspaceOnClient && input.HostID != "" && ws.HostID != input.HostID) {
+			return errorText("所选工作区不可用或不属于当前主机，请重新选择项目")
+		}
+		ctx = WithActiveWorkspace(ctx, id)
+		s.NoteRunWorkspace(ctx, userID, id)
+	}
+	// Use the same workspace snapshot for hooks, skills and the tool list.
+	// A second conversation on the host may have opened a different project.
+	var runWorkspaces []Workspace
+	if input.SubAgent != nil {
+		runWorkspaces = input.SubAgent.Workspaces
+	} else {
+		runWorkspaces = s.conversationWorkspaces(ctx, userID, input.ConversationID)
 	}
 	// The permission mode (DA6) and where the run's hooks run.
 	if !input.Headless && input.SubAgent == nil {
+		ctx, runWorkspaces = scopeHostProject(ctx, input, runWorkspaces)
 		input.PermissionMode = NormalizePermissionMode(input.PermissionMode, input.Autonomy)
 		if input.PermissionMode == PermissionAuto {
 			input.Autonomy = "auto"
@@ -173,10 +191,13 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			input.Autonomy = ""
 		}
 		hookWorkspace := ActiveWorkspace(ctx)
-		if hookWorkspace == "" && input.ConversationID != "" {
-			// The workspace the conversation last used (one the AI opened itself).
-			if used, err := s.ConversationWorkspaces(ctx, userID, input.ConversationID); err == nil && len(used) > 0 {
-				hookWorkspace = used[0].ID
+		if hookWorkspace == "" && len(runWorkspaces) > 0 {
+			hookWorkspace = recentHostWorkspace(runWorkspaces, input.HostID)
+			if hookWorkspace != "" {
+				ctx = WithActiveWorkspace(ctx, hookWorkspace)
+			} else if input.HostID == "" {
+				// Client workspaces keep their hooks, but are never picked implicitly.
+				hookWorkspace = runWorkspaces[0].ID
 			}
 		}
 		ctx = withHookScope(ctx, &hookScope{userID: userID, role: input.UserRole, workspaceID: hookWorkspace})
@@ -186,7 +207,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	} else if input.SubAgent != nil {
 		input.PermissionMode = PermissionDefault
 		if scope := hookScopeFrom(ctx); scope != nil {
-			ctx = withHookScope(ctx, &hookScope{userID: scope.userID, role: scope.role, workspaceID: scope.workspaceID, toolsOnly: true})
+			ctx = withHookScope(ctx, &hookScope{userID: scope.userID, role: scope.role, workspaceID: ActiveWorkspace(ctx), toolsOnly: true})
 		}
 	} else {
 		input.PermissionMode = PermissionDefault
@@ -320,7 +341,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		if err == nil {
 			return nil
 		}
-		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrProviderContext, ErrProviderOutcomeUnknown, ErrProviderRetryBudget, ErrReasoningEffortUnavailable, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
+		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrProviderContext, ErrProviderOutcomeUnknown, ErrProviderRetryBudget, ErrReasoningEffortUnavailable, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrRunBudget, ErrHostAIOff} {
 			if errors.Is(err, safe) {
 				return safe
 			}
@@ -337,9 +358,6 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if model == "" || len(model) > 160 {
 		return ErrInvalid
 	}
-	// Tools that start runs of their own (task_fanout) use the same provider
-	// and model as the conversation that called them.
-	ctx = withModelChoice(ctx, providerID, model)
 	if err := s.ValidateReasoningEffort(ctx, providerID, model, input.ReasoningEffort); err != nil {
 		return err
 	}
@@ -356,9 +374,53 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			if errors.Is(err, context.Canceled) {
 				code = "AI_REQUEST_CANCELED"
 			}
-			_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: code, Purpose: turnPurpose(input)})
+			_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: usageConversation(ctx, input), ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: code, Purpose: turnPurpose(input)})
 		}
 	}()
+	if meter.guard == nil {
+		meter.guard, err = s.taskBudgetGuard(ctx, userID, input, providerID, model)
+		if err != nil {
+			return fmt.Errorf("AI conversation budget unavailable: %w", err)
+		}
+	}
+	persistQuestion := func() error {
+		if input.ConversationID != "" && priorUserMessage == nil {
+			persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			if input.Regenerate {
+				// A regenerated answer replaces the previous one instead of
+				// leaving two copies of the turn for the transcript to guess at.
+				dropLastTurn(persistCtx, s.db, userID, input.ConversationID, lastUserMessage.Content)
+			} else if input.ReplaceQuestion != "" {
+				// An edited question replaces the turn it was edited from; only
+				// when that is still the last one, so nothing else is lost.
+				dropLastTurn(persistCtx, s.db, userID, input.ConversationID, input.ReplaceQuestion)
+			}
+			_, inserted, persistErr := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, Images: input.Images, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+			cancel()
+			if persistErr != nil {
+				return persistErr
+			}
+			if !inserted {
+				persisted, lookupErr := getMessageByID(ctx, s.db, userID, input.ConversationID, requestMessageID(userID, input.ConversationID, input.RequestID, "user"))
+				if lookupErr != nil || persisted.Content != lastUserMessage.Content || persisted.HostID != input.HostID || persisted.ContextType != input.ContextType {
+					return ErrDuplicateRequest
+				}
+				priorUserMessage = &persisted
+				reusedUserTurn = true
+			} else {
+				priorUserMessage = &Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, HostID: input.HostID, ContextType: input.ContextType}
+			}
+		}
+		return nil
+	}
+	// An exhausted task must not contact a host or MCP server, or run
+	// workspace hooks. Keep its question and budget receipt in the chat.
+	if meter.overCap() || (meter.guard != nil && meter.guard.now(meter).share() >= 1) {
+		if err := persistQuestion(); err != nil {
+			return err
+		}
+		return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, nil, output, started, deferredRedact)
+	}
 	_ = providerReasoning
 	if err = s.emitStatus(ctx, output, started, "collecting_context"); err != nil {
 		return err
@@ -374,30 +436,12 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		}
 	}
 	// The tools (skills, the person's MCP servers) see the run's workspaces.
-	runWorkspaces := s.conversationWorkspaces(ctx, userID, input.ConversationID)
-	if input.SubAgent != nil {
-		runWorkspaces = input.SubAgent.Workspaces
-	}
 	ctx = WithRunWorkspaces(ctx, runWorkspaces)
-	toolsForContext := append(s.localTools(ctx, input), s.availableTools(ctx, userID, input)...)
-	if !useMemory {
-		// Memory off means nothing is kept, whoever asks.
-		toolsForContext = slices.DeleteFunc(toolsForContext, func(tool MCPTool) bool { return tool.Name == "memory_save" })
-	}
+	catalogueCtx := s.catalogueContext(ctx, userID, input.UserRole, runWorkspaces)
+	catalogue := s.runTools(catalogueCtx, input, useMemory)
 	spent("tools_listed")
-	if input.Headless {
-		toolsForContext = headlessTools(toolsForContext, input.Autonomy == HeadlessConfirm || input.Autonomy == HeadlessAuto)
-	}
-	if input.SubAgent != nil {
-		toolsForContext = subAgentTools(toolsForContext, input.SubAgent)
-	}
 	if input.PermissionMode == PermissionPlan {
-		toolsForContext = planModeTools(toolsForContext)
 		ctx = withPlanMode(ctx)
-	}
-	useMCP := len(toolsForContext) > 0
-	if useMCP {
-		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
 	}
 	// What a request may carry follows the model's window (AG2).
 	window, _ := s.ContextWindow(ctx, providerID, model)
@@ -410,6 +454,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if s.cfg.Context != nil {
 		builder.Context = func(ctx context.Context, userID, role, hostID, page string) (string, error) {
 			defer spent("platform_context")
+			if projectOnly(ctx, input, lastUserMessage.Content) {
+				ctx = context.WithValue(ctx, projectHostContextKey{}, true)
+			}
 			return s.cfg.Context(ctx, userID, role, hostID, page)
 		}
 	}
@@ -438,8 +485,11 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	} else if !input.Headless && len(workspaces) > 0 {
 		agentSection = agentsPrompt(s.AgentCatalog(ctx, userID, input.UserRole, workspaces))
 	}
-	agentSection += skillsPrompt(s.SkillCatalog(ctx, userID, input.UserRole, workspaces))
+	agentSection += skillsPrompt(s.SkillCatalog(catalogueCtx, userID, input.UserRole, workspaces))
 	agentSection += modePrompt(input.PermissionMode)
+	if workspaceOpenRequired(ctx) {
+		agentSection += "\n\n用户指定了新的主机项目路径。先核对主机与项目根目录，已有项目用 ws_open，用户明确要求新建时才用 ws_create。成功打开后再使用返回的工作区，不沿用之前的项目。"
+	}
 	if input.SubAgent == nil && !input.Headless {
 		_, reviewing := ReviewEdits(ctx)
 		agentSection += s.reviewSection(ctx, userID, input.ConversationID, reviewing)
@@ -465,32 +515,8 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if err = s.emitStatus(ctx, output, started, "context_ready"); err != nil {
 		return err
 	}
-	if input.ConversationID != "" && priorUserMessage == nil {
-		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		if input.Regenerate {
-			// A regenerated answer replaces the previous one instead of
-			// leaving two copies of the turn for the transcript to guess at.
-			dropLastTurn(persistCtx, s.db, userID, input.ConversationID, lastUserMessage.Content)
-		} else if input.ReplaceQuestion != "" {
-			// An edited question replaces the turn it was edited from; only
-			// when that is still the last one, so nothing else is lost.
-			dropLastTurn(persistCtx, s.db, userID, input.ConversationID, input.ReplaceQuestion)
-		}
-		_, inserted, persistErr := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, Images: input.Images, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
-		cancel()
-		if persistErr != nil {
-			return persistErr
-		}
-		if !inserted {
-			persisted, lookupErr := getMessageByID(ctx, s.db, userID, input.ConversationID, requestMessageID(userID, input.ConversationID, input.RequestID, "user"))
-			if lookupErr != nil || persisted.Content != lastUserMessage.Content || persisted.HostID != input.HostID || persisted.ContextType != input.ContextType {
-				return ErrDuplicateRequest
-			}
-			priorUserMessage = &persisted
-			reusedUserTurn = true
-		} else {
-			priorUserMessage = &Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, HostID: input.HostID, ContextType: input.ContextType}
-		}
+	if err := persistQuestion(); err != nil {
+		return err
 	}
 	// Explicit memory is best-effort and policy-checked. A rejected secret or a
 	// storage outage must never turn an otherwise valid chat into a failure.
@@ -500,25 +526,21 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		}
 	}
 	attempt := func(baseURL, apiKey, model, providerID string, output io.Writer, redact func(error) error) error {
-		if useMCP {
+		meter.useBudgetModel(providerID, model)
+		// Delegated runs inherit the provider actually serving this attempt.
+		ctx := withModelChoice(ctx, providerID, model)
+		if len(catalogue.tools) > 0 {
 			if err := s.emitStatus(ctx, output, started, "capability_check"); err != nil {
 				return err
 			}
-			if tools := toolsForContext; len(tools) > 0 {
-				if err := s.emitStatus(ctx, output, started, "tools_running"); err != nil {
-					return err
-				}
-				// Explicit operations enter the structured V8 tool path. A persisted
-				// capability report that explicitly disables native tools selects the
-				// bounded JSON-intent protocol; an unknown provider is attempted once
-				// with the native envelope and streamWithMCP falls back on rejection.
-				// Ordinary assistance never reaches this branch and therefore carries
-				// no MCP schemas.
-				if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
-					return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
-				}
-				return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
+			if err := s.emitStatus(ctx, output, started, "tools_running"); err != nil {
+				return err
 			}
+			// Unknown providers try native tools once and fall back on rejection.
+			if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
+				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, catalogue, output, started, redact)
+			}
+			return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, catalogue, output, started, redact)
 		}
 		return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
 	}
@@ -693,6 +715,14 @@ func replayCompletedResponse(ctx context.Context, output io.Writer, started time
 }
 
 func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, output io.Writer, started time.Time, redact func(error) error) error {
+	if stop, err := s.checkTurnBudget(ctx, userID, input, output, 0, ""); err != nil {
+		return err
+	} else if stop {
+		if err := s.persistAssistant(ctx, userID, input, model, providerID, budgetStopText, started); err != nil {
+			return err
+		}
+		return replayCompletedResponse(ctx, output, started, budgetStopText)
+	}
 	if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 		return err
 	}
@@ -741,8 +771,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Accept", "text/event-stream")
 		s.traceProviderPayload(ctx, started, body, payload["tools"])
-		meterFrom(ctx).request(len(body))
-		response, err := client.Do(request)
+		response, err := meterFrom(ctx).do(client, request, len(body))
 		if err != nil {
 			err = normalizeProviderRequestError(ctx, request, err)
 		}
@@ -797,6 +826,15 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		}
 		if typed && failure.kind != "transient" {
 			return failure.public()
+		}
+		if stop, err := s.checkTurnBudget(ctx, userID, input, output, attempt+1, assistant.String()); err != nil {
+			return err
+		} else if stop {
+			assistant.WriteString(budgetStopText)
+			if err := writeEvent(output, streamEvent{Type: "delta", Content: budgetStopText}); err != nil {
+				return err
+			}
+			break
 		}
 		// The answer broke off: what arrived stays on screen, and the model
 		// is asked to go on from there.

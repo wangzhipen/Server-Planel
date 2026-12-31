@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n";
 import { record } from "@/pages/ai/transcript";
 import { bilingualText } from "@/pages/task-format";
 
-export type FanoutRow = { hostId: string; status: string; summary?: string; error?: string; proposedChanges?: unknown[]; tokens?: number };
+export type FanoutRow = { hostId: string; status: string; summary?: string; error?: string; proposedChanges?: unknown[]; omittedChanges: number; truncated: boolean; tokens?: number };
 
 const statusVariant: Record<string, "success" | "warning" | "danger" | "secondary"> = { ok: "success", issues: "warning", failed: "danger", over_budget: "warning", timeout: "danger" };
 const known = new Set(["ok", "issues", "failed", "over_budget", "timeout", "skipped", "cancelled"]);
@@ -22,6 +22,8 @@ export function fanoutRows(result: unknown): FanoutRow[] {
     status: known.has(String(row.status)) ? String(row.status) : "failed",
     summary: typeof row.summary === "string" ? row.summary : undefined,
     error: typeof row.error === "string" ? row.error : undefined,
+    truncated: row.truncated === true,
+    omittedChanges: typeof row.omittedChanges === "number" && Number.isSafeInteger(row.omittedChanges) && row.omittedChanges > 0 ? row.omittedChanges : 0,
     proposedChanges: Array.isArray(row.proposedChanges) ? row.proposedChanges : [],
     tokens: typeof row.tokens === "number" ? row.tokens : 0,
   }));
@@ -31,13 +33,14 @@ export function FanoutTable({ result, hostName }: { result: unknown; hostName: (
   const { t } = useI18n();
   const rows = fanoutRows(result);
   if (!rows.length) return null;
-  const proposed = rows.reduce((sum, row) => sum + (row.proposedChanges?.length || 0), 0);
+  const proposed = rows.reduce((sum, row) => sum + (row.proposedChanges?.length || 0) + row.omittedChanges, 0);
   const tokens = rows.reduce((sum, row) => sum + (row.tokens || 0), 0);
   return (
     <div className="space-y-1.5 border-t border-border/60 px-3 py-2">
       <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
         <span className="font-medium text-foreground">{t("aiFanout.title", { total: rows.length })}</span>
         {proposed > 0 && <Badge variant="warning">{t("aiFanout.proposed", { n: proposed })}</Badge>}
+        {rows.some((row) => row.truncated) && <Badge variant="secondary">{t("aiFanout.shortened")}</Badge>}
         <span className="ml-auto">{t("aiFanout.tokens", { tokens })}</span>
       </p>
       <div className="max-h-80 overflow-auto">

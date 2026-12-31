@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { planOpen, runNativeTool, runOpen, safePagePath } from "@/desktop/shell/client-tool-host";
 import { connectNative, type ForwardState } from "@/desktop/native";
-import { clientOffer, clientToolHost, pendingClientCall, registerClientToolHost, runClientCall } from "@/lib/client-tools";
+import { ClientCallChain, clientOffer, clientToolHost, pendingClientCall, registerClientToolHost, runClientCall } from "@/lib/client-tools";
 
 const token = "ct_0123456789abcdef0123456789abcdef";
 const forward = (over: Partial<ForwardState> = {}): ForwardState => ({ id: "f1", hostId: "h1", hostName: "web01", name: "mysql", port: 3306, localPort: 13306, enabled: false, listening: false, active: 0, total: 0, error: "", ...over });
@@ -22,6 +22,35 @@ function clientWindow() {
 
 describe("client tools (CA2)", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("does not automatically reopen a page or repeat a native prompt when a follow-up gets a new token", () => {
+    const chain = new ClientCallChain();
+    const page = { token, tool: "local_open", args: { items: [{ hostId: "a", kind: "monitor" }] }, summary: "" };
+    expect(chain.start(page)).toBe(true);
+    expect(chain.start({ ...page, token: "new", args: { items: [{ kind: "monitor", hostId: "a" }] } })).toBe(false);
+    expect(chain.start({ ...page, token: "next", args: { items: [{ kind: "monitor", hostId: "b" }] } })).toBe(true);
+    const shot = { token: "shot", tool: "local_screenshot", args: { reason: "check" }, summary: "" };
+    expect(chain.start(shot)).toBe(true);
+    expect(chain.start({ ...shot, token: "again", args: { reason: "check again" } })).toBe(false);
+    // An explicit new request or manual click starts its own chain.
+    expect(new ClientCallChain().start(page)).toBe(true);
+  });
+
+  it("keeps refused tools out of the automatic continuation and preserves independent checks", () => {
+    const chain = new ClientCallChain();
+    const call = { token, tool: "local_net_check", args: { target: "web1" }, summary: "" };
+    expect(chain.start(call)).toBe(true);
+    chain.refuse(call.tool);
+    expect(chain.start({ ...call, token: "next", args: { target: "web2" } })).toBe(false);
+    expect(chain.start({ ...call, token: "other", tool: "local_clipboard_read" })).toBe(true);
+    const stop = registerClientToolHost({ tools: ["local_net_check", "local_open"], run: async () => ({ ok: true }) });
+    try {
+      expect(clientOffer(chain)?.tools).toEqual(["local_open"]);
+      expect(clientOffer()?.tools).toEqual(["local_net_check", "local_open"]);
+    } finally {
+      stop();
+    }
+  });
 
   it("are offered only while the client has registered its host", async () => {
     expect(clientOffer()).toBeUndefined();

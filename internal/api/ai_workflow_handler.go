@@ -1,8 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,8 +56,31 @@ func (h *AIWorkflowHandler) actor(c *gin.Context) (string, string, bool) {
 	return user.ID, user.Role, true
 }
 
+func (h *AIWorkflowHandler) operator(c *gin.Context) (string, string, bool) {
+	id, role, ok := h.actor(c)
+	if ok && hosts.RoleCap(role) < hosts.LevelOperate {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "workflow changes require operator access"})
+		return "", "", false
+	}
+	return id, role, ok
+}
+
+// Never turn a malformed or null approval into the default contract.
+func workflowBody[T any](c *gin.Context, out *T) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
+	var value *T
+	if dec.Decode(&value) != nil || value == nil || dec.Decode(new(any)) != io.EOF {
+		writeWorkflowError(c, ai.ErrWorkflowInvalid)
+		return false
+	}
+	*out = *value
+	return true
+}
+
 func writeWorkflowError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, ai.ErrWorkflowConflict):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": ai.ErrWorkflowConflict.Error()})
 	case errors.Is(err, ai.ErrWorkflowNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "workflow not found"})
 	case errors.Is(err, ai.ErrWorkflowInvalid):
@@ -69,7 +95,8 @@ func (h *AIWorkflowHandler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
-	list, err := h.Core.ListWorkflows(c.Request.Context(), userID, c.Query("conversationId"), 20)
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	list, err := h.Core.ListWorkflows(c.Request.Context(), userID, c.Query("conversationId"), limit)
 	if err != nil {
 		writeWorkflowError(c, err)
 		return
@@ -78,17 +105,12 @@ func (h *AIWorkflowHandler) List(c *gin.Context) {
 }
 
 func (h *AIWorkflowHandler) Create(c *gin.Context) {
-	userID, role, ok := h.actor(c)
+	userID, _, ok := h.operator(c)
 	if !ok {
 		return
 	}
-	if strings.EqualFold(role, "readonly") {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only accounts cannot create workflows"})
-		return
-	}
 	var input ai.WorkflowCreateInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid workflow input"})
+	if !workflowBody(c, &input) {
 		return
 	}
 	wf, err := h.Core.CreateWorkflow(c.Request.Context(), userID, input)
@@ -113,16 +135,25 @@ func (h *AIWorkflowHandler) Get(c *gin.Context) {
 }
 
 func (h *AIWorkflowHandler) Approve(c *gin.Context) {
-	userID, role, ok := h.actor(c)
+	userID, role, ok := h.operator(c)
 	if !ok {
 		return
 	}
-	if strings.EqualFold(role, "readonly") {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only accounts cannot approve workflows"})
+	var input ai.WorkflowApproveInput
+	if !workflowBody(c, &input) {
 		return
 	}
-	var input ai.WorkflowApproveInput
-	_ = c.ShouldBindJSON(&input)
+	if len(input.AutoStepIDs) > 0 {
+		if len(input.AllowedHosts) != 1 || h.Hosts == nil {
+			writeWorkflowError(c, ai.ErrWorkflowInvalid)
+			return
+		}
+		host, err := h.Hosts.AuthorizeLevel(hosts.User{ID: userID, Role: role}, input.AllowedHosts[0], hosts.LevelOperate)
+		if err != nil || !host.Enabled {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host operation not allowed"})
+			return
+		}
+	}
 	wf, err := h.Core.ApproveWorkflow(c.Request.Context(), userID, c.Param("workflowId"), input)
 	if err != nil {
 		writeWorkflowError(c, err)
@@ -132,7 +163,7 @@ func (h *AIWorkflowHandler) Approve(c *gin.Context) {
 }
 
 func (h *AIWorkflowHandler) Pause(c *gin.Context) {
-	userID, _, ok := h.actor(c)
+	userID, _, ok := h.operator(c)
 	if !ok {
 		return
 	}
@@ -145,7 +176,7 @@ func (h *AIWorkflowHandler) Pause(c *gin.Context) {
 }
 
 func (h *AIWorkflowHandler) Resume(c *gin.Context) {
-	userID, _, ok := h.actor(c)
+	userID, _, ok := h.operator(c)
 	if !ok {
 		return
 	}
@@ -158,18 +189,16 @@ func (h *AIWorkflowHandler) Resume(c *gin.Context) {
 }
 
 func (h *AIWorkflowHandler) Rollback(c *gin.Context) {
-	userID, role, ok := h.actor(c)
+	userID, _, ok := h.operator(c)
 	if !ok {
-		return
-	}
-	if strings.EqualFold(role, "readonly") {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only accounts cannot roll back workflows"})
 		return
 	}
 	var input struct {
 		Reason string `json:"reason"`
 	}
-	_ = c.ShouldBindJSON(&input)
+	if !workflowBody(c, &input) {
+		return
+	}
 	wf, err := h.Core.RollbackWorkflow(c.Request.Context(), userID, c.Param("workflowId"), input.Reason)
 	if err != nil {
 		writeWorkflowError(c, err)

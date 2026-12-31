@@ -8,7 +8,6 @@ import { setPageRoute } from "@/lib/page-context";
 import { askAI } from "@/lib/ask-ai";
 import { usePanelModules } from "@/lib/panel-modules";
 import { AIAgentInsights } from "@/components/ai-agent-insights";
-import { AIWorkflowBar } from "@/components/ai-workflow-bar";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { PlainButton } from "@/components/ui/plain-button";
 import "@/i18n/pages/components-ai-floating";
@@ -307,7 +306,6 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
           </PlainButton>
         ))}
       </div>
-      {open && !hidden && <AIWorkflowBar />}
       <div className="min-h-0 flex-1">
         {mounted && <WorkbenchVisibilityProvider active={open && !hidden}><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{translate("componentsAiFloating.loading")}</div>}><AIAssistantPage mode="docked" initialContext={context} initialSource={source} /></Suspense></WorkbenchVisibilityProvider>}
       </div>

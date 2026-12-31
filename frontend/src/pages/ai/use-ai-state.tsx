@@ -403,6 +403,7 @@ export function useAIState(props: AIAssistantPageProps) {
       if (opening !== openRef.current) return;
       // Keep the transcript, draft and attachments. Historical confirmations
       // remain pinned to their original targets and are not offered again.
+      openRef.current += 1;
       setScopeHost(hostId);
       setCaseState(null);
       setItems((current) => [...current.map((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution ? { ...item, tool: { ...item.tool, resolution: "expired" as const } } : item), { key: nextKey(), role: "note", content: t("useAiState.switchedTo", { name: hostId ? hostName(hostId) : t("useAiState.allHosts") }) }]);

@@ -157,7 +157,7 @@ var routeQueryParams = map[string][]routeQueryParam{
 	"ai.workflows.create":                    {},
 	"ai.workflows.export_eval":               {},
 	"ai.workflows.get":                       {},
-	"ai.workflows.list":                      {{Name: "conversationId"}},
+	"ai.workflows.list":                      {{Name: "conversationId"}, {Name: "limit"}},
 	"ai.workflows.pause":                     {},
 	"ai.workflows.resume":                    {},
 	"ai.workflows.rollback":                  {},

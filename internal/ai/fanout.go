@@ -24,7 +24,6 @@ const (
 	fanoutMaxConcurrency  = 8
 	fanoutDefaultParallel = 4
 	fanoutDefaultBudget   = 60000
-	fanoutMinBudget       = 8000
 	fanoutTimeout         = 10 * time.Minute
 )
 
@@ -107,7 +106,9 @@ func (s *Service) runFanout(ctx context.Context, call LocalCall, run fanoutRunne
 	if parallel > fanoutMaxConcurrency {
 		parallel = fanoutMaxConcurrency
 	}
-	budget := fanoutBudget(meterFrom(ctx), len(targets))
+	parent := meterFrom(ctx)
+	share := fanoutBudget(parent, len(targets))
+	budget := share.tokens
 	results := make([]FanoutResult, len(targets))
 	slots := make(chan struct{}, parallel)
 	var wait sync.WaitGroup
@@ -116,11 +117,18 @@ func (s *Service) runFanout(ctx context.Context, call LocalCall, run fanoutRunne
 		// A host the AI may not touch is never reached, not even read.
 		if err := s.CheckHostAccess(ctx, []string{hostID}, false); err != nil {
 			results[index].Error = err.Error()
+			parent.settle(share, nil, 0)
+			continue
+		}
+		if budget <= 0 {
+			results[index].Status, results[index].Error = "over_budget", "剩余预算不足，未启动巡检"
 			continue
 		}
 		wait.Add(1)
 		go func(index int, hostID string) {
 			defer wait.Done()
+			meter := share.newMeter()
+			defer func() { parent.settle(share, meter, results[index].Tokens) }()
 			select {
 			case slots <- struct{}{}:
 			case <-ctx.Done():
@@ -128,17 +136,24 @@ func (s *Service) runFanout(ctx context.Context, call LocalCall, run fanoutRunne
 				return
 			}
 			defer func() { <-slots }()
+			if ctx.Err() != nil {
+				results[index].Status, results[index].Error = "cancelled", ctx.Err().Error()
+				return
+			}
 			// Each sub-run has a meter of its own, so its cap is its own.
 			// ... and a request id of its own: sharing the parent's made every sub-run
 			// fail with "AI request is already in progress".
 			// Each host's run has its own meter and its own provider retry budget:
 			// sharing the conversation's three retries let a few transient
 			// provider errors under parallel load fail every host.
-			detached := context.WithValue(context.WithValue(ctx, usageMeterKey{}, nil), providerRetryBudgetKey{}, (*providerRetryBudget)(nil))
+			detached := context.WithValue(context.WithValue(ctx, usageMeterKey{}, meter), providerRetryBudgetKey{}, (*providerRetryBudget)(nil))
+			detached = WithRunWorkspaces(WithActiveWorkspace(detached, ""), nil)
+			detached = context.WithValue(detached, workspaceOpenRequiredKey{}, false)
 			subCtx, cancel := context.WithTimeout(WithRequestID(detached, fanoutRequestID(requestID(ctx), hostID)), fanoutTimeout)
 			defer cancel()
 			started := time.Now()
 			chosen := modelChoiceFrom(ctx)
+			meter.useBudgetModel(chosen.providerID, chosen.model)
 			result, err := run(subCtx, TaskRequest{UserID: call.UserID, Role: call.Role, HostID: hostID, ProviderID: chosen.providerID, Model: chosen.model, Mode: ModeStandard, ContextType: "ai-fanout", Prompt: task + fmt.Sprintf(fanoutSuffix, hostID), MaxTokens: budget})
 			results[index] = fanoutRow(hostID, result, err)
 			if results[index].ElapsedMS == 0 {
@@ -162,24 +177,9 @@ func (s *Service) runFanout(ctx context.Context, call LocalCall, run fanoutRunne
 	return out, nil
 }
 
-// fanoutBudget splits what is left of the parent's cap between the hosts.
-func fanoutBudget(parent *usageMeter, hosts int) int64 {
-	budget := int64(fanoutDefaultBudget)
-	if parent != nil && hosts > 0 {
-		parent.mu.Lock()
-		limit, used := parent.tokenCap, parent.total
-		parent.mu.Unlock()
-		if limit > 0 {
-			share := (limit - used) / int64(hosts)
-			if share < budget {
-				budget = share
-			}
-		}
-	}
-	if budget < fanoutMinBudget {
-		budget = fanoutMinBudget
-	}
-	return budget
+// fanoutBudget reserves one share per fanout task.
+func fanoutBudget(parent *usageMeter, hosts int) delegationShare {
+	return parent.reserveDelegation(hosts, fanoutDefaultBudget)
 }
 
 func fanoutRow(hostID string, result TaskResult, err error) FanoutResult {
@@ -213,7 +213,9 @@ func fanoutRow(hostID string, result TaskResult, err error) FanoutResult {
 	}
 	switch {
 	case errors.Is(err, ErrRunBudget):
-		row.Status, row.Error = "over_budget", "这台主机的子任务用完了分到的 Token 预算，结果可能不完整"
+		row.Status, row.Error = "over_budget", "这台主机的子任务用完了分到的预算，结果可能不完整"
+	case errors.Is(err, context.Canceled):
+		row.Status, row.Error = "cancelled", "已取消"
 	case errors.Is(err, context.DeadlineExceeded):
 		row.Status, row.Error = "timeout", "这台主机的子任务超时"
 	case err != nil:

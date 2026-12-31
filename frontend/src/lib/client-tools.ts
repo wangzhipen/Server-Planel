@@ -34,11 +34,46 @@ export function clientToolHost() {
   return host;
 }
 
+/** One user request can produce multiple automatic client-result turns. A
+ * new server token is not a reason to open the same tab or dialog again.
+ * Repeated cards stay available for an explicit Run click. */
+export class ClientCallChain {
+  private readonly started = new Set<string>();
+  private readonly excluded = new Set<string>();
+
+  allows(tool: string) {
+    return !this.excluded.has(tool);
+  }
+
+  refuse(tool: string) {
+    this.excluded.add(tool);
+  }
+
+  start(call: PendingClientCall) {
+    if (!this.allows(call.tool)) return false;
+    // The other three tools ask the user for input. Their caption is the
+    // only argument, so changing the wording must not re-prompt the user.
+    if (call.tool !== "local_open" && call.tool !== "local_net_check") {
+      this.excluded.add(call.tool);
+      return true;
+    }
+    const key = JSON.stringify([call.tool, call.args], (_key, value) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map((name) => [name, value[name]]))
+        : value,
+    );
+    if (this.started.has(key)) return false;
+    this.started.add(key);
+    return true;
+  }
+}
+
 /** What this page offers the model in a turn, or nothing outside the client. */
-export function clientOffer(): { tools: string[]; device?: string } | undefined {
+export function clientOffer(chain?: ClientCallChain): { tools: string[]; device?: string } | undefined {
   const device = clientDevice();
-  if (!(host && host.tools.length) && !device) return undefined;
-  return { tools: host ? [...host.tools] : [], ...(device ? { device } : {}) };
+  const tools = host?.tools.filter((tool) => !chain || chain.allows(tool)) ?? [];
+  if (!tools.length && !device) return undefined;
+  return { tools, ...(device ? { device } : {}) };
 }
 
 const tokenPattern = /^ct_[0-9a-f]{32}$/;

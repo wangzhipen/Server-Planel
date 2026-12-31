@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -122,7 +123,9 @@ func TestLongTaskGetsMoreRounds(t *testing.T) {
 		case calls == 1:
 			_, _ = writer.Write([]byte(todoStream(todoItem{"检查", "in_progress"}, todoItem{"修复", "pending"})))
 		case calls <= 6:
-			_, _ = writer.Write([]byte(hostToolStream("tool_calls", `"{\"hostId\":\"host-1\"}"`)))
+			// Each step checks a different host. Repeating one unchanged
+			// observation is covered by TestRepeatedMCPHostStatusConverges.
+			_, _ = writer.Write([]byte(hostToolStream("tool_calls", `"{\"hostId\":\"host-`+strconv.Itoa(calls-1)+`\"}"`)))
 		case calls == 7:
 			_, _ = writer.Write([]byte(todoStream(todoItem{"检查", "done"}, todoItem{"修复", "done"})))
 		default:

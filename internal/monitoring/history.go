@@ -168,7 +168,9 @@ func (s *Service) Collect(ctx context.Context, user hosts.User, hostID string) (
 	return s.Current(ctx, user, hostID)
 }
 
-func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (Sample, error) {
+// Snapshot reads a normalized sample for incidental context, without
+// treating an assistant request as a scheduled monitoring observation.
+func (s *Service) Snapshot(ctx context.Context, user hosts.User, hostID string) (Sample, error) {
 	if s == nil || s.Collector == nil {
 		return Sample{}, errors.New("monitoring service is not configured")
 	}
@@ -177,6 +179,14 @@ func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (
 		return Sample{}, err
 	}
 	sample.Disk = HostDisks(sample.Disk)
+	return sample, nil
+}
+
+func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (Sample, error) {
+	sample, err := s.Snapshot(ctx, user, hostID)
+	if err != nil {
+		return Sample{}, err
+	}
 	if sample.CPU.Cores > 0 {
 		s.mu.Lock()
 		if s.cores == nil {

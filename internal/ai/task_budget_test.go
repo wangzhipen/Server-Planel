@@ -25,7 +25,7 @@ func TestConversationBudget(t *testing.T) {
 	}
 	record(700_000, 100_000)
 
-	if guard := s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID}, "p1", "m1"); guard != nil {
+	if guard, err := s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID}, "p1", "m1"); guard != nil || err != nil {
 		t.Fatal("a guard without a budget")
 	}
 	if _, err := s.SetConversationBudget(ctx, "u1", conversation.ID, TaskBudget{MaxTokens: -1}); err != ErrTaskBudgetInvalid {
@@ -48,7 +48,10 @@ func TestConversationBudget(t *testing.T) {
 
 	// 80% already: one warning a turn, then the stop once the turn spends
 	// the rest.
-	guard := s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID}, "p1", "m1")
+	guard, err := s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID}, "p1", "m1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	meter := &usageMeter{}
 	if warn, stop, _ := guard.check(meter); !warn || stop {
 		t.Fatalf("first check: warn %v stop %v", warn, stop)
@@ -70,7 +73,10 @@ func TestConversationBudget(t *testing.T) {
 	if _, err := s.SetConversationBudget(ctx, "u1", conversation.ID, TaskBudget{MaxCost: 10}); err != nil {
 		t.Fatal(err)
 	}
-	guard = s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID}, "p1", "m1")
+	guard, err = s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID}, "p1", "m1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if warn, stop, _ := guard.check(&usageMeter{}); warn || stop {
 		t.Fatal("2.4 of 10 is not near the ceiling")
 	}
@@ -79,7 +85,7 @@ func TestConversationBudget(t *testing.T) {
 	}
 
 	// Sub-agents and headless runs keep their own caps; clearing removes it.
-	if s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID, Headless: true}, "p1", "m1") != nil {
+	if guard, err := s.taskBudgetGuard(ctx, "u1", ChatRequest{ConversationID: conversation.ID, Headless: true}, "p1", "m1"); guard != nil || err != nil {
 		t.Fatal("headless run guarded")
 	}
 	if _, err := s.SetConversationBudget(ctx, "u1", conversation.ID, TaskBudget{}); err != nil {

@@ -65,7 +65,7 @@ func turnPurpose(input ChatRequest) string {
 	switch {
 	case input.SubAgent != nil:
 		return PurposeAgent
-	case input.ContextType == "ai-fanout":
+	case input.Headless && input.ContextType == "ai-fanout":
 		return PurposeFanout
 	case input.Headless:
 		return PurposeTask
@@ -212,6 +212,11 @@ type ModelUsage struct {
 // ConversationUsage is what each model spent on one of the user's
 // conversations, so a long task shows the strong and the light model apart.
 func (s *Service) ConversationUsage(ctx context.Context, userID, conversationID string) ([]ModelUsage, error) {
+	return s.conversationUsage(ctx, userID, conversationID, s.Budget(ctx).Prices, true)
+}
+
+// Only the display is limited to 50 groups. Budget enforcement counts every model.
+func (s *Service) conversationUsage(ctx context.Context, userID, conversationID string, prices []ModelPrice, display bool) ([]ModelUsage, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -220,13 +225,15 @@ func (s *Service) ConversationUsage(ctx context.Context, userID, conversationID 
 	} else if err != nil {
 		return nil, err
 	}
-	// Prices first: the rows below hold the connection (one with SQLite).
-	prices := s.Budget(ctx).Prices
+	limit := ""
+	if display {
+		limit = " LIMIT 50"
+	}
 	purpose := "'" + PurposeChat + "'"
 	if usagePurposeReady.Load() {
 		purpose = "purpose"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(SUM(CASE WHEN prompt_tokens IS NULL THEN 0 ELSE prompt_tokens END),0),COALESCE(SUM(CASE WHEN completion_tokens IS NULL THEN 0 ELSE completion_tokens END),0) FROM ai_usage_records WHERE user_id=? AND conversation_id=? GROUP BY provider_id,model,`+purpose+` ORDER BY 5 DESC LIMIT 50`, userID, conversationID)
+	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(SUM(CASE WHEN COALESCE(prompt_tokens,0)=0 AND COALESCE(completion_tokens,0)=0 THEN total_tokens ELSE prompt_tokens END),0),COALESCE(SUM(CASE WHEN completion_tokens IS NULL THEN 0 ELSE completion_tokens END),0) FROM ai_usage_records WHERE user_id=? AND conversation_id=? GROUP BY provider_id,model,`+purpose+` ORDER BY 5 DESC`+limit, userID, conversationID)
 	if err != nil {
 		return nil, err
 	}

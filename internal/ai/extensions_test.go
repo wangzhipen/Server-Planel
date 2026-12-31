@@ -2,9 +2,32 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
+
+func TestExtensionCatalogueRetriesOnlyOnNextTurn(t *testing.T) {
+	ForgetExtensionFiles()
+	t.Cleanup(ForgetExtensionFiles)
+	s, _ := scriptedTurn(t, func(int, map[string]any) []providerToolCall { return nil })
+	loads := 0
+	s.SetExtensionFilesLoader(func(ctx context.Context, userID, role string, workspaces []Workspace) ([]ExtensionFile, error) {
+		loads++
+		return nil, errors.New("workspace offline")
+	})
+	s.SetLocalTools(func(ctx context.Context, userID, role, hostID, page string) []LocalTool {
+		workspaces, _ := RunWorkspacesOf(ctx)
+		s.PersonalMCPServers(ctx, userID, role, workspaces)
+		return nil
+	})
+	for want := 1; want <= 2; want++ {
+		runScriptedTurn(t, s)
+		if loads != want {
+			t.Errorf("turn %d: %d extension loads, want %d total", want, loads, want)
+		}
+	}
+}
 
 func TestBuiltinSkillsAreListed(t *testing.T) {
 	names := map[string]bool{}

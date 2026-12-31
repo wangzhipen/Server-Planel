@@ -1,5 +1,14 @@
 [
   {
+    "release": 551,
+    "date": "2026-12-31",
+    "items": [
+      {"area": "panel", "zh": "AI 助手优先使用已选主机与项目，合并同批重复只读查询，在工具连续无进展时停止重复调用。MCP 按需加载目录并复用初始化，主机诊断会检查 Agent 心跳时效。", "en": "The AI assistant uses the selected host and project, merges duplicate reads in the same batch and stops repeated calls that make no progress. MCP loads tools on demand and reuses initialization. Host checks now account for Agent heartbeat freshness."},
+      {"area": "panel", "zh": "子智能体按项目范围与共享预算执行，展示用量和返回证据。工作流按会话刷新并校验授权版本，服务操作与数据库备份按实际结果验收。", "en": "Sub-agents share a budget and stay within project scope. The panel shows usage and evidence, refreshes workflows per conversation, checks approval versions and verifies service actions and database backup receipts."},
+      {"area": "client", "zh": "桌面端限制重复工具续跑，切换会话或主机后停止旧操作，检查 MCP 目录重复和分页异常。", "en": "The desktop client limits repeated tool continuations, stops stale actions after session or host changes and checks MCP lists for duplicates and invalid pagination."}
+    ]
+  },
+  {
     "release": 550,
     "date": "2026-12-22",
     "items": [

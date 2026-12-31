@@ -555,23 +555,15 @@ func main() {
 		if err != nil {
 			return "", hosts.ErrDenied
 		}
-		// Sent with every request, so it stays small and quick: the model reads
-		// anything else with a tool, and a slow Agent must not hold up the first
-		// word of the answer.
-		budgetCtx, cancelBudget := context.WithTimeout(ctx, 1200*time.Millisecond)
-		defer cancelBudget()
 		var b strings.Builder
 		fmt.Fprintf(&b, "host=%s address=%s os=%s environment=%s connectionMode=%s\n", host.Name, host.Address, host.OS, host.Environment, host.ConnectionMode)
-		sampleCtx, cancelSample := context.WithTimeout(budgetCtx, 800*time.Millisecond)
-		defer cancelSample()
-		if sample, sampleErr := monitorService.Collect(sampleCtx, user, host.ID); sampleErr == nil {
-			fmt.Fprintf(&b, "current: capturedAt=%s cpu=%.1f%% memory=%.1f%% load1=%.2f processes=%d tcpConnections=%d\n", sample.CapturedAt.UTC().Format(time.RFC3339), sample.CPU.Usage, sample.Memory.Usage, sample.Load.One, sample.ProcessCount, sample.TCPConnections)
-			for _, disk := range sample.Disk {
-				fmt.Fprintf(&b, "disk: mount=%s usage=%.1f%%\n", disk.Mount, disk.Usage)
-			}
-		} else {
-			b.WriteString("current: unavailable (read it with host_metrics if needed)\n")
+		if ai.ProjectHostContext(ctx) {
+			fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
+			return b.String(), nil
 		}
+		budgetCtx, cancelBudget := context.WithTimeout(ctx, 1200*time.Millisecond)
+		defer cancelBudget()
+		b.WriteString(aiHostTelemetry(budgetCtx, host, agents.ByHost))
 		if alertService != nil {
 			if firing, _, listErr := alertService.List(budgetCtx, user, alerts.Filter{HostID: host.ID, State: "firing", Limit: 5}); listErr == nil {
 				fmt.Fprintf(&b, "alerts: firing=%d\n", len(firing))
@@ -580,11 +572,8 @@ func main() {
 				}
 			}
 		}
-		if record, agentErr := agents.ByHost(budgetCtx, host.ID); agentErr == nil {
-			fmt.Fprintf(&b, "agent: status=%s version=%s\n", record.Status, record.Version)
-		}
 		fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
-		b.WriteString("Tool choice: prefer the dedicated tool over host_exec - file_browse/file_manage for files, config_read/config_edit for file contents, host_query for websites, cron, firewall, processes, ports and network, host_service_action for services. find_tools loads the rest: software, databases, Docker details, backups, certificates, deployments, users, settings.\n")
+		b.WriteString("Use host_diagnose once for overall health, host_metrics for metrics, host_query for service status, websites, cron, firewall, processes, ports and network, host_service_logs for logs, host_service_action only for requested changes. Prefer dedicated tools over host_exec. Use find_tools only for missing tools.\n")
 		return b.String(), nil
 	}})
 	aiMemory := ai.NewPostgresMemoryStore(database)
@@ -845,7 +834,7 @@ func main() {
 		}
 		return result.Output, nil
 	}
-	aiTools := &aitools.Deps{Hosts: hostResolver, Monitor: monitorService, Exec: hostExecutor, Operations: operationService, Alerts: alertService, Tasks: taskCenterService, Audit: auditService, Docker: dockerService, Agents: agents, Memory: aiMemory, Market: marketService, Prometheus: func(ctx context.Context) string {
+	aiTools := &aitools.Deps{Hosts: hostResolver, Monitor: monitorService, Exec: hostExecutor, Operations: operationService, Alerts: alertService, Tasks: taskCenterService, Audit: auditService, Docker: dockerController, Agents: agents, Memory: aiMemory, Market: marketService, Prometheus: func(ctx context.Context) string {
 		if prometheusManager == nil {
 			return "not_configured"
 		}
@@ -872,7 +861,7 @@ func main() {
 	panelTools := aiTools.Toolset()
 	aiService.SetLocalTools(func(ctx context.Context, userID, role, hostID, contextType string) []ai.LocalTool {
 		tools := panelTools(ctx, userID, role, hostID, contextType)
-		if contextType == "mcp-server" {
+		if contextType == "mcp-server" || ai.PanelToolsOnly(ctx) {
 			return tools
 		}
 		tools = append(tools, mcpClient.Tools(ctx, role)...)
@@ -1189,6 +1178,32 @@ func startAuditRetentionWorker(ctx context.Context, settingsService *settings.Se
 // is not available. Linux production builds register SIGTERM; local Windows
 // development still gets Ctrl-C through os.Interrupt.
 func signalForTerminate() os.Signal { return syscall.SIGTERM }
+
+// The caller has already authorized host. Only consult an existing heartbeat
+// here. A direct host should get its first SSH command from an explicit tool.
+func aiHostTelemetry(ctx context.Context, host hosts.Host, lookup func(context.Context, string) (agent.Record, error)) string {
+	if host.ConnectionMode != "agent" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	defer cancel()
+	record, err := lookup(ctx, host.ID)
+	if err != nil || record.HostID != host.ID {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "agent: status=%s version=%s\n", safeContextField(record.Status, 32), safeContextField(record.Version, 64))
+	sample, err := monitoring.AgentReport(record)
+	if err != nil || sample.StaleAgentReport(time.Now()) {
+		b.WriteString("current: unavailable (do not treat the last heartbeat as current metrics)\n")
+		return b.String()
+	}
+	fmt.Fprintf(&b, "current: capturedAt=%s cpu=%.1f%% memory=%.1f%% load1=%.2f processes=%d tcpConnections=%d\n", sample.CapturedAt.UTC().Format(time.RFC3339), sample.CPU.Usage, sample.Memory.Usage, sample.Load.One, sample.ProcessCount, sample.TCPConnections)
+	for _, disk := range monitoring.HostDisks(sample.Disk) {
+		fmt.Fprintf(&b, "disk: mount=%s usage=%.1f%%\n", safeContextField(disk.Mount, 160), disk.Usage)
+	}
+	return b.String()
+}
 
 func aiModuleGuidance(contextType string) string {
 	guidance := map[string]string{

@@ -25,7 +25,8 @@ func TestPostActionVerifierAndWorkflowBinding(t *testing.T) {
 
 	// Create durable workflow via tool
 	created, err := d.runWorkflowManage(ctx, ai.LocalCall{
-		UserID: "user-1",
+		UserID:         "user-1",
+		ConversationID: "conv-1", Role: "admin",
 		Arguments: map[string]any{
 			"action": "create",
 			"goal":   "Verify local HTTP service",
@@ -38,6 +39,23 @@ func TestPostActionVerifierAndWorkflowBinding(t *testing.T) {
 		t.Fatalf("create workflow failed: %v", err)
 	}
 	wf := created.(ai.AgentWorkflow)
+	if wf.ConversationID != "conv-1" || wf.Contract.AutoRollback {
+		t.Errorf("unscoped or misleading workflow: %+v", wf)
+	}
+	for _, action := range []string{"list", "create", "get", "advance", "rollback"} {
+		args := map[string]any{"action": action, "workflowId": wf.ID, "stepIndex": 0, "status": "succeeded", "goal": "changed", "steps": []any{map[string]any{"title": "step"}}}
+		if action == "list" || action == "create" {
+			args["conversationId"] = "conv-1"
+		}
+		if _, err := d.runWorkflowManage(ctx, ai.LocalCall{UserID: "user-1", ConversationID: "conv-2", Role: "admin", Arguments: args}); err == nil {
+			t.Errorf("%s accessed a different conversation", action)
+		}
+	}
+	for _, index := range []any{nil, -1, 0.5, 101, "zero"} {
+		if _, err := d.runWorkflowManage(ctx, ai.LocalCall{UserID: "user-1", ConversationID: "conv-1", Role: "admin", Arguments: map[string]any{"action": "advance", "workflowId": wf.ID, "stepIndex": index, "status": "running"}}); err == nil {
+			t.Errorf("accepted invalid step index %v", index)
+		}
+	}
 
 	verifyLoopbackForTests = true
 	defer func() { verifyLoopbackForTests = false }()
@@ -47,8 +65,15 @@ func TestPostActionVerifierAndWorkflowBinding(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	for _, bad := range []ai.LocalCall{{UserID: "user-1", Role: "admin"}, {UserID: "user-1", Role: "admin", ConversationID: "conv-2"}, {UserID: "user-1", Role: "readonly", ConversationID: "conv-1"}} {
+		bad.Arguments = map[string]any{"category": "http", "target": srv.URL, "workflowId": wf.ID, "stepIndex": 0}
+		if _, err := d.runVerifyAction(ctx, bad); err == nil {
+			t.Errorf("workflow probe write without scope: %+v", bad)
+		}
+	}
 	resAny, err := d.runVerifyAction(ctx, ai.LocalCall{
-		UserID: "user-1",
+		UserID:         "user-1",
+		ConversationID: "conv-1", Role: "admin",
 		Arguments: map[string]any{
 			"category":   "http",
 			"target":     srv.URL,
@@ -69,8 +94,11 @@ func TestPostActionVerifierAndWorkflowBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Status != ai.WorkflowSucceeded || updated.Steps[0].VerifyStatus != "passed" {
+	if updated.Status != ai.WorkflowSucceeded || updated.Steps[0].VerifyStatus != "passed" || updated.Steps[0].VerifySource != "probe" {
 		t.Fatalf("expected workflow succeeded with verify passed, got status=%q verify=%q", updated.Status, updated.Steps[0].VerifyStatus)
+	}
+	if _, err := d.runVerifyAction(ctx, ai.LocalCall{UserID: "user-1", Role: "admin", ConversationID: "conv-1", Arguments: map[string]any{"category": "http", "target": srv.URL, "workflowId": wf.ID, "stepIndex": 0}}); err == nil {
+		t.Error("claimed to record verification on a finished workflow")
 	}
 
 	// TCP verifier against listening server

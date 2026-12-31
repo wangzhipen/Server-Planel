@@ -16,7 +16,7 @@ import { formatDuration } from "@/lib/formatters";
 import { agentActive, agentResultRows, type AgentStatus, type PanelAgent } from "@/lib/ai-side-panel";
 import { tokenLabel } from "@/pages/ai/transcript";
 
-const statusVariant: Record<AgentStatus, "success" | "warning" | "danger" | "secondary" | "default"> = { queued: "secondary", running: "default", done: "success", failed: "danger", stopped: "secondary", over_budget: "warning", timeout: "danger" };
+const statusVariant: Record<AgentStatus, "warning" | "danger" | "secondary" | "default"> = { queued: "secondary", running: "default", done: "secondary", failed: "danger", stopped: "secondary", over_budget: "warning", timeout: "danger" };
 
 /** agent_task's result: each sub-agent's status and its conclusion. */
 export function AgentTable({ result }: { result: unknown }) {
@@ -30,6 +30,7 @@ export function AgentTable({ result }: { result: unknown }) {
     <div className="space-y-1.5 border-t border-border/60 px-3 py-2" data-testid="agent-table">
       <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
         <span className="font-medium text-foreground">{t("aiAgents.title", { total: rows.length })}</span>
+        {rows.some((row) => row.truncated) && <Badge variant="secondary">{t("aiAgents.shortened")}</Badge>}
         <span className="ml-auto">{t("aiAgents.tokens", { tokens: tokenLabel(tokens) })}</span>
       </p>
       <ul className="divide-y divide-border/40">
@@ -48,7 +49,7 @@ export function AgentTable({ result }: { result: unknown }) {
               {row.error && <p className="ml-5 mt-0.5 text-micro text-warning">{serverText(row.error)}</p>}
               {open && (
                 <div className="ml-5 mt-1 rounded-md bg-muted/50 px-2 py-1.5">
-                  <p className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-5">{row.answer || t("aiAgents.noAnswer")}</p>
+                  <p className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-5">{row.answer || (!row.truncated && t("aiAgents.noAnswer"))}</p>
                 </div>
               )}
             </li>

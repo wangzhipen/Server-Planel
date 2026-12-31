@@ -8,11 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
@@ -56,16 +58,17 @@ type VerificationResult struct {
 func (d *Deps) workflowAndVerifierTools() []ai.LocalTool {
 	return []ai.LocalTool{
 		{
-			Name:     "panel_workflow_manage",
-			ReadOnly: true,
-			Description: "管理持久化的多步骤 AI 自动化工作流（落库保存进度、幂等键、验收状态与授权合同，重启或长审批不丢步）：" +
-				"create 创建计划并落库；advance 更新某一步状态与验收结果；get/list 读取当前进度；rollback 标记整单回滚。",
+			Name:         "panel_workflow_manage",
+			Risk:         "L1",
+			NeedsConfirm: func(map[string]any) bool { return false },
+			NoVerify:     "只记录本会话的工作流进度，返回保存后的状态。",
+			NoUndo:       "可结束流程并撤销其权限，恢复资源需另行操作。",
+			Description:  "管理当前会话的持久化工作流。create 创建计划；advance 仅报告当前步骤的进度，不能代替实际操作和验收；get/list 查进度；rollback 仅结束流程并撤销授权，不会恢复资源。暂停或待审批时等待用户操作。",
 			Parameters: object(map[string]any{
-				"action":         map[string]any{"type": "string", "enum": []string{"create", "advance", "get", "list", "rollback"}},
-				"workflowId":     str("advance/get/rollback 时的工作流 ID"),
-				"conversationId": str("create/list 时可选的会话 ID"),
-				"goal":           str("create 时的用户目标"),
-				"scenario":       str("create 时的场景标识"),
+				"action":     map[string]any{"type": "string", "enum": []string{"create", "advance", "get", "list", "rollback"}},
+				"workflowId": str("advance/get/rollback 时的工作流 ID"),
+				"goal":       str("create 时的用户目标"),
+				"scenario":   str("create 时的场景标识"),
 				"steps": map[string]any{
 					"type": "array",
 					"items": map[string]any{
@@ -74,17 +77,24 @@ func (d *Deps) workflowAndVerifierTools() []ai.LocalTool {
 							"title": str("步骤标题"),
 							"tool":  str("预计调用的工具名"),
 							"risk":  map[string]any{"type": "string", "enum": []string{"read", "L1", "L2", "L3"}},
+							"arguments": object(map[string]any{
+								"service":  str("仅 host_service_action 填写服务名"),
+								"action":   enum("服务操作", "start", "stop", "restart", "reload", "enable", "disable"),
+								"engine":   enum("仅 db_backup_now 填写数据库类型", "mysql", "postgresql"),
+								"database": str("要备份的数据库名"),
+							}),
 						},
 					},
 					"description": "create 时的步骤列表",
 				},
 				"stepIndex":      integer("advance 时的步骤序号（从 0 开始）"),
-				"status":         map[string]any{"type": "string", "enum": []string{"pending", "running", "waiting_approval", "verifying", "succeeded", "failed", "skipped", "rolled_back"}},
+				"status":         map[string]any{"type": "string", "enum": []string{"running", "waiting_approval", "verifying", "succeeded", "failed", "skipped"}},
 				"idempotencyKey": str("advance 时的幂等键，防止重复执行"),
 				"evidence":       str("advance 时的关键输出摘要"),
 				"verifyStatus":   map[string]any{"type": "string", "enum": []string{"passed", "failed"}},
 				"verifyNote":     str("advance 时的后置验收说明"),
-				"reason":         str("rollback 时的回滚原因"),
+				"error":          str("advance 时的失败原因"),
+				"reason":         str("rollback 时的结束原因"),
 			}, "action"),
 			Run: d.runWorkflowManage,
 		},
@@ -98,19 +108,68 @@ func (d *Deps) workflowAndVerifierTools() []ai.LocalTool {
 				"target":     str("验收目标：http 为完整 URL（如 https://example.com）；tcp 为 host:port；k8s 为 clusterId"),
 				"namespace":  str("k8s 可选命名空间"),
 				"workflowId": str("可选：自动将验收结果写回该工作流 ID"),
-				"stepIndex":  integer("可选：配合 workflowId 指定步骤序号"),
+				"stepIndex":  integer("关联工作流时必填，当前步骤的序号（从 0 开始）"),
 			}, "category", "target"),
 			Run: d.runVerifyAction,
 		},
 	}
 }
 
+// Workflow IDs and arguments supplied by the model never define its session.
+func (d *Deps) scopedWorkflow(ctx context.Context, call ai.LocalCall, write bool) (ai.AgentWorkflow, error) {
+	if d.AI == nil || strings.TrimSpace(call.ConversationID) == "" || (write && hosts.RoleCap(call.Role) < hosts.LevelOperate) {
+		return ai.AgentWorkflow{}, ai.ErrWorkflowInvalid
+	}
+	if id := arg(call.Arguments, "conversationId"); id != "" && id != call.ConversationID {
+		return ai.AgentWorkflow{}, ai.ErrWorkflowInvalid
+	}
+	id := arg(call.Arguments, "workflowId")
+	if id == "" {
+		return ai.AgentWorkflow{}, ai.ErrWorkflowInvalid
+	}
+	wf, err := d.AI.GetWorkflow(ctx, call.UserID, id)
+	if err != nil {
+		return ai.AgentWorkflow{}, err
+	}
+	if wf.ConversationID != call.ConversationID {
+		return ai.AgentWorkflow{}, ai.ErrWorkflowNotFound
+	}
+	return wf, nil
+}
+
+func workflowStepIndex(raw any, wf ai.AgentWorkflow) (int, error) {
+	// Never coerce missing, fractional or out-of-range arguments to step 0.
+	var index int
+	switch n := raw.(type) {
+	case int:
+		index = n
+	case float64:
+		if n < 0 || n >= float64(len(wf.Steps)) || n != float64(int(n)) {
+			return 0, ai.ErrWorkflowInvalid
+		}
+		index = int(n)
+	default:
+		return 0, ai.ErrWorkflowInvalid
+	}
+	if index < 0 || index >= len(wf.Steps) {
+		return 0, ai.ErrWorkflowInvalid
+	}
+	return index, nil
+}
+
 func (d *Deps) runWorkflowManage(ctx context.Context, call ai.LocalCall) (any, error) {
-	if d.AI == nil {
-		return nil, fmt.Errorf("ai workflow service unavailable")
+	if d.AI == nil || strings.TrimSpace(call.ConversationID) == "" {
+		return nil, ai.ErrWorkflowInvalid
+	}
+	if id := arg(call.Arguments, "conversationId"); id != "" && id != call.ConversationID {
+		return nil, ai.ErrWorkflowInvalid
 	}
 	userID := call.UserID
-	switch arg(call.Arguments, "action") {
+	action := arg(call.Arguments, "action")
+	if action != "get" && action != "list" && hosts.RoleCap(call.Role) < hosts.LevelOperate {
+		return nil, ai.ErrWorkflowInvalid
+	}
+	switch action {
 	case "create":
 		rawSteps, _ := call.Arguments["steps"].([]any)
 		steps := make([]ai.WorkflowStepSpec, 0, len(rawSteps))
@@ -122,18 +181,40 @@ func (d *Deps) runWorkflowManage(ctx context.Context, call ai.LocalCall) (any, e
 			title, _ := m["title"].(string)
 			tool, _ := m["tool"].(string)
 			risk, _ := m["risk"].(string)
-			steps = append(steps, ai.WorkflowStepSpec{Title: title, Tool: tool, Risk: risk})
+			var arguments map[string]string
+			if raw, exists := m["arguments"]; exists {
+				values, ok := raw.(map[string]any)
+				if !ok || len(values) > 2 {
+					return nil, ai.ErrWorkflowInvalid
+				}
+				arguments = make(map[string]string, len(values))
+				for name, value := range values {
+					text, ok := value.(string)
+					if !ok {
+						return nil, ai.ErrWorkflowInvalid
+					}
+					arguments[name] = text
+				}
+			}
+			steps = append(steps, ai.WorkflowStepSpec{Title: title, Tool: tool, Risk: risk, Arguments: arguments})
 		}
 		return d.AI.CreateWorkflow(ctx, userID, ai.WorkflowCreateInput{
-			ConversationID: arg(call.Arguments, "conversationId"),
+			ConversationID: call.ConversationID,
 			Goal:           arg(call.Arguments, "goal"),
 			Scenario:       arg(call.Arguments, "scenario"),
 			Steps:          steps,
-			AutoRollback:   true,
 		})
 	case "advance":
-		return d.AI.UpdateWorkflowStep(ctx, userID, arg(call.Arguments, "workflowId"), ai.WorkflowStepUpdateInput{
-			StepIndex:      intArg(call.Arguments, "stepIndex", 0, 0, 100),
+		wf, err := d.scopedWorkflow(ctx, call, true)
+		if err != nil {
+			return nil, err
+		}
+		index, err := workflowStepIndex(call.Arguments["stepIndex"], wf)
+		if err != nil {
+			return nil, err
+		}
+		return d.AI.UpdateWorkflowStep(ctx, userID, wf.ID, ai.WorkflowStepUpdateInput{
+			StepIndex:      index,
 			Status:         arg(call.Arguments, "status"),
 			IdempotencyKey: arg(call.Arguments, "idempotencyKey"),
 			Evidence:       arg(call.Arguments, "evidence"),
@@ -142,15 +223,19 @@ func (d *Deps) runWorkflowManage(ctx context.Context, call ai.LocalCall) (any, e
 			Error:          arg(call.Arguments, "error"),
 		})
 	case "get":
-		return d.AI.GetWorkflow(ctx, userID, arg(call.Arguments, "workflowId"))
+		return d.scopedWorkflow(ctx, call, false)
 	case "list":
-		list, err := d.AI.ListWorkflows(ctx, userID, arg(call.Arguments, "conversationId"), 20)
+		list, err := d.AI.ListWorkflows(ctx, userID, call.ConversationID, 20)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"workflows": list}, nil
 	case "rollback":
-		return d.AI.RollbackWorkflow(ctx, userID, arg(call.Arguments, "workflowId"), arg(call.Arguments, "reason"))
+		wf, err := d.scopedWorkflow(ctx, call, true)
+		if err != nil {
+			return nil, err
+		}
+		return d.AI.RollbackWorkflow(ctx, userID, wf.ID, arg(call.Arguments, "reason"))
 	default:
 		return nil, ai.ErrWorkflowInvalid
 	}
@@ -159,6 +244,19 @@ func (d *Deps) runWorkflowManage(ctx context.Context, call ai.LocalCall) (any, e
 func (d *Deps) runVerifyAction(ctx context.Context, call ai.LocalCall) (any, error) {
 	category := strings.ToLower(strings.TrimSpace(arg(call.Arguments, "category")))
 	target := strings.TrimSpace(arg(call.Arguments, "target"))
+	wfID := arg(call.Arguments, "workflowId")
+	var index int
+	if wfID != "" {
+		wf, err := d.scopedWorkflow(ctx, call, true)
+		if err != nil {
+			return nil, err
+		}
+		index, err = workflowStepIndex(call.Arguments["stepIndex"], wf)
+		if err != nil || index != wf.CurrentStep || (wf.Status != ai.WorkflowRunning && wf.Status != ai.WorkflowVerifying) ||
+			wf.Steps[index].ClaimedAt != nil || slices.Contains(wf.Contract.AutoStepIDs, wf.Steps[index].ID) {
+			return nil, ai.ErrWorkflowInvalid
+		}
+	}
 	started := time.Now()
 	var res VerificationResult
 	res.Category = category
@@ -250,19 +348,23 @@ func (d *Deps) runVerifyAction(ctx context.Context, call ai.LocalCall) (any, err
 		return nil, fmt.Errorf("unsupported verification category %q", category)
 	}
 
-	if wfID := arg(call.Arguments, "workflowId"); wfID != "" && d.AI != nil {
+	if wfID != "" {
 		vStatus := "passed"
 		st := ai.StepSucceeded
 		if !res.Passed {
 			vStatus = "failed"
 			st = ai.StepFailed
 		}
-		_, _ = d.AI.UpdateWorkflowStep(ctx, call.UserID, wfID, ai.WorkflowStepUpdateInput{
-			StepIndex:    intArg(call.Arguments, "stepIndex", 0, 0, 100),
+		_, err := d.AI.UpdateWorkflowStep(ctx, call.UserID, wfID, ai.WorkflowStepUpdateInput{
+			StepIndex:    index,
+			VerifySource: "probe",
 			Status:       st,
 			VerifyStatus: vStatus,
 			VerifyNote:   res.Summary,
 		})
+		if err != nil {
+			return res, fmt.Errorf("探针已执行（%s），工作流未更新，请先核对进度，勿重复执行变更: %w", res.Summary, err)
+		}
 	}
 	return res, nil
 }

@@ -31,7 +31,6 @@ const (
 	agentDefaultParallel = 3
 	agentMaxParallel     = 8
 	agentDefaultBudget   = 150000
-	agentMinBudget       = 20000
 	agentTimeout         = 30 * time.Minute
 	agentAnswerLimit     = 8000
 	agentDefsMax         = 20
@@ -68,8 +67,8 @@ type AgentDef struct {
 var builtinAgents = []AgentDef{
 	{Name: "explore", Source: "builtin", Model: "light", Description: "只读：快速搜索和阅读代码、配置和主机状态，回答「X 在哪 / 怎么实现的 / 有哪些地方用到」",
 		Prompt: "你只读不改：用 ws_summary、code_tree、code_grep、code_outline、code_read 等工具搜索和阅读，尽快找到答案。回答时给出文件路径和行号。"},
-	{Name: "general", Source: "builtin", Writes: true, Description: "能改文件、运行构建和测试，完成一块边界清楚的实现或修复",
-		Prompt: "你可以改文件（code_edit / code_write 等），运行构建和测试。只改任务需要的地方，先读再改，改完运行相关的构建或测试确认通过。不要部署、不要提交 git、不要改与任务无关的文件。"},
+	{Name: "general", Source: "builtin", Writes: true, Description: "分析实现或修复，交付具体改法、影响范围和验证步骤，由主助手执行及验收",
+		Prompt: "核对代码后给出可直接应用的修改建议、文件位置、验证命令和预期结果。实际修改、构建和测试由主助手执行。不要部署、提交或反复查找未授权的工具。"},
 	{Name: "review", Source: "builtin", Description: "只读审查：按清单检查一段改动或几个文件，列出问题和修改建议",
 		Prompt: "你只读不改，审查交给你的改动或文件：正确性（边界、空值、错误处理、并发）、安全（注入、权限、密钥外泄）、是否符合项目约定、测试是否覆盖。每个问题给出 文件:行号、严重程度（高 / 中 / 低）和具体修改建议；没有问题就明确说没有发现问题。"},
 }
@@ -129,7 +128,7 @@ func subAgentPrompt(run *SubAgentRun) string {
 	if run == nil {
 		return ""
 	}
-	return "\n\n## 你是子 Agent（" + run.Agent + "）\n主 Agent 把下面这个任务交给了你。只完成这个任务；没有人会回答你的问题，也没有人能确认操作：需要用户确认的操作不会执行，把要做的修改和原因写进结论交给主 Agent。\n" +
+	return "\n\n## 你是子 Agent（" + run.Agent + "）\n只做分配的任务，限当前主机和工作区。只使用实际可用的工具，不能请求确认。缺少工具或权限时交回证据和建议，勿反复查询或重试。\n" +
 		strings.TrimSpace(run.Prompt) +
 		"\n完成后用简洁的 Markdown 给出结论：做了什么、发现了什么（带文件路径和行号）、改了哪些文件、没做完的和建议的下一步。结论是给主 Agent 看的，不要寒暄。"
 }
@@ -467,10 +466,8 @@ func (s *Service) agentTool() LocalTool {
 	return LocalTool{
 		Name:     agentToolName,
 		ReadOnly: true,
-		Description: "把子任务交给子 Agent：每个子 Agent 用独立的上下文运行，只把结论交回给你，不占你的上下文。适合：大范围搜索和阅读（explore）、边界清楚的一块实现或修复（general）、改完后的独立审查（review）、几个互不相关的子任务并行。" +
-			"内置 agent：explore（只读，快速搜索阅读）、general（能改文件、跑构建测试）、review（只读审查，列问题和建议）；工作区或用户定义的自定义 agent 见系统提示。" +
-			"tasks 里的任务同时运行（默认 3 个，最多 8 个），会改文件的依次运行；子 Agent 不能请求用户确认：只在已允许 AI 直接修改的工作区里改文件，需要确认的修改会写进结论交给你。" +
-			"task 要写完整：目标、范围（目录 / 文件）、已知信息、要交回什么。简单的一两步查询自己做，不要派子 Agent。",
+		Description: "在当前主机和选定项目中并行委派相互独立的调查（explore）、实现方案（general）或独立审查（review），默认并发 3，最多 8。每个子 Agent 上下文独立，不能请求用户确认。" +
+			"任务写清目标、范围、已知信息和交付证据。有依赖的任务分开执行。done 仅表示返回了结论。实际修改、构建、测试和验收由你负责，先核对差异与验证结果。简单任务直接完成，已拿到结论不要重复派发。",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"tasks": map[string]any{"type": "array", "description": fmt.Sprintf("要派出的子任务，最多 %d 个", agentMaxTasks), "items": map[string]any{"type": "object", "properties": map[string]any{
 				"agent": map[string]any{"type": "string", "description": "explore、general、review 或自定义 agent 的名字，默认 explore"},
@@ -517,41 +514,9 @@ func parseAgentTasks(arguments map[string]any) ([]AgentTask, error) {
 	return tasks, nil
 }
 
-// agentBudget splits what is left of the parent's cap between the agents.
-func agentBudget(parent *usageMeter, agents int) int64 {
-	budget := int64(agentDefaultBudget)
-	if parent != nil && agents > 0 {
-		parent.mu.Lock()
-		limit, used := parent.tokenCap, parent.total
-		parent.mu.Unlock()
-		if limit > 0 {
-			if share := (limit - used) / int64(agents); share < budget {
-				budget = share
-			}
-		}
-	}
-	if budget < agentMinBudget {
-		budget = agentMinBudget
-	}
-	return budget
-}
-
-// runWorkspaces are the workspaces a sub-agent works in: the conversation's,
-// and the folder picked for it.
-func (s *Service) runWorkspaces(ctx context.Context, userID string) []Workspace {
-	list := s.conversationWorkspaces(ctx, userID, runConversation(ctx))
-	if active := ActiveWorkspace(ctx); active != "" {
-		found := false
-		for _, ws := range list {
-			found = found || ws.ID == active
-		}
-		if !found {
-			if ws, err := s.Workspace(ctx, userID, active); err == nil {
-				list = append([]Workspace{ws}, list...)
-			}
-		}
-	}
-	return list
+// agentBudget reserves one share per agent task.
+func agentBudget(parent *usageMeter, agents int) delegationShare {
+	return parent.reserveDelegation(agents, agentDefaultBudget)
 }
 
 func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgentRunner) (any, error) {
@@ -559,7 +524,20 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 	if err != nil {
 		return nil, err
 	}
-	workspaces := s.runWorkspaces(ctx, call.UserID)
+	// Refresh ownership and write permission for the selected project.
+	// Other projects used earlier in this chat are outside this delegation.
+	var workspaces []Workspace
+	if workspaceOpenRequired(ctx) {
+		return nil, errors.New("请先用 ws_open 打开指定的项目，再分派子任务")
+	}
+	if active := ActiveWorkspace(ctx); active != "" {
+		ws, err := s.Workspace(ctx, call.UserID, active)
+		if err != nil || (call.HostID != "" && ws.HostID != call.HostID) {
+			return nil, errors.New("当前工作区不可用或不属于所选主机，未分派子任务")
+		}
+		call.HostID = ws.HostID
+		workspaces = []Workspace{ws}
+	}
 	catalog := s.AgentCatalog(ctx, call.UserID, call.Role, workspaces)
 	defs := make([]AgentDef, len(tasks))
 	for index, task := range tasks {
@@ -586,7 +564,9 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 		parallel = int(value)
 	}
 	parallel = min(parallel, agentMaxParallel)
-	budget := agentBudget(meterFrom(ctx), len(tasks))
+	parent := meterFrom(ctx)
+	share := agentBudget(parent, len(tasks))
+	budget := share.tokens
 	parentRun := requestID(ctx)
 	conversationID := runConversation(ctx)
 	chosen := modelChoiceFrom(ctx)
@@ -601,13 +581,25 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 	// RunStatus lets the page refresh the work panel's sub-agent list.
 	EmitRunStatus(ctx, "agents_started", map[string]any{"agents": len(tasks)})
 	slots := make(chan struct{}, parallel)
-	var writes sync.Mutex
+	writes := make(chan struct{}, 1)
 	var wait sync.WaitGroup
 	for index := range tasks {
 		wait.Add(1)
 		go func(index int) {
 			defer wait.Done()
 			state, def, task := states[index], defs[index], tasks[index]
+			var meter *usageMeter
+			defer func() { parent.settle(share, meter, results[index].Tokens) }()
+			// Stop also cancels a wait for a slot, worktree creation or a
+			// serialized writer. The model timeout starts after these waits.
+			taskCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			state.mu.Lock()
+			state.cancel = stop
+			if state.stopped {
+				stop()
+			}
+			state.mu.Unlock()
 			finish := func(result AgentResult) {
 				finished := time.Now().UTC()
 				state.update(func(view *SubAgentView) {
@@ -619,43 +611,56 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 				result.ID, result.Agent, result.Title = state.view.ID, def.Name, task.Title
 				results[index] = result
 			}
+			if budget <= 0 {
+				finish(AgentResult{Status: "over_budget", Error: "剩余预算不足，未启动子任务"})
+				return
+			}
 			select {
 			case slots <- struct{}{}:
-			case <-ctx.Done():
-				finish(AgentResult{Status: "stopped", Error: ctx.Err().Error()})
+			case <-taskCtx.Done():
+				finish(AgentResult{Status: "stopped", Error: taskCtx.Err().Error()})
 				return
 			}
 			defer func() { <-slots }()
+			if taskCtx.Err() != nil {
+				finish(AgentResult{Status: "stopped", Error: taskCtx.Err().Error()})
+				return
+			}
 			agentWorkspaces := workspaces
 			var tree *AgentWorktree
 			if def.Writes {
-				if made, ok := s.agentWorktree(ctx, call, workspaces, state.view.ID, task.Title); ok {
+				if made, ok := s.agentWorktree(taskCtx, call, workspaces, state.view.ID, task.Title); ok {
 					tree = &AgentWorktree{WorkspaceID: made.ID, Branch: made.Branch, Root: made.Root}
-					agentWorkspaces = append([]Workspace{made}, withoutWorkspace(workspaces, made.ParentID)...)
+					agentWorkspaces = []Workspace{made}
 					state.update(func(view *SubAgentView) { view.Worktree = tree })
 				} else {
-					writes.Lock()
-					defer writes.Unlock()
+					select {
+					case writes <- struct{}{}:
+						defer func() { <-writes }()
+					case <-taskCtx.Done():
+						finish(AgentResult{Status: "stopped", Error: taskCtx.Err().Error()})
+						return
+					}
 				}
 			}
 			// Each sub-agent has its own meter, retry budget and request id, as
 			// fan-out sub-runs do; its file changes count toward the parent run.
-			detached := context.WithValue(context.WithValue(ctx, usageMeterKey{}, nil), providerRetryBudgetKey{}, (*providerRetryBudget)(nil))
+			meter = share.newMeter()
+			detached := context.WithValue(context.WithValue(taskCtx, usageMeterKey{}, meter), providerRetryBudgetKey{}, (*providerRetryBudget)(nil))
 			detached = context.WithValue(detached, parentRunKey{}, parentRun)
+			detached = WithRunWorkspaces(detached, agentWorkspaces)
 			if tree != nil {
 				detached = WithActiveWorkspace(detached, tree.WorkspaceID)
 			}
 			subCtx, cancel := context.WithTimeout(WithRequestID(detached, parentRun+"/agent-"+state.view.ID), agentTimeout)
 			defer cancel()
-			subCtx, meter := withUsageMeter(subCtx)
-			meter.setCap(budget)
 			state.mu.Lock()
 			stopped := state.stopped
-			state.cancel, state.meter = cancel, meter
+			state.meter = meter
 			state.view.Status, state.view.StartedAt = "running", time.Now().UTC()
 			state.mu.Unlock()
-			if stopped {
-				finish(AgentResult{Status: "stopped"})
+			if stopped || subCtx.Err() != nil {
+				finish(AgentResult{Status: "stopped", Worktree: tree})
 				return
 			}
 			providerID, model := chosen.providerID, chosen.model
@@ -667,6 +672,7 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 			default:
 				model = strings.TrimSpace(def.Model)
 			}
+			meter.useBudgetModel(providerID, model)
 			var allowed map[string]bool
 			if len(def.Tools) > 0 {
 				allowed = map[string]bool{}
@@ -690,7 +696,9 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 			_, _, tokens, _ := meter.Totals()
 			result := AgentResult{Status: "done", Answer: clipRunes(strings.TrimSpace(answer), agentAnswerLimit), Tools: tools, Tokens: tokens, ElapsedMS: time.Since(started).Milliseconds(), Worktree: tree}
 			if tree != nil {
-				result.Next = "这个子 Agent 的改动在 worktree " + tree.WorkspaceID + "（分支 " + tree.Branch + "）里，还没进入用户的工作区：检查后用 ws_worktree_merge 合并，或用 ws_worktree_discard 丢弃。"
+				result.Next = "核对工作树 " + tree.WorkspaceID + " 的差异和测试结果。有有效改动且验收通过后才用 ws_worktree_merge 合并，不再需要时用 ws_worktree_discard 清理。"
+			} else if def.Writes {
+				result.Next = "由主助手核对实际改动，执行尚未完成的修改和验证。"
 			}
 			state.mu.Lock()
 			stopped = state.stopped
@@ -699,7 +707,7 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 			case stopped:
 				result.Status, result.Error = "stopped", "用户停止了这个子 Agent"
 			case errors.Is(err, ErrRunBudget):
-				result.Status, result.Error = "over_budget", "用完了分到的 Token 预算，结论可能不完整"
+				result.Status, result.Error = "over_budget", "用完了分到的预算，结论可能不完整"
 			case errors.Is(err, context.DeadlineExceeded):
 				result.Status, result.Error = "timeout", "超时（30 分钟）"
 			case errors.Is(err, context.Canceled):
@@ -720,10 +728,11 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 		tokens += row.Tokens
 		counts[row.Status]++
 	}
-	out := map[string]any{"agents": results, "total": len(results), "statusCounts": counts, "tokens": tokens, "tokenBudgetEach": budget}
+	note := "done 仅表示子 Agent 返回结论。主助手须核对证据，根据实际差异和验证结果验收。"
 	if counts["done"] < len(results) {
-		out["note"] = "有子 Agent 没有正常完成：看各自的 error；需要时自己接着做，或换个说法重新派出。"
+		note += "部分任务未正常返回，请查看各自的 error，保留有效结果，不要重复派发整批。"
 	}
+	out := map[string]any{"agents": results, "total": len(results), "statusCounts": counts, "tokens": tokens, "tokenBudgetEach": budget, "note": note}
 	return out, nil
 }
 
@@ -738,12 +747,4 @@ func (s *Service) runSubAgent(ctx context.Context, userID string, request ChatRe
 		}
 	}
 	return content, collector.toolNames(), err
-}
-
-// subAgentConversation is the conversation a sub-agent's usage counts toward.
-func subAgentConversation(input ChatRequest) string {
-	if input.SubAgent != nil {
-		return input.SubAgent.ConversationID
-	}
-	return ""
 }

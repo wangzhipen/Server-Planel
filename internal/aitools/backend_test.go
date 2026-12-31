@@ -64,6 +64,9 @@ func TestWorkspaceBackends(t *testing.T) {
 	if _, err := deps.workspace(ai.WithRunWorkspaces(ctx, []ai.Workspace{}), ai.LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{}}); err == nil {
 		t.Fatal("a run without workspaces picked one")
 	}
+	if _, err := deps.workspace(ai.WithRunWorkspaces(ctx, nil), ai.LocalCall{UserID: "u1", Role: "admin", HostID: "h1"}); !errors.Is(err, ai.ErrWorkspaceNotFound) {
+		t.Fatal("a host alone must not pick another conversation's project", err)
+	}
 	if inRun, err := deps.workspace(ai.WithRunWorkspaces(ctx, []ai.Workspace{host}), ai.LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{}}); err != nil || inRun.ws.ID != host.ID {
 		t.Fatalf("the run's own workspace: %+v %v", inRun.ws, err)
 	}

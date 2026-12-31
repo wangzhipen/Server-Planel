@@ -1020,27 +1020,23 @@ func NewServer(services Services) *Server {
 				return result
 			},
 			ToolsFor: func(ctx context.Context, userID, role, hostID, contextType string) []ai.MCPTool {
-				definitions := services.MCPRegistry.Tools(ctx)
+				definitions := readiness.AvailableTools(ctx, userID, role, hostID)
 				result := make([]ai.MCPTool, 0, len(definitions))
+				var hostChecked, hostAllowed bool
 				for _, definition := range definitions {
-					if !readiness.ToolAvailable(ctx, userID, role, hostID, definition) {
-						continue
-					}
-					if !definition.ReadOnly && !strings.EqualFold(strings.TrimSpace(role), "admin") {
+					if !aiToolRelevant(contextType, definition.Name) || (!definition.ReadOnly && !strings.EqualFold(strings.TrimSpace(role), "admin")) {
 						continue
 					}
 					if requiresHostPermission(definition.Permission) {
-						if gateway == nil || gateway.Hosts == nil || strings.TrimSpace(hostID) == "" {
+						// One actor and one selected host for the whole list.
+						// Gateway.Invoke and Plan authorize again at execution.
+						if !hostChecked && gateway != nil && gateway.Hosts != nil && strings.TrimSpace(hostID) != "" {
+							_, err := gateway.Hosts.AuthorizeHost(hosts.User{ID: userID, Role: role}, hostID)
+							hostChecked, hostAllowed = true, err == nil
+						}
+						if !hostAllowed {
 							continue
 						}
-						if _, err := gateway.Hosts.AuthorizeHost(hosts.User{ID: userID, Role: role}, hostID); err != nil {
-							continue
-						}
-					}
-					// Keep the provider payload focused on the current module while
-					// retaining common host/monitor/task evidence tools.
-					if !aiToolRelevant(contextType, definition.Name) {
-						continue
 					}
 					result = append(result, ai.MCPTool{Name: definition.Name, Description: definition.Description, Parameters: definition.InputSchema, ReadOnly: definition.ReadOnly, Risk: definition.Risk, Confirmation: definition.Confirmation, Status: "AVAILABLE"})
 				}

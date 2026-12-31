@@ -42,11 +42,23 @@ func ruleSourceLabel(source string) string {
 // then pre_tool hooks, then the call with its confirmation, then post_tool
 // hooks on what it returned.
 func (s *Service) invokeTool(ctx context.Context, userID string, input ChatRequest, toolName string, arguments map[string]any, tools []MCPTool) (any, error, MCPConfirmation) {
+	// Check before withToolWorkspace: an argument must not select the
+	// workspace whose rules and hooks will decide this delegated call.
+	if err := checkDelegatedTarget(ctx, input, toolName, arguments); err != nil {
+		return nil, err, MCPConfirmation{}
+	}
 	if toolName == planPresentName {
 		return s.invokeToolDirect(ctx, userID, input, toolName, arguments, tools)
 	}
 	if input.UserID == "" {
 		input.UserID = userID
+	}
+	if workspaceOpenRequired(ctx) {
+		for _, t := range tools {
+			if t.Name == toolName && t.local != nil && takesWorkspace(*t.local) {
+				return nil, fmt.Errorf("尚未打开用户指定的主机项目，请先用 ws_open 核对项目根目录"), MCPConfirmation{}
+			}
+		}
 	}
 	// A call on a workspace (one the AI opened itself included) follows that
 	// workspace's rules and runs its hooks.
@@ -54,24 +66,6 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 	decision, rule := s.permissionDecision(ctx, input, toolName, arguments)
 	if decision == RuleDeny {
 		return nil, fmt.Errorf("%s权限规则 %s 不允许这次调用；换一种不违反规则的做法，或请用户调整规则", ruleSourceLabel(rule.Source), rule.Text()), MCPConfirmation{}
-	}
-	if decision == "" && input.ConversationID != "" {
-		toolRisk := "L2"
-		for _, t := range tools {
-			if t.Name == toolName {
-				if t.ReadOnly {
-					toolRisk = "read"
-				} else if t.Risk != "" {
-					toolRisk = t.Risk
-				}
-				break
-			}
-		}
-		hostID, _ := arguments["hostId"].(string)
-		clusterID, _ := arguments["clusterId"].(string)
-		if allowed, _ := s.WorkflowContractAllows(ctx, userID, input.ConversationID, toolRisk, hostID, clusterID); allowed && toolRisk != "read" {
-			decision = RuleAllow
-		}
 	}
 	ctx = withRuleDecision(ctx, decision)
 	input.UserID = userID
@@ -97,6 +91,52 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 		}
 	}
 	return value, err, confirmation
+}
+
+// The parent can select several targets for task_fanout. Each run can
+// address only its own host, and only project agents inherit a workspace.
+func checkDelegatedTarget(ctx context.Context, input ChatRequest, tool string, args map[string]any) error {
+	fanout := input.Headless && input.ContextType == "ai-fanout"
+	if input.SubAgent == nil && !fanout && tool != agentToolName {
+		return nil
+	}
+	workspace := ActiveWorkspace(ctx)
+	if fanout {
+		workspace = ""
+	}
+	host := strings.TrimSpace(input.HostID)
+	check := func(values map[string]any) error {
+		if id, ok := values["workspaceId"]; ok && id != nil && id != "" && id != workspace {
+			return fmt.Errorf("子任务只能使用当前项目，请由主助手先选择工作区")
+		}
+		if id, ok := values["hostId"]; ok && id != nil && id != "" && id != host {
+			return fmt.Errorf("子任务只能使用分配的主机")
+		}
+		if ids := values["hostIds"]; ids != nil {
+			list, ok := ids.([]any)
+			if !ok {
+				return fmt.Errorf("子任务只能使用分配的主机")
+			}
+			for _, id := range list {
+				if id != host || host == "" {
+					return fmt.Errorf("子任务只能使用分配的主机")
+				}
+			}
+		}
+		return nil
+	}
+	if err := check(args); err != nil {
+		return err
+	}
+	if tool == "panel_api_read" || tool == "panel_api_call" {
+		for _, key := range []string{"pathParams", "query", "body"} {
+			values, _ := args[key].(map[string]any)
+			if err := check(values); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func toolInputJSONValue(value any) string {

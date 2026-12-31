@@ -68,7 +68,7 @@ func (c *Client) PersonalServers(ctx context.Context, userID, role string, works
 		status.Approved = found && approved == server.Fingerprint
 		status.Changed = found && !status.Approved
 		personal.mu.Lock()
-		if current, ok := personal.listings[server.Key+"|"+server.Fingerprint]; ok {
+		if current, ok := personal.listings[personalListingID(server, userID, role)]; ok {
 			status.ServerName = current.serverName
 			if current.err != nil {
 				status.LastError = truncate(current.err.Error(), 300)
@@ -86,12 +86,24 @@ func (c *Client) PersonalServers(ctx context.Context, userID, role string, works
 // ForgetPersonal drops a server's listing, so it is asked again.
 func (c *Client) ForgetPersonal(key string) {
 	personal.mu.Lock()
-	defer personal.mu.Unlock()
 	for id := range personal.listings {
 		if strings.HasPrefix(id, key+"|") {
 			delete(personal.listings, id)
 		}
 	}
+	for id := range personal.running {
+		if strings.HasPrefix(id, key+"|") {
+			delete(personal.running, id)
+		}
+	}
+	personal.mu.Unlock()
+	c.mu.Lock()
+	for id := range c.sessions {
+		if strings.HasPrefix(id, "personal:"+key+"|") {
+			delete(c.sessions, id)
+		}
+	}
+	c.mu.Unlock()
 }
 
 // StopPersonal stops a server running on the person's computer.
@@ -106,8 +118,12 @@ func clientArgs(server ai.PersonalMCP) map[string]any {
 	return map[string]any{"source": server.Source, "root": server.Cwd, "name": server.Name, "fingerprint": server.Fingerprint}
 }
 
-func (c *Client) personalExternal(server ai.PersonalMCP, role string) External {
-	return External{ID: "personal:" + server.Key + "|" + server.Fingerprint, Name: server.Name, URL: server.URL, Enabled: true, Headers: server.Headers, plain: true, publicOnly: !strings.EqualFold(role, "admin")}
+func personalListingID(server ai.PersonalMCP, userID, role string) string {
+	return server.Key + "|" + server.Fingerprint + "|" + userID + "|" + role
+}
+
+func (c *Client) personalExternal(server ai.PersonalMCP, userID, role string) External {
+	return External{ID: "personal:" + personalListingID(server, userID, role), Name: server.Name, URL: server.URL, Enabled: true, Headers: server.Headers, plain: true, publicOnly: !strings.EqualFold(role, "admin")}
 }
 
 // listPersonal asks a server for its tools.
@@ -124,16 +140,16 @@ func (c *Client) listPersonal(ctx context.Context, userID, role string, server a
 		result.serverName, result.tools = out.ServerName, out.Tools
 		return result
 	}
-	current, err := c.tools(listCtx, c.personalExternal(server, role))
-	current.err = err
-	return current
+	// Personal listings have their own approval-scoped cache. Do not also
+	// cache them as admin servers or write their status into panel settings.
+	return c.fetchTools(listCtx, c.personalExternal(server, userID, role))
 }
 
 // personalTools are a server's tools, from a listing at most five minutes
 // old; a server not listed yet is waited for briefly, then left to the next
 // turn.
 func (c *Client) personalListing(ctx context.Context, userID, role string, server ai.PersonalMCP) (listing, bool) {
-	id := server.Key + "|" + server.Fingerprint
+	id := personalListingID(server, userID, role)
 	personal.mu.Lock()
 	cached, ok := personal.listings[id]
 	if ok && time.Since(cached.at) < personalFresh {
@@ -145,8 +161,21 @@ func (c *Client) personalListing(ctx context.Context, userID, role string, serve
 		finished = make(chan struct{})
 		personal.running[id] = finished
 		go func() {
-			current := c.listPersonal(context.WithoutCancel(ctx), userID, role, server)
+			current := c.withListingSlot(func() listing {
+				personal.mu.Lock()
+				active := personal.running[id] == finished
+				personal.mu.Unlock()
+				if !active {
+					return listing{}
+				}
+				return c.listPersonal(context.WithoutCancel(ctx), userID, role, server)
+			})
 			personal.mu.Lock()
+			if personal.running[id] != finished {
+				personal.mu.Unlock()
+				close(finished)
+				return
+			}
 			if len(personal.listings) > 500 {
 				for k, v := range personal.listings {
 					if time.Since(v.at) > personalKeep {
@@ -222,9 +251,13 @@ func (c *Client) PersonalTools(ctx context.Context, userID, role string) []ai.Lo
 	}
 	out := []ai.LocalTool{}
 	used := map[string]bool{}
-	for _, server := range servers {
-		current, ok := c.personalListing(ctx, userID, role, server)
-		if !ok || current.err != nil {
+	listings := initialListings(ctx, len(servers), personalFirstRun, func(ctx context.Context, i int) listing {
+		current, _ := c.personalListing(ctx, userID, role, servers[i])
+		return current
+	})
+	for i, server := range servers {
+		current := listings[i]
+		if current.err != nil {
 			continue
 		}
 		prefix := ai.ExternalToolPrefix + strings.ToLower(sanitize(truncateBytes(server.Name, 20))) + "__"
@@ -299,5 +332,5 @@ func (c *Client) callPersonal(ctx context.Context, userID, role string, server a
 		}
 		return externalResult(server.Name, name, out.Result)
 	}
-	return c.Call(ctx, c.personalExternal(server, role), name, arguments)
+	return c.Call(ctx, c.personalExternal(server, userID, role), name, arguments)
 }

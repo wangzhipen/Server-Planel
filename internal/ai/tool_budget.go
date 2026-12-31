@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -39,7 +40,7 @@ var requestToolTopics = []toolTopic{
 	{[]string{"pull request", "合并请求", "拉取请求", "提pr", "提 pr", "开pr", "开 pr", "创建pr", "创建 pr", "审查pr", "审查 pr", "/pull/", "/pulls/"}, []string{"git_pr", "pr_review", "pr_comment"}},
 	{[]string{"worktree", "分支隔离", "并行改", "实验性", "合并回", "experiment"}, []string{"ws_worktree", "ws_worktree_list", "ws_worktree_merge", "ws_worktree_discard"}},
 	{[]string{"项目", "网站", "网页", "代码", "编程", "开发", "部署", "project", "website", "webpage", "code", "coding", "develop", "deploy"}, []string{"project_write", "project_read", "project_deploy", "plan_submit"}},
-	{[]string{"子代理", "子 agent", "子agent", "并行调查", "并行看", "并行查", "sub-agent", "subagent", "in parallel"}, []string{"agent_task"}},
+	{[]string{"子智能体", "子代理", "子 agent", "子agent", "并行调查", "并行看", "并行查", "sub-agent", "subagent", "in parallel"}, []string{"agent_task"}},
 }
 
 // workspaceRequestTools are offered up front when the run works in a picked
@@ -48,20 +49,135 @@ var requestToolTopics = []toolTopic{
 // r422).
 var workspaceRequestTools = []string{"ws_summary", "code_tree", "code_read", "code_grep", "code_edit", "code_write", "run_command"}
 
+func mentions(text string, terms ...string) bool {
+	for _, term := range terms {
+		if strings.Contains(text, term) {
+			return true
+		}
+	}
+	return false
+}
+
+// Select the entry point, the reads that follow it, and the means to verify
+// a change together. All other authorized tools stay reachable via find_tools.
+func taskTools(input ChatRequest, text string) map[string]bool {
+	focus := map[string]bool{}
+	add := func(names ...string) {
+		for _, name := range names {
+			focus[name] = true
+		}
+	}
+	host := strings.TrimSpace(input.HostID) != ""
+	workspace := strings.TrimSpace(input.WorkspaceID) != ""
+	project := mentions(text, "项目", "代码", "工作区", "仓库", "开发", "前端", "后端", "project", "repo ", "repository", "workspace", "develop", "codebase")
+	project = project || hostProjectPath(text) != ""
+	locate := mentions(text, "域名", "端口", "domain", "port ") && mentions(text, "目录", "定位", "对应", "源码", "locate", "source")
+	project = project || locate
+	panelProject := mentions(text, "面板项目", "面板里的项目", "panel project")
+	if host || mentions(text, "主机", "服务器", "server", "host") {
+		metric := mentions(text, "指标", "cpu", "内存", "磁盘", "负载", "metric", "memory", "disk")
+		unit := mentions(strings.ReplaceAll(text, "服务器", ""), "服务", "systemd", "systemctl", "service", "nginx")
+		docker := mentions(text, "docker", "容器", "container")
+		status := mentions(text, "状态", "运行", "日志", "健康", "检查", "正常", "报错", "故障", "status", "running", "logs", "health", "check")
+		hostCheck := mentions(text, "主机", "服务器", "机器", "server", "host") &&
+			mentions(text, "状态", "异常", "正常", "健康", "有问题", "运行如何", "运行得", "health", "status", "how is")
+		change := mentions(text, "重启", "启动", "停止", "重载", "启用", "禁用", "restart", "start ", "stop ", "reload", "enable ", "disable ")
+		switch {
+		case metric:
+			add("host_metrics")
+			if mentions(text, "历史", "趋势", "过去", "近 ", "小时", "昨日", "最近", "history", "trend", "last ", "24h", "7d") {
+				add("host_metrics_history")
+			}
+		case host && !project && docker && status && !change:
+			add("host_docker")
+		case host && !project && unit && (status || change):
+			add("host_query", "host_service_logs")
+			if change {
+				add("host_service_action")
+			}
+		case !unit && !docker && !mentions(text, "数据库", "任务", "防火墙", "网站状态", "database", "firewall") &&
+			(hostCheck || mentions(text, "运行状态", "当前状态", "现在状态", "目前状态", "运行情况", "运行状况", "运行得怎么样", "检查主机", "检查服务器", "健康", "体检", "巡检", "正常吗", "有没有问题", "health check")):
+			add("host_diagnose")
+		}
+		if mentions(text, "档案", "用途", "最近变更", "主机信息", "host profile") {
+			add("host_profile")
+		}
+	}
+	if host && !project && (focus["host_metrics"] || focus["host_diagnose"] || focus["host_query"] || focus["host_docker"]) {
+		return focus
+	}
+	if panelProject {
+		add("project_read", "project_write")
+	} else if workspace || host && project {
+		add(workspaceRequestTools...)
+		if !workspace || mentions(text, "打开目录", "打开项目", "另一个项目", "ws_open") {
+			add("ws_open")
+		}
+		if host && mentions(text, "新建", "创建", "从零", "搭建", "新项目", "create", "new project") {
+			add("ws_create")
+		}
+		if host && mentions(text, "站点", "线上", "端口", "域名", "网站", "domain", "port ", "website") {
+			add("server_app_map")
+		}
+		if mentions(text, "测试", "修复", "验证", "test", "fix") {
+			add("run_test")
+		}
+		if mentions(text, "构建", "编译", "build", "compile") {
+			add("run_build")
+		}
+	}
+	return focus
+}
+
+func selectRunTools(ctx context.Context, tools []MCPTool, input ChatRequest) ([]MCPTool, []MCPTool) {
+	if input.WorkspaceID == "" {
+		input.WorkspaceID = ActiveWorkspace(ctx)
+	}
+	return selectRequestTools(tools, input)
+}
+
 func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred []MCPTool) {
 	text := strings.ToLower(input.ContextType)
 	// Follow-ups retain the preceding intent. Do not scan tool output, credentials
 	// or the full historical transcript to choose a tool catalogue.
 	turns := 0
+	current := ""
 	for i := len(input.Messages) - 1; i >= 0 && turns < 3; i-- {
 		if input.Messages[i].Role == "user" {
-			text += " " + requestToolIntent(input.Messages[i].Content)
+			intent := requestToolIntent(input.Messages[i].Content)
+			if turns == 0 {
+				current = intent
+			}
+			text += " " + intent
 			turns++
+		}
+	}
+	if current == "" || current == "继续" || current == "continue" || actionResultTurn(input) {
+		current = text
+	}
+	focus := taskTools(input, current)
+	// A specific task in a selected scope should not inherit unrelated
+	// schemas from an earlier subject. A continuation still uses its history.
+	focused := false
+	if input.HostID != "" || input.WorkspaceID != "" {
+		for _, tool := range tools {
+			if focus[tool.Name] {
+				focused = true
+				text = current
+				break
+			}
 		}
 	}
 	wanted := map[string]bool{}
 	for _, topic := range requestToolTopics {
 		for _, word := range topic.words {
+			// 服务器 means host, not a request to restart system services.
+			if word == "服务" && !strings.Contains(strings.ReplaceAll(text, "服务器", ""), word) {
+				continue
+			}
+			if focused && focus["host_diagnose"] && (word == "巡检" || word == "体检") {
+				continue
+			}
 			if strings.Contains(text, word) {
 				for _, name := range topic.names {
 					wanted[name] = true
@@ -70,9 +186,23 @@ func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred [
 			}
 		}
 	}
-	if strings.TrimSpace(input.WorkspaceID) != "" {
-		for _, name := range workspaceRequestTools {
-			wanted[name] = true
+	if focus["code_read"] {
+		// A project file belongs to the selected workspace. The panel's
+		// config and artifact editors are different destinations.
+		for _, name := range []string{"project_read", "project_write", "project_deploy", "config_read", "config_edit", "config_restore", "file_browse", "file_manage"} {
+			delete(wanted, name)
+		}
+		if !mentions(current, "批量", "上线", "发布", "部署", "重启", "deploy", "restart") {
+			delete(wanted, "plan_submit")
+		}
+	}
+	if focus["host_metrics"] && !focus["host_metrics_history"] {
+		delete(wanted, "host_metrics_history")
+	}
+	if (focus["host_query"] || focus["host_docker"]) && !focus["host_service_action"] {
+		delete(wanted, "host_service_action")
+		if !mentions(current, "批量", "所有主机", "每台", "all hosts", "fleet") {
+			delete(wanted, "plan_submit")
 		}
 	}
 	type candidate struct {
@@ -85,14 +215,17 @@ func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred [
 		if len(tools) <= 6 {
 			score = 10
 		}
-		if baseRequestTools[tool.Name] {
+		if !focused && baseRequestTools[tool.Name] {
 			score = 100
 		}
 		if wanted[tool.Name] {
 			score = 200
 		}
-		if strings.Contains(text, strings.ToLower(tool.Name)) {
+		if focus[tool.Name] {
 			score = 300
+		}
+		if strings.Contains(current, strings.ToLower(tool.Name)) {
+			score = 400
 		}
 		ranked = append(ranked, candidate{tool, score})
 	}
@@ -128,14 +261,23 @@ func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred [
 	return initial, deferred
 }
 
-// Only known side-effect-free local reads may share one result in a batch.
-// host_exec, external tools and memory_save are deliberately excluded.
+// Only server-owned reads may share one result in a batch. External MCP
+// servers and personal servers are LocalTools; never trust their read hint.
 func deduplicateRead(tool MCPTool) bool {
-	if tool.local == nil || !tool.local.ReadOnly || tool.local.NeedsConfirm != nil {
+	if tool.client || !tool.ReadOnly {
+		return false
+	}
+	if tool.local == nil {
+		// The built-in MCP bridge, including linux.host.info.
+		return !strings.HasPrefix(tool.Name, ExternalToolPrefix)
+	}
+	if !tool.local.ReadOnly || tool.local.NeedsConfirm != nil || tool.local.ConfirmWhen != nil {
 		return false
 	}
 	switch tool.Name {
-	case "panel_overview", "list_hosts", "host_metrics", "host_metrics_history", "host_diagnose", "host_service_logs", "host_docker", "config_read", "file_browse", "recent_changes", "list_alerts", "list_tasks", "project_read":
+	case "panel_overview", "list_hosts", "host_metrics", "host_metrics_history", "host_diagnose", "host_service_logs", "host_docker", "host_query", "host_profile",
+		"config_read", "file_browse", "recent_changes", "list_alerts", "list_tasks", "project_read", "server_inspect", "server_app_map",
+		"ws_summary", "code_tree", "code_read", "code_grep", "code_glob", "code_outline", "git_status", "git_diff":
 		return true
 	}
 	return false
@@ -144,13 +286,19 @@ func deduplicateRead(tool MCPTool) bool {
 // Negative instructions must not preload the very tools the user excluded.
 // This affects schema size only, never authorization or execution policy.
 func requestToolIntent(text string) string {
-	clauses := strings.FieldsFunc(strings.ToLower(clipText(text, 2000)), func(r rune) bool { return r == ',' || r == '，' || r == ';' || r == '；' || r == '。' || r == '\n' })
+	return strings.ToLower(positiveClauses(text))
+}
+
+// Preserve case when the same request is used to match Linux paths.
+func positiveClauses(text string) string {
+	clauses := strings.FieldsFunc(clipText(text, 2000), func(r rune) bool { return r == ',' || r == '，' || r == ';' || r == '；' || r == '。' || r == '\n' })
 	kept := []string{}
 	for _, clause := range clauses {
 		clause = strings.TrimSpace(clause)
+		lower := strings.ToLower(clause)
 		negative := false
 		for _, prefix := range []string{"不要", "不调用", "不读取", "不执行", "不使用", "无需", "禁止", "do not ", "don't ", "never ", "without "} {
-			if strings.HasPrefix(clause, prefix) {
+			if strings.HasPrefix(lower, prefix) {
 				negative = true
 				break
 			}

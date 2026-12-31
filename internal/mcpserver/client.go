@@ -67,9 +67,15 @@ type remoteTool struct {
 
 type listing struct {
 	at         time.Time
+	revision   time.Time
 	serverName string
 	tools      []remoteTool
 	err        error
+}
+
+type listingRefresh struct {
+	revision time.Time
+	done     chan struct{}
 }
 
 // Client manages external servers and their tools.
@@ -82,14 +88,19 @@ type Client struct {
 	mu       sync.Mutex
 	listings map[string]listing
 	// refreshing holds the listings under way, so a server is asked once.
-	refreshing map[string]chan struct{}
-	sessions   map[string]string
-	nextID     atomic.Int64
+	refreshing       map[string]*listingRefresh
+	listingSlots     chan struct{}
+	sessions         map[string]*clientSession
+	nextSessionSweep time.Time
+	nextID           atomic.Int64
 }
 
 const (
-	externalKey  = "mcp.servers"
-	listingFresh = 5 * time.Minute
+	externalKey      = "mcp.servers"
+	listingFresh     = 5 * time.Minute
+	sessionLifetime  = 5 * time.Minute
+	handshakeTimeout = 20 * time.Second
+	parallelListings = 4
 )
 
 var (
@@ -142,7 +153,7 @@ func (c *Client) Servers(ctx context.Context) []ExternalView {
 		}
 		view.External.Headers = nil
 		c.mu.Lock()
-		if cached, ok := c.listings[item.ID]; ok {
+		if cached, ok := c.listings[item.ID]; ok && cached.revision.Equal(item.UpdatedAt) {
 			at := cached.at
 			view.CheckedAt, view.ServerName = &at, cached.serverName
 			for _, tool := range cached.tools {
@@ -238,6 +249,7 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 func (c *Client) forget(id string) {
 	c.mu.Lock()
 	delete(c.listings, id)
+	delete(c.refreshing, id)
 	delete(c.sessions, id)
 	c.mu.Unlock()
 }
@@ -247,7 +259,7 @@ func (c *Client) Test(ctx context.Context, id string) (ExternalView, error) {
 	for _, item := range c.load(ctx) {
 		if item.ID == id {
 			c.forget(id)
-			_, err := c.tools(ctx, item)
+			_, err := c.toolListing(ctx, item, true)
 			for _, view := range c.Servers(ctx) {
 				if view.ID == id {
 					return view, err
@@ -262,141 +274,288 @@ func (c *Client) Test(ctx context.Context, id string) (ExternalView, error) {
 // slow or dead server joins later; it must not hold up the first word.
 const firstListingWait = time.Second
 
-// toolsNow answers from what is known and refreshes behind the scenes.
+// A slow server must not consume the first-listing allowance of every
+// subsequent server. Preserve configuration order even on cold starts.
+func initialListings(ctx context.Context, count int, budget time.Duration, load func(context.Context, int) listing) []listing {
+	if count == 0 {
+		return nil
+	}
+	if count == 1 {
+		return []listing{load(ctx, 0)}
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	out := make([]listing, count)
+	var work sync.WaitGroup
+	var cursor atomic.Int64
+	for range min(parallelListings, count) {
+		work.Go(func() {
+			for {
+				i := int(cursor.Add(1)) - 1
+				if i >= count {
+					return
+				}
+				out[i] = load(ctx, i)
+			}
+		})
+	}
+	work.Wait()
+	return out
+}
+
+// Refreshes can outlive the first turn. Also bound actual background I/O
+// across simultaneous conversations, including personal client requests.
+func (c *Client) withListingSlot(load func() listing) listing {
+	c.mu.Lock()
+	if c.listingSlots == nil {
+		c.listingSlots = make(chan struct{}, parallelListings)
+	}
+	slots := c.listingSlots
+	c.mu.Unlock()
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	return load()
+}
+
+// A chat can use an older listing of the same configuration while it is
+// refreshed. The explicit Test action waits for a fresh result.
 func (c *Client) toolsNow(ctx context.Context, server External) (listing, error) {
+	return c.toolListing(ctx, server, false)
+}
+
+func (c *Client) toolListing(ctx context.Context, server External, wait bool) (listing, error) {
 	c.mu.Lock()
 	cached, ok := c.listings[server.ID]
+	ok = ok && cached.revision.Equal(server.UpdatedAt)
 	if ok && time.Since(cached.at) < listingFresh {
 		c.mu.Unlock()
 		return cached, cached.err
 	}
 	if c.refreshing == nil {
-		c.refreshing = map[string]chan struct{}{}
+		c.refreshing = map[string]*listingRefresh{}
 	}
-	finished, running := c.refreshing[server.ID]
-	if !running {
-		finished = make(chan struct{})
-		c.refreshing[server.ID] = finished
-		go func() {
-			_, _ = c.tools(context.WithoutCancel(ctx), server)
-			c.mu.Lock()
-			delete(c.refreshing, server.ID)
-			c.mu.Unlock()
-			close(finished)
-		}()
+	refresh := c.refreshing[server.ID]
+	if refresh == nil || !refresh.revision.Equal(server.UpdatedAt) {
+		refresh = &listingRefresh{revision: server.UpdatedAt, done: make(chan struct{})}
+		c.refreshing[server.ID] = refresh
+		go c.refreshListing(context.WithoutCancel(ctx), server, refresh)
 	}
 	c.mu.Unlock()
-	if ok {
+	if ok && !wait {
 		return cached, cached.err
 	}
+	var timeout <-chan time.Time
+	if !wait {
+		timeout = time.After(firstListingWait)
+	}
 	select {
-	case <-finished:
+	case <-refresh.done:
 		c.mu.Lock()
-		defer c.mu.Unlock()
-		current := c.listings[server.ID]
-		return current, current.err
-	case <-time.After(firstListingWait):
+		current, found := c.listings[server.ID]
+		c.mu.Unlock()
+		if found && current.revision.Equal(server.UpdatedAt) {
+			return current, current.err
+		}
+	case <-timeout:
 	case <-ctx.Done():
+		return listing{}, ctx.Err()
 	}
 	return listing{}, ErrExternalNotListed
 }
 
-func (c *Client) tools(ctx context.Context, server External) (listing, error) {
-	c.mu.Lock()
-	cached, ok := c.listings[server.ID]
-	c.mu.Unlock()
-	if ok && time.Since(cached.at) < listingFresh {
-		return cached, cached.err
-	}
-	result := listing{at: time.Now()}
-	listCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	name, err := c.initialize(listCtx, server)
-	if err == nil {
-		result.serverName = name
-		var payload struct {
-			Tools      []remoteTool `json:"tools"`
-			NextCursor string       `json:"nextCursor"`
+func (c *Client) refreshListing(ctx context.Context, server External, refresh *listingRefresh) {
+	defer close(refresh.done)
+	result := c.withListingSlot(func() listing {
+		// A server can be removed while its refresh is still queued.
+		c.mu.Lock()
+		current := c.refreshing[server.ID] == refresh
+		c.mu.Unlock()
+		if !current {
+			return listing{}
 		}
-		cursor := ""
-		for page := 0; page < 5; page++ {
-			params := map[string]any{}
-			if cursor != "" {
-				params["cursor"] = cursor
-			}
-			raw, callErr := c.rpc(listCtx, server, "tools/list", params)
-			if callErr != nil {
-				err = callErr
-				break
-			}
-			payload.NextCursor = ""
-			payload.Tools = nil
-			if err = json.Unmarshal(raw, &payload); err != nil {
-				break
-			}
-			result.tools = append(result.tools, payload.Tools...)
-			if payload.NextCursor == "" {
-				break
-			}
-			cursor = payload.NextCursor
-		}
-	}
-	result.err = err
+		return c.fetchTools(ctx, server)
+	})
 	c.mu.Lock()
+	// A config change, removal or explicit refresh supersedes an old request.
+	if c.refreshing[server.ID] != refresh {
+		c.mu.Unlock()
+		return
+	}
+	delete(c.refreshing, server.ID)
 	if c.listings == nil {
 		c.listings = map[string]listing{}
 	}
 	c.listings[server.ID] = result
 	c.mu.Unlock()
-	c.recordStatus(context.WithoutCancel(ctx), server.ID, len(result.tools), err)
-	return result, err
+	c.recordStatus(ctx, server, len(result.tools), result.err)
 }
 
-func (c *Client) recordStatus(ctx context.Context, id string, count int, err error) {
+func (c *Client) fetchTools(ctx context.Context, server External) listing {
+	listCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	result := c.readListing(listCtx, server)
+	// Only the catalogue can be replayed. Cursors and partially collected
+	// schemas belong to the expired session; start the new one at page one.
+	if errors.Is(result.err, errSessionExpired) {
+		result = c.readListing(listCtx, server)
+	}
+	return result
+}
+
+func (c *Client) readListing(ctx context.Context, server External) listing {
+	result := listing{at: time.Now(), revision: server.UpdatedAt}
+	session, err := c.initialize(ctx, server)
+	if err != nil {
+		result.err = err
+		return result
+	}
+	result.serverName = session.name
+	cursor := ""
+	cursors, names := map[string]bool{}, map[string]bool{}
+	for page := 0; page < 5; page++ {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		raw, err := c.exchange(ctx, server, session, "tools/list", params)
+		if err != nil {
+			result.err = err
+			break
+		}
+		var payload struct {
+			Tools      []remoteTool `json:"tools"`
+			NextCursor string       `json:"nextCursor"`
+		}
+		if result.err = json.Unmarshal(raw, &payload); result.err != nil {
+			break
+		}
+		for _, tool := range payload.Tools {
+			if tool.Name != "" && !names[tool.Name] {
+				names[tool.Name] = true
+				result.tools = append(result.tools, tool)
+			}
+		}
+		if payload.NextCursor == "" || cursors[payload.NextCursor] {
+			break
+		}
+		cursor = payload.NextCursor
+		cursors[cursor] = true
+	}
+	return result
+}
+
+func (c *Client) recordStatus(ctx context.Context, server External, count int, err error) {
+	detail := ""
+	if err != nil {
+		detail = truncate(err.Error(), 300)
+	}
+	if c.AI == nil || server.ToolCount == count && server.LastError == detail {
+		return
+	}
 	_ = c.AI.UpdateSetting(ctx, externalKey, func(raw json.RawMessage) (any, error) {
 		var items []External
 		if e := json.Unmarshal(raw, &items); e != nil {
 			return nil, e
 		}
 		for index := range items {
-			if items[index].ID == id {
+			if items[index].ID == server.ID && items[index].UpdatedAt.Equal(server.UpdatedAt) {
 				items[index].ToolCount = count
-				items[index].LastError = ""
-				if err != nil {
-					items[index].LastError = truncate(err.Error(), 300)
-				}
+				items[index].LastError = detail
 			}
 		}
 		return items, nil
 	})
 }
 
-func (c *Client) initialize(ctx context.Context, server External) (string, error) {
-	c.mu.Lock()
-	if c.sessions == nil {
-		c.sessions = map[string]string{}
+// A successful initialization does not necessarily issue a session ID.
+// Publish id/name/error together, after notifications/initialized finishes.
+type clientSession struct {
+	ready     chan struct{}
+	url       string
+	updatedAt time.Time
+	expires   time.Time
+	id, name  string
+	err       error
+}
+
+func (c *Client) initialize(ctx context.Context, server External) (*clientSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	delete(c.sessions, server.ID)
+	c.mu.Lock()
+	now := time.Now()
+	// A personal server whose approval or configuration changed may never
+	// be requested under the old key again. Reclaim it independently of the
+	// catalogue cache, without a timer or goroutine per cached session.
+	if !now.Before(c.nextSessionSweep) {
+		for id, existing := range c.sessions {
+			if !now.Before(existing.expires) {
+				delete(c.sessions, id)
+			}
+		}
+		c.nextSessionSweep = now.Add(time.Minute)
+	}
+	s := c.sessions[server.ID]
+	if s == nil || s.url != server.URL || !s.updatedAt.Equal(server.UpdatedAt) || !now.Before(s.expires) {
+		if c.sessions == nil {
+			c.sessions = map[string]*clientSession{}
+		}
+		s = &clientSession{ready: make(chan struct{}), url: server.URL, updatedAt: server.UpdatedAt, expires: now.Add(sessionLifetime)}
+		c.sessions[server.ID] = s
+		go c.startSession(context.WithoutCancel(ctx), server, s)
+	}
 	c.mu.Unlock()
-	raw, err := c.rpc(ctx, server, "initialize", map[string]any{
+	select {
+	case <-s.ready:
+		return s, s.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Only the handshake is shared. Each caller (including the first) may
+// leave independently, and tools/call still uses its own request context.
+func (c *Client) startSession(ctx context.Context, server External, s *clientSession) {
+	ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+	defer cancel()
+	defer close(s.ready)
+	s.err = c.handshake(ctx, server, s)
+	if s.err != nil {
+		c.expireSession(server.ID, s)
+	}
+}
+
+func (c *Client) expireSession(id string, s *clientSession) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A delayed 404 from an old session must not discard its replacement.
+	if c.sessions[id] == s {
+		delete(c.sessions, id)
+	}
+}
+
+func (c *Client) handshake(ctx context.Context, server External, session *clientSession) error {
+	raw, err := c.exchange(ctx, server, session, "initialize", map[string]any{
 		"protocolVersion": protocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "server-panel", "version": "1"},
 	})
 	if err != nil {
-		return "", err
+		return err
 	}
 	var result struct {
 		ServerInfo struct {
 			Name string `json:"name"`
 		} `json:"serverInfo"`
 	}
-	_ = json.Unmarshal(raw, &result)
-	_ = c.notify(ctx, server, "notifications/initialized")
-	return result.ServerInfo.Name, nil
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	session.name = result.ServerInfo.Name
+	return c.notify(ctx, server, session.id, "notifications/initialized")
 }
 
-func (c *Client) headers(server External, request *http.Request) error {
+func (c *Client) headers(server External, request *http.Request, session string) error {
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	request.Header.Set("MCP-Protocol-Version", protocolVersion)
@@ -411,22 +570,19 @@ func (c *Client) headers(server External, request *http.Request) error {
 		}
 		request.Header.Set(name, value)
 	}
-	c.mu.Lock()
-	session := c.sessions[server.ID]
-	c.mu.Unlock()
 	if session != "" {
 		request.Header.Set("Mcp-Session-Id", session)
 	}
 	return nil
 }
 
-func (c *Client) notify(ctx context.Context, server External, method string) error {
+func (c *Client) notify(ctx context.Context, server External, session, method string) error {
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	if err := c.headers(server, request); err != nil {
+	if err := c.headers(server, request, session); err != nil {
 		return err
 	}
 	response, err := c.httpClientFor(server).Do(request)
@@ -435,12 +591,26 @@ func (c *Client) notify(ctx context.Context, server External, method string) err
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 	response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("MCP initialization notification returned HTTP %d", response.StatusCode)
+	}
 	return nil
 }
 
-// rpc sends one request and reads its response from a JSON body or from
-// the SSE stream a Streamable HTTP server may answer with.
+var errSessionExpired = errors.New("MCP session expired (HTTP 404)")
+
 func (c *Client) rpc(ctx context.Context, server External, method string, params any) (json.RawMessage, error) {
+	session, err := c.initialize(ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	// A tools/call may have changed state: leave any replacement handshake
+	// to the next explicit request, never replay the operation here.
+	return c.exchange(ctx, server, session, method, params)
+}
+
+// exchange sends exactly one JSON-RPC message and accepts its JSON or SSE reply.
+func (c *Client) exchange(ctx context.Context, server External, session *clientSession, method string, params any) (json.RawMessage, error) {
 	id := c.nextID.Add(1)
 	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 	if err != nil {
@@ -450,7 +620,7 @@ func (c *Client) rpc(ctx context.Context, server External, method string, params
 	if err != nil {
 		return nil, err
 	}
-	if err := c.headers(server, request); err != nil {
+	if err := c.headers(server, request, session.id); err != nil {
 		return nil, err
 	}
 	response, err := c.httpClientFor(server).Do(request)
@@ -458,19 +628,9 @@ func (c *Client) rpc(ctx context.Context, server External, method string, params
 		return nil, fmt.Errorf("MCP server unreachable: %w", err)
 	}
 	defer response.Body.Close()
-	if session := response.Header.Get("Mcp-Session-Id"); session != "" {
-		c.mu.Lock()
-		if c.sessions == nil {
-			c.sessions = map[string]string{}
-		}
-		c.sessions[server.ID] = session
-		c.mu.Unlock()
-	}
-	if response.StatusCode == http.StatusNotFound && method != "initialize" && ctx.Value(retriedKey{}) == nil {
-		// The server dropped the session: start a new one and retry once.
-		if _, err := c.initialize(ctx, server); err == nil {
-			return c.rpc(context.WithValue(ctx, retriedKey{}, true), server, method, params)
-		}
+	if response.StatusCode == http.StatusNotFound && session.id != "" {
+		c.expireSession(server.ID, session)
+		return nil, errSessionExpired
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
@@ -513,6 +673,9 @@ func (c *Client) rpc(ctx context.Context, server External, method string, params
 	if message.Error != nil {
 		return nil, fmt.Errorf("MCP error %d: %s", message.Error.Code, message.Error.Message)
 	}
+	if method == "initialize" {
+		session.id = response.Header.Get("Mcp-Session-Id")
+	}
 	return message.Result, nil
 }
 
@@ -525,12 +688,19 @@ func (c *Client) Tools(ctx context.Context, role string) []ai.LocalTool {
 	}
 	admin := strings.EqualFold(role, "admin")
 	out := []ai.LocalTool{}
+	var servers []External
 	for _, server := range c.load(ctx) {
-		if !server.Enabled {
-			continue
+		if server.Enabled {
+			servers = append(servers, server)
 		}
-		current, err := c.toolsNow(ctx, server)
-		if err != nil {
+	}
+	listings := initialListings(ctx, len(servers), firstListingWait, func(ctx context.Context, i int) listing {
+		current, _ := c.toolsNow(ctx, servers[i])
+		return current
+	})
+	for i, server := range servers {
+		current := listings[i]
+		if current.err != nil {
 			continue
 		}
 		slug := slugFor(server)
@@ -584,14 +754,6 @@ func (c *Client) Call(ctx context.Context, server External, name string, argumen
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	c.mu.Lock()
-	hasSession := c.sessions[server.ID] != ""
-	c.mu.Unlock()
-	if !hasSession {
-		if _, err := c.initialize(callCtx, server); err != nil {
-			return nil, err
-		}
-	}
 	raw, err := c.rpc(callCtx, server, "tools/call", map[string]any{"name": name, "arguments": arguments})
 	if err != nil {
 		return nil, err
@@ -631,8 +793,6 @@ func externalResult(serverName, name string, raw json.RawMessage) (any, error) {
 	}
 	return output, nil
 }
-
-type retriedKey struct{}
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_]`)
 

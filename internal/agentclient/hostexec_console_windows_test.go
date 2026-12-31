@@ -2,6 +2,8 @@ package agentclient
 
 import (
 	"context"
+	"io"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +11,74 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 )
+
+// A disconnected client or a readiness timeout can close the console
+// before Operations.open installs its waiter and output reader.
+func TestConsoleCloseWithoutWaiter(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	terminal, err := startTerminal(ctx, powershellExecutable(), nil, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	console := terminal.(*windowsTerminal)
+	cancel()
+	select {
+	case <-console.closed:
+		if console.process != 0 || console.input.Fd() != ^uintptr(0) || console.output.Fd() != ^uintptr(0) {
+			t.Fatal("process or pipes still open after cleanup")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("cancel did not finish cleanup without an external waiter")
+	}
+	if err := terminal.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Host checks can close a session immediately after parsing the last frame,
+// while the terminal reader is already waiting for another one.
+func TestConsoleCloseReleasesIdleReader(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	terminal, err := startTerminal(ctx, powershellExecutable(), nil, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		_, _ = io.Copy(io.Discard, terminal)
+	}()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		_ = terminal.Close()
+		_ = terminal.Close()
+	}()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close blocked behind the output read")
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- terminal.Wait() }()
+	select {
+	case err := <-waited:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		stacks := make([]byte, 64<<10)
+		n := runtime.Stack(stacks, true)
+		t.Fatalf("console cleanup blocked\n%s", stacks[:n])
+	}
+	select {
+	case <-readDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("output read is still running after close")
+	}
+}
 
 // TestHostExecRunsInTheAgentWindowsConsole drives the Agent's real ConPTY
 // PowerShell exactly as the panel's AI does and requires a framed, parsed
