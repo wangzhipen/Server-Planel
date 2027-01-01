@@ -1,5 +1,21 @@
 [
   {
+    "release": 553,
+    "date": "2027-01-01",
+    "items": [
+      {
+        "area": "panel",
+        "zh": "AI 助手按角色、所选主机和 Agent 在线状态列出 18 个板块的可用能力。只读巡检会区分已采集的信息和已验证的健康状态。",
+        "en": "The AI assistant lists available actions across 18 modules by role, selected host and agent status. Read-only diagnostics distinguish observations from verified health checks."
+      },
+      {
+        "area": "panel",
+        "zh": "合并计划逐步核对权限、确认要求和执行回执，验收失败或结果未明时暂停后续步骤。优化小模型工具选择与断线恢复。",
+        "en": "Combined plans check permissions, approvals and receipts for each step and pause dependent actions when verification fails or results are uncertain. Improved tool selection for small models and recovery from interrupted streams."
+      }
+    ]
+  },
+  {
     "release": 552,
     "date": "2027-01-01",
     "items": [
