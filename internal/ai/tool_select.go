@@ -246,7 +246,7 @@ func deferAfterApproval(tools []MCPTool, call providerToolCall, switching bool) 
 		return true
 	}
 	if switching {
-		if call.Name == planToolName {
+		if isPlanTool(call.Name) {
 			return true
 		}
 		for _, tool := range tools {

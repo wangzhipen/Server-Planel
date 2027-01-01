@@ -2,6 +2,8 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -115,6 +117,8 @@ func TestPlanTaskReceipts(t *testing.T) {
 	}{
 		{"panel_api_call", map[string]any{"ok": true, "result": map[string]any{"jobId": "j"}}, false},
 		{"panel_api_call", map[string]any{"ok": true, "status": 202}, false},
+		{"panel_api_call", nil, false},
+		{"panel_api_call", map[string]any{"ok": true, "status": 200, "result": map[string]any{"results": []any{map[string]any{"jobId": "pending"}}}}, false},
 		{"panel_api_read", map[string]any{"ok": true, "complete": false}, false},
 		{"k8s_release", map[string]any{"id": "r", "state": "watching"}, false},
 		{"k8s_release", map[string]any{"id": "r", "state": "promoted"}, true},
@@ -149,7 +153,18 @@ func TestPlanAutomaticReceiptsReachNextTurn(t *testing.T) {
 		}}}
 	})
 	step := map[string]any{"tool": "launch", "arguments": map[string]any{}}
-	value, err, card := s.invokeTool(ctx, "u", in, planToolName, map[string]any{"steps": []any{step, step}}, s.localTools(ctx, in))
+	_, err, card := s.invokeTool(ctx, "u", in, planToolName, map[string]any{"steps": []any{step, step}}, s.localTools(ctx, in))
+	if err != nil || calls != 0 || card.Token == "" {
+		t.Fatalf("multi-step plan must wait for approval, launches=%d err=%v", calls, err)
+	}
+	confirmed, err := s.ConfirmAction(ctx, "u", "admin", card.Token)
+	if err != nil || calls != 1 || confirmed["status"] != "failed" || confirmed["result"].(map[string]any)["steps"].([]map[string]any)[1]["status"] != "skipped" {
+		t.Fatalf("pending launch must stop the approved plan, launches=%d result=%v err=%v", calls, confirmed, err)
+	}
+	calls = 0
+	// A single eligible non-panel action retains automatic mode and must
+	// still forward a pending receipt to the next turn.
+	value, err, card := s.invokeTool(ctx, "u", in, planToolName, map[string]any{"steps": []any{step}}, s.localTools(ctx, in))
 	if err == nil || calls != 1 || card.Token != "" {
 		t.Fatalf("launches=%d err=%v", calls, err)
 	}
@@ -174,6 +189,64 @@ func TestControlMCPHonorsRequiredConfirmation(t *testing.T) {
 		out, err := s.CallServerToolFor(ctx, MCPToken{ID: "fixture", UserID: "u", Scope: "operate"}, "fixture", "admin", name, map[string]any{"preview": true})
 		if err != nil || runs != 0 || out.(map[string]any)["status"] != "pending_approval" {
 			t.Fatalf("%s runs=%d err=%v", name, runs, err)
+		}
+	}
+}
+
+func TestPanelSettingsOneReplacementPerPlan(t *testing.T) {
+	s, _ := newTestService(t)
+	api := LocalTool{Name: "panel_api_call"}
+	plan := s.planTool([]LocalTool{api})
+	batch := panelBatchTool(plan, api)
+	for _, op := range []string{"settings.modules.update", "settings.panel.update", "notifications.channels.update", "aiops.settings.save"} {
+		first := map[string]any{"operation": op, "body": map[string]any{"x": true}}
+		last := map[string]any{"operation": op, "body": map[string]any{"x": false}}
+		call := LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"steps": []any{
+			map[string]any{"tool": api.Name, "arguments": first}, map[string]any{"tool": api.Name, "arguments": last},
+		}}}
+		if _, _, err := plan.Prepare(context.Background(), call); err == nil || !strings.Contains(err.Error(), "重复修改") {
+			t.Fatal(op, err)
+		}
+		call.Arguments = map[string]any{"title": "settings", "items": []any{first, last}}
+		if _, _, err := batch.Prepare(context.Background(), call); err == nil || !strings.Contains(err.Error(), "重复修改") {
+			t.Fatal(op, err)
+		}
+	}
+}
+
+func TestPanelApprovalTranscriptRoundTrip(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := context.Background()
+	for _, size := range []int{6400, 11500} {
+		c, err := s.CreateConversation(ctx, "u1", "approval", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		detail := strings.Repeat("a", size) + "末步"
+		card := MCPConfirmation{Token: "fixture-action", Tool: panelBatchName, Risk: "L3", Summary: detail, AdminApproval: true,
+			Preview: []PanelPreviewStep{{Operation: "hostgroups.update", Detail: detail, Risk: "L3"}}}
+		s.persistTool(ctx, "u1", ChatRequest{ConversationID: c.ID, RequestID: "a"}, "call", panelBatchName, "confirmation_required", card.card(), 7)
+		messages, err := s.Messages(ctx, "u1", c.ID, 10, 0)
+		if err != nil || len(messages) != 1 {
+			t.Fatal(len(messages), err)
+		}
+		var record struct {
+			Offset int
+			Result struct {
+				ActionToken, Summary, Risk string
+				AdminApproval              bool
+				Preview                    []PanelPreviewStep
+			}
+		}
+		if err := json.Unmarshal([]byte(messages[0].Content), &record); err != nil {
+			t.Fatal(err)
+		}
+		view := record.Result
+		if record.Offset != 7 || view.ActionToken != card.Token || view.Summary != detail || !view.AdminApproval || view.Risk != "L3" {
+			t.Fatalf("incomplete approval size=%d summary=%d", size, len(view.Summary))
+		}
+		if size == 6400 && (len(view.Preview) != 1 || view.Preview[0].Detail != detail) || size == 11500 && len(view.Preview) != 0 {
+			t.Fatalf("wrong preview for %d", size)
 		}
 	}
 }

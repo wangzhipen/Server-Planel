@@ -93,7 +93,7 @@ var agentReadTools = map[string]bool{
 // agentBlocked are never given to a sub-agent: no nesting, nothing that
 // speaks for the conversation, and nothing that goes live.
 var agentBlocked = map[string]bool{
-	agentToolName: true, fanoutToolName: true, "plan_submit": true, "memory_save": true, "ws_open": true,
+	agentToolName: true, fanoutToolName: true, planToolName: true, panelBatchName: true, "memory_save": true, "ws_open": true,
 	"ws_deploy": true, "service_setup": true, "site_proxy": true, "preview_start": true, "preview_stop": true,
 	"project_deploy": true, "git_commit": true, "git_push": true,
 	"term_open": true, "term_send": true, "term_read": true, "term_list": true, "term_close": true,

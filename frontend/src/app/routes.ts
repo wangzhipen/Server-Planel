@@ -480,7 +480,11 @@ export function routeFromPath(pathname: string): RouteKey {
 
 /** Resolve the context shown to the global AI assistant without changing the current URL. */
 export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKey {
-  const relative = appRelativePath(pathname).split("?", 1)[0] || "/";
+  const relative = appRelativePath(pathname).split(/[?#]/, 1)[0] || "/";
+  // Applications share a shell. Pass the selected tab to both assistants.
+  const appTab = relative.match(/^\/(?:hosts\/[^/]+\/)?apps\/([^/]+)/)?.[1];
+  if (appTab === "containers") return "docker";
+  if (appTab === "compose" || appTab === "software" || appTab === "deployments") return appTab;
   const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
   if (!workspaceMatch) return routeFromPath(relative) || fallback;
   const section = workspaceMatch[1] || "dashboard";
@@ -488,7 +492,7 @@ export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKe
   const valid: RouteKey[] = [
     "dashboard", "monitor", "terminal", "files", "transfers", "services", "accounts",
     "processes", "ports", "software", "cron", "network", "storage", "docker", "compose",
-    "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop",
+    "websites", "database", "backups", "apps", "deployments", "diagnostic", "penetration", "desktop",
   ];
   return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
 }

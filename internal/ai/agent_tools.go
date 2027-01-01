@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -22,6 +23,8 @@ import (
 // may target any host the actor can access through an explicit hostId
 // argument, which lets one global conversation reason across the fleet.
 type LocalTool struct {
+	// Validate checks request shape and current access without dispatching.
+	Validate    func(context.Context, LocalCall) error
 	Name        string
 	Description string
 	Parameters  map[string]any
@@ -57,6 +60,8 @@ type LocalTool struct {
 	// AlwaysAsk: the change shows its card even when the conversation runs
 	// changes by itself (launching a site is not routine upkeep).
 	AlwaysAsk bool
+	// AdminApproval requires the current administrator to confirm managed resources.
+	AdminApproval bool
 	// Pinned: this call shows its card whatever the mode or the rules say
 	// (files that steer the assistant: AGENTS.md, .server-panel/hooks.json).
 	Pinned func(arguments map[string]any) bool
@@ -301,6 +306,9 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		value, err := tool.Run(ctx, call)
 		return value, err, MCPConfirmation{}
 	}
+	if needsConfirm && tool.AdminApproval && (input.UserRole != "admin" || input.UserID == "") {
+		return nil, ErrActionDenied, MCPConfirmation{}
+	}
 	if needsConfirm && input.PermissionMode == PermissionPlan {
 		return nil, errPlanModeChange, MCPConfirmation{}
 	}
@@ -319,6 +327,13 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	if tool.Summary != nil {
 		summary = tool.Summary(arguments)
 	}
+	if input.UserRole == "admin" && input.UserID != "" && !input.Headless && autoApproved(input, "L2") && decision != RuleAsk && decision != RuleDeny && (isPlanTool(tool.Name) || tool.AdminApproval) {
+		ctx = context.WithValue(ctx, interactiveAutoKey{}, true)
+	}
+	var preview []PanelPreviewStep
+	if tool.Name == panelBatchName {
+		ctx = context.WithValue(ctx, panelPreviewKey{}, &preview)
+	}
 	if tool.Prepare != nil {
 		prepared, preparedArguments, err := tool.Prepare(ctx, call)
 		if err != nil {
@@ -329,6 +344,12 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		}
 		if preparedArguments != nil {
 			arguments = preparedArguments
+		}
+	}
+	if isPlanTool(tool.Name) || tool.Name == "panel_api_call" {
+		cardText, err := json.Marshal([]string{summary, hostID})
+		if err != nil || len(cardText) > toolEvidenceLimit(tool.Name)-1024 {
+			return nil, errors.New("确认内容过长，请拆分以便逐项核对"), MCPConfirmation{}
 		}
 	}
 	arguments = pinWorkspace(ctx, tool, arguments)
@@ -345,6 +366,9 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	pinned := tool.Pinned != nil && tool.Pinned(arguments)
 	byRule := decision == RuleAllow && !isL3(risk) && !pinned && !tool.AlwaysAsk
 	byMode := !tool.AlwaysAsk && !pinned && (autoApproved(input, risk) || input.Headless && input.Autonomy == HeadlessAuto && !isL3(risk) || input.PermissionMode == PermissionAcceptEdits && editTools[tool.Name] && !isL3(risk))
+	if interactiveAuto(ctx) && !pinned && risk == "L2" && (isPlanTool(tool.Name) || automaticPanelAction(tool, arguments)) {
+		byMode = true
+	}
 	var claim *AgentWorkflow
 	if decision == "" && !byMode && !tool.AlwaysAsk && !pinned && (risk == "L1" || risk == "L2") {
 		claim = s.claimWorkflowStep(ctx, input, tool, hostID, risk, arguments)
@@ -359,6 +383,11 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		}
 		call.Arguments = arguments
 		value, err, change := s.applyChange(ctx, tool, call, summary, risk, source)
+		if tool.Name == "panel_api_call" && err == nil {
+			if issue := planStepBlocked(tool.Name, value, change); issue != "" {
+				err = fmt.Errorf("%s，请核对回执，勿重复执行", issue)
+			}
+		}
 		if claim != nil {
 			if change == nil {
 				change = map[string]any{}
@@ -382,7 +411,7 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		return map[string]any{"status": "waiting_confirmation", "waitingId": id, "risk": risk, "message": "这项修改已放进用户的「待我确认」，没有执行；在报告里说明它等待确认。"}, nil, MCPConfirmation{}
 	}
 	token := s.storeAction(ctx, pendingAction{conversationID: input.ConversationID, userID: input.UserID, role: input.UserRole, hostID: hostID, tool: tool, arguments: arguments, summary: summary, risk: risk, expires: expires})
-	return nil, nil, MCPConfirmation{Token: token, Tool: tool.Name, HostID: hostID, Risk: risk, ExpiresAt: expires.UTC(), Source: "ai", Summary: summary, Undo: undoPreview(tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments})}
+	return nil, nil, MCPConfirmation{AdminApproval: tool.AdminApproval || isPlanTool(tool.Name), Preview: preview, Token: token, Tool: tool.Name, HostID: hostID, Risk: risk, ExpiresAt: expires.UTC(), Source: "ai", Summary: summary, Undo: undoPreview(tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments})}
 }
 
 // pinWorkspace writes the run's workspace into a change's arguments when the
@@ -414,7 +443,7 @@ func takesWorkspace(tool LocalTool) bool {
 // autoApproved says whether this change may run without a card: the user
 // turned that on for the conversation and it is not an L3 action.
 func autoApproved(input ChatRequest, risk string) bool {
-	return input.Autonomy == "auto" && !strings.EqualFold(strings.TrimSpace(risk), "L3")
+	return input.Autonomy == "auto" && !AutoModeDisabled() && (risk == "L1" || risk == "L2")
 }
 
 // markAutoApproved tells the transcript the change ran without a card.
@@ -452,6 +481,9 @@ func (s *Service) RunLocalTool(ctx context.Context, userID, role, hostID, name s
 	}
 	for _, tool := range s.toolset(ctx, userID, role, hostID, "") {
 		if tool.Name == name {
+			if isPlanTool(name) || name == "panel_api_call" || tool.AdminApproval && (tool.NeedsConfirm == nil || tool.NeedsConfirm(arguments)) {
+				return nil, ErrActionDenied
+			}
 			return tool.Run(ctx, LocalCall{UserID: userID, Role: role, HostID: hostID, Arguments: arguments})
 		}
 	}
@@ -490,7 +522,15 @@ func (s *Service) runAction(ctx context.Context, action pendingAction, userID, r
 	if err := s.CheckHostAccess(ctx, toolHosts(action.arguments, action.hostID, true), true); err != nil {
 		return nil, err
 	}
-	if action.tool.Name == planToolName {
+	if isPlanTool(action.tool.Name) || action.tool.Name == "panel_api_call" || action.tool.AdminApproval {
+		if role != "admin" {
+			return nil, ErrActionDenied
+		}
+		if decision, _ := s.permissionDecision(ctx, ChatRequest{UserID: userID, UserRole: role}, action.tool.Name, action.arguments); decision == RuleDeny {
+			return nil, ErrActionDenied
+		}
+	}
+	if isPlanTool(action.tool.Name) {
 		ctx = context.WithValue(ctx, approvedPlanKey{}, true)
 	}
 	value, runErr, change := s.applyChange(ctx, action.tool, LocalCall{UserID: userID, Role: role, HostID: action.hostID, ConversationID: action.conversationID, Arguments: action.arguments}, action.summary, action.risk, "confirmed")
@@ -502,6 +542,11 @@ func (s *Service) runAction(ctx context.Context, action pendingAction, userID, r
 		result["summary"] = action.summary
 	} else if action.tool.Summary != nil {
 		result["summary"] = action.tool.Summary(action.arguments)
+	}
+	if runErr == nil && action.tool.Name == "panel_api_call" {
+		if issue := planStepBlocked(action.tool.Name, value, change); issue != "" {
+			runErr = fmt.Errorf("%s，请核对回执，勿重复执行", issue)
+		}
 	}
 	if runErr != nil {
 		result["status"] = "failed"
@@ -584,6 +629,7 @@ func agentSystemPrompt() string {
 host_exec 可以执行 shell 命令，但同样遵守以上分级：只读命令直接运行，其余命令一律等待确认。你提出的命令必须是完成任务所需的最小操作，优先使用结构化工具（host_service_action、market_install 等），并在 reason 里写清楚目的。
 只读排查要写成能被识别为只读的形式，才会直接执行、不打扰用户：多条查看命令用 ; 或 && 连接成一条，可以用管道、单引号、2>/dev/null、awk/sed -n 过滤；不要用 for/while 循环、$() 或反引号、写入文件的重定向、sudo，这些都会变成需要确认的 L2。只读信息不要为了"补充细节"反复申请确认。
 修改配置文件：先 config_read 读取，再用 config_edit 提交 old/new 精确替换（每段 old 必须原样且唯一，尽量只包含要改的几行）；需要生效时填 reload（如 nginx）。系统会备份、校验（nginx -t 等）并在失败时自动恢复，不要用 sed/echo 改配置。新建普通文件可用 config_edit 的 content 或 file.write。
+面板批量增删改先用 panel_api_catalog 按模块和 access=write 查操作名，读取确认 ID，再用 panel_api_batch 提交面板变更，混合只读回查时用 plan_submit 交管理员确认。禁止把部分成功或后台受理当成全部完成。
 一个任务需要两步及以上的变更（如改配置再重启服务、多台主机做同样修改）时，先用只读工具查清楚，再用 plan_submit 把这些步骤合成一个计划，让用户一次确认，不要逐步分别申请。
 预计超过 1 分钟的命令（下载、编译、大目录扫描、批量处理）用 host_job_start 放到后台；预计 2 分钟内结束的，接着用 host_job_status 带 waitSeconds 等到结果并直接汇报，更久的告诉用户已在后台运行、问起时再查；不要用 host_exec 跑长命令，也不要连续轮询。回复里不要出现 jobId、工具名、风险等级代号这类内部信息。
 

@@ -217,7 +217,7 @@ func (s panelScope) allowsRoute(op apiOperation) bool {
 	if readOperation(op) {
 		return s.permits("panel_api_read")
 	}
-	return !s.ReadOnly && s.permits("panel_api_call")
+	return s.role == hosts.RoleAdmin && !s.ReadOnly && s.permits("panel_api_call")
 }
 
 func (s panelScope) routes(c apiCatalog) apiCatalog {

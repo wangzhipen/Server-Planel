@@ -6,10 +6,12 @@ import "strings"
 // may drive: panel users (roles, enabling, host grants, sessions), host
 // groups and tags, and the panel security policy. Routes that carry a
 // password, an MFA secret, a token or a stored credential (creating a user
-// sets its password) stay out; every change still needs the operator's
+// sets its password) stay out; every change still needs the administrator's
 // confirmation and the gateway still checks the caller's role.
 func allowedRoute(name string) bool {
 	switch name {
+	case "settings.heartbeat", "settings.heartbeat.update":
+		return true
 	case "users.create", "users.password", "users.mfa.reset", "users.batch", "users.invites.create":
 		return false
 	}

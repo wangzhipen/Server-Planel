@@ -2,6 +2,14 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
+  retrySkipped: "预览仅重试已跳过项",
+  retryFailed: "未能生成重试预览",
+  allRows: "全部步骤",
+  incompleteOnly: "仅未完成",
+  batchWarning: "失败或待核实时停止，已完成的操作不会自动撤销。",
+  approveBatch: "确认本批变更",
+  batchResult: "已完成 {done} / {total} 项",
+  unknownResult: "待核实",
   changes: "改动内容",
   result: "执行结果",
   check: "改动后检查",
@@ -37,6 +45,14 @@ const zh = {
 };
 
 const en = {
+  retrySkipped: "Preview skipped steps for retry",
+  retryFailed: "Could not prepare retry",
+  allRows: "All steps",
+  incompleteOnly: "Incomplete only",
+  batchWarning: "Stops on failure or an unverified result. Completed changes stay in effect.",
+  approveBatch: "Approve this batch",
+  batchResult: "{done} of {total} completed",
+  unknownResult: "Unverified",
   changes: "Changes",
   result: "Result",
   check: "Check after the change",

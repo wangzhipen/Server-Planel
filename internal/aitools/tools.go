@@ -247,12 +247,25 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		}
 		readOnlyRole := !operator
 		tools = append(tools, d.panelAutomationTools()...)
-		tools = append(tools, d.panelAPITools(readOnlyRole)...)
+		tools = append(tools, d.panelAPITools(!admin)...)
 		available := tools[:0]
 		for _, tool := range tools {
 			// Read-only accounts only get tools that cannot change a host.
 			if readOnlyRole && !tool.ReadOnly {
 				continue
+			}
+			// A managed resource can also be changed through its dedicated
+			// shortcut. Apply the same approval policy on both entry points.
+			if !tool.ReadOnly && panelMutation(tool.Name) {
+				if !admin {
+					if tool.Prepare == nil || tool.Name != "fw_change" {
+						continue
+					}
+					tool = previewFirewall(tool)
+				} else {
+					tool.AlwaysAsk = true
+					tool.AdminApproval = true
+				}
 			}
 			if d.supports(tool.Name) {
 				available = append(available, tool)

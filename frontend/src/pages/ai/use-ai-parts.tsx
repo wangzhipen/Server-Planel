@@ -1,3 +1,4 @@
+import { isPanelApproval } from "@/pages/ai/tool-card-view";
 // The composer and the conversation list, built from the state above.
 import type { FormEvent } from "react";
 import { ReferenceChips } from "@/pages/ai/at-references";
@@ -175,7 +176,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
         const question = [...items.slice(0, start)].reverse().find((other) => other.role === "user")?.content || "";
         return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} rating={ratings[ratingKey(item)]} onRate={conversationId && ratingKey(item) ? (rating, note) => rateAnswer(item, rating, note) : undefined} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} onTrace={isAdmin ? (id) => { setTraceQuery(id.slice(0, 8)); setOpsTab("traces"); setOpsOpen(true); } : undefined} /></div>;
       })}
-      {waitingCards.length > 1 && !sending && (
+      {waitingCards.length > 1 && !waitingCards.some(isPanelApproval) && !sending && (
         <div className="flex items-center gap-2 pl-10 text-xs text-muted-foreground">
           <span>{tx("{count} 个操作待确认", "{count} actions need approval", { count: waitingCards.length })}</span>
           <Button size="sm" className="h-7 px-2 text-xs" onClick={() => void confirmTools(waitingCards)}><Check className="h-3.5 w-3.5" />{tx("全部确认", "Approve all")}</Button>

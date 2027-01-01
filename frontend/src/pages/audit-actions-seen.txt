@@ -6,6 +6,7 @@ agent.enrollment_issued
 ai.action.auto
 ai.action.confirm
 ai.action.reject
+ai.action.retry
 ai.action.undo
 ai.alert_rule.create
 ai.alert_rule.update

@@ -274,6 +274,12 @@ routes:
     request: V8HostTagInput
     response: V8HostTagResult
     permission: admin
+  - name: hosttags.update
+    method: PUT
+    path: /api/v8/host-tags/{tagId}
+    request: V8HostTagInput
+    response: V8HostTagResult
+    permission: admin
   - name: hosttags.delete
     method: DELETE
     path: /api/v8/host-tags/{tagId}

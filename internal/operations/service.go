@@ -745,7 +745,14 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 			command = "ps -e -o pid= -o user:32= -o comm= -o %cpu= -o %mem= -o etimes= -o lstart= -o args= --sort=-%cpu | head -1000 | cut -c1-600"
 		case "terminate":
 			// POSIX form: dash's built-in kill (Ubuntu's /bin/sh) rejects "--".
-			command = "sudo -n kill -s TERM " + pid
+			// When a process name is supplied, verify the PID still belongs to
+			// that process before signaling so PID reuse during approval cannot
+			// hit an unrelated process.
+			if strings.TrimSpace(request.Name) != "" {
+				command = `current=$(ps -p ` + pid + ` -o comm= 2>/dev/null | tr -d ' \t\r\n'); [ -n "$current" ] && [ "$current" = ` + name + ` ] || { echo "process name mismatch for PID ` + pid + `" >&2; exit 3; }; sudo -n kill -s TERM ` + pid
+			} else {
+				command = "sudo -n kill -s TERM " + pid
+			}
 		default:
 			return "", ErrInvalidRequest
 		}
@@ -1100,7 +1107,11 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 		case "list":
 			command = WindowsProcessCommand()
 		case "terminate":
-			command = "Stop-Process -Id " + pid
+			if strings.TrimSpace(request.Name) != "" {
+				command = `$p = Get-Process -Id ` + pid + ` -ErrorAction Stop; if ($p.ProcessName -ne ` + name + ` -and ($p.ProcessName + '.exe') -ne ` + name + `) { throw 'process name mismatch for PID ` + pid + `' }; Stop-Process -Id ` + pid
+			} else {
+				command = "Stop-Process -Id " + pid
+			}
 		default:
 			return "", ErrInvalidRequest
 		}

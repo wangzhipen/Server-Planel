@@ -200,7 +200,17 @@ func jobStopVerified(_ context.Context, _ ai.LocalCall, result any) ai.Verificat
 func apiCallVerified(_ context.Context, _ ai.LocalCall, result any) ai.Verification {
 	value := asMap(result)
 	ok, _ := boolField(value, "ok")
-	return ai.Verification{OK: ok, Detail: "接口返回 " + field(value, "status")}
+	status := fmt.Sprint(value["status"])
+	if status == "202" && value["taskStatus"] == nil {
+		return ai.Verification{OK: false, Detail: "后台受理，需查询任务终态"}
+	}
+	if !ok {
+		return ai.Verification{OK: false, Detail: "接口未确认成功，HTTP " + status}
+	}
+	if check := arg(value, "readBack"); check != "" {
+		return ai.Verification{OK: value["verified"] == true, Detail: "回读：" + check}
+	}
+	return ai.Verification{OK: true, Detail: "接口返回 " + status}
 }
 
 func k8sResultsVerified(_ context.Context, _ ai.LocalCall, result any) ai.Verification {

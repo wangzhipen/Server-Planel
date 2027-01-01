@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { askPrompts } from "@/lib/ask-prompts";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import { isPanelApproval, skippedBatch } from "@/pages/ai/tool-card-view";
 import { cardToken, type ChatItem, nextKey, ratingKey, record, type ToolCall, toolLabel, transcriptMarkdown, type UndoTarget, type V8AIConfirm } from "@/pages/ai/transcript";
 import { TaskChecklist, ToolCard } from "@/pages/ai/tool-cards";
 import { PlanCard } from "@/pages/ai/plan-card";
@@ -114,7 +115,8 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
    * user can watch and stop. */
   async function confirmTools(tools: ToolCall[]) {
     const list = tools.filter((tool) => cardToken(tool));
-    if (!list.length || sending) return;
+    if (!list.length || sending || actionBusy) return;
+    if (list.some(isPanelApproval) && (!isAdmin || list.length !== 1)) return;
     if (list.some((tool) => String(record(tool.result).risk || "").toUpperCase() === "L3") && !(await confirm(tx("这是高风险操作，确认继续？", "This is a high-risk action. Continue?"), { title: tx("高风险操作", "High-risk action"), confirmLabel: tx("确认执行", "Run"), destructive: true }))) return;
     const since = Date.now();
     const actions: V8AIConfirm[] = list.map((tool) => {
@@ -128,6 +130,25 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     window.setTimeout(inboxChanged, 3_000);
     await send("", { confirm: actions });
     inboxChanged();
+  }
+  const retryBusy = useRef(false);
+  async function retrySkipped(tool: ToolCall) {
+    const retry = skippedBatch(tool);
+    if (!retry || !isAdmin || sending || actionBusy || retryBusy.current) return;
+    retryBusy.current = true;
+    setActionBusy(true);
+    try {
+      const response = await v8Api.call<{ card: Record<string, unknown>; tool: string }>("POST", "/api/v8/ai/actions/retry", { ...retry, conversationId });
+      const next: ToolCall = { toolName: response.tool, result: response.card, status: "confirmation_required", host: retry.hostId };
+      if (!cardToken(next)) throw new Error(t("aiToolCard.retryFailed"));
+      const key = nextKey();
+      setItems((current) => current.some((row) => row.tool === tool) ? [...current, { key, role: "tool", content: "", tool: next }] : current);
+    } catch (err) {
+      toast(t("aiToolCard.retryFailed"), errorMessage(err, t));
+    } finally {
+      retryBusy.current = false;
+      setActionBusy(false);
+    }
   }
   // "Always allow this kind" on a card: keep the rule, then approve this one (DA6).
   async function allowAlways(tool: ToolCall) {
@@ -323,7 +344,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     rememberConversation(offlineUser, conversationId, title, itemsRef.current);
   }, [sending, conversationId, offlineUser, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
-  const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool?.toolName === "plan_present" && record(item.tool.result).status === "presented" ? <PlanCard tool={item.tool} latest={item.key === openPlanKey} busy={actionBusy || sending} onRun={runPlan} onRefine={refinePlan} /> : item.tool?.toolName === "task_budget" ? <TaskBudgetCard tool={item.tool} conversationId={conversationId} latest={item.key === lastBudgetKey} busy={actionBusy || sending} onAsk={(text) => void send(text)} onOpen={() => setCostOpen(true)} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onAllowAlways={(tool) => void allowAlways(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
+  const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool?.toolName === "plan_present" && record(item.tool.result).status === "presented" ? <PlanCard tool={item.tool} latest={item.key === openPlanKey} busy={actionBusy || sending} onRun={runPlan} onRefine={refinePlan} /> : item.tool?.toolName === "task_budget" ? <TaskBudgetCard tool={item.tool} conversationId={conversationId} latest={item.key === lastBudgetKey} busy={actionBusy || sending} onAsk={(text) => void send(text)} onOpen={() => setCostOpen(true)} /> : item.tool ? <ToolCard tool={item.tool} onRetrySkipped={(tool) => void retrySkipped(tool)} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} canConfirm={isAdmin || !isPanelApproval(item.tool)} onAllowAlways={(tool) => void allowAlways(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
   // A task updates its checklist many times; each turn shows only the latest.
   const supersededChecklists = new Set<string>();

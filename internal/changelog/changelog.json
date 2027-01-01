@@ -1,5 +1,21 @@
 [
   {
+    "release": 554,
+    "date": "2027-01-01",
+    "items": [
+      {
+        "area": "panel",
+        "zh": "AI 助手支持一次预览 2 至 20 项面板变更，失败或结果未明时暂停。可筛选未完成步骤，为已跳过的操作重新生成预览。",
+        "en": "Preview 2 to 20 panel changes together. Batches stop on failed or uncertain results. Filter incomplete steps and prepare a fresh preview of skipped operations."
+      },
+      {
+        "area": "panel",
+        "zh": "管理员自动执行模式支持直接增改主机分组、标签和发起备份。增加设置并发保护、操作风险提示、任务终态查询和部分资源回读。",
+        "en": "In automatic mode administrators can create or edit host groups and tags and start backups. Added settings write guards, risk warnings, task checks and resource verification."
+      }
+    ]
+  },
+  {
     "release": 553,
     "date": "2027-01-01",
     "items": [

@@ -72,6 +72,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.POST(generated.GinPath("ai.memory.create"), handler.CreateMemory)
 	group.POST(generated.GinPath("ai.action.confirm"), handler.ConfirmAction)
 	group.POST(generated.GinPath("ai.action.reject"), handler.RejectAction)
+	group.POST(generated.GinPath("ai.action.retry"), handler.RetryAction)
 	group.GET(generated.GinPath("ai.runs"), handler.Runs)
 	group.GET(generated.GinPath("ai.run.events"), handler.RunEvents)
 	group.GET(generated.GinPath("ai.client.exec"), handler.ClientExec)
@@ -1109,6 +1110,33 @@ func (h *AIHandler) RejectAction(c *gin.Context) {
 	}
 	_ = h.service.RecordDeclined(c.Request.Context(), actor, input.ConversationID, input.HostID, input.Note)
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIHandler) RetryAction(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !requireAdmin(c) {
+		return
+	}
+	var input struct {
+		ConversationID string `json:"conversationId"`
+		HostID         string `json:"hostId"`
+		Title          string `json:"title"`
+		Steps          []any  `json:"steps"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || len(input.Steps) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "无效的重试步骤列表"})
+		return
+	}
+	toolName, card, err := h.service.PrepareRetryAction(c.Request.Context(), actor, input.ConversationID, input.HostID, input.Title, input.Steps)
+	if err != nil {
+		if errors.Is(err, core.ErrActionDenied) {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "仅管理员可发起未完成项重试"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tool": toolName, "card": card})
 }
 
 func (h *AIHandler) ReasoningCapability(c *gin.Context) {

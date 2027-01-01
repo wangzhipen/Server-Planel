@@ -423,6 +423,30 @@ func (s *Service) RejectAction(actor hosts.User, token string) error {
 	return nil
 }
 
+// PrepareRetryAction creates a fresh confirmation card containing only the
+// unfinished steps from a partially-failed batch or plan.
+func (s *Service) PrepareRetryAction(ctx context.Context, actor hosts.User, conversationID, hostID, title string, steps []any) (string, map[string]any, error) {
+	if s == nil || s.engine == nil {
+		return "", nil, core.ErrUnavailable
+	}
+	if actor.Role != "admin" || strings.TrimSpace(actor.ID) == "" {
+		return "", nil, core.ErrActionDenied
+	}
+	preparer, ok := s.engine.(interface {
+		PrepareRetryAction(context.Context, string, string, string, string, string, []any) (string, map[string]any, error)
+	})
+	if !ok {
+		return "", nil, core.ErrUnavailable
+	}
+	toolName, card, err := preparer.PrepareRetryAction(ctx, actor.ID, actor.Role, conversationID, hostID, title, steps)
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.retry", HostID: hostID, Target: toolName, Outcome: outcome, Message: "AI retry confirmation prepared for remaining steps"})
+	return toolName, card, err
+}
+
 func (s *Service) ProviderModels(ctx context.Context, providerID string) ([]string, error) {
 	engine, err := s.agentEngine()
 	if err != nil {

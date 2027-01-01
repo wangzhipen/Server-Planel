@@ -80,6 +80,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.PUT(generated.GinPath("hostgroups.update"), h.UpdateGroup)
 	group.DELETE(generated.GinPath("hostgroups.delete"), h.DeleteGroup)
 	group.POST(generated.GinPath("hosttags.create"), h.CreateTag)
+	group.PUT(generated.GinPath("hosttags.update"), h.UpdateTag)
 	group.DELETE(generated.GinPath("hosttags.delete"), h.DeleteTag)
 	group.PUT(generated.GinPath("hostmeta.set"), h.SetHostMeta)
 	group.GET(generated.GinPath("settings.security"), h.Security)
@@ -759,6 +760,25 @@ func (h *AccountHandler) CreateTag(c *gin.Context) {
 	}
 	h.record(c, p, "hosttag.create", tag.ID, "success", tag.Name)
 	c.JSON(http.StatusCreated, gin.H{"success": true, "tag": tag})
+}
+
+func (h *AccountHandler) UpdateTag(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.metaReady(c) {
+		return
+	}
+	var input generated.V8HostTagInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid tag"})
+		return
+	}
+	tag, err := h.meta.UpdateTag(c.Request.Context(), c.Param("tagId"), strings.TrimSpace(input.Name), strings.TrimSpace(input.Color))
+	if err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	h.record(c, p, "hosttag.update", tag.ID, "success", tag.Name)
+	c.JSON(http.StatusOK, gin.H{"success": true, "tag": tag})
 }
 
 func (h *AccountHandler) DeleteTag(c *gin.Context) {

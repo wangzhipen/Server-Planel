@@ -80,3 +80,51 @@ export function changeSteps(tool: ToolCall, view: Pick<ToolCardView, "pending" |
   if (view.failed) return { plan: "done", preview, run: "failed", readBack: "skipped" };
   return { plan: "done", preview, run: "done", readBack: view.check ? (view.check.ok ? "done" : "failed") : "skipped" };
 }
+
+export function isPanelApproval(tool: ToolCall) {
+  return record(tool.result).adminApproval === true || ["panel_api_batch", "panel_api_call", "plan_submit"].includes(tool.toolName);
+}
+
+/** Use the server receipt only. A failed plan can still contain completed changes. */
+export function panelSteps(tool: ToolCall) {
+  if (!isPanelApproval(tool)) return [];
+  const outer = record(tool.result);
+  const raw = record(outer.result).steps ?? outer.steps;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((value, i) => {
+    const step = record(value);
+    const result = record(step.result);
+    const body = record(result.result);
+    const pending = step.pending === true || result.status === 202 || body.pending === true || (Boolean(body.taskId || body.jobId) && ["pending", "running", "queued", "started"].includes(String(body.status ?? body.state ?? "")));
+    const status = pending ? "unknown" : step.status === "success" && step.verified !== false ? "success" : step.status === "skipped" ? "skipped" : step.status === "failed" || step.verified === false ? "failed" : "unknown";
+    return {
+      index: i + 1,
+      operation: String(step.operation || step.tool || "—"),
+      host: String(step.hostId || ""),
+      pending,
+      taskId: String(step.taskId || body.taskId || ""),
+      error: String(step.verification && pending ? step.verification : step.error || ""),
+      status,
+    };
+  });
+}
+
+export function batchPreview(tool: ToolCall) {
+  const rows = record(tool.result).preview;
+  if (tool.toolName !== "panel_api_batch" || tool.status !== "confirmation_required" || tool.resolution || !Array.isArray(rows) || rows.length < 2 || rows.length > 20) return [];
+  const steps = rows.map((item) => record(item));
+  if (!steps.every((row) => typeof row.operation === "string" && row.operation && typeof row.detail === "string" && row.detail && (row.risk === "L2" || row.risk === "L3"))) return [];
+  return steps.map((row) => ({ operation: String(row.operation), risk: String(row.risk), host: String(row.hostId || ""), detail: String(row.detail), warning: String(row.warning || "") }));
+}
+
+export function skippedBatch(tool: ToolCall) {
+  if (tool.status !== "failed" && tool.resolution !== "failed") return;
+  const outer = record(tool.result);
+  const retry = record(outer.remaining ?? record(outer.result).remaining);
+  const rows = panelSteps(tool);
+  const skipped = rows.filter((r) => r.status === "skipped");
+  if (!skipped.length || rows.some((r) => r.pending || r.status === "unknown") || !Array.isArray(retry.steps) || retry.steps.length !== skipped.length) return;
+  const steps = retry.steps.map(record);
+  if (!steps.every((s, i) => s.tool === "panel_api_call" && record(s.arguments).operation === skipped[i].operation)) return;
+  return { steps, title: String(retry.title || ""), hostId: String(retry.hostId || "") };
+}

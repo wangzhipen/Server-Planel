@@ -774,13 +774,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				if err := writeLifecycleEvent(output, ctx, started, call.Name, "confirmation_required", confirmation.Risk); err != nil {
 					return err
 				}
-				result = map[string]any{"confirmationToken": confirmation.Token, "tool": confirmation.Tool, "hostId": confirmation.HostID, "risk": confirmation.Risk, "expiresAt": confirmation.ExpiresAt, "status": "confirmation_required", "source": confirmation.Source, "summary": confirmation.Summary}
-				if confirmation.Undo != nil {
-					result.(map[string]any)["undo"] = confirmation.Undo
-				}
-				if confirmation.Rule != nil {
-					result.(map[string]any)["rule"] = confirmation.Rule
-				}
+				result = confirmation.card()
 				invokeErr = nil
 				awaitingConfirmation = true
 				switching = switching || call.Name == "ws_create" || call.Name == "ws_open"
@@ -1063,13 +1057,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			if err := writeLifecycleEvent(output, ctx, started, intent.Tool, "confirmation_required", confirmation.Risk); err != nil {
 				return err
 			}
-			result = map[string]any{"confirmationToken": confirmation.Token, "tool": confirmation.Tool, "hostId": confirmation.HostID, "risk": confirmation.Risk, "expiresAt": confirmation.ExpiresAt, "status": "confirmation_required", "source": confirmation.Source, "summary": confirmation.Summary}
-			if confirmation.Undo != nil {
-				result.(map[string]any)["undo"] = confirmation.Undo
-			}
-			if confirmation.Rule != nil {
-				result.(map[string]any)["rule"] = confirmation.Rule
-			}
+			result = confirmation.card()
 			invokeErr = nil
 			awaitingConfirmation = true
 		}
@@ -1250,7 +1238,7 @@ func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequ
 		if token, _ := object["confirmationToken"].(string); token != "" {
 			if view, ok := safe.(map[string]any); ok {
 				view["actionToken"] = token
-				for _, key := range []string{"source", "tool", "hostId", "risk", "summary", "expiresAt", "undo"} {
+				for _, key := range []string{"source", "tool", "hostId", "risk", "summary", "expiresAt", "undo", "adminApproval", "preview"} {
 					if _, has := view[key]; !has && object[key] != nil {
 						view[key] = object[key]
 					}
@@ -1258,7 +1246,11 @@ func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequ
 			}
 		}
 	}
-	record := map[string]any{"toolName": toolName, "status": status, "host": input.HostID, "offset": textOffset, "result": boundedToolResult(safe, 6000)}
+	limit := 6000
+	if status == "confirmation_required" && (isPlanTool(toolName) || toolName == "panel_api_call") {
+		limit = toolEvidenceLimit(toolName)
+	}
+	record := map[string]any{"toolName": toolName, "status": status, "host": input.HostID, "offset": textOffset, "result": boundedToolResult(safe, limit)}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return

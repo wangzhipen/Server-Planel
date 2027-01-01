@@ -141,8 +141,8 @@ func TestModuleToolsByRole(t *testing.T) {
 	if _, ok := readonly["db_query"]; !ok {
 		t.Fatal("read-only account lacks db_query")
 	}
-	if _, ok := member["fw_change"]; !ok {
-		t.Fatal("operator lacks fw_change")
+	if write, ok := member["fw_change"]; !ok || write || !admin["fw_change"] {
+		t.Fatal("firewall changes must be preview-only for members and approval-bound for admins")
 	}
 	for _, name := range []string{"db_backup_now", "backup_restore", "storage_grow", "user_list", "site_cert_issue"} {
 		if _, ok := member[name]; ok {

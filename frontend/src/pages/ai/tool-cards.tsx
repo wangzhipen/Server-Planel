@@ -4,7 +4,7 @@ import "@/i18n/pages/ai-changes";
 import "@/i18n/pages/ai-tool-card";
 import "@/i18n/pages/ai-permissions";
 import "@/i18n/pages/ai-phone";
-import { type ChangeStep, type ChangeSteps, toolCardView } from "@/pages/ai/tool-card-view";
+import { type ChangeStep, type ChangeSteps, batchPreview, skippedBatch, isPanelApproval, panelSteps, toolCardView } from "@/pages/ai/tool-card-view";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brain, Check, CheckCheck, ChevronDown, Circle, CircleCheck, CircleDashed, CircleX, ListChecks, ChevronRight, Loader2, ShieldAlert, Wrench, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,7 @@ export function TaskChecklist({ tool, tx, live }: { tool: ToolCall; tx: Tx; live
   );
 }
 
-export function ToolCard({ tool, hostName, tx, now, onConfirm, onAllowAlways, onReject, onUndo, onAsk, busy }: { onAsk?: (text: string) => void; tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onAllowAlways?: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
+export function ToolCard({ canConfirm = true, onRetrySkipped, tool, hostName, tx, now, onConfirm, onAllowAlways, onReject, onUndo, onAsk, busy }: { canConfirm?: boolean; onRetrySkipped?: (tool: ToolCall) => void; onAsk?: (text: string) => void; tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onAllowAlways?: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
   const { t } = useI18n();
   const serverText = useServerText();
   const undo = onUndo ? undoTargets(tool) : [];
@@ -62,15 +62,20 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onAllowAlways, on
   const done = !pending && !running && !failed;
   // A rule the card can keep ("always allow this kind", DA6); never for L3.
   const offer = record(data.rule);
-  const ruleText = !destructive && onAllowAlways ? String(offer.rule || "") : "";
+  const receipts = panelSteps(tool);
+  const [incompleteOnly, setIncompleteOnly] = useState(false);
+  const mixed = receipts.some((row) => row.status === "success") && receipts.some((row) => row.status !== "success");
+  const awaitingResult = failed && receipts.some((row) => row.pending) && !receipts.some((row) => row.status === "failed");
+  const preview = batchPreview(tool);
+  const ruleText = !isPanelApproval(tool) && !destructive && onAllowAlways ? String(offer.rule || "") : "";
   const hooks = Array.isArray(data.hooks) ? data.hooks.map((item) => record(item)) : [];
   const hookTitle = [t("aiPermissions.hooksTitle"), ...hooks.map((item) => `$ ${String(item.command || "")}${item.output ? `\n${String(item.output)}` : ""}`)].join("\n");
   return (
     // Cards sit at the left like the answer text: as wide as their title
     // while folded, at most a readable column when opened or awaiting approval.
-    <div className={cn("min-w-0 rounded-xl border text-xs", open || pending ? "w-full max-w-2xl" : "w-fit min-w-[16rem] max-w-[min(100%,36rem)]", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
-      <PlainButton type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
+    <div className={cn("min-w-0 rounded-xl border text-xs", open || pending ? "w-full max-w-2xl" : "w-fit min-w-[min(100%,16rem)] max-w-[min(100%,36rem)]", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : awaitingResult ? "border-warning/50 bg-warning/5" : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
+      <PlainButton type="button" className="flex w-full min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        {pending || awaitingResult ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="font-medium">{toolLabel(tool.toolName, tx)}</span>
         {hostLabel && <span className="truncate text-muted-foreground">· {hostLabel}</span>}
         {/* A long command is cut here (full text when opened) so it never
@@ -80,21 +85,40 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onAllowAlways, on
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
           {view.autoApproved && <Badge variant="secondary">{t("aiToolCard.autoRan")}</Badge>}
           {hooks.length > 0 && <Badge variant={hooks.some((item) => Number(item.exitCode || 0) !== 0 || item.error) ? "warning" : "secondary"} title={hookTitle}>{t("aiPermissions.hooksBadge", { n: hooks.length })}</Badge>}
-          {check && <Badge variant={check.ok ? "success" : "warning"} title={check.detail ? t("aiChanges.verifiedTitle", { detail: serverText(check.detail) }) : undefined}>{check.ok ? t("aiChanges.verified") : t("aiChanges.verifyFailed")}</Badge>}
+          {check && !awaitingResult && <Badge variant={check.ok ? "success" : "warning"} title={check.detail ? t("aiChanges.verifiedTitle", { detail: serverText(check.detail) }) : undefined}>{check.ok ? t("aiChanges.verified") : t("aiChanges.verifyFailed")}</Badge>}
           {pending && destructive && <Badge variant="danger">{t("aiToolCard.l3")}</Badge>}
-          {pending ? <Badge variant="warning">{t("aiToolCard.needsApproval")}</Badge> : running ? <Badge variant="secondary">{t("aiToolCard.running", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{t("aiToolCard.undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{t("aiToolCard.expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{t("aiToolCard.rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{t("aiToolCard.stopped")}</Badge> : <Badge variant="danger">{t("aiToolCard.failed")}</Badge>) : tool.toolName === "host_job_start" ? <Badge variant="secondary">{t("aiToolCard.started")}</Badge> : <Badge variant="success">{t("aiToolCard.done")}</Badge>}
+          {pending ? <Badge variant="warning">{t("aiToolCard.needsApproval")}</Badge> : running ? <Badge variant="secondary">{t("aiToolCard.running", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{t("aiToolCard.undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{t("aiToolCard.expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{t("aiToolCard.rejected")}</Badge> : awaitingResult ? <Badge variant="warning">{t("aiToolCard.unknownResult")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{t("aiToolCard.stopped")}</Badge> : <Badge variant="danger">{t("aiToolCard.failed")}</Badge>) : tool.toolName === "host_job_start" ? <Badge variant="secondary">{t("aiToolCard.started")}</Badge> : <Badge variant="success">{t("aiToolCard.done")}</Badge>}
           {!pending && !running && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
       </PlainButton>
-      {view.steps && <StepStrip steps={view.steps} autoApproved={view.autoApproved} />}
+      {view.steps && !awaitingResult && <StepStrip steps={view.steps} autoApproved={view.autoApproved} />}
       {!pending && firstLine && (running || tool.resolution || view.autoApproved) && <p className="truncate border-t border-border/50 px-3 py-1.5 text-muted-foreground" title={firstLine}>{firstLine}</p>}
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
-          <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-micro leading-5"><DiffText text={summary || tool.toolName} /></pre>
+          {preview.length ? (
+            <div className="space-y-1">
+              <p className="font-medium [overflow-wrap:anywhere]">{firstLine}</p>
+              <ol data-testid="batch-preview" className="max-h-96 divide-y overflow-y-auto rounded-lg bg-background/80 px-2">
+                {preview.map((step, index) => (
+                  <li key={index} className="min-w-0 space-y-1 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="tabular-nums text-muted-foreground">{index + 1}</span>
+                      <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{step.operation}</span>
+                      <Badge variant={step.risk === "L3" ? "danger" : "secondary"}>{step.risk}</Badge>
+                    </div>
+                    {step.host && <p className="text-muted-foreground [overflow-wrap:anywhere]">{hostName(step.host) || step.host}</p>}
+                    <pre className="whitespace-pre-wrap font-mono text-micro leading-5 [overflow-wrap:anywhere]">{step.detail}</pre>
+                    {step.warning && <p className="text-destructive [overflow-wrap:anywhere]">{serverText(step.warning)}</p>}
+                  </li>
+                ))}
+              </ol>
+              <p className="text-warning">{t("aiToolCard.batchWarning")}</p>
+            </div>
+          ) : <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-background/80 p-2 font-mono text-micro leading-5 [overflow-wrap:anywhere]"><DiffText text={summary || tool.toolName} /></pre>}
           {view.undoPreview?.available === false && view.undoPreview.reason ? <p className="text-warning">{t("aiChanges.notUndoable", { reason: serverText(view.undoPreview.reason) })}</p> : view.undoPreview?.available ? <p className="text-muted-foreground">{t("aiChanges.undoAfter")}</p> : null}
           {destructive && <p className="font-medium text-destructive">{t("aiToolCard.l3Warning")}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}><Check className="h-3.5 w-3.5" />{t("aiToolCard.approve")}</Button>
+            <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy || !canConfirm}><Check className="h-3.5 w-3.5" />{tool.toolName === "panel_api_batch" ? t("aiToolCard.approveBatch") : t("aiToolCard.approve")}</Button>
             {ruleText && onAllowAlways && <Button size="sm" variant="outline" onClick={() => onAllowAlways(tool)} disabled={busy} title={t("aiPermissions.allowAlwaysTitle", { rule: ruleText, scope: offer.scope === "workspace" ? t("aiPermissions.allowAlwaysWorkspace") : t("aiPermissions.allowAlwaysUser") })} data-testid="allow-always"><CheckCheck className="h-3.5 w-3.5" />{t("aiPermissions.allowAlways")}</Button>}
             <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{t("aiToolCard.reject")}</Button>
           </div>
@@ -108,6 +132,27 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onAllowAlways, on
           <CardPart label={t("aiToolCard.result")}><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-5 text-muted-foreground">{view.result || "—"}</pre></CardPart>
           {check && <CardPart label={t("aiToolCard.check")}><p className={check.ok ? "text-success" : "text-warning"}>{check.ok ? t("aiToolCard.checkOk") : t("aiToolCard.checkFailed")}{check.detail ? ` · ${serverText(check.detail)}` : ""}</p></CardPart>}
           {view.changeId && <p className="font-mono text-micro text-muted-foreground">{t("aiToolCard.changeId", { id: view.changeId.slice(0, 8) })}</p>}
+        </div>
+      )}
+      {receipts.length > 0 && (
+        <div className="min-w-0 border-t px-3 py-2" data-testid="batch-receipts">
+          <p className="mb-1 font-medium">{t("aiToolCard.batchResult", { done: receipts.filter((row) => row.status === "success").length, total: receipts.length })}</p>
+          <ol className="max-h-72 divide-y overflow-y-auto">
+            {receipts.filter((row) => !mixed || !incompleteOnly || row.status !== "success").map((row) => (
+              <li key={row.index} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-2 py-1.5">
+                <span className="tabular-nums text-muted-foreground">{row.index}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{row.operation}{row.taskId && <code className="ml-1">{row.taskId}</code>}{row.host && <span className="ml-1 text-muted-foreground">{hostName(row.host) || row.host}</span>}</span>
+                <Badge variant={row.status === "success" ? "success" : row.status === "failed" ? "danger" : "secondary"}>
+                  {t(row.status === "success" ? "aiToolCard.stepDone" : row.status === "failed" ? "aiToolCard.failed" : row.status === "skipped" ? "aiToolCard.stepSkipped" : "aiToolCard.unknownResult")}
+                </Badge>
+                {row.error && <p className={cn("col-span-2 col-start-2 [overflow-wrap:anywhere]", row.pending ? "text-warning" : "text-destructive")}>{serverText(row.error)}</p>}
+              </li>
+            ))}
+          </ol>
+          <div className="flex flex-wrap gap-2">
+            {mixed && <Button size="sm" variant="outline" aria-pressed={incompleteOnly} onClick={() => setIncompleteOnly((value) => !value)}>{t(incompleteOnly ? "aiToolCard.allRows" : "aiToolCard.incompleteOnly")}</Button>}
+            {canConfirm && onRetrySkipped && skippedBatch(tool) && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRetrySkipped(tool)}>{t("aiToolCard.retrySkipped")}</Button>}
+          </div>
         </div>
       )}
       {done && tool.toolName === "task_fanout" && <FanoutTable result={data} hostName={hostName} />}

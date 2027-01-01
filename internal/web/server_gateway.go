@@ -228,6 +228,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		TrustContractHeader: true,
 	})
 	gateway.API().Use(s.recoveryMiddleware())
+	gateway.API().Use(settingsWriteGuardMiddleware())
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
 	if s.services.Credentials != nil {
 		service.SetCredentialResolver(s.services.Credentials)
@@ -1057,4 +1058,18 @@ func (s *Server) v8AgentGuard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(writer, request)
 	})
+}
+
+func settingsWriteGuardMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		switch c.Request.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			ctx, unlock := aitools.SettingsWriteGuard(c.Request.Context(), c.Request.URL.Path)
+			if unlock != nil {
+				defer unlock()
+				c.Request = c.Request.WithContext(ctx)
+			}
+		}
+		c.Next()
+	}
 }

@@ -77,7 +77,7 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 	}
 	value, err, confirmation := s.invokeToolDirect(ctx, userID, input, toolName, arguments, tools)
 	if confirmation.Token != "" {
-		if confirmation.Rule == nil {
+		if confirmation.Rule == nil && !confirmation.AdminApproval && toolName != "panel_api_call" && !isPlanTool(toolName) {
 			confirmation.Rule = ruleOffer(ctx, toolName, arguments)
 		}
 		return value, err, confirmation

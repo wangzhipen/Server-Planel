@@ -187,6 +187,46 @@ func (s *Service) CreateTag(ctx context.Context, name, color string) (Tag, error
 	return item, nil
 }
 
+func (s *Service) UpdateTag(ctx context.Context, id, name, color string) (Tag, error) {
+	id, name, color = strings.TrimSpace(id), strings.TrimSpace(name), strings.TrimSpace(color)
+	if !validID(id) || !validLabel(name, 64) || len(color) > 32 {
+		return Tag{}, ErrInvalid
+	}
+	stamp := s.now().UTC()
+	if s.db != nil {
+		result, err := s.db.ExecContext(ctx, `UPDATE host_tags SET name=?,color=?,updated_at=? WHERE id=?`, name, color, stamp.Format(time.RFC3339Nano), id)
+		if err != nil {
+			return Tag{}, err
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			return Tag{}, ErrMissing
+		}
+		return s.tag(ctx, id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.tags[id]
+	if !ok {
+		return Tag{}, ErrMissing
+	}
+	for otherID, existing := range s.tags {
+		if otherID != id && strings.EqualFold(existing.Name, name) {
+			return Tag{}, ErrInvalid
+		}
+	}
+	item.Name, item.Color, item.UpdatedAt = name, color, stamp
+	s.tags[id] = item
+	for host, meta := range s.links {
+		for i, tag := range meta.Tags {
+			if tag.ID == id {
+				meta.Tags[i] = item
+			}
+		}
+		s.links[host] = meta
+	}
+	return item, nil
+}
+
 func (s *Service) DeleteTag(ctx context.Context, id string) error {
 	id = strings.TrimSpace(id)
 	if !validID(id) {
@@ -321,6 +361,17 @@ func (s *Service) group(ctx context.Context, id string) (Group, error) {
 	err := s.db.QueryRowContext(ctx, `SELECT id,name,description,created_at,updated_at FROM host_groups WHERE id=?`, id).Scan(&item.ID, &item.Name, &item.Description, &created, &updated)
 	if err != nil {
 		return Group{}, err
+	}
+	item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+	return item, nil
+}
+func (s *Service) tag(ctx context.Context, id string) (Tag, error) {
+	var item Tag
+	var created, updated string
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,color,created_at,updated_at FROM host_tags WHERE id=?`, id).Scan(&item.ID, &item.Name, &item.Color, &created, &updated)
+	if err != nil {
+		return Tag{}, err
 	}
 	item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)

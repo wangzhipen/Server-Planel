@@ -73,11 +73,13 @@ type MCPTool struct {
 // Only the opaque token and display metadata are exposed; arguments remain in
 // the MCP gateway until the user confirms.
 type MCPConfirmation struct {
-	Token     string    `json:"confirmationToken"`
-	Tool      string    `json:"tool"`
-	HostID    string    `json:"hostId"`
-	Risk      string    `json:"risk"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	AdminApproval bool               `json:"adminApproval,omitempty"`
+	Preview       []PanelPreviewStep `json:"preview,omitempty"`
+	Token         string             `json:"confirmationToken"`
+	Tool          string             `json:"tool"`
+	HostID        string             `json:"hostId"`
+	Risk          string             `json:"risk"`
+	ExpiresAt     time.Time          `json:"expiresAt"`
 	// Source is "ai" for panel-owned actions (confirmed through the AI action
 	// endpoint) and "mcp" for MCP plans (confirmed through MCP invoke).
 	Source  string `json:"source,omitempty"`

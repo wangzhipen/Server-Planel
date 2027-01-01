@@ -546,7 +546,7 @@ func planModeTools(tools []MCPTool) []MCPTool {
 			// Read-only sub-agents investigate for the plan; writing ones
 			// are refused in runAgentTasks.
 			return false
-		case "task_fanout", planToolName, "memory_save":
+		case "task_fanout", planToolName, panelBatchName, "memory_save":
 			return true
 		}
 		return !tool.ReadOnly
@@ -581,7 +581,7 @@ func modePrompt(mode string) string {
 	case PermissionAcceptEdits:
 		return "\n\n## 当前是接受编辑模式\n工作区里的文件改动会直接写入（都有快照可撤销），命令和主机改动仍按平常的确认规则。"
 	case PermissionAuto:
-		return "\n\n## 当前是全自动模式\n除高危（L3）操作和规则要求询问的以外都会直接执行，不会出确认卡片；动手前先想清楚，改完一定验证。"
+		return "\n\n## 当前是全自动模式\n符合策略的操作直接调用，不要再口头询问批准。管理员可将同类变更合并为一次批次。高危、受保护操作和要求询问的规则仍由系统出卡。完成后读回核实，待核实或失败时不要重复提交。"
 	}
 	return ""
 }

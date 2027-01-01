@@ -38,6 +38,8 @@ type apiOperation struct {
 	Request    string
 	Permission string
 	Fields     map[string]string
+	// Named nested definitions supplied directly by the same contracts.
+	objects map[string]map[string]string
 }
 
 type apiCatalog struct {
@@ -63,7 +65,12 @@ var excludedPath = regexp.MustCompile(`(?i)(/download|/upload|/stream|^/ws/|/pas
 // registry passwords and S3 keys. The watch stream is excluded too; the K8s
 // tools cover reads with redaction.
 var excludedRoutes = map[string]bool{
-	"k8s.secret.reveal": true, "k8s.clusters.create": true, "k8s.clusters.reconnect": true, "k8s.watch": true, "k8s.clusters.certificates.renew": true,
+	// Rotation and raw key handling stay with the dedicated settings pages.
+	"gitdeploy.secret": true, "k8s.builds.source.secret": true,
+	"notifications.push.devices.add": true, "notifications.push.devices.remove": true,
+	"settings.license.install": true,
+	"hosts.asset-changes.ack":  true, // Only the actor may attest who made a change.
+	"k8s.secret.reveal":        true, "k8s.clusters.create": true, "k8s.clusters.reconnect": true, "k8s.watch": true, "k8s.clusters.certificates.renew": true,
 	// Blueprints have their own tools; a run always shows its plan card.
 	"blueprints.list": true, "blueprints.runs": true, "blueprints.run.detail": true, "blueprints.run.retry": true, "blueprints.run.undo": true, "blueprints.plan": true, "blueprints.run": true,
 	// Restore drills have their own tools; a drill always shows its card.
@@ -122,6 +129,22 @@ func panelCatalog() apiCatalog {
 					continue
 				}
 				operation := apiOperation{Name: route.Name, Module: module, Method: method, Path: route.Path, Request: route.Request, Permission: route.Permission, Fields: schema[route.Request]}
+				switch operation.Name {
+				case "settings.panel.update":
+					operation.Fields = panelSettingsFields()
+				case "aiops.settings.save":
+					operation.Request = "AutopilotSettings"
+					operation.Fields = autopilotFields()
+				}
+				for field, typ := range operation.Fields {
+					base := strings.TrimSuffix(strings.TrimSuffix(typ, "?"), "[]")
+					if fields := schema[base]; len(fields) > 0 && nestedRequestTypes[operation.Request][field] == nil {
+						if operation.objects == nil {
+							operation.objects = map[string]map[string]string{}
+						}
+						operation.objects[field] = fields
+					}
+				}
 				for _, match := range pathParameter.FindAllStringSubmatch(route.Path, -1) {
 					operation.Params = append(operation.Params, match[1])
 				}
@@ -139,6 +162,35 @@ func panelCatalog() apiCatalog {
 
 var destructiveOperation = regexp.MustCompile(`(?i)(delete|remove|uninstall|restore|reset|drop|kill|purge|destroy|wipe|format|revoke|rollback)`)
 
+// Changes may contain an array of actions rather than a single verb.
+func destructivePanelValue(v any) bool {
+	switch x := v.(type) {
+	case []any:
+		for _, row := range x {
+			if destructivePanelValue(row) {
+				return true
+			}
+		}
+	case map[string]any:
+		for k, field := range x {
+			switch strings.ToLower(k) {
+			case "action", "operation", "method", "verb", "mode":
+				if str, ok := field.(string); ok && destructiveOperation.MatchString(str) {
+					return true
+				}
+			case "overwrite", "force", "purge", "delete", "remove", "reset", "drop":
+				if field == true {
+					return true
+				}
+			}
+			if destructivePanelValue(field) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // operationRisk grades a call: reads are L1, changes L2, and anything that
 // deletes, restores over or tears down state L3.
 func operationRisk(operation apiOperation, body map[string]any) string {
@@ -148,11 +200,14 @@ func operationRisk(operation apiOperation, body map[string]any) string {
 	if operation.Method == "DELETE" || destructiveOperation.MatchString(operation.Name) {
 		return "L3"
 	}
-	if action, _ := body["action"].(string); destructiveOperation.MatchString(action) {
+	if operation.Name == "gitdeploy.deploy" && arg(body, "release") != "" {
+		return "L3"
+	}
+	if destructivePanelValue(body) {
 		return "L3"
 	}
 	// A role change or the panel login policy can lock people out.
-	if operation.Name == "users.update" || operation.Name == "settings.security.update" {
+	if operation.Name == "aiops.settings.save" || operation.Name == "notifications.channels.update" || operation.Name == "users.groups.set" || operation.Name == "users.host.grant" || operation.Name == "settings.panel.update" || operation.Name == "settings.modules.update" || operation.Name == "settings.system.update" || operation.Name == "settings.system.login.update" || operation.Name == "users.update" || operation.Name == "settings.security.update" || operation.Name == "settings.heartbeat.update" {
 		return "L3"
 	}
 	return "L2"
@@ -168,6 +223,8 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 			Parameters: object(map[string]any{
 				"module": str("可选，模块名，例如 hosts（文件、终端、服务、进程等主机功能）、database、sitessl（网站与证书）、cron、docker、backup、software、security、workflows（审计与任务）、monitoring（监控与告警）。也接受 panel_module_map 的板块名（websites、files_terminal、audit、alerts_users 等）、常用别名（terminal、files、audit、alerts、网站、终端）和操作名前缀（terminal、files、audit）"),
 				"query":  str("可选，按操作名、路径或字段关键字过滤，例如 firewall、cron、ssl、snippet；中文关键词（终端、收藏、审计等）会自动换成英文。完整操作名或带点的前缀（terminal.snippets）只返回这些操作"),
+				"access": enum("按权限筛选，read 仅读取，write 仅变更", "read", "write"),
+				"method": enum("按 HTTP 方法筛选", "GET", "POST", "PUT", "PATCH", "DELETE"),
 				"page":   str("可选，结果带 hasMore=true 时用 page=2、3… 读后面的页"),
 			}),
 			Run: d.apiCatalog,
@@ -178,6 +235,8 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 			Description: "以当前用户身份调用一个只读面板接口并返回结果，例如列出文件、数据库、网站、计划任务、防火墙规则、备份记录。操作名来自 panel_api_catalog（readOnly 为 true 的操作；少数经审查无副作用的 POST 查询也在其中）。" +
 				"列表较大时用 page/pageSize 分页；结果带 page.hasMore 时继续读下一页，带 truncated=true 时说明内容不完整，不能据此判断某项不存在。",
 			Parameters: apiReadParameters(),
+			Summary:    func(a map[string]any) string { return arg(a, "operation") },
+			Validate:   func(ctx context.Context, c ai.LocalCall) error { _, e := d.resolveAPICall(ctx, c, true); return e },
 			Run: func(ctx context.Context, call ai.LocalCall) (any, error) {
 				return d.apiCall(ctx, call, true)
 			},
@@ -187,11 +246,13 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 		return tools
 	}
 	return append(tools, ai.LocalTool{
-		Name:     "panel_api_call",
-		ReadOnly: false,
-		Risk:     "L2",
+		Name:      "panel_api_call",
+		AlwaysAsk: true,
+		Summary:   func(a map[string]any) string { return arg(a, "operation") },
+		ReadOnly:  false,
+		Risk:      "L2",
 		Description: "以当前用户身份调用一个会修改状态的面板接口（POST/PUT/PATCH/DELETE），例如创建网站、申请 SSL、新建数据库或数据库用户、增删计划任务、修改防火墙规则、启停容器、执行备份、安装软件。" +
-			"每次调用都需要用户确认；删除、卸载、恢复等为 L3 高危。先用 panel_api_catalog 确认操作名和字段，参数不确定时先用 panel_api_read 读取现状。",
+			"管理员自动模式下允许低风险的分组、标签和备份操作，其余需确认。批量增删改可用 panel_api_batch，items 填各次调用参数；删除、卸载、恢复等为 L3 高危。先用 panel_api_catalog 确认操作名和字段，参数不确定时先用 panel_api_read 读取现状。",
 		Parameters: apiCallParameters(),
 		RiskFor: func(arguments map[string]any) string {
 			operation, ok := panelCatalog().operations[arg(arguments, "operation")]
@@ -200,7 +261,8 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 			}
 			return operationRisk(operation, objectArg(arguments, "body"))
 		},
-		Prepare: d.prepareAPICall,
+		Validate: func(ctx context.Context, c ai.LocalCall) error { _, err := d.resolveAPICall(ctx, c, false); return err },
+		Prepare:  d.prepareAPICall,
 		Run: func(ctx context.Context, call ai.LocalCall) (any, error) {
 			return d.apiCall(ctx, call, false)
 		},
@@ -236,8 +298,46 @@ func (d *Deps) apiCatalog(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, err
 	}
 	catalog := scope.routes(panelCatalog())
+	access := strings.ToLower(arg(call.Arguments, "access"))
+	method := strings.ToUpper(arg(call.Arguments, "method"))
+	if access != "" || method != "" {
+		if access != "" && access != "read" && access != "write" {
+			return nil, errors.New("access 必须是 read 或 write")
+		}
+		switch method {
+		case "", "GET", "POST", "PUT", "PATCH", "DELETE":
+		default:
+			return nil, errors.New("未知请求方法")
+		}
+		filtered := apiCatalog{modules: map[string][]apiOperation{}, operations: map[string]apiOperation{}}
+		for m, ops := range catalog.modules {
+			for _, op := range ops {
+				if method != "" && op.Method != method || access == "read" && !readOperation(op) || access == "write" && readOperation(op) {
+					continue
+				}
+				filtered.operations[op.Name] = op
+				filtered.modules[m] = append(filtered.modules[m], op)
+			}
+		}
+		catalog = filtered
+	}
 	module := strings.ToLower(strings.TrimSpace(arg(call.Arguments, "module")))
+	if prefixes := pageOperationPrefixes[module]; len(prefixes) > 0 {
+		catalog = filterPageOperations(catalog, prefixes)
+		module = ""
+		if arg(call.Arguments, "query") == "" {
+			entries := make([]map[string]any, 0, len(catalog.operations))
+			for _, op := range catalog.operations {
+				entries = append(entries, catalogEntry(op))
+			}
+			sort.Slice(entries, func(i, j int) bool { return entries[i]["operation"].(string) < entries[j]["operation"].(string) })
+			return catalogPage(entries, catalogPageArg(call)), nil
+		}
+	}
 	query := strings.ToLower(arg(call.Arguments, "query"))
+	if module == "设置" || module == "系统设置" || module == "面板设置" || module == "偏好设置" {
+		module = "settings"
+	}
 	if module == "" && query == "" {
 		names := make([]string, 0, len(catalog.modules))
 		for name := range catalog.modules {
@@ -253,7 +353,13 @@ func (d *Deps) apiCatalog(ctx context.Context, call ai.LocalCall) (any, error) {
 				}
 				sample = append(sample, operation.Name)
 			}
-			entry := map[string]any{"module": name, "operations": len(catalog.modules[name]), "examples": sample}
+			writes := 0
+			for _, op := range catalog.modules[name] {
+				if !readOperation(op) {
+					writes++
+				}
+			}
+			entry := map[string]any{"module": name, "operations": len(catalog.modules[name]), "readRoutes": len(catalog.modules[name]) - writes, "changeRoutes": writes, "examples": sample}
 			if aliases := moduleAliasesOf(name); len(aliases) > 0 {
 				entry["aliases"] = aliases
 			}
@@ -281,6 +387,17 @@ func (d *Deps) apiCatalog(ctx context.Context, call ai.LocalCall) (any, error) {
 	// into words used to pull in every hosts operation, because "terminal" is
 	// an alias of the hosts module.
 	if exact := exactCatalogMatches(catalog, strings.TrimSpace(query)); len(exact) > 0 {
+		if module != "" {
+			kept := exact[:0]
+			for _, item := range exact {
+				name, _ := item["operation"].(string)
+				op := catalog.operations[name]
+				if resolved[op.Module] || operationPrefixMatches(name, module) {
+					kept = append(kept, item)
+				}
+			}
+			exact = kept
+		}
 		return catalogPage(exact, catalogPageArg(call)), nil
 	}
 	if _, exists := panelCatalog().operations[strings.TrimSpace(query)]; exists {
@@ -406,6 +523,7 @@ func catalogEntry(operation apiOperation) map[string]any {
 		}
 	} else {
 		entry["readOnly"], entry["tool"] = false, "panel_api_call"
+		entry["approval"] = "admin"
 	}
 	if len(operation.Params) > 0 {
 		entry["pathParams"] = operation.Params
@@ -415,9 +533,35 @@ func catalogEntry(operation apiOperation) map[string]any {
 	}
 	if len(operation.Fields) > 0 {
 		entry["body"] = operation.Fields
-		if nested := nestedBody(operation.Request); nested != nil {
+		nested := nestedBody(operation.Request)
+		for name, fields := range operation.objects {
+			if nested == nil {
+				nested = map[string]any{}
+			}
+			nested[name] = fields
+		}
+		if len(nested) > 0 {
 			entry["bodyObjects"] = nested
 		}
+	}
+	if operation.Name == "settings.system.update" || operation.Name == "settings.system.login.update" || operation.Name == "settings.security.update" || operation.Name == "settings.modules.update" {
+		entry["note"] = "先读取 " + strings.TrimSuffix(operation.Name, ".update") + " 并保留未变字段，整份保存。"
+	}
+	switch operation.Name {
+	case "wireguard":
+		entry["note"] = "生成一次性客户端配置的 addPeer 仅在专用页面操作。"
+	case "notifications.channels.update":
+		entry["note"] = "会替换整张渠道表，先读取并保留其他渠道。已有渠道按原 ID 匹配，保留地址和密钥时留空，勿复制脱敏文本或运行统计。"
+	case "settings.security.update":
+		entry["note"] = "先读 settings.security 并保留各字段。已设置隐藏入口时请在安全设置页操作。"
+	case "aiops.settings.save":
+		entry["note"] = "先读取 aiops.settings，完整提交简报、交接、周报、静默、升级和自治设置。请保留未修改的字段。"
+	case "hosts.operations":
+		entry["note"] = "pathParams.area 必须与 body.area 一致。计划任务可用 cron_save，防火墙用 fw_change；终止进程（area=processes, action=terminate）必须同时提供 pid、进程名 name 和 confirm=true，防止审批期间进程号复用。"
+	case "settings.panel.update":
+		entry["note"] = "此接口整份替换。先读取 settings.panel，保留未改字段，按完整字段提交。缩短留存期可能清除历史。"
+	case "settings.heartbeat.update":
+		entry["note"] = "启用后会向目标地址发起请求。请先核对地址，带密钥的回调在设置页配置。"
 	}
 	if meaning := responseNotes[operation.Name]; meaning != "" {
 		entry["responseNote"] = meaning
@@ -506,12 +650,18 @@ func catalogPageArg(call ai.LocalCall) int {
 }
 
 // exactCatalogMatches lists the operations a dotted operation name or name
-// prefix refers to: "terminal.snippets.list" itself, or every
-// "terminal.snippets.*" for "terminal.snippets". A single word is left to
-// the normal search.
+// prefix refers to. A single word can also be a complete operation name.
 func exactCatalogMatches(catalog apiCatalog, query string) []map[string]any {
 	query = strings.ToLower(query)
-	if !strings.Contains(query, ".") || strings.ContainsAny(query, " ,，") {
+	if strings.ContainsAny(query, " ,，") {
+		return nil
+	}
+	if !strings.Contains(query, ".") {
+		for name, op := range catalog.operations {
+			if strings.EqualFold(name, query) {
+				return []map[string]any{catalogEntry(op)}
+			}
+		}
 		return nil
 	}
 	query = strings.TrimSuffix(strings.TrimSuffix(query, "*"), ".")
@@ -542,6 +692,7 @@ func moduleMatches(name, module string) bool {
 // catalogModuleAliases map the names people and the module map use to the
 // catalog modules that hold those operations (audit F-01, F-02).
 var catalogModuleAliases = map[string][]string{
+	"设置": {"settings"}, "系统设置": {"settings"}, "面板设置": {"settings"}, "偏好设置": {"settings"}, "主机标签": {"hostgroups"}, "标签": {"hostgroups"}, "通知": {"system", "workflows", "monitoring"}, "notifications": {"system", "workflows"}, "通知渠道": {"system"}, "通知设置": {"system"}, "主机分组": {"hostgroups"}, "分组": {"hostgroups"}, "主机账户": {"host_accounts"}, "端口": {"hosts", "portmap"}, "进程": {"hosts"}, "服务": {"hosts"}, "传输": {"hosts"}, "容器编排": {"docker"}, "探针": {"probe"}, "部署": {"deployment"}, "插件": {"plugin"}, "存储": {"storage"},
 	"websites": {"sitessl"}, "website": {"sitessl"}, "site": {"sitessl"}, "sites": {"sitessl"}, "ssl": {"sitessl"}, "cert": {"sitessl"}, "certs": {"sitessl"}, "certificates": {"sitessl"}, "网站": {"sitessl"}, "证书": {"sitessl"},
 	"files": {"hosts"}, "file": {"hosts"}, "terminal": {"hosts"}, "term": {"hosts"}, "files_terminal": {"hosts"}, "文件": {"hosts"}, "终端": {"hosts"}, "命令": {"hosts"},
 	"audit": {"workflows"}, "audits": {"workflows"}, "logs": {"workflows"}, "tasks": {"workflows"}, "审计": {"workflows"}, "日志": {"workflows"}, "任务": {"workflows"},
@@ -559,11 +710,8 @@ var catalogModuleAliases = map[string][]string{
 	"容器": {"docker"}, "compose": {"docker"},
 	"计划任务": {"cron"}, "定时": {"cron"},
 	"accounts": {"host_accounts", "users"}, "用户": {"users", "host_accounts"},
-	"groups": {"hostgroups"}, "分组": {"hostgroups"},
-	"plugins": {"plugin"}, "插件": {"plugin"},
-	"软件": {"software", "market"}, "市场": {"market"}, "存储": {"storage"}, "磁盘": {"storage"},
-	"deploy": {"deployment"}, "deployments": {"deployment"}, "部署": {"deployment"},
-	"operations": {"sitessl", "database", "cron"},
+	"groups": {"hostgroups"}, "plugins": {"plugin"}, "软件": {"software", "market"}, "市场": {"market"}, "磁盘": {"storage"},
+	"deploy": {"deployment"}, "deployments": {"deployment"}, "operations": {"sitessl", "database", "cron"},
 }
 
 // resolveCatalogModules turns a module argument into the catalog modules it
@@ -627,16 +775,18 @@ func modulePrefixes(operations []apiOperation) []string {
 // operationPrefixMatches lets module=terminal find terminal.snippets.* in
 // the hosts module.
 func operationPrefixMatches(operation, module string) bool {
+	operation, module = strings.ToLower(operation), strings.ToLower(module)
 	if strings.Contains(module, ".") {
 		return operation == module || strings.HasPrefix(operation, module+".")
 	}
-	prefix, _, _ := strings.Cut(strings.ToLower(operation), ".")
+	prefix, _, _ := strings.Cut(operation, ".")
 	trim := func(value string) string { return strings.TrimSuffix(value, "s") }
 	return prefix != "" && (prefix == module || trim(prefix) == trim(module))
 }
 
 // Chinese words models search with, mapped to the English the contracts use.
 var catalogSynonyms = map[string][]string{
+	"设置": {"settings"}, "心跳": {"heartbeat"}, "修改": {"update"}, "标签": {"hosttag"}, "通知": {"notification"}, "登录页": {"login"}, "模块": {"modules"},
 	"数据库": {"database"}, "用户": {"user"}, "备份": {"backup"}, "恢复": {"restore"}, "防火墙": {"firewall"},
 	"网站": {"website", "site"}, "证书": {"ssl", "cert"}, "容器": {"docker", "container"}, "镜像": {"image"},
 	"服务": {"service"}, "日志": {"log"}, "进程": {"process"}, "定时": {"cron"}, "计划任务": {"cron"},
@@ -692,11 +842,12 @@ func readOperation(operation apiOperation) bool {
 }
 
 type resolvedCall struct {
-	operation apiOperation
-	path      string
-	hostID    string
-	query     url.Values
-	body      map[string]any
+	operation       apiOperation
+	path            string
+	hostID          string
+	query           url.Values
+	body            map[string]any
+	settingsVersion string
 }
 
 func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly bool) (resolvedCall, error) {
@@ -721,9 +872,55 @@ func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly b
 		if value == "" {
 			return resolvedCall{}, fmt.Errorf("缺少路径参数 %s（%s）", param, operation.Path)
 		}
+		if value == "." || value == ".." || strings.ContainsAny(value, "/\\\r\n") {
+			return resolvedCall{}, fmt.Errorf("无效路径参数 %s", param)
+		}
 		path = strings.Replace(path, "{"+param+"}", url.PathEscape(value), 1)
 	}
 	resolved := resolvedCall{operation: operation, path: path, body: objectArg(call.Arguments, "body"), query: url.Values{}}
+	if !readOnly {
+		if operation.Name == "hosts.operations" && (arg(resolved.body, "area") != params["area"] || arg(resolved.body, "action") == "") {
+			return resolvedCall{}, errors.New("参数名或值无效")
+		}
+		for key := range call.Arguments {
+			switch key {
+			case "operation", "body", "query", "pathParams", "reason", "hostId", settingsVersionKey:
+			default:
+				return resolvedCall{}, fmt.Errorf("未知变更参数 %s", key)
+			}
+		}
+		if _, guarded := settingsSnapshotKeys[name]; guarded && d.PanelAPI != nil {
+			if call.Role != "admin" || call.UserID == "" {
+				return resolvedCall{}, ai.ErrActionDenied
+			}
+			version, err := d.currentSettingsVersion(ctx, call.UserID, operation)
+			if err != nil {
+				return resolvedCall{}, err
+			}
+			resolved.settingsVersion = version
+			if prior, present := call.Arguments[settingsVersionKey]; present && prior != version {
+				return resolvedCall{}, errSettingsChanged
+			}
+		}
+		if operation.Name == "settings.heartbeat.update" {
+			if endpoint := arg(resolved.body, "url"); endpoint != "" {
+				u, err := url.Parse(endpoint)
+				if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+					return resolvedCall{}, errors.New("包含凭据或查询参数的心跳地址请在设置页配置")
+				}
+			}
+		}
+	}
+	if operation.Name == "settings.heartbeat.update" {
+		if enabled, ok := resolved.body["enabled"].(bool); enabled && arg(resolved.body, "url") == "" {
+			return resolvedCall{}, errors.New("启用心跳需要 URL")
+		} else if !ok {
+			return resolvedCall{}, errors.New("心跳设置需要 enabled 布尔值")
+		}
+		if _, ok := resolved.body["url"].(string); !ok {
+			return resolvedCall{}, errors.New("请明确提供心跳 URL 或关闭时传入空字符串")
+		}
+	}
 	for key, value := range stringMapArg(call.Arguments, "query") {
 		resolved.query.Set(key, value)
 	}
@@ -737,45 +934,137 @@ func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly b
 			resolved.hostID = strings.TrimSpace(resolved.query.Get("hostId"))
 		}
 	}
+	if err := d.checkAPITargets(ctx, call, resolved); err != nil {
+		return resolvedCall{}, err
+	}
 	if resolved.hostID != "" {
 		switch d.hostAccess(ctx, resolved.hostID) {
+		case ai.HostAIFull:
 		case ai.HostAIOff:
 			return resolvedCall{}, errors.New("这台主机已关闭 AI 访问")
 		case ai.HostAIReadOnly:
 			if !readOperation(operation) {
 				return resolvedCall{}, errors.New("这台主机的 AI 访问为只读，不能执行修改操作")
 			}
+		default:
+			return resolvedCall{}, ai.ErrHostAIOff
 		}
 	}
 	return resolved, nil
 }
 
 func (d *Deps) prepareAPICall(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	if _, provided := call.Arguments[settingsVersionKey]; provided {
+		return "", nil, ai.ErrActionDenied
+	}
 	resolved, err := d.resolveAPICall(ctx, call, false)
 	if err != nil {
 		return "", nil, err
 	}
-	summary := fmt.Sprintf("面板操作：%s\n%s %s", resolved.operation.Name, resolved.operation.Method, resolved.path)
+	summary := fmt.Sprintf("面板操作：%s · %s\n%s %s", resolved.operation.Name, operationRisk(resolved.operation, resolved.body), resolved.operation.Method, resolved.path)
 	if len(resolved.query) > 0 {
-		summary += "?" + resolved.query.Encode()
+		display := url.Values{}
+		for k, values := range resolved.query {
+			for _, value := range values {
+				clean := maskAPIValue(map[string]any{k: value}).(map[string]any)
+				display.Add(k, fmt.Sprint(clean[k]))
+			}
+		}
+		summary += "?" + display.Encode()
 	}
 	if len(resolved.body) > 0 {
-		data, _ := json.MarshalIndent(maskAPIValue(resolved.body), "", "  ")
-		summary += "\n请求内容：\n" + truncate(string(data), 2000)
+		body := maskAPIValue(resolved.body)
+		if resolved.operation.Name == "notifications.channels.update" || resolved.operation.Name == "notifications.webhook.save" {
+			body = hideNotificationEndpoints(body)
+		}
+		data, err := json.Marshal(body)
+		if err != nil || len(data) > 6000 {
+			return "", nil, errors.New("变更内容无法完整预览，请拆分或改用专用工具")
+		}
+		summary += "\n请求内容：" + string(data)
+	}
+	if hazard := operationHazard(resolved.operation, resolved.body); hazard != "" {
+		summary += "\n危险提示：" + hazard
 	}
 	if operationRisk(resolved.operation, resolved.body) == "L3" {
 		summary += "\n风险：L3 高危（删除、卸载或覆盖数据，执行后难以恢复）"
 	}
 	if reason := arg(call.Arguments, "reason"); reason != "" {
-		summary += "\n原因：" + reason
+		summary += "\n原因：" + truncate(strings.Join(strings.Fields(reason), " "), 300)
 	}
-	return summary, nil, nil
+	if len(summary) > 12000 {
+		return "", nil, errors.New("变更超出预览上限，请拆分确认")
+	}
+	// Persist an immutable snapshot. A later caller cannot mutate the
+	// approved body via a map shared with an in-memory action.
+	raw, err := json.Marshal(call.Arguments)
+	if err != nil || len(raw) > 16384 {
+		return "", nil, errors.New("变更内容过长")
+	}
+	var frozen map[string]any
+	if err = json.Unmarshal(raw, &frozen); err != nil {
+		return "", nil, err
+	}
+	if resolved.settingsVersion != "" {
+		frozen[settingsVersionKey] = resolved.settingsVersion
+	}
+	return summary, frozen, nil
 }
 
 // apiResponseBudget keeps one panel_api result inside what the assistant is
 // shown of a tool result (see toolEvidenceLimit in internal/ai), so the
 // tool pages a list itself instead of the result being cut blindly.
 const apiResponseBudget = 14 << 10
+
+// operationHazard returns a concrete domain-specific operational warning for
+// high-impact panel operations so confirmation cards explicitly explain blast
+// radius, full-replacement semantics, lockout risks, or PID reuse checks.
+func operationHazard(op apiOperation, body map[string]any) string {
+	switch op.Name {
+	case "notifications.channels.update":
+		return "整表替换通知渠道，未包含在列表中的现有渠道与订阅将被移除"
+	case "logsearch.host.sources.update":
+		return "整份替换目标主机的日志采集来源配置"
+	case "auditdetect.rules.update":
+		return "整份保存审计检测规则，未包含的规则可能被重置"
+	case "users.groups.set":
+		return "整组替换用户的主机分组授权，提交前请对照原有授权范围"
+	case "users.update", "users.host.grant", "users.host.revoke":
+		return "角色或主机授权变更即时生效，请核对旧角色与有效授权范围"
+	case "settings.security.update":
+		return "整份保存安全策略，来源网段或会话策略不当可能锁定当前管理员登录"
+	case "settings.panel.update":
+		return "整份保存 14 项常规设置，缩短留存期可能清理历史监控或日志数据"
+	case "settings.modules.update", "settings.system.update", "settings.system.login.update", "aiops.settings.save":
+		return "整份覆盖保存全站配置，请确认未改字段已按最新原值保留"
+	case "security.isolate", "security.fleetban.ban", "security.fail2banBan", "security.policy.save":
+		return "安全隔离、封禁或策略修改可能立即阻断当前管理端口、SSH 或 Agent 连接"
+	case "portmap.disable_all":
+		return "将停用全部端口映射规则，影响范围大于单条规则"
+	case "wireguard":
+		return "修改隧道接口或节点配置可能中断当前隧道连接"
+	case "storage.format", "storage.grow":
+		return "磁盘格式化或扩容不可逆且无统一撤销，请确认设备容量、挂载点与占用状态"
+	case "docker.cleanup.run", "docker.volume.remove":
+		return "清理容器资源或删除数据卷不可恢复，请确认受影响的卷未被业务占用"
+	case "files.trash.purge", "recovery.purge":
+		return "永久清理回收站数据不可恢复，与移入回收站不同"
+	case "audit.retention.prune":
+		return "缩短审计保留或清理历史审计证据不可逆，请确认受影响时间段"
+	case "database.restore", "backups.restore.execute", "dbpitr.restore":
+		return "恢复操作将覆盖目标库或目录现有数据，受理后须核实任务终态与数据可用性"
+	case "compose.save", "compose.env":
+		return "保存 Compose 编排或环境变量可能触发关联服务重建"
+	case "hosts.operations":
+		if strings.EqualFold(arg(body, "area"), "processes") && strings.EqualFold(arg(body, "action"), "terminate") {
+			return "审批期间进程号（PID）可能被系统复用，执行前将按进程名与 PID 双重校验"
+		}
+		if strings.EqualFold(arg(body, "area"), "firewall") {
+			return "防火墙变更可能影响当前管理端口与 SSH 连接，请确认放行规则"
+		}
+	}
+	return ""
+}
 
 func (d *Deps) apiCall(ctx context.Context, call ai.LocalCall, readOnly bool) (any, error) {
 	if d.PanelAPI == nil {
@@ -785,20 +1074,101 @@ func (d *Deps) apiCall(ctx context.Context, call ai.LocalCall, readOnly bool) (a
 	if err != nil {
 		return nil, err
 	}
+	if !readOnly {
+		if _, guarded := settingsSnapshotKeys[resolved.operation.Name]; guarded {
+			var unlock func()
+			ctx, unlock = SettingsWriteGuard(ctx, resolved.path)
+			if unlock != nil {
+				defer unlock()
+			}
+			// Re-verify the settings snapshot inside the write lock so neither
+			// a concurrent browser save nor another AI confirmation can race
+			// between the last GET and the actual update.
+			latestVersion, err := d.currentSettingsVersion(ctx, call.UserID, resolved.operation)
+			if err != nil {
+				return nil, err
+			}
+			if call.Arguments[settingsVersionKey] != latestVersion {
+				return nil, errSettingsChanged
+			}
+		}
+	}
 	var body []byte
 	if len(resolved.body) > 0 {
-		body, _ = json.Marshal(resolved.body)
+		body, err = json.Marshal(resolved.body)
+		if err != nil {
+			return nil, errors.New("无效的请求体")
+		}
 	}
 	status, response, err := d.PanelAPI(ctx, call.UserID, resolved.operation.Method, resolved.path, resolved.query, body)
 	if err != nil {
 		return nil, err
 	}
 	var decoded any
-	if json.Unmarshal(response, &decoded) != nil {
-		decoded = truncate(string(bytes.TrimSpace(response)), 4000)
+	validJSON := json.Unmarshal(response, &decoded) == nil
+	if status == 204 && len(bytes.TrimSpace(response)) == 0 {
+		decoded = nil
+	} else if !validJSON {
+		if !readOnly || status >= 400 {
+			decoded = map[string]any{"message": "接口未返回有效 JSON"}
+		} else {
+			decoded = truncate(string(bytes.TrimSpace(response)), 4000)
+		}
 	}
-	result := map[string]any{"status": status, "ok": status < 400, "result": maskAPIValue(decoded)}
-	if status >= 400 {
+	if resolved.operation.Name == "notifications.webhook.get" || resolved.operation.Name == "notifications.webhook.save" || resolved.operation.Name == "notifications.channels" || resolved.operation.Name == "notifications.channels.update" {
+		decoded = hideNotificationEndpoints(decoded)
+	}
+	if resolved.operation.Name == "settings.heartbeat" || resolved.operation.Name == "settings.heartbeat.update" {
+		// An existing monitoring URL may contain a private callback identifier.
+		if data, ok := decoded.(map[string]any); ok {
+			problem, _ := data["error"].(string)
+			decoded = map[string]any{"enabled": data["enabled"], "success": data["success"] == true && data["ok"] != false && (readOnly || problem == ""), "hasError": problem != "", "lastAt": data["lastAt"], "lastOkAt": data["lastOkAt"], "configured": data["url"] != nil && data["url"] != ""}
+		} else {
+			decoded = map[string]any{"success": false}
+		}
+	}
+	ok := status >= 200 && status < 300 && (readOnly || status == 204 || validJSON && decoded != nil)
+	if obj, isObject := decoded.(map[string]any); isObject && (obj["success"] == false || obj["ok"] == false || obj["passed"] == false || obj["failed"] == true) {
+		ok = false
+	}
+	result := map[string]any{"status": status, "ok": ok, "result": maskAPIValue(decoded)}
+	if !readOnly && status != 204 {
+		payload, isObject := decoded.(map[string]any)
+		if !isObject || len(payload) == 0 || failedAPISteps(payload) {
+			result["ok"] = false
+			ok = false
+		}
+	}
+	if !readOnly && ok {
+		payload := asMap(decoded)
+		if status == 202 || payload["taskId"] != nil || asMap(payload["task"])["status"] == "queued" || asMap(payload["task"])["status"] == "running" {
+			// Host metadata operations are synchronous and never own Task Center jobs.
+			if !strings.HasPrefix(resolved.operation.Name, "hostgroups.") && !strings.HasPrefix(resolved.operation.Name, "hosttags.") {
+				if terminal := d.followTask(ctx, call.UserID, resolved, payload); terminal != "" {
+					result["taskStatus"] = terminal
+					if terminal == "success" {
+						result["originalStatus"] = status
+						result["status"] = 200
+						id := arg(payload, "taskId")
+						if id == "" {
+							id = arg(asMap(payload["task"]), "id")
+						}
+						result["result"] = map[string]any{"taskId": id, "status": "success", "success": true}
+					} else {
+						ok = false
+						result["ok"] = false
+					}
+				}
+			}
+		}
+		if ok && result["status"] != 202 && (payload["taskId"] == nil || result["taskStatus"] == "success") {
+			if check, passed := d.checkPanelState(ctx, call.UserID, resolved, payload); check != "" {
+				result["readBack"] = check
+				result["verified"] = passed
+			}
+		}
+	}
+	if !ok {
 		result["hint"] = "接口返回错误；根据 message 调整参数，或用 panel_api_catalog 核对字段"
 	}
 	if ignored := unknownQuery(resolved.operation.Name, resolved.query); len(ignored) > 0 {
@@ -996,7 +1366,9 @@ func setPageList(result map[string]any, container map[string]any, key string, li
 	container[name] = list
 }
 
-var secretKeys = map[string]bool{"password": true, "passwd": true, "newpassword": true, "oldpassword": true, "secret": true, "clientsecret": true, "secretkey": true, "token": true, "accesstoken": true, "refreshtoken": true, "sessiontoken": true, "privatekey": true, "keypem": true, "apikey": true, "authorization": true, "cookie": true, "passphrase": true}
+var apiKeyNormalizer = strings.NewReplacer("_", "", "-", "")
+
+var secretKeys = map[string]bool{"entrancepath": true, "secretid": true, "sealedauth": true, "webhooktoken": true, "bottoken": true, "accesskeysecret": true, "clientkey": true, "webhookurl": true, "signingkey": true, "encryptionkey": true, "registrypassword": true, "smtppassword": true, "bearertoken": true, "password": true, "passwd": true, "newpassword": true, "oldpassword": true, "secret": true, "clientsecret": true, "secretkey": true, "token": true, "accesstoken": true, "refreshtoken": true, "sessiontoken": true, "privatekey": true, "keypem": true, "apikey": true, "authorization": true, "cookie": true, "passphrase": true, "gittoken": true, "authpassword": true, "accesssecret": true, "webhooksecret": true, "p256dh": true, "auth": true, "sshkey": true, "keypassword": true, "kubeconfig": true}
 
 var secretValue = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|(^|[^a-z0-9])sk-[a-z0-9_-]{16,})`)
 
@@ -1007,7 +1379,7 @@ func maskAPIValue(value any) any {
 	case map[string]any:
 		out := make(map[string]any, len(current))
 		for key, item := range current {
-			normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(key))
+			normalized := strings.ToLower(apiKeyNormalizer.Replace(key))
 			if secretKeys[normalized] {
 				if text, ok := item.(string); ok && text == "" {
 					out[key] = ""
@@ -1051,4 +1423,66 @@ func stringMapArg(arguments map[string]any, key string) map[string]string {
 		}
 	}
 	return out
+}
+
+// Several bulk handlers return an HTTP success and individual failures.
+// Keep the detailed response visible, but stop dependent calls.
+func failedAPISteps(payload map[string]any) bool {
+	if field := payload["error"]; field != nil && field != "" && field != false {
+		return true
+	}
+	for _, key := range []string{"success", "ok"} {
+		if field, present := payload[key]; present && field != true {
+			return true
+		}
+	}
+	for _, key := range []string{"failed", "failedCount", "failureCount", "errors"} {
+		switch v := payload[key].(type) {
+		case float64:
+			if v > 0 {
+				return true
+			}
+		case []any:
+			if len(v) > 0 {
+				return true
+			}
+		}
+	}
+	for _, key := range []string{"results", "items"} {
+		rows, _ := payload[key].([]any)
+		for _, row := range rows {
+			r, _ := row.(map[string]any)
+			if r["failed"] == true || r["passed"] == false || r["status"] == "failed" || r["status"] == "error" || failedAPISteps(r) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Notification callbacks can carry a private credential in the URL path.
+// Keep channel identities available for tests and delivery diagnostics.
+func hideNotificationEndpoints(value any) any {
+	switch current := value.(type) {
+	case []any:
+		for i, v := range current {
+			current[i] = hideNotificationEndpoints(v)
+		}
+	case map[string]any:
+		for key, v := range current {
+			switch strings.ToLower(key) {
+			case "url", "endpoint", "webhook", "webhookurl":
+				if v != nil && v != "" {
+					current[key] = "[已隐藏]"
+				}
+			default:
+				current[key] = hideNotificationEndpoints(v)
+			}
+		}
+	case string:
+		if strings.Contains(current, "://") {
+			return "[已隐藏]"
+		}
+	}
+	return value
 }

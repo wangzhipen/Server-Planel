@@ -639,6 +639,12 @@ routes:
     path: /api/v8/ai/actions/{actionToken}/reject
     response: V8AIResult
     permission: authenticated
+  - name: ai.action.retry
+    method: POST
+    path: /api/v8/ai/actions/retry
+    request: V8AIRetryActionInput
+    response: V8AIRetryActionResult
+    permission: admin
   - name: ai.diagnostic.stream
     method: POST
     path: /api/v8/ai/diagnostics/stream
@@ -1685,3 +1691,14 @@ schema:
       cwd: string?
       name: string?
       command: string?
+  V8AIRetryActionInput:
+    fields:
+      conversationId: string?
+      hostId: string?
+      title: string?
+      steps: object[]
+  V8AIRetryActionResult:
+    fields:
+      success: boolean
+      tool: string
+      card: object

@@ -48,6 +48,11 @@ describe("route metadata and compatibility paths", () => {
   it("derives host workspace context without changing the current route", () => {
     expect(aiContextFromPath(appPath("/hosts/demo/monitoring"), "dashboard")).toBe("monitor");
     expect(aiContextFromPath(appPath("/settings/ai"), "dashboard")).toBe("settings");
+    expect(aiContextFromPath("/app/apps/containers?hostId=h", "apps")).toBe("docker");
+    expect(aiContextFromPath("/app/apps/compose#selected", "apps")).toBe("compose");
+    expect(aiContextFromPath("/hosts/h/apps/software/detail", "hosts")).toBe("software");
+    expect(aiContextFromPath("/hosts/h/deployments", "hosts")).toBe("deployments");
+    expect(aiContextFromPath("/apps/other", "apps")).toBe("apps");
   });
 
   it("preserves an explicit host context on deep-linked monitoring pages", () => {

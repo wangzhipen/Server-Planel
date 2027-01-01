@@ -88,7 +88,7 @@ func TestPanelAPIReadAndCallResolveRoutesAndHideSecrets(t *testing.T) {
 		t.Fatalf("missing hostId: %v", err)
 	}
 
-	write := ai.LocalCall{UserID: "u1", HostID: "host-1", Arguments: map[string]any{"operation": "database.create", "body": map[string]any{"engine": "mysql", "database": "shop", "password": "s3cret"}, "reason": "新站点需要数据库"}}
+	write := ai.LocalCall{UserID: "u1", Role: "admin", HostID: "host-1", Arguments: map[string]any{"operation": "database.create", "body": map[string]any{"engine": "mysql", "credentialId": "id", "database": "shop", "password": "s3cret"}, "reason": "新站点需要数据库"}}
 	summary, _, err := deps.prepareAPICall(context.Background(), write)
 	if err != nil || strings.Contains(summary, "s3cret") || !strings.Contains(summary, "POST /api/v8/hosts/host-1/database/databases") || !strings.Contains(summary, "新站点需要数据库") {
 		t.Fatalf("summary=%q err=%v", summary, err)
@@ -96,14 +96,17 @@ func TestPanelAPIReadAndCallResolveRoutesAndHideSecrets(t *testing.T) {
 	if _, err := deps.apiCall(context.Background(), write, false); err != nil {
 		t.Fatal(err)
 	}
-	if last := calls[len(calls)-1]; last.method != "POST" || !strings.Contains(last.body, `"shop"`) {
+	if len(calls) != 3 || calls[2].method != "GET" || calls[2].query.Get("credentialId") != "id" || calls[2].query.Has("password") {
+		t.Fatalf("missing scoped read-back: %v", calls)
+	}
+	if last := calls[len(calls)-2]; last.method != "POST" || !strings.Contains(last.body, `"shop"`) {
 		t.Fatalf("write call=%+v", last)
 	}
 }
 
 func TestPanelAPIHonoursHostAIAccess(t *testing.T) {
 	var calls []recordedCall
-	write := ai.LocalCall{UserID: "u1", HostID: "host-1", Arguments: map[string]any{"operation": "database.create", "body": map[string]any{"engine": "mysql"}}}
+	write := ai.LocalCall{UserID: "u1", Role: "admin", HostID: "host-1", Arguments: map[string]any{"operation": "database.create", "body": map[string]any{"engine": "mysql", "credentialId": "id", "database": "shop"}}}
 	read := ai.LocalCall{UserID: "u1", HostID: "host-1", Arguments: map[string]any{"operation": "database.databases"}}
 
 	readOnly := panelAPITestDeps(ai.HostAIReadOnly, &calls)

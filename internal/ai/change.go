@@ -95,7 +95,7 @@ func (s *Service) applyChange(ctx context.Context, tool LocalTool, call LocalCal
 	ctx = recovery.WithSource(ctx, "ai")
 	ctx, kept := recovery.WithCollector(ctx)
 	value, err := tool.Run(ctx, call)
-	if err != nil || tool.ReadOnly || tool.Name == planToolName {
+	if err != nil || tool.ReadOnly || isPlanTool(tool.Name) {
 		return value, err, nil
 	}
 	return value, nil, s.checkChange(ctx, tool, call, summary, risk, source, value, kept.IDs)

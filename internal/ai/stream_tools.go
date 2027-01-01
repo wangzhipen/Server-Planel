@@ -20,9 +20,12 @@ import (
 // receipts in the failure event so the next turn can reconcile the changes.
 func failedToolContent(name string, result any, err error, safeDetail string) map[string]any {
 	out := map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(err), "detail": truncate(safeDetail, 300), "status": "failed"}
-	if name == planToolName {
+	if isPlanTool(name) {
 		if obj, ok := result.(map[string]any); ok && obj["steps"] != nil {
 			out["steps"] = mcp.FilterSensitive(obj["steps"])
+			if obj["remaining"] != nil {
+				out["remaining"] = obj["remaining"]
+			}
 		}
 	}
 	return out
@@ -32,7 +35,7 @@ func providerSafeToolContent(value any) any {
 	if object, ok := value.(map[string]any); ok {
 		copyValue := make(map[string]any, len(object))
 		for key, item := range object {
-			if strings.EqualFold(strings.TrimSpace(key), "confirmationToken") {
+			if key == "remaining" || strings.EqualFold(strings.TrimSpace(key), "confirmationToken") || key == "preview" && object["tool"] == panelBatchName && object["status"] == "confirmation_required" {
 				continue
 			}
 			copyValue[key] = item
@@ -81,7 +84,7 @@ func toolEvidenceLimit(name string) int {
 		return 16000
 	// panel_api_read pages a list to fit 14 KiB itself and says whether more
 	// is left; cutting it again here would hide that (audit F-04).
-	case "panel_api_read", "panel_api_call", "panel_api_catalog", "panel_module_map", planToolName:
+	case "panel_api_read", "panel_api_call", "panel_api_catalog", "panel_module_map", planToolName, panelBatchName:
 		return 16000
 	}
 	return maxToolEvidence

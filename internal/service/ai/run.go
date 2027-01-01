@@ -171,7 +171,11 @@ func (s *Service) runConfirmed(ctx context.Context, engine RunEngine, actor host
 			blocks = append(blocks, fmt.Sprintf("%s%s\n执行成功。输出：\n```\n%s\n```%s", actionNotePrefix, confirm.NoteOK, boundedResultText(value), changeNote(change)))
 		case "failed":
 			failed = true
-			blocks = append(blocks, fmt.Sprintf("%s%s\n执行失败。错误：%s", actionNotePrefix, confirm.NoteFailed, failure))
+			block := fmt.Sprintf("%s%s\n执行失败。错误：%s", actionNotePrefix, confirm.NoteFailed, failure)
+			if receipt, ok := value.(map[string]any); ok && receipt["steps"] != nil {
+				block += "\n已执行和跳过的步骤如下，请核对状态，勿重放已执行的变更。\n```\n" + boundedResultText(value) + "\n```"
+			}
+			blocks = append(blocks, block)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -268,11 +272,41 @@ func firstText(values ...string) string {
 }
 
 func boundedResultText(value any) string {
+	// Keep retry metadata off the LLM prompt summary so the model sees concise
+	// step outcomes without duplicating every skipped step's full payload.
+	if m, ok := value.(map[string]any); ok && m["remaining"] != nil {
+		trimmed := make(map[string]any, len(m))
+		for k, v := range m {
+			if k != "remaining" {
+				trimmed[k] = v
+			}
+		}
+		value = trimmed
+	}
 	encoded, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return ""
 	}
 	if len(encoded) > 6000 {
+		// A long result should not hide the outcome of later steps. Keep
+		// identifiers and states, omitting verbose per-step output first.
+		var batch struct {
+			Steps []map[string]any `json:"steps"`
+		}
+		if json.Unmarshal(encoded, &batch) == nil && len(batch.Steps) > 0 && len(batch.Steps) <= 20 {
+			for _, step := range batch.Steps {
+				for k := range step {
+					switch k {
+					case "step", "tool", "operation", "hostId", "status", "risk", "verified", "changeId", "pending", "taskId":
+					default:
+						delete(step, k)
+					}
+				}
+			}
+			if compact, err := json.Marshal(batch); err == nil && len(compact) <= 6000 {
+				return string(compact)
+			}
+		}
 		return strings.ToValidUTF8(string(encoded[:6000]), "") + "\n…（输出已截断）"
 	}
 	return string(encoded)

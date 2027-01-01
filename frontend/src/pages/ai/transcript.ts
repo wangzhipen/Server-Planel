@@ -220,6 +220,7 @@ export function toolLabel(name: string, tx: Tx) {
     k8s_blueprint_apply: ["K8s 蓝图", "K8s blueprint"],
     panel_api_catalog: ["面板接口目录", "Panel API catalog"],
     panel_api_read: ["读取面板接口", "Read panel API"],
+    panel_api_batch: ["批量变更", "Batch changes"],
     panel_api_call: ["调用面板接口", "Call panel API"],
     "database.backup": ["备份数据库", "Back up database"],
     "database.create": ["创建数据库", "Create database"],
@@ -578,7 +579,7 @@ export function undoTargets(tool: ToolCall): UndoTarget[] {
   const own = recorded(outcome.change ? record(outcome.change) : outcome);
   if (own) return [own];
   const inner = auto && !outcome.result ? outcome : record(outcome.result);
-  if (tool.toolName === "plan_submit" && Array.isArray(inner.steps)) {
+  if ((tool.toolName === "plan_submit" || tool.toolName === "panel_api_batch") && Array.isArray(inner.steps)) {
     const steps = (inner.steps as unknown[]).map(record).map(recorded).filter((item): item is UndoTarget => item !== null);
     if (steps.length) return steps;
   }
@@ -593,7 +594,7 @@ export function undoTargets(tool: ToolCall): UndoTarget[] {
     const target = fromEdit(inner);
     return target ? [target] : [];
   }
-  if (tool.toolName === "plan_submit" && Array.isArray(inner.steps)) {
+  if ((tool.toolName === "plan_submit" || tool.toolName === "panel_api_batch") && Array.isArray(inner.steps)) {
     return (inner.steps as unknown[]).map(record).filter((step) => step.tool === "config_edit" && step.status === "success").map((step) => fromEdit(record(step.result))).filter((item): item is UndoTarget => item !== null);
   }
   return [];

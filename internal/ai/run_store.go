@@ -132,7 +132,7 @@ func (s *Service) toolReadOnly(name string) bool {
 		return false
 	}
 	switch name {
-	case planToolName:
+	case planToolName, panelBatchName:
 		// An automatic plan can commit a step before an interruption.
 		// A confirmation event clears Mutating if nothing ran.
 		return false
