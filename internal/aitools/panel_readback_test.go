@@ -3,6 +3,7 @@ package aitools
 import (
 	"context"
 	"encoding/json"
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"net/url"
 	"strings"
 	"testing"
@@ -72,5 +73,23 @@ func TestPanelBusinessReadback(t *testing.T) {
 				t.Fatal("empty response verified")
 			}
 		})
+	}
+}
+
+func TestPanelProcessReuse(t *testing.T) {
+	d := Deps{PanelAPI: func(_ context.Context, user, method, path string, q url.Values, b []byte) (int, []byte, error) {
+		if path != "/api/v8/hosts/h/processes/42" || method != "GET" {
+			t.Fatal(path)
+		}
+		return 200, []byte(`{"success":true,"process":{"pid":42,"name":"worker","started":"new"}}`), nil
+	}}
+	call := ai.LocalCall{UserID: "u", Arguments: map[string]any{}}
+	target := resolvedCall{hostID: "h", body: map[string]any{"pid": 42, "name": "worker"}}
+	if value, err := d.checkProcessIdentity(context.Background(), call, target); err != nil || value != "new" {
+		t.Fatal(value, err)
+	}
+	call.Arguments[processStartedKey] = "old"
+	if _, err := d.checkProcessIdentity(context.Background(), call, target); err == nil {
+		t.Fatal("reused PID accepted")
 	}
 }

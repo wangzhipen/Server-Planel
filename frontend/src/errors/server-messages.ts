@@ -5,6 +5,13 @@
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
   ["启用心跳需要 URL", "A URL is required to enable heartbeat."],
+  ["第 %d 项缺少工具名", "Missing tool name in item $1."],
+  ["未生成新的管理员确认卡", "Could not prepare a new administrator approval."],
+  ["终止进程需要有效的 pid（>= 2）", "Stopping a process requires a PID of 2 or higher."],
+  ["无效的重试步骤列表", "Invalid retry steps."],
+  ["仅管理员可发起未完成项重试", "Only administrators can retry incomplete steps."],
+  ["可重试的未完成步骤数量必须在 1 至 %d 之间", "Select between 1 and $1 incomplete steps."],
+  ["第 %d 项重试步骤格式无效", "Invalid retry format in item $1."],
   ["第 %d 项缺少操作名", "Missing operation in item $1."],
   ["第 %d 项无法完整预览，请拆分", "Split item $1 to show a complete preview."],
   ["第 %d 项与第 %d 项重复，请核对目标", "Item $1 repeats item $2. Check the targets."],

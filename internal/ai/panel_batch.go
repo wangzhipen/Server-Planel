@@ -185,10 +185,12 @@ var retrySensitiveKeys = map[string]bool{
 
 func containsSensitiveArg(value any) bool {
 	switch cur := value.(type) {
+	case string:
+		return strings.Contains(cur, "PRIVATE KEY-----") || strings.Contains(cur, "sk-") && len(cur) > 18
 	case map[string]any:
 		for k, v := range cur {
 			norm := strings.ToLower(retrySensitiveReplacer.Replace(k))
-			if retrySensitiveKeys[norm] || strings.HasSuffix(norm, "secret") || strings.HasSuffix(norm, "token") || strings.HasSuffix(norm, "password") || norm == "env" || norm == "script" || norm == "command" || norm == "content" || norm == "url" || norm == "channels" {
+			if retrySensitiveKeys[norm] || strings.HasSuffix(norm, "secret") || strings.HasSuffix(norm, "token") || strings.HasSuffix(norm, "password") || norm == "auth" || norm == "sealedauth" || norm == "clientkey" || norm == "p256dh" || norm == "env" || norm == "script" || norm == "command" || norm == "content" || norm == "url" || norm == "channels" {
 				if text, ok := v.(string); !ok || text != "" {
 					if v != nil {
 						return true

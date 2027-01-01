@@ -391,6 +391,9 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 				if step.tool.Name != "panel_api_call" || stringArgument(step.arguments, "hostId") != "" {
 					retryable = false
 				}
+				if ctx.Value(interactiveAutoKey{}) == true && AutoModeDisabled() && failed == nil {
+					failed = ErrActionDenied
+				}
 				retrySpec := func() map[string]any {
 					spec := map[string]any{"tool": step.tool.Name, "arguments": cleanRetryArguments(step.arguments)}
 					if step.why != "" {

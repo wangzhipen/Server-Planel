@@ -848,6 +848,7 @@ type resolvedCall struct {
 	query           url.Values
 	body            map[string]any
 	settingsVersion string
+	processStarted  string
 }
 
 func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly bool) (resolvedCall, error) {
@@ -884,7 +885,7 @@ func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly b
 		}
 		for key := range call.Arguments {
 			switch key {
-			case "operation", "body", "query", "pathParams", "reason", "hostId", settingsVersionKey:
+			case "operation", "body", "query", "pathParams", "reason", "hostId", settingsVersionKey, processStartedKey:
 			default:
 				return resolvedCall{}, fmt.Errorf("未知变更参数 %s", key)
 			}
@@ -950,10 +951,20 @@ func (d *Deps) resolveAPICall(ctx context.Context, call ai.LocalCall, readOnly b
 			return resolvedCall{}, ai.ErrHostAIOff
 		}
 	}
+	if operation.Name == "hosts.operations" && strings.EqualFold(arg(resolved.body, "area"), "processes") && strings.EqualFold(arg(resolved.body, "action"), "terminate") {
+		started, err := d.checkProcessIdentity(ctx, call, resolved)
+		if err != nil {
+			return resolvedCall{}, err
+		}
+		resolved.processStarted = started
+	}
 	return resolved, nil
 }
 
 func (d *Deps) prepareAPICall(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	if _, provided := call.Arguments[processStartedKey]; provided {
+		return "", nil, ai.ErrActionDenied
+	}
 	if _, provided := call.Arguments[settingsVersionKey]; provided {
 		return "", nil, ai.ErrActionDenied
 	}
@@ -983,6 +994,9 @@ func (d *Deps) prepareAPICall(ctx context.Context, call ai.LocalCall) (string, m
 		}
 		summary += "\n请求内容：" + string(data)
 	}
+	if resolved.processStarted != "" {
+		summary += "\n进程启动时间：" + resolved.processStarted
+	}
 	if hazard := operationHazard(resolved.operation, resolved.body); hazard != "" {
 		summary += "\n危险提示：" + hazard
 	}
@@ -1004,6 +1018,9 @@ func (d *Deps) prepareAPICall(ctx context.Context, call ai.LocalCall) (string, m
 	var frozen map[string]any
 	if err = json.Unmarshal(raw, &frozen); err != nil {
 		return "", nil, err
+	}
+	if resolved.processStarted != "" {
+		frozen[processStartedKey] = resolved.processStarted
 	}
 	if resolved.settingsVersion != "" {
 		frozen[settingsVersionKey] = resolved.settingsVersion
@@ -1057,7 +1074,7 @@ func operationHazard(op apiOperation, body map[string]any) string {
 		return "保存 Compose 编排或环境变量可能触发关联服务重建"
 	case "hosts.operations":
 		if strings.EqualFold(arg(body, "area"), "processes") && strings.EqualFold(arg(body, "action"), "terminate") {
-			return "审批期间进程号（PID）可能被系统复用，执行前将按进程名与 PID 双重校验"
+			return "审批期间进程号（PID）可能被系统复用，执行前将核对进程名、启动时间和 PID"
 		}
 		if strings.EqualFold(arg(body, "area"), "firewall") {
 			return "防火墙变更可能影响当前管理端口与 SSH 连接，请确认放行规则"
@@ -1075,6 +1092,9 @@ func (d *Deps) apiCall(ctx context.Context, call ai.LocalCall, readOnly bool) (a
 		return nil, err
 	}
 	if !readOnly {
+		if resolved.processStarted != "" && call.Arguments[processStartedKey] != resolved.processStarted {
+			return nil, ai.ErrActionDenied
+		}
 		if _, guarded := settingsSnapshotKeys[resolved.operation.Name]; guarded {
 			var unlock func()
 			ctx, unlock = SettingsWriteGuard(ctx, resolved.path)

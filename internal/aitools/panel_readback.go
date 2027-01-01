@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"net/url"
 	"regexp"
 	"strings"
@@ -179,4 +180,25 @@ func (d *Deps) checkPanelState(ctx context.Context, user string, r resolvedCall,
 		return "站点证书记录与有效期", false
 	}
 	return "", false
+}
+
+const processStartedKey = "_approvedProcessStarted"
+
+// Bind the preview to the instance, including when a PID is recycled by a
+// process of the same name. Never put process environment data on the card.
+func (d *Deps) checkProcessIdentity(ctx context.Context, call ai.LocalCall, r resolvedCall) (string, error) {
+	if d.PanelAPI == nil || r.hostID == "" {
+		return "", ai.ErrActionDenied
+	}
+	pid := fmt.Sprint(r.body["pid"])
+	target := "/api/v8/hosts/" + url.PathEscape(r.hostID) + "/processes/" + pid
+	row := asMap(d.readPanelState(ctx, call.UserID, target, nil)["process"])
+	started := arg(row, "started")
+	if started == "" || len(started) > 128 || strings.ContainsAny(started, "\r\n") || fmt.Sprint(row["pid"]) != pid || arg(row, "name") != arg(r.body, "name") {
+		return "", ai.ErrActionDenied
+	}
+	if prior, ok := call.Arguments[processStartedKey]; ok && prior != started {
+		return "", ai.ErrActionDenied
+	}
+	return started, nil
 }
