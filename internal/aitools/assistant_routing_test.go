@@ -29,6 +29,7 @@ func TestSelectedHostFirstTurn(t *testing.T) {
 		query, workspace string
 		want, skip       []string
 	}{
+		{"接管服务器平台，先看有什么管理能力", "", []string{"panel_module_map", "panel_automation_plan"}, []string{"host_exec", "panel_api_call", "host_service_action", "project_write"}},
 		{"检查这台服务器状态", "", []string{"host_diagnose"}, []string{"host_service_action", "host_service_logs", "plan_submit", "panel_automation_plan", "web_fetch", "web_search", "list_hosts", "panel_overview", "host_exec"}},
 		{"看看这台服务器的状态", "", []string{"host_diagnose"}, []string{"host_service_action", "list_hosts"}},
 		{"看看这台服务器目前状态怎么样", "ws_chosen", []string{"host_diagnose"}, []string{"list_hosts", "code_read", "host_service_action"}},

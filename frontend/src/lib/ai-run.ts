@@ -34,16 +34,14 @@ export async function followRun(options: FollowRunOptions): Promise<"done" | "go
   let handlerFailed = false;
   let handlerError: unknown;
   const consume = (message: SSEMessage) => {
-    droppedAt = 0;
-    retries = 0;
     if (reset || message.event === "reset") { reset = true; return; }
-    if (message.id && /^\d+$/.test(message.id)) {
-      const seq = Number(message.id);
-      if (seq <= seen) return;
-      seen = seq;
-    }
+    const seq = message.id && /^\d+$/.test(message.id) ? Number(message.id) : undefined;
+    if (seq !== undefined && seq <= seen) return;
     try {
       options.onMessage(message);
+      if (seq !== undefined) seen = seq;
+      droppedAt = 0;
+      retries = 0;
     } catch (error) {
       handlerFailed = true;
       handlerError = error;
@@ -62,7 +60,9 @@ export async function followRun(options: FollowRunOptions): Promise<"done" | "go
         if (!response.ok) throw new TypeError(`attach ${response.status}`);
         options.onResumed?.();
       }
-      const result = await readSSEStream(response, consume);
+      // The panel always terminates frames with a blank line. A proxy can
+      // close cleanly halfway through JSON. Replay it from the last good id.
+      const result = await readSSEStream(response, consume, { requireTerminator: true });
       if (reset) return "gone";
       if (result.done) return "done";
     } catch (error) {

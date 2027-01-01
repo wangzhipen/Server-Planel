@@ -32,30 +32,65 @@ func providerFunctionName(name string) string {
 
 var errIncompleteAnswer = errorText("模型回复不完整，已停止本轮处理，请检查已返回的内容")
 
+// Some gateways interleave candidates or return them out of order. The
+// finish reason, visible text, tool calls and the next round's history must
+// always come from the same candidate. A single unnumbered choice is common.
+// A nil choice with no error is a usage or an auxiliary-only stream frame.
+func providerChoice(payload map[string]any) (map[string]any, error) {
+	choices, ok := payload["choices"].([]any)
+	if !ok && payload["choices"] != nil {
+		return nil, errIncompleteAnswer
+	}
+	var primary map[string]any
+	for _, raw := range choices {
+		choice, ok := raw.(map[string]any)
+		if !ok || choice == nil {
+			return nil, errIncompleteAnswer
+		}
+		if index, indexed := choice["index"]; indexed {
+			n, numeric := index.(float64)
+			if !numeric || n < 0 || float64(int(n)) != n {
+				return nil, errIncompleteAnswer
+			}
+			if n != 0 {
+				continue
+			}
+		} else if len(choices) != 1 {
+			return nil, errIncompleteAnswer
+		}
+		if primary != nil {
+			return nil, errIncompleteAnswer
+		}
+		primary = choice
+	}
+	return primary, nil
+}
+
 func checkProviderFinish(payload map[string]any) error {
 	if payload["error"] != nil {
 		return classifyStreamError(payload["error"])
 	}
+	choice, err := providerChoice(payload)
 	choices, _ := payload["choices"].([]any)
-	for _, raw := range choices {
-		c, _ := raw.(map[string]any)
-		if i, ok := c["index"].(float64); ok && i != 0 {
-			continue
+	if err != nil || choice == nil && len(choices) > 0 {
+		return errIncompleteAnswer
+	}
+	switch choice["finish_reason"] {
+	case "length", "max_tokens":
+		if len(rawProviderToolCalls(payload)) > 0 {
+			return ErrToolCallCutOff
 		}
-		switch c["finish_reason"] {
-		case "length", "max_tokens":
-			if len(rawProviderToolCalls(payload)) > 0 {
-				return ErrToolCallCutOff
-			}
-			return errIncompleteAnswer
-		case "content_filter", "refusal":
-			return errIncompleteAnswer
-		}
+		return errIncompleteAnswer
+	case "content_filter", "refusal":
+		return errIncompleteAnswer
 	}
 	return nil
 }
 
 func validatedProviderToolCalls(payload map[string]any) (string, []providerToolCall, error) {
+	if err := checkProviderFinish(payload); err != nil {
+		return "", nil, err
+	}
 	for _, raw := range rawProviderToolCalls(payload) {
 		call, ok := raw.(map[string]any)
 		if !ok || textValue(call["id"]) == "" || call["type"] != "function" {
@@ -156,11 +191,14 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 		if event["error"] != nil {
 			return nil, classifyStreamError(event["error"])
 		}
-		choices, _ := event["choices"].([]any)
-		for _, raw := range choices {
-			choice, _ := raw.(map[string]any)
-			if idx, ok := choice["index"].(float64); ok && idx != 0 {
-				continue
+		choice, err := providerChoice(event)
+		if err != nil {
+			return nil, err
+		}
+		if choice != nil {
+			delta, _ := choice["delta"].(map[string]any)
+			if finished && len(delta) > 0 {
+				return nil, errIncompleteAnswer
 			}
 			if finish, ok := choice["finish_reason"].(string); ok && finish != "" {
 				if finished && finishReason != finish {
@@ -169,7 +207,11 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 				finished = true
 				finishReason = finish
 			}
-			delta, _ := choice["delta"].(map[string]any)
+			// Drain the remaining usage snapshots without publishing a
+			// refused terminal chunk or constructing calls from that chunk.
+			if finishReason == "content_filter" || finishReason == "refusal" {
+				continue
+			}
 			if thought := firstText(delta["reasoning_content"], delta["reasoning"]); thought != "" && onReasoning != nil {
 				onReasoning(thought)
 			}
@@ -228,7 +270,7 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 	// A turn the limit ended before any answer (the model spent it thinking)
 	// is a cut-off too: retrying with more room is what helps.
 	switch {
-	case finishReason == "length" && (len(parts) > 0 || content.Len() == 0):
+	case (finishReason == "length" || finishReason == "max_tokens") && (len(parts) > 0 || content.Len() == 0):
 		return nil, ErrToolCallCutOff
 	case finishReason == "length" || finishReason == "max_tokens" || finishReason == "content_filter" || finishReason == "refusal":
 		return nil, errIncompleteAnswer

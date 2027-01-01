@@ -162,11 +162,10 @@ func applySamplingPayload(payload map[string]any, model string) {
 }
 
 func providerToolCalls(payload map[string]any) (string, []providerToolCall) {
-	choices, _ := payload["choices"].([]any)
-	if len(choices) == 0 {
+	choice, _ := providerChoice(payload)
+	if choice == nil && payload["choices"] == nil {
 		return textValue(payload["content"]), nil
 	}
-	choice, _ := choices[0].(map[string]any)
 	message, _ := choice["message"].(map[string]any)
 	if message == nil {
 		return "", nil
@@ -192,11 +191,7 @@ func providerToolCalls(payload map[string]any) (string, []providerToolCall) {
 }
 
 func rawProviderToolCalls(payload map[string]any) []any {
-	choices, _ := payload["choices"].([]any)
-	if len(choices) == 0 {
-		return nil
-	}
-	choice, _ := choices[0].(map[string]any)
+	choice, _ := providerChoice(payload)
 	message, _ := choice["message"].(map[string]any)
 	if message == nil {
 		return nil
@@ -316,12 +311,15 @@ func consumeSSEStream(reader io.Reader, output io.Writer, assistant *strings.Bui
 		if finishErr != nil {
 			continue
 		}
+		choice, err := providerChoice(payload)
+		if err != nil {
+			finishErr = err
+			continue
+		}
+		if choice == nil && payload["choices"] != nil {
+			continue
+		}
 		if finishErr = checkProviderFinish(payload); finishErr != nil {
-			choices, _ := payload["choices"].([]any)
-			if len(choices) == 0 {
-				continue
-			}
-			choice, _ := choices[0].(map[string]any)
 			if choice["finish_reason"] != "length" && choice["finish_reason"] != "max_tokens" {
 				continue
 			}
@@ -520,11 +518,10 @@ func nextReasoningTag(value string) (int, string) {
 }
 
 func providerDelta(payload map[string]any) (string, string) {
-	choices, _ := payload["choices"].([]any)
-	if len(choices) == 0 {
+	choice, _ := providerChoice(payload)
+	if choice == nil && payload["choices"] == nil {
 		return textValue(payload["content"]), textValue(payload["reasoning"])
 	}
-	choice, _ := choices[0].(map[string]any)
 	message, _ := choice["delta"].(map[string]any)
 	if message == nil {
 		message, _ = choice["message"].(map[string]any)

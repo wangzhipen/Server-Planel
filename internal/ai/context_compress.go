@@ -47,15 +47,26 @@ func compressionKey(userID, conversationID string) string {
 // estimateTokens approximates provider tokens: about 0.7 per CJK character
 // and one per four other characters.
 func estimateTokens(text string) int {
-	cjk, other := 0, 0
+	return countTokenChars(text).tokens()
+}
+
+// Combine unrounded character counts for independently encoded schemas.
+type tokenChars struct{ cjk, other int }
+
+func countTokenChars(text string) tokenChars {
+	var count tokenChars
 	for _, r := range text {
 		if r >= 0x2E80 {
-			cjk++
+			count.cjk++
 		} else {
-			other++
+			count.other++
 		}
 	}
-	return cjk*7/10 + (other+3)/4
+	return count
+}
+
+func (c tokenChars) tokens() int {
+	return c.cjk*7/10 + (c.other+3)/4
 }
 
 func sentTokens(messages []ChatMessage) int {

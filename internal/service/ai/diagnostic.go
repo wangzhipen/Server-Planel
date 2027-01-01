@@ -77,15 +77,17 @@ func (s *Service) Diagnose(ctx context.Context, actor hosts.User, input Diagnost
 		}
 	}
 	var stream strings.Builder
+	memory := false
 	err = s.engine.Stream(ctx, actor.ID, core.ChatRequest{
 		ProviderID:  input.ProviderID,
 		Model:       input.Model,
 		HostID:      input.HostID,
 		ContextType: "ai-diagnostic." + kind,
-		Reasoning:   input.Reasoning,
-		UserID:      actor.ID,
-		UserRole:    actor.Role,
-		Messages:    []core.ChatMessage{{Role: "user", Content: prompt}},
+		Headless:    true, Autonomy: core.HeadlessReadOnly, Memory: &memory,
+		Reasoning: input.Reasoning,
+		UserID:    actor.ID,
+		UserRole:  actor.Role,
+		Messages:  []core.ChatMessage{{Role: "user", Content: prompt}},
 	}, &stream)
 	if err != nil {
 		s.recordDiagnostic(ctx, actor, kind, input.HostID, input.ProviderID, input.Model, "failed", startedAt, time.Now().UTC())
@@ -123,7 +125,7 @@ const diagnosticRules = `
 - 问题是现在已经影响运行、或很快会影响运行的事。使用率没到告警线、已经结束的历史失败、"值得留意"的观察都不是问题，不写。
 - 每个问题写清证据（具体数值或日志原文）和现在就能做的处理（具体命令或配置项），最多 3 条，按影响排序。
 - 不写没有证据的内容：不写"优化建议""最佳实践""建议定期检查""建议加强监控"，不为了完整凑风险项，不列正常项，不重复问题描述。
-- 证据不足时直接说还缺什么，不猜测。
+- 证据不足时直接说还缺什么，不猜测。OBSERVED 仅表示采集到了数据，不能据此宣称整台主机健康。
 - 用 Markdown，简短，不套固定小标题。不写开场白，调用工具前不输出文字。`
 
 func diagnosticPrompt(kind, serviceName, question string) string {

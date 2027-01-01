@@ -342,9 +342,11 @@ func probeProviderCapabilities(ctx context.Context, client *http.Client, endpoin
 	applySamplingPayload(toolsPayload, model)
 	tools := probe(toolsPayload)
 	// Only advertise native tools when the actual streaming combination works.
-	if toolResponseValid(tools, "server_panel_readonly_probe") {
+	nativeTools := toolResponseValid(tools, "server_panel_readonly_probe")
+	if nativeTools {
 		toolsPayload["stream"] = true
 		tools = probe(toolsPayload)
+		nativeTools = strings.Contains(strings.ToLower(tools.ContentType), "text/event-stream") && toolResponseValid(tools, "server_panel_readonly_probe")
 	}
 	jsonPayload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "user", "content": "Return a JSON object with the key status."}}, "response_format": map[string]string{"type": "json_object"}}
 	applySamplingPayload(jsonPayload, model)
@@ -352,7 +354,7 @@ func probeProviderCapabilities(ctx context.Context, client *http.Client, endpoin
 	visionPayload := map[string]any{"model": model, "stream": false, "messages": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "text", "text": "Describe this image in one word."}, {"type": "image_url", "image_url": map[string]string{"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}}}}}}
 	applySamplingPayload(visionPayload, model)
 	vision := probe(visionPayload)
-	report := CapabilityReport{Provider: provider, Model: model, Chat: valid(chat), Stream: streamResponseValid(stream), Tools: toolResponseValid(tools, "server_panel_readonly_probe"), JSONMode: jsonResponseValid(jsonMode), Vision: valid(vision), Known: true, UpdatedAt: time.Now().UTC()}
+	report := CapabilityReport{Provider: provider, Model: model, Chat: valid(chat), Stream: streamResponseValid(stream), Tools: nativeTools, JSONMode: jsonResponseValid(jsonMode), Vision: valid(vision), Known: true, UpdatedAt: time.Now().UTC()}
 	for _, res := range []capabilityProbeResponse{chat, stream, tools, jsonMode, vision} {
 		if res.Status/100 != 2 && res.Status != 400 && res.Status != 422 {
 			report.Known = false
@@ -393,30 +395,16 @@ func streamResponseValid(response capabilityProbeResponse) bool {
 }
 
 func toolResponseValid(response capabilityProbeResponse, expectedTool string) bool {
-	var calls []providerToolCall
-	if strings.Contains(strings.ToLower(response.ContentType), "text/event-stream") {
-		if response.Status < 200 || response.Status >= 300 {
-			return false
-		}
-		// Use the same bounded native parser as chat. Plain text, incomplete calls,
-		// missing finish markers and truncated streams cannot prove tool support.
-		decoded, err := decodeProviderTools(bytes.NewReader(response.Body), response.ContentType)
-		if err != nil {
-			return false
-		}
-		_, calls, err = validatedProviderToolCalls(decoded)
-		if err != nil {
-			return false
-		}
-	} else {
-		decoded, err := decodeProviderTools(bytes.NewReader(response.Body), response.ContentType)
-		if err != nil || response.Status/100 != 2 {
-			return false
-		}
-		_, calls, err = validatedProviderToolCalls(decoded)
-		if err != nil {
-			return false
-		}
+	if response.Status/100 != 2 {
+		return false
+	}
+	decoded, err := decodeProviderTools(bytes.NewReader(response.Body), response.ContentType)
+	if err != nil {
+		return false
+	}
+	_, calls, err := validatedProviderToolCalls(decoded)
+	if err != nil {
+		return false
 	}
 	for _, call := range calls {
 		if call.Name == expectedTool {

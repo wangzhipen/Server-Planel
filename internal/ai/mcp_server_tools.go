@@ -40,9 +40,13 @@ func (s *Service) ServerToolsFor(ctx context.Context, token MCPToken, role strin
 	if s == nil || s.local == nil {
 		return nil
 	}
+	return exposedTools(s.local(ctx, token.UserID, role, "", "mcp-server"), token)
+}
+
+func exposedTools(tools []LocalTool, token MCPToken) []ExposedTool {
 	operate := token.Scope == "operate"
 	out := []ExposedTool{}
-	for _, tool := range s.local(ctx, token.UserID, role, "", "mcp-server") {
+	for _, tool := range tools {
 		if strings.HasPrefix(tool.Name, ExternalToolPrefix) || tool.Name == "memory_save" || !token.allowsTool(tool.Name) {
 			continue
 		}
@@ -92,7 +96,8 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 	if name == agentRunTool {
 		return s.runAgentForToken(ctx, token, role, arguments)
 	}
-	for _, tool := range s.local(ctx, token.UserID, role, "", "mcp-server") {
+	tools := s.local(ctx, token.UserID, role, "", "mcp-server")
+	for _, tool := range tools {
 		if tool.Name != name || strings.HasPrefix(tool.Name, ExternalToolPrefix) || tool.Name == "memory_save" {
 			continue
 		}
@@ -114,6 +119,19 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		}
 		call := LocalCall{UserID: token.UserID, Role: role, HostID: stringArgument(arguments, "hostId"), Arguments: arguments}
 		if !needsConfirm {
+			if needsPanelInventory(name) {
+				inventory := map[string]PanelToolInfo{}
+				allowed := map[string]bool{}
+				for _, exposed := range exposedTools(tools, token) {
+					allowed[exposed.Name] = exposed.ReadOnly || token.Scope == "operate"
+				}
+				for _, candidate := range tools {
+					if allowed[candidate.Name] {
+						inventory[candidate.Name] = DescribePanelTool(candidate)
+					}
+				}
+				ctx = context.WithValue(ctx, panelInventoryKey{}, inventory)
+			}
 			return tool.Run(ctx, call)
 		}
 		if token.Scope != "operate" || strings.EqualFold(role, "readonly") {
@@ -123,7 +141,7 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		if tool.RiskFor != nil {
 			risk = tool.RiskFor(arguments)
 		}
-		if risk != "L3" && !token.Approval {
+		if !isL3(risk) && !token.Approval && !tool.AlwaysAsk && (tool.Pinned == nil || !tool.Pinned(arguments)) {
 			value, err, change := s.applyChange(ctx, tool, call, "", risk, "mcp")
 			return withChange(value, change), err
 		}

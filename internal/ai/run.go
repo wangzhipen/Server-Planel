@@ -138,24 +138,22 @@ func (r *Run) finish() {
 	r.wake()
 }
 
-// read returns the events after sequence number from.
-func (r *Run) read(from int) (frames []runFrame, next int, done bool, changed <-chan struct{}) {
+// Check for an expired cursor under the same lock as the read. While the
+// viewer waits for persistence there is no need to copy the retained tail.
+func (r *Run) read(from int) (frames []runFrame, next int, done bool, changed <-chan struct{}, expired bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	start := sort.Search(len(r.entries), func(i int) bool { return r.entries[i].seq > from })
 	if start < len(r.entries) {
+		if r.entries[start].seq > from+1 && (from < r.evictedThrough || r.storedReplay && from > 0) {
+			return nil, from, r.done, r.changed, true
+		}
 		frames = append(frames, r.entries[start:]...)
 	}
 	if r.last > from {
 		from = r.last
 	}
-	return frames, from, r.done, r.changed
-}
-
-func (r *Run) hasEvicted(from int) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return from < r.evictedThrough || (r.storedReplay && from > 0)
+	return frames, from, r.done, r.changed, false
 }
 
 // Pump copies events to a viewer until the run ends or the viewer leaves.
@@ -210,8 +208,8 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 	ping := time.NewTicker(runPingEvery)
 	defer ping.Stop()
 	for {
-		frames, next, done, changed := r.read(from)
-		if len(frames) > 0 && frames[0].seq > from+1 && r.hasEvicted(from) {
+		frames, next, done, changed, expired := r.read(from)
+		if expired {
 			if !done {
 				// Only restore the authorised conversation once persistence has finished.
 				select {

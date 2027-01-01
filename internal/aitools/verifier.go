@@ -55,6 +55,10 @@ type VerificationResult struct {
 	RollbackRecommended bool   `json:"rollbackRecommended"`
 }
 
+// VerificationPassed lets the plan executor consume a typed result without
+// importing this package or serializing the receipt.
+func (r VerificationResult) VerificationPassed() bool { return r.Passed }
+
 func (d *Deps) workflowAndVerifierTools() []ai.LocalTool {
 	return []ai.LocalTool{
 		{
@@ -335,6 +339,9 @@ func (d *Deps) runVerifyAction(ctx context.Context, call ai.LocalCall) (any, err
 		if err != nil {
 			res.Passed = false
 			res.Summary = "K8s 集群状态读取失败：" + err.Error()
+			res.RetryRecommended = true
+		} else if len(report.Nodes) == 0 {
+			res.Summary = "未获取到集群节点，无法确认就绪状态"
 			res.RetryRecommended = true
 		} else if report.NotReadyCount > 0 {
 			res.Passed = false

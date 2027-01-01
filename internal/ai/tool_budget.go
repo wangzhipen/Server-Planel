@@ -67,6 +67,10 @@ func taskTools(input ChatRequest, text string) map[string]bool {
 			focus[name] = true
 		}
 	}
+	if mentions(text, "接管", "托管范围", "管理哪些", "面板能力", "管理能力", "能操作什么", "panel capabilities", "take over", "takeover") {
+		add("panel_module_map", "panel_automation_plan")
+		return focus
+	}
 	host := strings.TrimSpace(input.HostID) != ""
 	workspace := strings.TrimSpace(input.WorkspaceID) != ""
 	project := mentions(text, "项目", "代码", "工作区", "仓库", "开发", "前端", "后端", "project", "repo ", "repository", "workspace", "develop", "codebase")
@@ -185,6 +189,11 @@ func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred [
 				break
 			}
 		}
+	}
+	if focus["panel_module_map"] {
+		// Start with the actor's scope without preloading commands, fleet metrics or writes.
+		wanted = map[string]bool{}
+		focused = true
 	}
 	if focus["code_read"] {
 		// A project file belongs to the selected workspace. The panel's

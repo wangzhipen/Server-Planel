@@ -36,10 +36,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		providerTools = append(providerTools, providerToolDefinition(tool))
 	}
 	loadedTools := initiallyLoaded(everyday)
-	if len(deferred) > 0 || catalogue.load != nil {
-		providerTools = append(providerTools, findToolsDefinition(deferred))
-		toolNames[findToolsName] = findToolsName
-	}
+	plan := contextPlanFrom(ctx, model)
 	// A long task keeps a checklist (long_task.go); a continuation after an
 	// approved card picks up the one it left.
 	var todos []todoItem
@@ -50,7 +47,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		providerTools = append(providerTools, contextNoteDefinition())
 		toolNames[contextNoteToolName] = contextNoteToolName
 	}
-	rc := newRunContext(contextPlanFrom(ctx, model), userID, len(providerMessages))
+	rc := newRunContext(plan, userID, len(providerMessages))
+	preferred := priorityTools(ctx, input)
+	trimTools := func() {
+		if _, present := toolNames[findToolsName]; !present && (len(deferred) > 0 || catalogue.load != nil || planNeedsDiscovery(rc.plan, providerTools)) {
+			providerTools = append(providerTools, findToolsDefinition(deferred))
+			toolNames[findToolsName] = findToolsName
+		}
+		providerTools = fitNativeTools(rc.plan, providerTools, loadedTools, nil, preferred)
+	}
+	trimTools()
 	nudges, graced, transient := 0, false, 0
 	lastNudged := ""
 	// A model known not to take pictures gets none (bug 27c).
@@ -102,6 +108,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if input.ContextWindow > 0 {
 			rc.plan = chosenContextPlan(model, min(input.ContextWindow, window))
 		}
+		trimTools()
 		ctx = withContextPlan(ctx, rc.plan)
 		meterFrom(ctx).useBudgetModel(providerID, model)
 		ctx = withModelChoice(ctx, providerID, model)
@@ -665,23 +672,27 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if call.Name == findToolsName {
 				query, _ := call.Arguments["query"].(string)
 				result, added := findToolsResult(tools, loadedTools, query)
-				// Never partially truncate a schema. Retry discovery with a narrower
-				// query when a batch would crowd out the question and recent evidence.
+				// Exact lookup may displace older schemas on a small model. Keep
+				// the search tool and the newly requested definition intact.
 				if len(added) > 0 {
 					candidate := append([]any{}, providerTools...)
 					for _, tool := range added {
 						candidate = append(candidate, providerToolDefinition(tool))
 					}
-					if rc.plan.toolTokens(candidate) > rc.plan.working/3 {
+					fits := rc.plan.toolTokens(candidate) <= rc.plan.working/3
+					if !fits && len(added) == 1 && exactToolName(added[0].Name, strings.TrimSpace(query)) {
+						candidate = fitNativeTools(rc.plan, candidate, loadedTools, added, preferred)
+						fits = rc.plan.toolTokens(candidate) <= rc.plan.working/3
+					}
+					if fits {
+						providerTools = candidate
+					} else {
 						for _, tool := range added {
 							delete(loadedTools, tool.Name)
 						}
 						added = nil
 						result = "工具定义超过当前上下文预算，请缩小查找范围或使用已加载的工具。"
 					}
-				}
-				for _, tool := range added {
-					providerTools = append(providerTools, providerToolDefinition(tool))
 				}
 				progress.discovery(keys[callIndex], result, len(added))
 				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": result})
@@ -791,7 +802,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				toolStatus = "confirmation_required"
 			}
 			if invokeErr != nil {
-				toolContent = map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(invokeErr), "detail": truncate(redact(invokeErr).Error(), 300), "status": "failed"}
+				toolContent = failedToolContent(call.Name, result, invokeErr, redact(invokeErr).Error())
 				toolStatus = "failed"
 			} else {
 				toolContent = mcp.FilterSensitive(result)
@@ -917,6 +928,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	providerMessages := providerMessagesWithImages(messages, input)
 	tools := catalogue.tools
 	initial, deferred := selectRunTools(ctx, tools, input)
+	initial, deferred = fitCompatibilityTools(contextPlanFrom(ctx, model), initial, deferred, catalogue.load != nil, priorityTools(ctx, input))
 	loaded := initiallyLoaded(initial)
 	if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
 		content, _ := providerMessages[0]["content"].(string)
@@ -1067,7 +1079,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			toolStatus = "confirmation_required"
 		}
 		if invokeErr != nil {
-			toolContent = map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(invokeErr), "detail": truncate(redact(invokeErr).Error(), 300), "status": "failed"}
+			toolContent = failedToolContent(intent.Tool, result, invokeErr, redact(invokeErr).Error())
 			toolStatus = "failed"
 		} else {
 			toolContent = mcp.FilterSensitive(result)

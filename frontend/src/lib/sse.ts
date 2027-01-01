@@ -82,7 +82,7 @@ export function parseSSEText(value: string): SSEEvent[] {
   return [...decoder.feed(value), ...decoder.finish()];
 }
 
-export async function readSSEStream(response: Response, onEvent: (event: SSEMessage) => void) {
+export async function readSSEStream(response: Response, onEvent: (event: SSEMessage) => void, options?: { requireTerminator?: boolean }) {
   if (!response.body) {
     const text = await response.text();
     if (text === "[DONE]") onEvent({ type: "done", event: "done", data: text });
@@ -113,7 +113,9 @@ export async function readSSEStream(response: Response, onEvent: (event: SSEMess
     }
     if (!done) {
       for (const event of parser.feed(decoder.decode())) consume(event);
-      for (const event of parser.finish()) consume(event);
+      if (!options?.requireTerminator) {
+        for (const event of parser.finish()) consume(event);
+      }
     }
     return { text: output, done };
   } finally {

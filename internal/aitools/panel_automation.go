@@ -2,6 +2,7 @@ package aitools
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -57,10 +58,13 @@ type matchedAPIRoute struct {
 	Method    string   `json:"method"`
 	Path      string   `json:"path"`
 	Params    []string `json:"params,omitempty"`
+	ReadOnly  bool     `json:"readOnly"`
 }
 
 func allPanelModules() []moduleCapability {
 	return []moduleCapability{
+		{Module: "agent", TitleZh: "主机接入与 Agent", TitleEn: "Host connection & Agent", UIPath: "/hosts", PrimaryTools: []string{"host_profile", "panel_api_catalog", "panel_api_read", "panel_api_call"}, PanelAPIModule: "hosts", OperationPrefixes: []string{"hosts.agent", "hosts.capabilities"}, Capabilities: "主机接入、Agent 状态与修复，注册令牌和凭据由用户管理"},
+		{Module: "workspace", TitleZh: "主机项目与代码", TitleEn: "Host project & code", UIPath: "/ai", PrimaryTools: []string{"server_app_map", "ws_open", "ws_summary", "code_grep", "code_read", "code_edit", "code_write", "run_test", "run_build", "code_diff", "ws_deploy"}, PanelAPIModule: "hosts", OperationPrefixes: []string{"files"}, Capabilities: "按域名定位项目、读改代码、测试、构建、对比差异与部署。工作区写入按项目授权"},
 		{Module: "dashboard", TitleZh: "总览与值班", TitleEn: "Dashboard & Duty", UIPath: "/", PrimaryTools: []string{"panel_overview", "list_hosts", "list_alerts", "list_tasks"}, PanelAPIModule: "dashboard", PanelAPIModules: []string{"dashboard"}, Capabilities: "全局健康、待决策值班项、告警汇总、任务进度"},
 		{Module: "hosts", TitleZh: "主机与监控", TitleEn: "Hosts & Monitoring", UIPath: "/hosts", PrimaryTools: []string{"list_hosts", "host_metrics", "host_metrics_history", "host_diagnose", "host_profile", "host_service_logs", "host_service_action"}, PanelAPIModule: "hosts", PanelAPIModules: []string{"hosts", "monitoring", "host_accounts", "hostapps", "storage"}, Capabilities: "主机状态、实时/历史指标、服务启停、故障诊断、系统日志"},
 		{Module: "websites", TitleZh: "网站与 SSL 证书", TitleEn: "Websites & SSL", UIPath: "/operations/websites", PrimaryTools: []string{"site_list", "site_logs", "site_config_diff", "site_proxy", "cert_list", "site_cert_issue", "cert_renew"}, PanelAPIModule: "sitessl", PanelAPIModules: []string{"sitessl"}, Capabilities: "Nginx/反代建站、HTTPS 证书申请续期、访问与错误日志；主机用 Apache 提供网站时 site_list 会返回 apache 字段，这些网站只读不接管"},
@@ -83,11 +87,11 @@ func allPanelModules() []moduleCapability {
 func (d *Deps) panelAutomationTools() []ai.LocalTool {
 	tools := []ai.LocalTool{
 		{
-			Name:     "panel_module_map",
-			ReadOnly: true,
-			Description: "获取整个服务器面板全部功能板块的完整能力地图（每个板块的首选专用工具、panel_api_catalog 里对应的模块名 panelApiModules 与前端页面路径）。" +
-				"当用户提出跨模块或任意面板操作需求时，先查此地图或调用 panel_automation_plan 确定最短自动化路径。",
+			Name:        "panel_module_map",
+			ReadOnly:    true,
+			Description: "查看当前账号与主机可用的面板能力。接管范围、能否操作或有哪些限制用 view=control，一次返回各板块读写、验收与撤销入口及 Agent 记录。不探测服务器。已知工具直接调用。",
 			Parameters: object(map[string]any{
+				"view":     enum("control 为当前接管范围，map 为功能和页面索引", "control", "map"),
 				"keyword":  str("可选：按关键词过滤板块，留空返回全部板块"),
 				"page":     map[string]any{"type": "integer", "description": "页码，从 1 开始；结果里 hasMore 为 true 时读下一页"},
 				"pageSize": map[string]any{"type": "integer", "description": "每页板块数，默认 20，最多 40"},
@@ -101,7 +105,7 @@ func (d *Deps) panelAutomationTools() []ai.LocalTool {
 				"并自动从 V8 契约中匹配最相关的 panel_api 路由与专用工具。适用于一键建站、故障全链路排查、安全加固、数据库运维、K8s 全流程交付、容灾校验及任意跨板块操作。",
 			Parameters: object(map[string]any{
 				"goal":     str("用户的完整自然语言需求，例如：'给主站配反代并开启 HTTPS 且放行 443 端口' 或 '全面体检 K8s 集群并优化超配容器'"),
-				"scenario": map[string]any{"type": "string", "enum": []string{"auto", "site_launch", "incident_triage", "security_harden", "db_ops", "k8s_delivery", "backup_assurance", "cost_and_health", "custom"}},
+				"scenario": map[string]any{"type": "string", "enum": []string{"auto", "site_launch", "incident_triage", "security_harden", "db_ops", "k8s_delivery", "backup_assurance", "cost_and_health", "agent_connection", "project_work", "custom"}},
 			}, "goal"),
 			Run: d.runPanelAutomationPlan,
 		},
@@ -110,7 +114,12 @@ func (d *Deps) panelAutomationTools() []ai.LocalTool {
 	return append(tools, d.agentL3L4Tools()...)
 }
 
-func (d *Deps) runPanelModuleMap(_ context.Context, call ai.LocalCall) (any, error) {
+func (d *Deps) runPanelModuleMap(ctx context.Context, call ai.LocalCall) (any, error) {
+	control := arg(call.Arguments, "view") == "control"
+	scope, err := d.controlScope(ctx, call, control)
+	if err != nil {
+		return nil, err
+	}
 	kw := strings.ToLower(strings.TrimSpace(arg(call.Arguments, "keyword")))
 	all := allPanelModules()
 	out := make([]moduleCapability, 0, len(all))
@@ -121,6 +130,7 @@ func (d *Deps) runPanelModuleMap(_ context.Context, call ai.LocalCall) (any, err
 				continue
 			}
 		}
+		m.PrimaryTools = scope.allowed(m.PrimaryTools...)
 		out = append(out, m)
 	}
 	// Paged so the whole map can always be read (it outgrew one tool result
@@ -137,10 +147,30 @@ func (d *Deps) runPanelModuleMap(_ context.Context, call ai.LocalCall) (any, err
 		"hasMore":  end < total,
 		"complete": start == 0 && end == total,
 		"modules":  out[start:end],
-		"tip":      "任何未在专用工具中直接列出的面板功能，均可用 panel_api_catalog 按 panelApiModules 里的模块名（或板块名、operationPrefixes 里的前缀）查询，再用 panel_api_read / panel_api_call（自动带权限校验与确认卡片）操作。",
+		"scope":    scope,
+		"tip":      "仅列出可发现的入口。具体资源、主机、工作区权限及确认规则由执行时核对。未列出的功能不一定可用。",
+	}
+	if control {
+		boards, err := scope.controlView(out[start:end])
+		if err != nil {
+			return nil, err
+		}
+		result["modules"] = boards
+		if scope.AgentBlocked {
+			result["blocker"] = "当前主机没有可用的在线 Agent 心跳。只列候选读取入口。先从面板核对连接、修复接入并确认回连，不能报告实时状态或承诺主机变更。"
+		}
+		result["orchestration"] = scope.allowed("agent_task", "task_fanout", "panel_automation_plan", "plan_submit", "panel_workflow_manage", "panel_verify_action", "panel_world_model")
+		result["tip"] = "只列本次会话的候选工具和接口。各板块接口有重叠。verify 与 undo 表示有相应处理器，是否验证成功、可撤销要看回执。Agent 来自面板记录，未知或过期先核对连接。未发起操作。"
 	}
 	if end < total {
-		result["next"] = map[string]any{"page": page + 1, "pageSize": size}
+		next := map[string]any{"page": page + 1, "pageSize": size}
+		if control {
+			next["view"] = "control"
+		}
+		if kw != "" {
+			next["keyword"] = kw
+		}
+		result["next"] = next
 	}
 	return result, nil
 }
@@ -152,6 +182,13 @@ func detectAutomationScenario(goal, explicit string) string {
 	}
 	g := strings.ToLower(goal)
 	switch {
+	case containsAny(g, "接入主机", "接入服务器", "接管主机", "主机接入", "服务器接入", "主机连接", "主机离线", "agent 离线", "agent 接入", "agent 心跳", "agent 连接", "agent offline", "agent heartbeat", "enroll host"):
+		return "agent_connection"
+	case containsAny(g, "项目开发", "开发项目", "工作区", "项目代码", "项目测试", "代码仓库", "项目目录", "代码修改", "workspace", "codebase", "project development"):
+		return "project_work"
+	case containsAny(g, "502", "503", "504", "500 错误", "故障", "打不开", "挂了", "崩溃", "无法访问", "不可用", "报错", "异常", "incident", "troubleshoot", "bad gateway") ||
+		containsAny(g, "排查", "诊断", "diagnose") && containsAny(g, "网站", "反代", "nginx", "ssl", "https", "主站", "website"):
+		return "incident_triage"
 	case containsAny(g, "数据库", "mysql", "postgres", "redis", "慢查询", "主从", "sql", "database"):
 		return "db_ops"
 	case containsAny(g, "备份", "还原", "演练", "交接", "容灾", "恢复", "backup", "restore", "handover"):
@@ -182,6 +219,19 @@ func containsAny(text string, words ...string) bool {
 
 func buildScenarioStages(scenario string) (titleZh, titleEn string, stages []automationStage, uiPaths []string) {
 	switch scenario {
+	case "agent_connection":
+		return "主机接入和 Agent 连接", "Host & Agent connection", []automationStage{
+			{Stage: 1, TitleZh: "核对连接方式与心跳", TitleEn: "Check host and heartbeat", Risk: "read", Tools: []string{"list_hosts", "host_profile", "panel_api_read"}, Guidance: "已知主机先核对面板记录和 hosts.capabilities，检查 Agent 版本、心跳及连接模式。不要请求或输出注册令牌。"},
+			{Stage: 2, TitleZh: "按授权接入或修复", TitleEn: "Connect or repair", Risk: "L2", Tools: []string{"panel_api_catalog", "panel_api_call"}, Guidance: "仅对已选目标按明确要求使用 hosts.agent.ssh-install 或 hosts.agent.ssh-repair，先核对主机身份、现有授权与操作影响。"},
+			{Stage: 3, TitleZh: "核对回连", TitleEn: "Check reconnection", Risk: "read", Tools: []string{"panel_api_read", "host_metrics"}, Guidance: "核对任务状态与新的在线心跳，未回连时停止。只有收到新样本才能报告主机可用。"},
+		}, []string{"/hosts"}
+	case "project_work":
+		return "主机项目开发与验收", "Host project development", []automationStage{
+			{Stage: 1, TitleZh: "定位项目", TitleEn: "Locate project", Risk: "read", Tools: []string{"server_app_map", "ws_open", "ws_summary"}, Guidance: "已有工作区直接使用。已知路径才打开，只有域名或端口时先定位。"},
+			{Stage: 2, TitleZh: "核对实现", TitleEn: "Inspect code", Risk: "read", Tools: []string{"code_grep", "code_read", "agent_task"}, Guidance: "只读相关实现。独立的调查或复核可委派，限定当前项目，要求返回文件与行号。"},
+			{Stage: 3, TitleZh: "修改与测试", TitleEn: "Edit and test", Risk: "L2", Tools: []string{"code_edit", "code_write", "run_test", "run_build"}, Guidance: "按工作区权限最小修改，验证失败即停，未要求上线时不部署。"},
+			{Stage: 4, TitleZh: "核对差异", TitleEn: "Check changes", Risk: "read", Tools: []string{"code_diff", "code_read"}, Guidance: "主助手核对实际差异、测试结果和未完成项。"},
+		}, []string{"/ai"}
 	case "site_launch":
 		return "一站式建站、HTTPS 与放行", "End-to-end site launch", []automationStage{
 			{Stage: 1, TitleZh: "探测主机与现有站点/端口", TitleEn: "Inspect host, sites & firewall", Risk: "read", Tools: []string{"list_hosts", "site_list", "fw_rules", "cert_list"}, Guidance: "确认目标主机、端口占用和已有站点配置"},
@@ -235,7 +285,7 @@ func buildScenarioStages(scenario string) (titleZh, titleEn string, stages []aut
 	}
 }
 
-func matchRelevantCatalogRoutes(goal string, limit int) []matchedAPIRoute {
+func matchRelevantCatalogRoutes(goal string, limit int, scope panelScope) []matchedAPIRoute {
 	if limit <= 0 {
 		limit = 12
 	}
@@ -273,6 +323,9 @@ func matchRelevantCatalogRoutes(goal string, limit int) []matchedAPIRoute {
 	}
 	hits := []scored{}
 	for _, op := range cat.operations {
+		if !scope.allowsRoute(op) {
+			continue
+		}
 		hay := strings.ToLower(op.Name + " " + op.Module + " " + op.Path)
 		s := 0
 		for _, tok := range expanded {
@@ -288,6 +341,7 @@ func matchRelevantCatalogRoutes(goal string, limit int) []matchedAPIRoute {
 					Method:    op.Method,
 					Path:      op.Path,
 					Params:    op.Params,
+					ReadOnly:  readOperation(op),
 				},
 				score: s,
 			})
@@ -309,12 +363,31 @@ func matchRelevantCatalogRoutes(goal string, limit int) []matchedAPIRoute {
 	return out
 }
 
-func (d *Deps) runPanelAutomationPlan(_ context.Context, call ai.LocalCall) (any, error) {
+func (d *Deps) runPanelAutomationPlan(ctx context.Context, call ai.LocalCall) (any, error) {
 	goal := strings.TrimSpace(arg(call.Arguments, "goal"))
+	if goal == "" {
+		return nil, errors.New("请提供需要完成的任务")
+	}
+	scope, err := d.controlScope(ctx, call, true)
+	if err != nil {
+		return nil, err
+	}
 	scenario := detectAutomationScenario(goal, arg(call.Arguments, "scenario"))
 	titleZh, titleEn, stages, uiPaths := buildScenarioStages(scenario)
-	routes := matchRelevantCatalogRoutes(goal, 12)
+	scope.ReadOnly = scope.ReadOnly || scope.AgentBlocked || !changeRequested(goal)
+	stages = scope.planStages(scenario, goal, stages)
+	routes := matchRelevantCatalogRoutes(goal, 6, scope)
+	if scope.AgentBlocked {
+		stages = []automationStage{{Stage: 1, TitleZh: "先核对 Agent 连接", TitleEn: "Check Agent connection", Risk: "read", Tools: scope.allowed("host_profile"), Guidance: "心跳已过期、未知或离线。仅查看面板记录，暂停依赖该主机的操作，待重新连接后再制定执行步骤。"}}
+		routes = nil
+	}
+	rule := "仅为候选步骤。复用现有证据，每阶段按需调用。变更须符合用户请求和当前权限，未获批准不得假定已执行。验收失败或结果未知时停止后续变更，报告回执与可用的恢复方式。"
+	if scope.ReadOnly {
+		rule = "只读取证。复用已有结果，优先调用第一步的首选工具，证据足够立即回答。禁止变更或直接执行修复。"
+		titleZh, titleEn = "只读检查", "Read-only inspection"
+	}
 	return map[string]any{
+		"scope":          scope,
 		"scenario":       scenario,
 		"titleZh":        titleZh,
 		"titleEn":        titleEn,
@@ -322,6 +395,6 @@ func (d *Deps) runPanelAutomationPlan(_ context.Context, call ai.LocalCall) (any
 		"stages":         stages,
 		"matchedRoutes":  routes,
 		"suggestedPages": uiPaths,
-		"executionRule":  "先并发执行第 1 阶段只读探测，拿到真实 ID 与现状后，再按阶段顺序调用变更工具或 panel_api_call（所有写操作会自动弹出确认卡片并经过权限与审计），完成后复查并用 ui_link 给出直达链接。",
+		"executionRule":  rule,
 	}, nil
 }

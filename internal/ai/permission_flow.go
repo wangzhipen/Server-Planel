@@ -97,14 +97,18 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 // address only its own host, and only project agents inherit a workspace.
 func checkDelegatedTarget(ctx context.Context, input ChatRequest, tool string, args map[string]any) error {
 	fanout := input.Headless && input.ContextType == "ai-fanout"
-	if input.SubAgent == nil && !fanout && tool != agentToolName {
+	diagnostic := diagnosticRun(input)
+	if input.SubAgent == nil && !fanout && !diagnostic && tool != agentToolName {
 		return nil
 	}
 	workspace := ActiveWorkspace(ctx)
-	if fanout {
+	if fanout || diagnostic {
 		workspace = ""
 	}
 	host := strings.TrimSpace(input.HostID)
+	if (fanout || diagnostic || input.SubAgent != nil) && outsideDelegation(tool, host != "", workspace != "") {
+		return fmt.Errorf("全局查询或工作区切换请交给主助手，子任务仅处理已分配的目标")
+	}
 	check := func(values map[string]any) error {
 		if id, ok := values["workspaceId"]; ok && id != nil && id != "" && id != workspace {
 			return fmt.Errorf("子任务只能使用当前项目，请由主助手先选择工作区")

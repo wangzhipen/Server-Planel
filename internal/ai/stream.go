@@ -644,7 +644,7 @@ func requiresMCPTool(input ChatRequest, tools []MCPTool) bool {
 	}
 	for _, marker := range []string{
 		"restart", "install", "uninstall", "delete", "restore", "deploy", "start ", "stop ", "run ", "execute", "check", "check cpu", "check disk", "read file", "list files",
-		"重启", "安装", "卸载", "删除", "恢复", "部署", "启动", "停止", "执行", "运行命令", "读取文件", "列出文件", "检查cpu", "检查 cpu", "检查磁盘",
+		"重启", "安装", "卸载", "删除", "恢复", "部署", "启动", "停止", "执行", "运行命令", "读取文件", "列出文件", "检查cpu", "检查 cpu", "检查磁盘", "接管范围", "面板能力", "接管服务器平台",
 	} {
 		if strings.Contains(message, marker) {
 			return true

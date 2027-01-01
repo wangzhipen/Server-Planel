@@ -40,9 +40,12 @@ func TestProviderReliability(t *testing.T) {
 		r.Write([]byte(strings.Repeat("x", 3<<20)))
 	}
 	r.finish()
-	frames, _, _, _ := r.read(0)
-	if len(frames) != 2 || r.Pump(context.Background(), io.Discard, 0) == nil {
-		t.Errorf("from=0 retained=%d firstSeq=%d", len(frames), frames[0].seq)
+	frames, _, _, _, expired := r.read(0)
+	if !expired || frames != nil || r.Pump(context.Background(), io.Discard, 0) == nil {
+		t.Errorf("from=0 expired=%v copied=%d", expired, len(frames))
+	}
+	if frames, _, _, _, expired := r.read(1); expired || len(frames) != 2 || frames[0].seq != 2 {
+		t.Errorf("from=1 expired=%v retained=%d", expired, len(frames))
 	}
 }
 func TestProviderReliabilityUsage(t *testing.T) {

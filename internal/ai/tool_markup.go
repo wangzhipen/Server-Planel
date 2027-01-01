@@ -158,11 +158,7 @@ func applyToolMarkup(decoded map[string]any, captured string, round int) {
 	if len(calls) == 0 || decoded == nil {
 		return
 	}
-	choices, _ := decoded["choices"].([]any)
-	if len(choices) == 0 {
-		return
-	}
-	choice, _ := choices[0].(map[string]any)
+	choice, _ := providerChoice(decoded)
 	message, _ := choice["message"].(map[string]any)
 	if message == nil {
 		return

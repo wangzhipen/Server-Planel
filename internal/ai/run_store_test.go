@@ -79,7 +79,7 @@ func TestRunIsStoredAndReplayedAfterItLeavesMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frames, _, done, _ := replayed.read(0)
+	frames, _, done, _, _ := replayed.read(0)
 	var text strings.Builder
 	for _, frame := range frames {
 		if event, ok := parseRunFrame(frame.data); ok && event.Type == "delta" {
@@ -169,7 +169,7 @@ func TestPausedRunContinuesWithANoteAboutWhatHappened(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitDone(t, resumed)
-	frames, _, _, _ := resumed.read(0)
+	frames, _, _, _, _ := resumed.read(0)
 	if len(frames) < 3 || frames[0].seq != 1 {
 		t.Fatalf("resumed frames %d", len(frames))
 	}
@@ -191,6 +191,7 @@ func TestRecoveryContinuesReadOnlyRunsAndStopsInterruptedChanges(t *testing.T) {
 	}
 	insert("read", RunStep{Seq: 1, Tool: "host_overview", Status: "running"})
 	insert("done-change", RunStep{Seq: 1, Tool: "host_service_action", Status: "completed", Mutating: true}, RunStep{Seq: 2, Tool: "host_overview", Status: "running"})
+	insert("mid-plan", RunStep{Seq: 1, Tool: planToolName, Status: "running", Mutating: !s.toolReadOnly(planToolName)})
 	insert("mid-change", RunStep{Seq: 1, Tool: "host_service_action", Status: "running", Mutating: true})
 	s.insertRun(ctx, RunMeta{RunID: "no-request", UserID: "u1"}, now)
 	resume, attention, err := s.RecoverRuns(ctx)
@@ -204,10 +205,10 @@ func TestRecoveryContinuesReadOnlyRunsAndStopsInterruptedChanges(t *testing.T) {
 	for _, record := range attention {
 		ids[record.ID] = "attention"
 	}
-	if ids["read"] != "resume" || ids["done-change"] != "resume" || ids["mid-change"] != "attention" || ids["no-request"] != "" {
+	if ids["read"] != "resume" || ids["done-change"] != "resume" || ids["mid-plan"] != "attention" || ids["mid-change"] != "attention" || ids["no-request"] != "" {
 		t.Fatalf("recovery = %v", ids)
 	}
-	for id, want := range map[string]string{"read": RunInterrupted, "mid-change": RunAttention, "no-request": RunFailed} {
+	for id, want := range map[string]string{"read": RunInterrupted, "mid-change": RunAttention, "mid-plan": RunAttention, "no-request": RunFailed} {
 		record, _, _ := s.StoredRun(ctx, "u1", id)
 		if record.Status != want {
 			t.Fatalf("%s status %s, want %s", id, record.Status, want)
@@ -229,6 +230,9 @@ func TestUnknownToolsCountAsChanges(t *testing.T) {
 	s := storedRunService(t)
 	if s.toolReadOnly("never_seen") {
 		t.Fatal("an unknown tool was treated as read-only")
+	}
+	if s.toolReadOnly(planToolName) {
+		t.Fatal("an interrupted plan can contain an applied change")
 	}
 	if !s.toolReadOnly("todo_update") {
 		t.Fatal("todo_update is bookkeeping")

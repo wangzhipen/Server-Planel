@@ -129,6 +129,9 @@ func TestDiagnosticUsesReadOnlyWorkflowAndHostPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !engine.request.Headless || engine.request.Autonomy != core.HeadlessReadOnly || engine.request.Memory == nil || *engine.request.Memory {
+		t.Fatal("diagnostic must use read-only execution with memory disabled")
+	}
 	if !result.ReadOnly || result.Report != "diagnostic report" || engine.request.ContextType != "ai-diagnostic.host" || len(engine.request.Messages) != 1 {
 		t.Fatalf("diagnostic result/request = %#v %#v", result, engine.request)
 	}

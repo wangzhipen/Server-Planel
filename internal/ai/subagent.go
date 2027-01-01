@@ -748,3 +748,16 @@ func (s *Service) runSubAgent(ctx context.Context, userID string, request ChatRe
 	}
 	return content, collector.toolNames(), err
 }
+
+// Do not expand the target set inside an already scoped investigation.
+// These local operations enumerate the fleet, switch projects, or join
+// unrelated assets even when the caller did not pass an explicit hostId.
+func outsideDelegation(name string, host, workspace bool) bool {
+	switch name {
+	case "ws_create", "ws_open", "panel_workflow_manage", "panel_trace_to_eval":
+		return true
+	case "list_hosts", "panel_overview", "panel_world_model", "ws_list":
+		return host || workspace
+	}
+	return false
+}

@@ -45,6 +45,9 @@ func planStepLabel(tool, risk string) string {
 	return label
 }
 
+// Only runAction sets this marker, after claiming a real confirmation.
+type approvedPlanKey struct{}
+
 type planStep struct {
 	tool      LocalTool
 	arguments map[string]any
@@ -52,6 +55,22 @@ type planStep struct {
 	// check marks a read-only step: a verification that runs after the
 	// changes before it, inside the same approval.
 	check bool
+}
+
+// Check the step using the same actor, workspace and canonical name as an
+// individual call. A decision for the wrapper cannot override a stricter step.
+func (s *Service) planStepPolicy(ctx context.Context, actor LocalCall, step planStep) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := s.CheckHostAccess(ctx, toolHosts(step.arguments, actor.HostID, true), !step.check); err != nil {
+		return false, err
+	}
+	decision, rule := s.permissionDecision(ctx, ChatRequest{UserID: actor.UserID, UserRole: actor.Role}, step.tool.Name, step.arguments)
+	if decision == RuleDeny {
+		return false, fmt.Errorf("permission rule %s denies %s", rule.Text(), step.tool.Name)
+	}
+	return decision == RuleAsk || step.tool.AlwaysAsk || step.tool.Pinned != nil && step.tool.Pinned(step.arguments), nil
 }
 
 // planTool lets the model propose a multi-step change (edit a config, then
@@ -125,7 +144,8 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 	return LocalTool{
 		Name:        planToolName,
 		NoVerify:    "计划的每一步单独检查并单独记录",
-		NoUndo:      "计划的每一步单独记录，可以逐步撤销",
+		NoUndo:      "每一步的回执单独说明可否撤销",
+		Pinned:      func(arguments map[string]any) bool { return arguments["requiresConfirmation"] == true },
 		Description: "把同一任务需要确认的多个变更步骤合成一个计划，用户只确认一次，系统按顺序执行，任一步失败即停止后续步骤。适合「修改配置 → 重启服务 → 验证」或在多台主机上做同样的变更。每一步填写要调用的工具名和它的参数。变更之后应追加只读的验证步骤（如 host_exec 执行 systemctl is-active、curl -I、ss -lntp），它们在同一次确认里于变更后自动运行；变更之前的只读查询不要放进计划，先直接调用。最多 8 步。",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"title": map[string]any{"type": "string", "description": "计划要达成的目标，一句话"},
@@ -161,7 +181,7 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 			}
 			fmt.Fprintf(&summary, "计划：%s（共 %d 步，按顺序执行，失败即停止）", title, len(steps))
 			prepared := make([]any, 0, len(steps))
-			switching := false
+			switching, ask := false, false
 			for index, step := range steps {
 				// Approval can be completed in a different run. Resolve each
 				// workspace now, including read-only verification steps. A
@@ -173,9 +193,11 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 				stepCtx := withToolWorkspace(ctx, step.arguments)
 				step.arguments = pinWorkspace(stepCtx, step.tool, step.arguments)
 				hostID := stepHost(step, call.HostID)
-				if err := s.CheckHostAccess(ctx, []string{hostID}, !step.check); err != nil {
+				required, err := s.planStepPolicy(stepCtx, call, step)
+				if err != nil {
 					return "", nil, fmt.Errorf("step %d: %w", index+1, err)
 				}
+				ask = ask || required
 				stepSummary := step.tool.Name
 				if step.tool.Summary != nil {
 					stepSummary = step.tool.Summary(step.arguments)
@@ -190,6 +212,14 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 					}
 					if arguments != nil {
 						step.arguments = pinWorkspace(stepCtx, step.tool, arguments)
+						if stepHost(step, call.HostID) != hostID || ActiveWorkspace(withToolWorkspace(stepCtx, step.arguments)) != ActiveWorkspace(stepCtx) {
+							return "", nil, fmt.Errorf("step %d: target changed during preview", index+1)
+						}
+						required, err := s.planStepPolicy(stepCtx, call, step)
+						if err != nil {
+							return "", nil, fmt.Errorf("step %d: %w", index+1, err)
+						}
+						ask = ask || required
 					}
 				}
 				if step.check {
@@ -203,7 +233,11 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 				summary.WriteString("\n" + stepSummary)
 				prepared = append(prepared, map[string]any{"tool": step.tool.Name, "arguments": step.arguments, "why": step.why})
 			}
-			return summary.String(), map[string]any{"title": title, "steps": prepared}, nil
+			args := map[string]any{"title": title, "steps": prepared}
+			if ask {
+				args["requiresConfirmation"] = true
+			}
+			return summary.String(), args, nil
 		},
 		Run: func(ctx context.Context, call LocalCall) (any, error) {
 			steps, err := parse(call.Arguments)
@@ -224,15 +258,22 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 				if step.check {
 					entry["check"] = true
 				}
-				if err := s.CheckHostAccess(ctx, []string{hostID}, !step.check); err != nil {
-					failed = fmt.Errorf("step %d: %w", index+1, err)
-				} else if value, err, change := s.runPlanStep(withToolWorkspace(ctx, step.arguments), step.tool, step.check, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments}); err != nil {
+				stepCtx := withToolWorkspace(ctx, step.arguments)
+				required, policyErr := s.planStepPolicy(stepCtx, call, step)
+				if policyErr != nil {
+					failed = fmt.Errorf("step %d: %w", index+1, policyErr)
+				} else if required && ctx.Value(approvedPlanKey{}) != true {
+					failed = fmt.Errorf("step %d requires confirmation", index+1)
+				} else if value, err, change := s.runPlanStep(stepCtx, step.tool, step.check, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, ConversationID: call.ConversationID, Arguments: step.arguments}); err != nil {
 					failed = fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
 				} else {
 					entry["status"] = "success"
 					entry["result"] = boundedToolResult(compactStepResult(value), 3000)
 					for key, item := range change {
 						entry[key] = item
+					}
+					if reason := planStepBlocked(step.tool.Name, value, change); reason != "" {
+						failed = fmt.Errorf("第 %d 步（%s）%s。后续步骤已停止，请先核对回执，勿重放已执行的操作", index+1, step.tool.Name, reason)
 					}
 				}
 				if failed != nil {
@@ -244,6 +285,90 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 			return map[string]any{"steps": results}, failed
 		},
 	}
+}
+
+// A tool can return a valid receipt for an unsuccessful operation. Keep
+// that receipt, but don't run dependent steps before the outcome is known.
+func planStepBlocked(name string, value any, change map[string]any) string {
+	if verified, ok := verifiedResult(change); ok && !verified {
+		return "变更验收未通过"
+	}
+	result, _ := value.(map[string]any)
+	if name == "panel_verify_action" {
+		passed := false
+		switch v := value.(type) {
+		case interface{ VerificationPassed() bool }:
+			passed = v.VerificationPassed()
+		case map[string]any:
+			passed, _ = v["passed"].(bool)
+		}
+		if !passed {
+			return "探针验收未通过"
+		}
+	}
+	if reason := planReceiptIssue(name, result); reason != "" {
+		return reason
+	}
+	if name == "panel_api_call" || name == "panel_api_read" {
+		if result["status"] == 202 || result["status"] == float64(202) {
+			return "后台任务未确认成功"
+		}
+		if body, ok := result["result"].(map[string]any); ok {
+			return planReceiptIssue(name, body)
+		}
+	}
+	return ""
+}
+
+// An acknowledgement of a background launch is not evidence of completion.
+// Leave the id in the receipt so a later read can determine what happened.
+func planReceiptIssue(name string, result map[string]any) string {
+	if result["verified"] == false {
+		return "结果未通过验收"
+	}
+	if result["truncated"] == true || result["complete"] == false && (name == "panel_api_read" || name == "panel_api_call") {
+		return "回执不完整"
+	}
+	if result["ok"] == false || result["success"] == false || result["passed"] == false || result["timedOut"] == true {
+		return "操作返回失败"
+	}
+	if exit, ok := result["exitCode"]; ok && fmt.Sprint(exit) != "0" {
+		return "命令未成功"
+	}
+	if result["pending"] == true {
+		return "任务仍在执行"
+	}
+	status := strings.ToLower(firstNonEmpty(stringArgument(result, "status"), stringArgument(result, "state")))
+	switch status {
+	case "failed", "failure", "cancelled", "canceled", "timeout", "timed_out", "error", "rejected":
+		return "操作返回失败"
+	case "waiting_confirmation", "pending_approval", "pending", "queued", "in_progress":
+		return "任务仍在执行"
+	}
+	if name == "k8s_release" && status == "promoted" {
+		return ""
+	}
+	if name == "backup_drill_run" && result["ok"] == true && (status == "passed" || status == "success") {
+		return ""
+	}
+	if stringArgument(result, "jobId") != "" || stringArgument(result, "taskId") != "" || name == "k8s_build_run" || name == "k8s_release" || name == "backup_drill_run" || name == "blueprint_run" || name == "backup_run_policy" && result["pending"] != false {
+		switch status {
+		case "success", "succeeded", "completed", "done":
+			return ""
+		case "finished":
+			if result["exitCode"] != nil || result["success"] == true {
+				return ""
+			}
+		case "stopped":
+			if name == "host_job_stop" {
+				return ""
+			}
+		case "running", "starting", "started":
+			return "任务仍在执行"
+		}
+		return "后台任务未确认成功"
+	}
+	return ""
 }
 
 // compactStepResult drops the diff (already shown on the confirmation card)

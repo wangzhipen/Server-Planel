@@ -30,13 +30,14 @@ type PanelAPI func(ctx context.Context, userID, method, path string, query url.V
 // they are added to the contract.
 
 type apiOperation struct {
-	Name    string
-	Module  string
-	Method  string
-	Path    string
-	Params  []string
-	Request string
-	Fields  map[string]string
+	Name       string
+	Module     string
+	Method     string
+	Path       string
+	Params     []string
+	Request    string
+	Permission string
+	Fields     map[string]string
 }
 
 type apiCatalog struct {
@@ -76,10 +77,11 @@ func panelCatalog() apiCatalog {
 		type source struct {
 			Name   string `yaml:"name"`
 			Routes []struct {
-				Name    string `yaml:"name"`
-				Method  string `yaml:"method"`
-				Path    string `yaml:"path"`
-				Request string `yaml:"request"`
+				Name       string `yaml:"name"`
+				Method     string `yaml:"method"`
+				Path       string `yaml:"path"`
+				Request    string `yaml:"request"`
+				Permission string `yaml:"permission"`
 			} `yaml:"routes"`
 			Schema map[string]struct {
 				Fields map[string]string `yaml:"fields"`
@@ -119,7 +121,7 @@ func panelCatalog() apiCatalog {
 				default:
 					continue
 				}
-				operation := apiOperation{Name: route.Name, Module: module, Method: method, Path: route.Path, Request: route.Request, Fields: schema[route.Request]}
+				operation := apiOperation{Name: route.Name, Module: module, Method: method, Path: route.Path, Request: route.Request, Permission: route.Permission, Fields: schema[route.Request]}
 				for _, match := range pathParameter.FindAllStringSubmatch(route.Path, -1) {
 					operation.Params = append(operation.Params, match[1])
 				}
@@ -228,8 +230,12 @@ func apiReadParameters() map[string]any {
 	return object(properties, "operation")
 }
 
-func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
-	catalog := panelCatalog()
+func (d *Deps) apiCatalog(ctx context.Context, call ai.LocalCall) (any, error) {
+	scope, err := d.controlScope(ctx, call, false)
+	if err != nil {
+		return nil, err
+	}
+	catalog := scope.routes(panelCatalog())
 	module := strings.ToLower(strings.TrimSpace(arg(call.Arguments, "module")))
 	query := strings.ToLower(arg(call.Arguments, "query"))
 	if module == "" && query == "" {
@@ -276,6 +282,9 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 	// an alias of the hosts module.
 	if exact := exactCatalogMatches(catalog, strings.TrimSpace(query)); len(exact) > 0 {
 		return catalogPage(exact, catalogPageArg(call)), nil
+	}
+	if _, exists := panelCatalog().operations[strings.TrimSpace(query)]; exists {
+		return catalogPage(nil, 1), nil
 	}
 	words := catalogWords(query)
 	type scored struct {
@@ -618,6 +627,9 @@ func modulePrefixes(operations []apiOperation) []string {
 // operationPrefixMatches lets module=terminal find terminal.snippets.* in
 // the hosts module.
 func operationPrefixMatches(operation, module string) bool {
+	if strings.Contains(module, ".") {
+		return operation == module || strings.HasPrefix(operation, module+".")
+	}
 	prefix, _, _ := strings.Cut(strings.ToLower(operation), ".")
 	trim := func(value string) string { return strings.TrimSuffix(value, "s") }
 	return prefix != "" && (prefix == module || trim(prefix) == trim(module))

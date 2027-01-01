@@ -3,9 +3,12 @@ package ai
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 )
 
 // InspectionFinding is evidence from a server-owned read-only MCP tool. The
@@ -53,7 +56,7 @@ func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID
 		tools = e.Bridge.Tools(ctx)
 	}
 	for _, tool := range tools {
-		if tool.ReadOnly {
+		if tool.ReadOnly && (tool.Status == "" || tool.Status == "AVAILABLE") {
 			available[tool.Name] = tool
 		}
 	}
@@ -95,33 +98,76 @@ func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID
 	}
 	wg.Wait()
 	result.Findings = findings
-	allGood := len(result.Findings) == len(result.Tools)
-	for _, finding := range result.Findings {
+	result.Status = "OBSERVED"
+	for _, finding := range findings {
 		if finding.Status != "ok" {
-			allGood = false
+			result.Status = "WARNING"
+			break
 		}
-	}
-	if allGood {
-		result.Status = "HEALTHY"
-	} else {
-		result.Status = "WARNING"
+		if finding.Tool == "host.health" {
+			result.Status = "HEALTHY"
+		}
 	}
 	return result
 }
 
-func evidenceFinding(tool string, value any) InspectionFinding {
-	text := fmt.Sprintf("%v", value)
-	if strings.TrimSpace(text) == "" || text == "<nil>" {
-		return InspectionFinding{Tool: tool, SourceTool: tool, Severity: "warning", Status: "empty", EvidenceClass: "UNKNOWN", Reason: "tool returned no evidence", Recommendation: "collect the read-only tool result again"}
+// Only explicit health evidence can support a healthy verdict. Empty list
+// results can be meaningful (for instance no alerts), unlike absent metrics.
+func emptyInspectionValue(v any) bool {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.String:
+		switch strings.TrimSpace(rv.String()) {
+		case "", "null", "{}", "[]", "<nil>":
+			return true
+		}
+	case reflect.Map, reflect.Slice, reflect.Array:
+		return rv.Len() == 0
+	case reflect.Pointer:
+		return rv.IsNil()
+	case reflect.Struct:
+		return rv.IsZero()
 	}
-	return InspectionFinding{Tool: tool, SourceTool: tool, Severity: "info", Status: "ok", EvidenceClass: "OBSERVED", Evidence: truncate(text, 512), Reason: "server-owned read-only result"}
+	return false
+}
+
+func evidenceFinding(tool string, value any) InspectionFinding {
+	f := InspectionFinding{Tool: tool, SourceTool: tool, Severity: "warning", Status: "empty", EvidenceClass: "UNKNOWN", Reason: "tool returned no evidence", Recommendation: "collect the read-only tool result again"}
+	if emptyInspectionValue(value) {
+		return f
+	}
+	doc, _ := value.(map[string]any)
+	for _, key := range []string{"sample", "points"} {
+		if v, ok := doc[key]; ok && emptyInspectionValue(v) {
+			return f
+		}
+	}
+	f.Evidence = truncate(fmt.Sprint(mcp.FilterSensitive(providerSafeToolContent(value))), 512)
+	status := strings.ToLower(stringArgument(doc, "status"))
+	bad := doc["ok"] == false || doc["healthy"] == false || doc["success"] == false || doc["isError"] == true || doc["complete"] == false || doc["truncated"] == true || (!emptyInspectionValue(doc["error"]) && doc["error"] != false)
+	switch status {
+	case "failed", "error", "degraded", "unhealthy", "offline", "unavailable", "warning", "critical", "unknown", "stale":
+		bad = true
+	}
+	if bad {
+		f.Status, f.Reason = "warning", "read-only output indicates a problem or incomplete evidence"
+		return f
+	}
+	if tool == "host.health" && !(status == "healthy" || doc["healthy"] == true && (status == "" || status == "ok")) {
+		f.Status, f.Reason = "unknown", "host health was not confirmed"
+		return f
+	}
+	f.Severity, f.Status, f.EvidenceClass, f.Reason, f.Recommendation = "info", "ok", "OBSERVED", "server-owned read-only result", ""
+	return f
 }
 
 func boundedError(err error) string {
 	if err == nil {
 		return ""
 	}
-	return truncate(err.Error(), 256)
+	return truncate(fmt.Sprint(mcp.FilterSensitive(err.Error())), 256)
 }
 func truncate(value string, max int) string {
 	value = strings.TrimSpace(value)
@@ -134,4 +180,27 @@ func truncate(value string, max int) string {
 		max--
 	}
 	return value[:max]
+}
+
+func diagnosticRun(in ChatRequest) bool {
+	return in.Headless && (in.ContextType == "ai-diagnostic" || strings.HasPrefix(in.ContextType, "ai-diagnostic."))
+}
+
+// Keep built-in, host-scoped reads and diagnostic probes. Some tools that
+// write chat artifacts or select workspaces also carry the read-only label.
+func diagnosticRead(t MCPTool) bool {
+	if t.client || t.Name == "task_fanout" || t.Name == agentToolName || strings.HasPrefix(t.Name, ExternalToolPrefix) || outsideDelegation(t.Name, true, false) {
+		return false
+	}
+	if t.local == nil {
+		return t.ReadOnly
+	}
+	if !t.ReadOnly || !t.local.ReadOnly || takesWorkspace(*t.local) {
+		return false
+	}
+	switch t.Name {
+	case "probe_test", "probe_block_check", "probe_checks", "security_overview", "security_events", "security_report":
+		return true
+	}
+	return hostBound(t.Parameters)
 }

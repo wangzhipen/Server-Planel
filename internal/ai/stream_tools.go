@@ -16,6 +16,18 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 )
 
+// Automatic plans may stop after a successful write. Keep their bounded
+// receipts in the failure event so the next turn can reconcile the changes.
+func failedToolContent(name string, result any, err error, safeDetail string) map[string]any {
+	out := map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(err), "detail": truncate(safeDetail, 300), "status": "failed"}
+	if name == planToolName {
+		if obj, ok := result.(map[string]any); ok && obj["steps"] != nil {
+			out["steps"] = mcp.FilterSensitive(obj["steps"])
+		}
+	}
+	return out
+}
+
 func providerSafeToolContent(value any) any {
 	if object, ok := value.(map[string]any); ok {
 		copyValue := make(map[string]any, len(object))
@@ -69,7 +81,7 @@ func toolEvidenceLimit(name string) int {
 		return 16000
 	// panel_api_read pages a list to fit 14 KiB itself and says whether more
 	// is left; cutting it again here would hide that (audit F-04).
-	case "panel_api_read", "panel_api_call", "panel_api_catalog", "panel_module_map":
+	case "panel_api_read", "panel_api_call", "panel_api_catalog", "panel_module_map", planToolName:
 		return 16000
 	}
 	return maxToolEvidence
@@ -107,6 +119,9 @@ func (s *Service) invokeToolDirect(ctx context.Context, userID string, input Cha
 		if tool.Name != toolName {
 			continue
 		}
+		if diagnosticRun(input) && !diagnosticRead(tool) {
+			return nil, errHeadlessChange, MCPConfirmation{}
+		}
 		// The host access table applies before anything runs or is planned.
 		change := !tool.ReadOnly
 		if tool.local != nil {
@@ -120,6 +135,9 @@ func (s *Service) invokeToolDirect(ctx context.Context, userID string, input Cha
 		}
 		if tool.local != nil {
 			input.UserID = userID
+			if needsPanelInventory(toolName) {
+				ctx = withPanelInventory(ctx, tools, input)
+			}
 			return s.invokeLocal(ctx, input, *tool.local, arguments)
 		}
 		if s.mcp.Invoke == nil {

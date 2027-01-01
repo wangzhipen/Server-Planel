@@ -41,6 +41,14 @@ func (s *Service) runTools(ctx context.Context, input ChatRequest, useMemory boo
 		if input.Headless {
 			tools = headlessTools(tools, input.Autonomy == HeadlessConfirm || input.Autonomy == HeadlessAuto)
 		}
+		if diagnosticRun(input) {
+			tools = slices.DeleteFunc(tools, func(t MCPTool) bool { return !diagnosticRead(t) })
+		}
+		if (input.Headless && input.ContextType == "ai-fanout") || input.SubAgent != nil {
+			tools = slices.DeleteFunc(tools, func(t MCPTool) bool {
+				return outsideDelegation(t.Name, input.HostID != "", ActiveWorkspace(ctx) != "")
+			})
+		}
 		if input.SubAgent != nil {
 			tools = subAgentTools(tools, input.SubAgent)
 		}
@@ -50,7 +58,11 @@ func (s *Service) runTools(ctx context.Context, input ChatRequest, useMemory boo
 		return selectNamedReadOnlyTool(input, tools)
 	}
 	load := sync.OnceValue(func() []MCPTool {
-		return filter(append(s.localTools(ctx, input), s.availableTools(ctx, input.UserID, input)...))
+		localCtx := ctx
+		if diagnosticRun(input) {
+			localCtx = context.WithValue(ctx, panelToolsOnlyKey{}, true)
+		}
+		return filter(append(s.localTools(localCtx, input), s.availableTools(ctx, input.UserID, input)...))
 	})
 	// Sub-agents use headless execution but share the parent's selected
 	// project. A batch of local reads shouldn't discover every MCP server
@@ -62,7 +74,7 @@ func (s *Service) runTools(ctx context.Context, input ChatRequest, useMemory boo
 			scope.WorkspaceID = ActiveWorkspace(ctx)
 		}
 		focus := taskTools(scope, text)
-		if (scope.HostID != "" || scope.WorkspaceID != "") && len(focus) > 0 && !mentions(text, "mcp", "必须调用", "must call", ExternalToolPrefix, "v8_", "linux.", "docker.", "service.", "software.", "file.") {
+		if (scope.HostID != "" || scope.WorkspaceID != "" || focus["panel_module_map"]) && len(focus) > 0 && !mentions(text, "mcp", "必须调用", "must call", ExternalToolPrefix, "v8_", "linux.", "docker.", "service.", "software.", "file.") {
 			local := filter(s.localTools(context.WithValue(ctx, panelToolsOnlyKey{}, true), input))
 			for _, tool := range local {
 				if focus[tool.Name] {
@@ -139,7 +151,12 @@ func toolGroups(deferred []MCPTool) string {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	return strings.Join(names, "、")
+	// Avoid letting a long list of extension names consume the discovery
+	// budget. Exact-name lookup still searches the full allowed catalogue.
+	if len(names) > 48 {
+		names = names[:48]
+	}
+	return clipRunes(strings.Join(names, "、"), 256)
 }
 
 // findToolsDefinition is the one tool that reaches the others.

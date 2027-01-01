@@ -245,7 +245,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		if d.Alerts != nil && admin {
 			tools = append(tools, d.alertRuleTool())
 		}
-		readOnlyRole := strings.EqualFold(role, "readonly")
+		readOnlyRole := !operator
 		tools = append(tools, d.panelAutomationTools()...)
 		tools = append(tools, d.panelAPITools(readOnlyRole)...)
 		available := tools[:0]
@@ -375,7 +375,7 @@ func (d *Deps) agentStatus(ctx context.Context, host hosts.Host) string {
 	if err != nil {
 		return "not_enrolled"
 	}
-	return record.Status
+	return liveAgentStatus(record, time.Now())
 }
 
 func hostRow(host hosts.Host) map[string]any {

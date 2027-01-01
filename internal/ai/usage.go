@@ -347,8 +347,7 @@ func (r *usageReader) observe(payload map[string]any) {
 	}
 	content, reasoning := providerDelta(payload)
 	size := len(content) + len(reasoning)
-	if choices, ok := payload["choices"].([]any); ok && len(choices) > 0 {
-		choice, _ := choices[0].(map[string]any)
+	if choice, _ := providerChoice(payload); choice != nil {
 		for _, field := range []string{"message", "delta"} {
 			msg, _ := choice[field].(map[string]any)
 			calls, _ := msg["tool_calls"].([]any)

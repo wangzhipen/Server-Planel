@@ -159,6 +159,9 @@ func (s *Service) InspectHost(ctx context.Context, userID, role, hostID string) 
 	if s == nil || s.inspection == nil {
 		return InspectionResult{HostID: strings.TrimSpace(hostID), Status: "ERROR", Findings: []InspectionFinding{{Severity: "error", Status: "unavailable", Evidence: "inspection engine is unavailable"}}, Tools: []string{}}
 	}
+	if s.HostAIAccess(ctx, hostID) == HostAIOff {
+		return InspectionResult{HostID: strings.TrimSpace(hostID), Status: "ERROR", Findings: []InspectionFinding{{Severity: "error", Status: "unavailable", EvidenceClass: "UNKNOWN", Reason: ErrHostAIOff.Error()}}, Tools: []string{}}
+	}
 	return s.inspection.InspectHost(ctx, userID, role, hostID)
 }
 

@@ -490,6 +490,9 @@ func (s *Service) runAction(ctx context.Context, action pendingAction, userID, r
 	if err := s.CheckHostAccess(ctx, toolHosts(action.arguments, action.hostID, true), true); err != nil {
 		return nil, err
 	}
+	if action.tool.Name == planToolName {
+		ctx = context.WithValue(ctx, approvedPlanKey{}, true)
+	}
 	value, runErr, change := s.applyChange(ctx, action.tool, LocalCall{UserID: userID, Role: role, HostID: action.hostID, ConversationID: action.conversationID, Arguments: action.arguments}, action.summary, action.risk, "confirmed")
 	result := map[string]any{"tool": action.tool.Name, "hostId": action.hostID, "result": value}
 	for key, item := range change {
@@ -618,7 +621,8 @@ host_exec 可以执行 shell 命令，但同样遵守以上分级：只读命令
 10. 回答里提到具体对象时写成实体链接，用户可以悬停、右键或点开：主机 [名称](entity:host/<hostId>)，容器 [名称](entity:container/<hostId>/<容器ID>)，网站 [域名](entity:site/<hostId>/<域名>)，告警 [标题](entity:alert/<事件ID>)。ID 必须来自工具结果，不确定就写普通文字。建议用户去某处查看或操作时，用 ui_link 生成按钮链接。
 11. 只有缺少主机用途、备注、最近告警或变更记录时才用 host_profile。用户问面板怎么用、功能在哪时，用 manual_search 查手册，并用 ui_link 给出页面入口；除非用户要你动手，否则不读主机配置或执行命令。
 12. 回答里的关键事实注明来源：手册内容附上 manual_search 返回的 cite；来自工具结果的数值、日志行或命令输出写明是哪个工具读到的（如「（来自 host_diagnose）」），用户可以在上面的工具卡片里看到原文。没有来源的推测要说明是推测。
-13. 跨板块自动化操作：当用户提出需要联动多个面板板块的需求（如建站+HTTPS+防火墙、故障全链路排查、安全加固、数据库巡检备份、K8s 治理/发布/晋级/交接等）时，先调用 panel_automation_plan（或 panel_module_map）生成分阶段执行方案，优先并发执行只读探测拿到真实 ID，再按阶段调用对应专用工具或 panel_api_read / panel_api_call（所有变更操作经确认卡片与权限审计），完成后复查并用 ui_link 提供直达页面按钮。`
+13. 接管范围或权限问题先用 panel_module_map 的 view=control，已选主机或项目优先。按可读、可变更、阻塞、待验收说明。接管请求本身不授权写入、长期托管或批量修改。仅执行用户明确交付的目标。涉及变更要核对目标和授权，未验收、等待任务、失败时停止依赖步骤，指出已执行项和恢复途径。禁止把计划、链接或任务启动当成完成。
+14. 跨板块自动化操作：当用户提出需要联动多个面板板块的需求（如建站+HTTPS+防火墙、故障全链路排查、安全加固、数据库巡检备份、K8s 治理/发布/晋级/交接等）时，先调用 panel_automation_plan（或 panel_module_map）生成分阶段执行方案，优先并发执行只读探测拿到真实 ID，再按阶段调用对应专用工具或 panel_api_read / panel_api_call（所有变更操作经确认卡片与权限审计），完成后复查并用 ui_link 提供直达页面按钮。`
 }
 
 // ProviderModels lists the model identifiers the provider exposes through its

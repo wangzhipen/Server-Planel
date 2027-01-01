@@ -132,7 +132,11 @@ func (s *Service) toolReadOnly(name string) bool {
 		return false
 	}
 	switch name {
-	case "todo_update", "plan_submit", "context_note":
+	case planToolName:
+		// An automatic plan can commit a step before an interruption.
+		// A confirmation event clears Mutating if nothing ran.
+		return false
+	case "todo_update", "context_note":
 		return true
 	}
 	value, ok := s.toolKinds.Load(name)
