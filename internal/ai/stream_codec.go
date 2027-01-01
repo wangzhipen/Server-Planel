@@ -112,13 +112,18 @@ func requestProviderContent(ctx context.Context, client *http.Client, endpoint, 
 	}
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
 		var content strings.Builder
-		if err := consumeSSE(bytes.NewReader(data), io.Discard, &content); err == nil && content.Len() > 0 {
+		if err := consumeSSE(bytes.NewReader(data), io.Discard, &content); err != nil {
+			return "", err
+		} else if content.Len() > 0 {
 			return content.String(), nil
 		}
 	}
 	var decoded map[string]any
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return "", errors.New("AI provider response is not valid JSON")
+	}
+	if err := checkProviderFinish(decoded); err != nil {
+		return "", err
 	}
 	content, _ := providerDelta(decoded)
 	if strings.TrimSpace(content) == "" {
@@ -200,6 +205,53 @@ func rawProviderToolCalls(payload map[string]any) []any {
 	return raw
 }
 
+// Accept JSON spread over multiple data lines, plus gateways sending
+// consecutive complete objects without a blank line. Never skip a broken event.
+type providerEvent struct{ pending []byte }
+
+func (e *providerEvent) take(line []byte) (map[string]any, bool, error) {
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 && len(e.pending) > 0 {
+		return nil, false, errIncompleteAnswer
+	}
+	if !bytes.HasPrefix(line, []byte("data:")) {
+		return nil, false, nil
+	}
+	value := bytes.TrimSpace(line[5:])
+	if len(value) == 0 {
+		return nil, false, nil
+	}
+	if bytes.Equal(value, []byte("[DONE]")) {
+		if len(e.pending) > 0 {
+			return nil, false, errIncompleteAnswer
+		}
+		return nil, true, nil
+	}
+	if len(e.pending) > 0 {
+		value = append(append(e.pending, '\n'), value...)
+	}
+	if len(value) > 1<<20 {
+		return nil, false, errIncompleteAnswer
+	}
+	var event map[string]any
+	if err := json.Unmarshal(value, &event); err != nil {
+		if !strings.Contains(err.Error(), "unexpected end of JSON input") {
+			return nil, false, errIncompleteAnswer
+		}
+		if len(e.pending) == 0 {
+			e.pending = bytes.Clone(value)
+		} else {
+			e.pending = value
+		}
+		return nil, false, nil
+	}
+	e.pending = nil
+	if event == nil {
+		return nil, false, errIncompleteAnswer
+	}
+	return event, false, nil
+}
+
 func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) error {
 	return consumeSSEWithCallback(reader, output, assistant, nil)
 }
@@ -225,26 +277,27 @@ func consumeSSEStream(reader io.Reader, output io.Writer, assistant *strings.Bui
 		}
 		return writeEvent(output, streamEvent{Type: "reasoning", Reasoning: text})
 	}
+	observer := streamObserver(reader)
 	scanner := bufio.NewScanner(io.LimitReader(reader, maxProviderBody))
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	filter := reasoningFilter{}
 	sawDone := false
+	var finishErr error
+	var frame providerEvent
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
+		payload, terminal, parseErr := frame.take(scanner.Bytes())
+		if parseErr != nil {
+			return parseErr
 		}
-		value := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if value == "" {
-			continue
-		}
-		if value == "[DONE]" {
+		if terminal {
 			sawDone = true
+			break
+		}
+		if payload == nil {
 			continue
 		}
-		var payload map[string]any
-		if json.Unmarshal([]byte(value), &payload) != nil {
-			continue
+		if observer != nil {
+			observer.observe(payload)
 		}
 		if payload["error"] != nil {
 			// What arrived is kept on screen; the caller decides whether to
@@ -256,6 +309,22 @@ func consumeSSEStream(reader io.Reader, output io.Writer, assistant *strings.Bui
 				}
 			}
 			return classifyStreamError(payload["error"])
+		}
+		// A truncated answer may still have a final usage-only event.
+		// Drain through DONE, retaining only text before the cutoff. Never
+		// expose the contents of a filtered/refused terminal chunk.
+		if finishErr != nil {
+			continue
+		}
+		if finishErr = checkProviderFinish(payload); finishErr != nil {
+			choices, _ := payload["choices"].([]any)
+			if len(choices) == 0 {
+				continue
+			}
+			choice, _ := choices[0].(map[string]any)
+			if choice["finish_reason"] != "length" && choice["finish_reason"] != "max_tokens" {
+				continue
+			}
 		}
 		content, reasoning := providerDelta(payload)
 		content = filter.Write(content)
@@ -290,6 +359,9 @@ func consumeSSEStream(reader io.Reader, output io.Writer, assistant *strings.Bui
 			return err
 		}
 	}
+	if finishErr != nil {
+		return finishErr
+	}
 	if scanErr != nil {
 		return scanErr
 	}
@@ -311,6 +383,9 @@ func consumeJSONWithCallback(reader io.Reader, output io.Writer, assistant *stri
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return errors.New("AI provider response is not valid JSON")
+	}
+	if err := checkProviderFinish(payload); err != nil {
+		return err
 	}
 	content, _ := providerDelta(payload)
 	content = reasoningFilter{}.Strip(content)

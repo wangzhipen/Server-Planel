@@ -273,7 +273,7 @@ func (s *Service) TestCapabilitiesForActor(ctx context.Context, actor hosts.User
 	if actor.Role != "admin" {
 		return core.CapabilityReport{}, core.ErrProviderUnavailable
 	}
-	report, err := s.TestCapabilities(ctx, providerID, model)
+	report, err := s.TestCapabilities(core.WithProbeActor(ctx, actor.ID), providerID, model)
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
@@ -346,7 +346,7 @@ func (s *Service) TestProvider(ctx context.Context, actor hosts.User, id string,
 		go func() {
 			probeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			_, _ = s.engine.TestProviderCapabilities(probeCtx, id, probed)
+			_, _ = s.engine.TestProviderCapabilities(core.WithProbeActor(probeCtx, actor.ID), id, probed)
 		}()
 	}
 	return err

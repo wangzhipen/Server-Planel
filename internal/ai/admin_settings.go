@@ -197,11 +197,12 @@ func (s *Service) lightTarget(ctx context.Context, providerID, model string) (st
 
 // ModelUsage is one model's share of a conversation's calls, by purpose.
 type ModelUsage struct {
-	ProviderID string `json:"providerId"`
-	Model      string `json:"model"`
-	Purpose    string `json:"purpose"`
-	Requests   int    `json:"requests"`
-	Tokens     int64  `json:"tokens"`
+	cached, written int64
+	ProviderID      string `json:"providerId"`
+	Model           string `json:"model"`
+	Purpose         string `json:"purpose"`
+	Requests        int    `json:"requests"`
+	Tokens          int64  `json:"tokens"`
 	// Cost is the estimated cost from the prices in the usage settings
 	// (DA11); nil when the model has no price.
 	Cost             *float64 `json:"cost,omitempty"`
@@ -229,11 +230,13 @@ func (s *Service) conversationUsage(ctx context.Context, userID, conversationID 
 	if display {
 		limit = " LIMIT 50"
 	}
+	cacheCols := ",0,0"
 	purpose := "'" + PurposeChat + "'"
 	if usagePurposeReady.Load() {
 		purpose = "purpose"
+		cacheCols = ",SUM(cache_read_tokens),SUM(cache_write_tokens)"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(SUM(CASE WHEN COALESCE(prompt_tokens,0)=0 AND COALESCE(completion_tokens,0)=0 THEN total_tokens ELSE prompt_tokens END),0),COALESCE(SUM(CASE WHEN completion_tokens IS NULL THEN 0 ELSE completion_tokens END),0) FROM ai_usage_records WHERE user_id=? AND conversation_id=? GROUP BY provider_id,model,`+purpose+` ORDER BY 5 DESC`+limit, userID, conversationID)
+	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(SUM(CASE WHEN COALESCE(prompt_tokens,0)=0 AND COALESCE(completion_tokens,0)=0 THEN total_tokens ELSE prompt_tokens END),0),COALESCE(SUM(CASE WHEN completion_tokens IS NULL THEN 0 ELSE completion_tokens END),0)`+cacheCols+` FROM ai_usage_records WHERE user_id=? AND conversation_id=? GROUP BY provider_id,model,`+purpose+` ORDER BY 5 DESC`+limit, userID, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -241,11 +244,11 @@ func (s *Service) conversationUsage(ctx context.Context, userID, conversationID 
 	out := []ModelUsage{}
 	for rows.Next() {
 		var item ModelUsage
-		if err := rows.Scan(&item.ProviderID, &item.Model, &item.Purpose, &item.Requests, &item.Tokens, &item.promptTokens, &item.completionTokens); err != nil {
+		if err := rows.Scan(&item.ProviderID, &item.Model, &item.Purpose, &item.Requests, &item.Tokens, &item.promptTokens, &item.completionTokens, &item.cached, &item.written); err != nil {
 			return nil, err
 		}
 		if price, ok := priceFor(prices, item.ProviderID, item.Model); ok {
-			cost := tokenCost(price, item.promptTokens, item.completionTokens)
+			cost := cacheCost(price, item.promptTokens, item.completionTokens, item.cached, item.written)
 			item.Cost = &cost
 		}
 		out = append(out, item)

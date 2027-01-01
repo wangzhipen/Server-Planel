@@ -287,6 +287,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			if priorUserMessage == nil || existingAssistant.Role != "assistant" {
 				return ErrDuplicateRequest
 			}
+			if strings.HasSuffix(existingAssistant.Content, partialSuffix) {
+				return errIncompleteAnswer
+			}
 			return replayCompletedResponse(ctx, output, started, existingAssistant.Content)
 		}
 		if !errors.Is(assistantErr, sql.ErrNoRows) {
@@ -571,6 +574,16 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_fallback", ElapsedMS: time.Since(started).Milliseconds()})
 	}
 	_ = writeEvent(output, streamEvent{Type: "status", Status: "fallback", Stage: "FALLBACK", Result: map[string]any{"from": model, "model": backupModel, "providerId": backup.ProviderID}})
+	backupWindow, _ := s.ContextWindow(ctx, backup.ProviderID, backupModel)
+	backupPlan := newContextPlan(backupModel, backupWindow)
+	if input.ContextWindow > 0 {
+		backupPlan = chosenContextPlan(backupModel, min(input.ContextWindow, backupWindow))
+	}
+	ctx = withContextPlan(ctx, backupPlan)
+	messages, err = fitBackupHistory(messages, backupPlan, input.Reasoning)
+	if err != nil {
+		return err
+	}
 	providerID, model = backup.ProviderID, backupModel
 	return attempt(backupURL, backupKey, backupModel, backup.ProviderID, output, func(err error) error {
 		safe := deferredRedact(err)
@@ -579,6 +592,34 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		}
 		return errors.New(redact(safe.Error(), backupKey))
 	})
+}
+
+// A smaller backup must receive the latest question intact. Remove old
+// history before rejecting a request which cannot fit the new window.
+func fitBackupHistory(messages []map[string]string, plan contextPlan, deep bool) ([]map[string]string, error) {
+	if len(messages) < 2 {
+		return messages, nil
+	}
+	out := make([]map[string]string, 0, len(messages))
+	prefix := messages[0]["content"]
+	if full := systemPrompt(deep); strings.HasPrefix(prefix, full) {
+		prefix = boundedSystemPrompt(deep, plan.budget().SystemChars) + strings.TrimPrefix(prefix, full)
+	}
+	out = append(out, map[string]string{"role": "system", "content": prefix})
+	left := plan.working - estimateTokens(prefix) - 4
+	start := len(messages)
+	for start > 1 {
+		m := messages[start-1]
+		left -= estimateTokens(m["content"]) + 4
+		if left < 0 {
+			break
+		}
+		start--
+	}
+	if start == len(messages) {
+		return nil, ErrProviderContext
+	}
+	return append(out, messages[start:]...), nil
 }
 
 // requiresMCPTool recognizes an explicit request to operate on a managed
@@ -726,12 +767,17 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 		return err
 	}
-	payload := map[string]any{"model": model, "stream": true, "messages": providerMessagesWithImages(messages, input)}
+	return s.streamPlainAnswer(ctx, userID, input, baseURL, apiKey, model, providerID, providerMessagesWithImages(messages, input), output, started, redact)
+}
+
+func (s *Service) streamPlainAnswer(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]any, output io.Writer, started time.Time, redact func(error) error) error {
+	payload := map[string]any{"model": model, "stream": true, "messages": messages}
 	applyChatPayload(payload, model, input.Mode)
 	if err := s.applyReasoningEffort(ctx, payload, input, providerID, model); err != nil {
 		return err
 	}
-	s.addUsageOption(payload, providerID)
+	usageKey := reasoningCapabilityKey(providerID, model, baseURL, apiKey)
+	s.addUsageOption(payload, usageKey)
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
 		return redact(err)
@@ -785,7 +831,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 			continue
 		}
 		if retryWithoutUsage(response, payload, attempt) {
-			s.rejectUsageOption(providerID)
+			s.rejectUsageOption(usageKey)
 			continue
 		}
 		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
@@ -814,6 +860,10 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		}
 		response.Body.Close()
 		assistant.WriteString(part.String())
+		if errors.Is(streamErr, errIncompleteAnswer) {
+			s.persistPartial(ctx, userID, input, model, providerID, assistant.String())
+			return streamErr
+		}
 		if streamErr == nil {
 			break
 		}

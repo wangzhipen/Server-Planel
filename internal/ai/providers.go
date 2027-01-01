@@ -179,8 +179,21 @@ func (s *ProviderStore) Save(ctx context.Context, id string, input ProviderInput
 		id = uuid.NewString()
 	}
 	if exists {
-		if _, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET name=?,kind=?,base_url=?,model=?,reasoning=?,enabled=?,api_key_enc=?,updated_at=? WHERE id=?`,
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return ProviderPublic{}, err
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(ctx, `UPDATE ai_providers SET name=?,kind=?,base_url=?,model=?,reasoning=?,enabled=?,api_key_enc=?,updated_at=? WHERE id=?`,
 			name, kind, baseURL, model, boolInt(input.Reasoning), boolInt(enabled), keyEnc, formatTime(now), id); err != nil {
+			return ProviderPublic{}, err
+		}
+		if existing.BaseURL != baseURL || existing.Kind != kind || existing.APIKeyEnc != keyEnc {
+			if _, err = tx.ExecContext(ctx, "DELETE FROM provider_capabilities WHERE provider=?", id); err != nil {
+				return ProviderPublic{}, err
+			}
+		}
+		if err = tx.Commit(); err != nil {
 			return ProviderPublic{}, err
 		}
 	} else {

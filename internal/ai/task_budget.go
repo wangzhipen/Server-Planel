@@ -169,7 +169,7 @@ func (g *budgetGuard) nowLocked(meter *usageMeter) TaskSpend {
 		spend.Tokens += part.total
 		if g != nil {
 			if price, ok := priceFor(g.prices, part.providerID, part.model); ok {
-				spend.Cost += tokenCost(price, part.prompt, part.completion)
+				spend.Cost += cacheCost(price, part.prompt, part.completion, part.cached, part.written)
 				continue
 			}
 		}
@@ -183,7 +183,7 @@ func (g *budgetGuard) nowLocked(meter *usageMeter) TaskSpend {
 		if prompt == 0 && completion == 0 {
 			prompt = total
 		}
-		spend.Cost += tokenCost(g.price, prompt, completion)
+		spend.Cost += cacheCost(g.price, prompt, completion, meter.cached, meter.written)
 	} else if total > 0 {
 		spend.Unpriced++
 	}

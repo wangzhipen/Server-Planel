@@ -664,7 +664,7 @@ func (s *Service) replayRun(ctx context.Context, userID, runID string) (*Run, er
 	if err != nil {
 		return nil, err
 	}
-	run := &Run{id: record.ID, userID: record.UserID, conversationID: record.ConversationID, startedAt: record.StartedAt, cancel: func() {}, changed: make(chan struct{}), done: record.Status != RunRunning, finishedAt: time.Now()}
+	run := &Run{storedReplay: true, id: record.ID, userID: record.UserID, conversationID: record.ConversationID, startedAt: record.StartedAt, cancel: func() {}, changed: make(chan struct{}), done: record.Status != RunRunning, finishedAt: time.Now()}
 	for _, frame := range frames {
 		run.append(frame)
 		if frame.seq > run.last {

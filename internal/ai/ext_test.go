@@ -109,7 +109,7 @@ func TestStreamDropsRejectedUsageOptionAndEstimates(t *testing.T) {
 	if calls != 2 || result.Tokens <= 0 {
 		t.Fatalf("calls=%d tokens=%d", calls, result.Tokens)
 	}
-	if service.wantsUsageOption("test") {
+	if service.wantsUsageOption(reasoningCapabilityKey("test", "m", upstream.URL, "key")) {
 		t.Fatal("the rejection must be remembered")
 	}
 	report, _ := service.UsageReport(context.Background(), 1)

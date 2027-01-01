@@ -23,6 +23,7 @@ type usageMeter struct {
 	completion    int64
 	total         int64
 	cached        int64
+	written       int64
 	reported      bool
 	pending       bool // current request has no provider usage yet
 	estimated     bool // at least one earlier response had no usage
@@ -42,6 +43,7 @@ type usageMeter struct {
 }
 
 type modelUsageSegment struct {
+	cached, written int64
 	modelChoice
 	prompt, completion, total int64
 	reported                  bool
@@ -115,7 +117,13 @@ func (m *usageMeter) request(size int) {
 	m.mu.Unlock()
 }
 
-func (m *usageMeter) observe(usage map[string]any) {
+func (m *usageMeter) observe(usage map[string]any) { m.observeSnapshot(usage, nil) }
+
+// Each upstream response owns its cumulative counters. Repeated snapshots
+// replace the preceding values, never those of a different tool round.
+type usageSnapshot struct{ prompt, completion, total, cached, written int64 }
+
+func (m *usageMeter) observeSnapshot(usage map[string]any, last *usageSnapshot) {
 	if m == nil || usage == nil {
 		return
 	}
@@ -140,7 +148,32 @@ func (m *usageMeter) observe(usage map[string]any) {
 		prompt = total
 	}
 	m.mu.Lock()
-	m.cached += cachedTokens(usage)
+	cached := cachedTokens(usage)
+	written := number("cache_creation_input_tokens")
+	if last != nil {
+		if total < last.total {
+			m.mu.Unlock()
+			return
+		}
+		if prompt == total && completion == 0 && last.completion > 0 && total == last.total {
+			prompt, completion = last.prompt, last.completion
+		}
+		if cached == 0 {
+			cached = last.cached
+		}
+		if written == 0 {
+			written = last.written
+		}
+		prev := *last
+		*last = usageSnapshot{prompt, completion, total, cached, written}
+		prompt -= prev.prompt
+		completion -= prev.completion
+		total -= prev.total
+		cached -= prev.cached
+		written -= prev.written
+	}
+	m.cached += cached
+	m.written += written
 	m.prompt += prompt
 	m.completion += completion
 	m.total += total
@@ -173,7 +206,11 @@ func (m *usageMeter) Cached() int64 {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.cached
+	n := m.cached
+	for _, part := range m.previous {
+		n += part.cached
+	}
+	return n
 }
 
 // tokensPerByte is a deliberately rough estimate: about one token per CJK
@@ -213,18 +250,22 @@ func (m *usageMeter) activeTotalsLocked() (int64, int64, int64, bool) {
 
 func (m *usageMeter) segmentLocked() modelUsageSegment {
 	p, c, total, reported := m.activeTotalsLocked()
-	return modelUsageSegment{m.choice, p, c, total, reported}
+	return modelUsageSegment{m.cached, m.written, m.choice, p, c, total, reported}
 }
 
 // usageReader passes a provider response through unchanged while picking
 // the usage object out of it: per "data:" line for a stream, or from the
 // whole body for a JSON answer.
 type usageReader struct {
-	reader io.Reader
-	meter  *usageMeter
-	stream bool
-	line   bytes.Buffer
-	body   bytes.Buffer
+	decoded  bool
+	snapshot usageSnapshot
+	frame    providerEvent
+	finished bool
+	reader   io.Reader
+	meter    *usageMeter
+	stream   bool
+	line     bytes.Buffer
+	body     bytes.Buffer
 }
 
 func meteredBody(ctx context.Context, body io.Reader, contentType string) io.Reader {
@@ -235,7 +276,23 @@ func meteredBody(ctx context.Context, body io.Reader, contentType string) io.Rea
 	return &usageReader{reader: body, meter: meter, stream: strings.Contains(strings.ToLower(contentType), "text/event-stream")}
 }
 
+// Use the decoder's parsed events for metering. Raw body consumers still
+// need the reader-based path. Attach once, before scanning the first byte.
+func streamObserver(reader io.Reader) *usageReader {
+	if first, ok := reader.(*firstByteReader); ok {
+		reader = first.Reader
+	}
+	if r, ok := reader.(*usageReader); ok && r.stream {
+		r.decoded = true
+		return r
+	}
+	return nil
+}
+
 func (r *usageReader) Read(p []byte) (int, error) {
+	if r.decoded {
+		return r.reader.Read(p)
+	}
 	n, err := r.reader.Read(p)
 	if n > 0 {
 		chunk := p[:n]
@@ -274,26 +331,35 @@ func (r *usageReader) Read(p []byte) (int, error) {
 }
 
 func (r *usageReader) scanLine(line []byte) {
-	line = bytes.TrimSpace(line)
-	if !bytes.HasPrefix(line, []byte("data:")) {
+	if r.finished {
 		return
 	}
-	value := bytes.TrimSpace(line[len("data:"):])
-	if !bytes.Contains(value, []byte(`"usage"`)) && !bytes.Contains(value, []byte(`"content"`)) {
-		return
-	}
-	var payload map[string]any
-	if json.Unmarshal(value, &payload) == nil {
+	payload, done, err := r.frame.take(line)
+	r.finished = done || err != nil
+	if payload != nil {
 		r.observe(payload)
 	}
 }
 
 func (r *usageReader) observe(payload map[string]any) {
 	if usage, ok := payload["usage"].(map[string]any); ok {
-		r.meter.observe(usage)
+		r.meter.observeSnapshot(usage, &r.snapshot)
 	}
 	content, reasoning := providerDelta(payload)
-	if size := len(content) + len(reasoning); size > 0 {
+	size := len(content) + len(reasoning)
+	if choices, ok := payload["choices"].([]any); ok && len(choices) > 0 {
+		choice, _ := choices[0].(map[string]any)
+		for _, field := range []string{"message", "delta"} {
+			msg, _ := choice[field].(map[string]any)
+			calls, _ := msg["tool_calls"].([]any)
+			for _, raw := range calls {
+				call, _ := raw.(map[string]any)
+				fn, _ := call["function"].(map[string]any)
+				size += len(textValue(fn["arguments"])) + len(textValue(fn["name"]))
+			}
+		}
+	}
+	if size > 0 {
 		r.meter.mu.Lock()
 		r.meter.responseBytes += int64(size)
 		r.meter.mu.Unlock()
@@ -301,18 +367,18 @@ func (r *usageReader) observe(payload map[string]any) {
 }
 
 // wantsUsageOption reports whether stream_options may be sent to a
-// provider; one that rejected it is remembered for the process lifetime.
+// model and connection fingerprint. Temporary rejections expire.
 func (s *Service) wantsUsageOption(providerID string) bool {
 	if s == nil {
 		return false
 	}
 	value, known := s.usageOpt.Load(providerID)
-	return !known || value.(bool)
+	return !known || !time.Now().Before(value.(time.Time))
 }
 
 func (s *Service) rejectUsageOption(providerID string) {
 	if s != nil {
-		s.usageOpt.Store(providerID, false)
+		s.usageOpt.Store(providerID, time.Now().Add(time.Hour))
 	}
 }
 
@@ -420,6 +486,8 @@ type UsageDay struct {
 }
 
 type UsageModel struct {
+	MonthRead  int64  `json:"monthCacheReadTokens"`
+	MonthWrite int64  `json:"monthCacheWriteTokens"`
 	ProviderID string `json:"providerId"`
 	// ProviderName is the provider's display name, so two providers serving
 	// the same model can be told apart.
@@ -474,6 +542,18 @@ type UsageMonth struct {
 
 const usageMonths = 6
 
+func minTimeForUsage(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+func cacheSelect() string {
+	if usagePurposeReady.Load() {
+		return ",cache_read_tokens,cache_write_tokens"
+	}
+	return ",0,0"
+}
 func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error) {
 	if err := s.ready(); err != nil {
 		return UsageReport{}, err
@@ -491,7 +571,7 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 	if s.extensions() {
 		_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(cached_tokens),0) FROM ai_usage_cache WHERE created_at >= ?`, formatTime(monthStart(now))).Scan(&report.MonthCachedTokens)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), success, error_code FROM ai_usage_records WHERE created_at >= ?`, formatTime(since))
+	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), success, error_code`+cacheSelect()+` FROM ai_usage_records WHERE created_at >= ?`, formatTime(minTimeForUsage(since, monthStart(now))))
 	if err != nil {
 		return UsageReport{}, err
 	}
@@ -504,9 +584,9 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 	for rows.Next() {
 		var created any
 		var providerID, model, code string
-		var tokens, prompt, completion int64
+		var tokens, prompt, completion, cached, written int64
 		var success any
-		if err := rows.Scan(&created, &providerID, &model, &tokens, &prompt, &completion, &success, &code); err != nil {
+		if err := rows.Scan(&created, &providerID, &model, &tokens, &prompt, &completion, &success, &code, &cached, &written); err != nil {
 			return UsageReport{}, err
 		}
 		at := scanTime(created)
@@ -515,6 +595,25 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 		if entry == nil {
 			entry = &UsageDay{Day: day}
 			byDay[day] = entry
+		}
+		key := providerID + "\x00" + model
+		item := byModel[key]
+		if item == nil {
+			item = &UsageModel{ProviderID: providerID, Model: model}
+			byModel[key] = item
+		}
+		if !at.Before(month) {
+			item.MonthTokens += tokens
+			item.MonthRead += cached
+			item.MonthWrite += written
+			if prompt == 0 && completion == 0 {
+				prompt = tokens
+			}
+			monthPrompt[key] += prompt
+			monthCompletion[key] += completion
+		}
+		if at.Before(since) {
+			continue
 		}
 		entry.Requests++
 		entry.Tokens += tokens
@@ -527,24 +626,10 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 			entry.Estimated++
 		}
 		report.Requests++
-		key := providerID + "\x00" + model
-		item := byModel[key]
-		if item == nil {
-			item = &UsageModel{ProviderID: providerID, Model: model}
-			byModel[key] = item
-		}
 		item.Requests++
 		item.Tokens += tokens
 		if !ok {
 			item.Failures++
-		}
-		if !at.Before(month) {
-			item.MonthTokens += tokens
-			if prompt == 0 && completion == 0 {
-				prompt = tokens
-			}
-			monthPrompt[key] += prompt
-			monthCompletion[key] += completion
 		}
 		if modelDays[key] == nil {
 			modelDays[key] = map[string]int64{}
@@ -565,7 +650,7 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 			item.Days[i] = modelDays[key][day.Day]
 		}
 		if price, ok := priceFor(report.Budget.Prices, item.ProviderID, item.Model); ok {
-			cost := tokenCost(price, monthPrompt[key], monthCompletion[key])
+			cost := cacheCost(price, monthPrompt[key], monthCompletion[key], item.MonthRead, item.MonthWrite)
 			item.MonthCost = &cost
 			report.MonthCost += cost
 		} else if item.MonthTokens > 0 {
@@ -599,9 +684,9 @@ func (s *Service) usageMonths(ctx context.Context, now time.Time, prices []Model
 		months[i].Month = first.AddDate(0, i, 0).Format("2006-01")
 		index[months[i].Month] = i
 	}
-	type modelTotal struct{ prompt, completion int64 }
+	type modelTotal struct{ prompt, completion, cached, written int64 }
 	perModel := make([]map[[2]string]*modelTotal, usageMonths)
-	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), success FROM ai_usage_records WHERE created_at >= ?`, formatTime(first))
+	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), success`+cacheSelect()+` FROM ai_usage_records WHERE created_at >= ?`, formatTime(first))
 	if err != nil {
 		return nil, err
 	}
@@ -609,8 +694,8 @@ func (s *Service) usageMonths(ctx context.Context, now time.Time, prices []Model
 	for rows.Next() {
 		var created, success any
 		var providerID, model string
-		var tokens, prompt, completion int64
-		if err := rows.Scan(&created, &providerID, &model, &tokens, &prompt, &completion, &success); err != nil {
+		var tokens, prompt, completion, cached, written int64
+		if err := rows.Scan(&created, &providerID, &model, &tokens, &prompt, &completion, &success, &cached, &written); err != nil {
 			return nil, err
 		}
 		i, ok := index[scanTime(created).UTC().Format("2006-01")]
@@ -636,6 +721,8 @@ func (s *Service) usageMonths(ctx context.Context, now time.Time, prices []Model
 		}
 		total.prompt += prompt
 		total.completion += completion
+		total.cached += cached
+		total.written += written
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -643,7 +730,7 @@ func (s *Service) usageMonths(ctx context.Context, now time.Time, prices []Model
 	for i := range months {
 		for key, total := range perModel[i] {
 			if price, ok := priceFor(prices, key[0], key[1]); ok {
-				months[i].Cost += tokenCost(price, total.prompt, total.completion)
+				months[i].Cost += cacheCost(price, total.prompt, total.completion, total.cached, total.written)
 			} else if total.prompt+total.completion > 0 {
 				months[i].Unpriced++
 			}
@@ -734,10 +821,8 @@ func (s *Service) recordTurnUsage(ctx context.Context, record usageRecord) error
 	record.CreatedAt = s.cfg.Now().UTC()
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if cached := meter.Cached(); cached > 0 && s.extensions() {
-		_, _ = s.db.ExecContext(storeCtx, `INSERT INTO ai_usage_cache (created_at, cached_tokens) VALUES (?, ?)`, formatTime(record.CreatedAt), cached)
-	}
-	if len(previous) == 0 {
+	cached := meter.Cached()
+	if len(previous) == 0 && (cached == 0 || !s.extensions()) {
 		return s.RecordUsage(storeCtx, record)
 	}
 	// A fallback may have a different price. Commit both segments together.
@@ -746,6 +831,11 @@ func (s *Service) recordTurnUsage(ctx context.Context, record usageRecord) error
 		return err
 	}
 	defer tx.Rollback()
+	if cached > 0 && s.extensions() {
+		if _, err = tx.ExecContext(storeCtx, "INSERT INTO ai_usage_cache (created_at,cached_tokens) VALUES (?, ?)", formatTime(record.CreatedAt), cached); err != nil {
+			return err
+		}
+	}
 	for _, part := range previous {
 		earlier := usageRecord{UserID: record.UserID, ConversationID: record.ConversationID, CreatedAt: record.CreatedAt, Purpose: record.Purpose, Streaming: record.Streaming, ErrorCode: "AI_PROVIDER_FALLBACK"}
 		part.fill(&earlier)
@@ -761,6 +851,11 @@ func (s *Service) recordTurnUsage(ctx context.Context, record usageRecord) error
 	return tx.Commit()
 }
 
+func rejectsField(message string, fields ...string) bool {
+	message = strings.ToLower(message)
+	return mentions(message, fields...) && mentions(message, "unknown", "unsupported", "not supported", "does not support", "unrecognized", "not allowed", "not permitted", "unexpected", "extra inputs", "不支持", "未知参数")
+}
+
 // retryWithoutUsage drops stream_options after a 400/422 on the first
 // attempt: some compatible gateways reject the field.
 func retryWithoutUsage(response *http.Response, payload map[string]any, attempt int) bool {
@@ -770,7 +865,16 @@ func retryWithoutUsage(response *http.Response, payload map[string]any, attempt 
 	if _, ok := payload["stream_options"]; !ok {
 		return false
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	detail, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	// Preserve unrelated provider errors for context, image and retry handling.
+	msg := strings.ToLower(string(detail))
+	if err != nil || !rejectsField(msg, "stream_options", "include_usage") {
+		response.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(detail), response.Body), response.Body}
+		return false
+	}
 	response.Body.Close()
 	delete(payload, "stream_options")
 	return true
@@ -783,6 +887,7 @@ func (part modelUsageSegment) fill(record *usageRecord) {
 	if part.total <= 0 {
 		return
 	}
+	record.CacheRead, record.CacheWrite = part.cached, part.written
 	record.PromptTokens = sqlInt64(part.prompt)
 	record.CompletionTokens = sqlInt64(part.completion)
 	record.TotalTokens = sqlInt64(part.total)

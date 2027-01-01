@@ -97,6 +97,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		baseURL, apiKey, model, providerID = backupURL, backupKey, backupModel, backup.ProviderID
 		endpoint, client = backupEndpoint, s.providerClientFor(backupURL)
+		window, _ := s.ContextWindow(ctx, providerID, model)
+		rc.plan = newContextPlan(model, window)
+		if input.ContextWindow > 0 {
+			rc.plan = chosenContextPlan(model, min(input.ContextWindow, window))
+		}
+		ctx = withContextPlan(ctx, rc.plan)
 		meterFrom(ctx).useBudgetModel(providerID, model)
 		ctx = withModelChoice(ctx, providerID, model)
 		return true
@@ -116,7 +122,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	persisted := false
 	defer func() {
 		if !persisted && strings.TrimSpace(streamed.String()) != "" {
-			_ = s.persistAssistant(context.WithoutCancel(ctx), userID, input, model, providerID, streamed.String(), started)
+			s.persistPartial(ctx, userID, input, model, providerID, streamed.String())
 		}
 	}()
 	emit := func(text string) {
@@ -245,7 +251,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		// answer; after a cut-off the retry gets more again.
 		scaleOutputLimit(payload, 2*cutOffBoost)
 		capOutputLimit(payload, model)
-		s.addUsageOption(payload, providerID)
+		usageKey := reasoningCapabilityKey(providerID, model, baseURL, apiKey)
+		s.addUsageOption(payload, usageKey)
 		// Only deep mode reasons at length: operations work is mostly reading
 		// evidence and acting on it, and waiting on thought is what feels slow.
 		thinkOffVariant := -1
@@ -307,7 +314,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			continue
 		}
 		if retryWithoutUsage(response, payload, 0) {
-			s.rejectUsageOption(providerID)
+			s.rejectUsageOption(usageKey)
 			round--
 			continue
 		}
@@ -352,7 +359,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				round--
 				continue
 			}
-			if round == 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
+			if round == 0 && rejectsField(string(data), "tools", "tool_choice", "function calling") && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
 				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, catalogue, output, started, redact)
 			}
 			s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
@@ -407,6 +414,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			continue
 		}
 		s.observeThinking(providerID, model, thinkOffVariant, roundReasoned)
+		if errors.Is(decodeErr, errIncompleteAnswer) {
+			emit(preface.Flush())
+			return decodeErr
+		}
 		if errors.Is(decodeErr, ErrToolCallCutOff) {
 			s.emitProviderTrace(ctx, started, "provider_cut_off")
 			if cutOffRetries == 0 {
@@ -654,6 +665,21 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if call.Name == findToolsName {
 				query, _ := call.Arguments["query"].(string)
 				result, added := findToolsResult(tools, loadedTools, query)
+				// Never partially truncate a schema. Retry discovery with a narrower
+				// query when a batch would crowd out the question and recent evidence.
+				if len(added) > 0 {
+					candidate := append([]any{}, providerTools...)
+					for _, tool := range added {
+						candidate = append(candidate, providerToolDefinition(tool))
+					}
+					if rc.plan.toolTokens(candidate) > rc.plan.working/3 {
+						for _, tool := range added {
+							delete(loadedTools, tool.Name)
+						}
+						added = nil
+						result = "工具定义超过当前上下文预算，请缩小查找范围或使用已加载的工具。"
+					}
+				}
 				for _, tool := range added {
 					providerTools = append(providerTools, providerToolDefinition(tool))
 				}
@@ -894,7 +920,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	loaded := initiallyLoaded(initial)
 	if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
 		content, _ := providerMessages[0]["content"].(string)
-		providerMessages[0]["content"] = content + fallbackToolPrompt(initial, deferred, catalogue.load != nil)
+		providerMessages[0]["content"] = strings.ReplaceAll(content, "工具调用必须走工具接口，绝不把调用写成文本或标记。", "当前使用 JSON 工具协议，每轮只提交一个工具请求。") + fallbackToolPrompt(initial, deferred, catalogue.load != nil)
 	}
 	toolNames := make(map[string]struct{}, len(tools))
 	for _, tool := range tools {
@@ -906,7 +932,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	var final string
 	awaitingConfirmation := false
 	progress := newToolProgress(input)
-	for round, limit := 0, ToolRounds(); round < limit; round++ {
+	rc := newRunContext(contextPlanFrom(ctx, model), userID, len(providerMessages))
+	keepFrom := len(providerMessages)
+	for round, limit := 0, ToolRounds(); round <= limit; round++ {
 		if stop, err := s.checkTurnBudget(ctx, userID, input, output, round, ""); err != nil {
 			return err
 		} else if stop {
@@ -917,6 +945,18 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			return err
 		}
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
+			return err
+		}
+		providerMessages, keepFrom = s.compactRun(ctx, output, started, providerID, model, rc, providerMessages, nil, keepFrom, nil)
+		closing := round == limit || progress.finish
+		if closing {
+			providerMessages[0]["content"] = messages[0]["content"]
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "工具调用已经结束。仅根据已取得的证据给出最终文字结论，说明未完成项，不得请求工具或输出调用对象。"})
+			if report, known := s.ProviderCapability(ctx, providerID, model); known && report.Stream {
+				return s.streamPlainAnswer(ctx, userID, input, baseURL, apiKey, model, providerID, providerMessages, output, started, redact)
+			}
+		}
+		if err := contextEvent(output, rc, rc.plan.estimate(providerMessages)); err != nil {
 			return err
 		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
@@ -939,7 +979,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			final = content
 			break
 		}
-		if progress.finish {
+		if closing {
 			final = repeatStopped
 			break
 		}
@@ -962,9 +1002,18 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": repeatConclusion})
 			continue
 		}
+		keepFrom = len(providerMessages)
+		rc.startRound(keepFrom)
 		if intent.Tool == findToolsName {
 			query, _ := intent.Arguments["query"].(string)
 			result, added := toolSearchResult(tools, loaded, query, func(name string) string { return name })
+			if len(added) > 0 && rc.plan.estimate(providerMessages)+estimateTokens(fallbackToolSchemas(added)) > rc.plan.working {
+				for _, tool := range added {
+					delete(loaded, tool.Name)
+				}
+				added = nil
+				result = "工具定义超过当前上下文预算，请缩小查找范围或使用已加载的工具。"
+			}
 			progress.discovery(keys[0], result, len(added))
 			providerMessages = append(providerMessages,
 				map[string]any{"role": "assistant", "content": content},
@@ -1104,6 +1153,23 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		return err
 	}
 	return nil
+}
+
+const partialSuffix = "\n\n（回复未完成）"
+
+// Failed runs are settled by Stream's failure defer. Saving visible text
+// must neither mark usage successful nor trigger a summary of a failed turn.
+func (s *Service) persistPartial(ctx context.Context, user string, input ChatRequest, model, provider, content string) {
+	content = stripToolMarkup(content)
+	if input.ConversationID == "" || strings.TrimSpace(content) == "" {
+		return
+	}
+	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, _, err := s.addMessageOnce(store, user, input.ConversationID, Message{ID: requestMessageID(user, input.ConversationID, input.RequestID, "assistant"), Role: "assistant", Content: content + partialSuffix, Model: model, ProviderID: provider, HostID: input.HostID, ContextType: input.ContextType})
+	if err != nil && s.cfg.Trace != nil {
+		s.cfg.Trace(store, TraceEvent{RequestID: requestID(ctx), Stage: "partial_save_failed"})
+	}
 }
 
 // persistAssistant runs after a provider has produced a complete answer. It

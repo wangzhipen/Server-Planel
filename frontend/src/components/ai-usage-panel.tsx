@@ -19,7 +19,7 @@ import "@/i18n/pages/ai-usage-panel";
 
 type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
 export type UsageModel = { providerId: string; providerName?: string; model: string; requests: number; tokens: number; failures: number; monthTokens: number; monthCost?: number; days: number[] };
-export type ModelPrice = { providerId: string; model: string; input: number; output: number };
+export type ModelPrice = { providerId: string; model: string; input: number; output: number; cacheRead?: number; cacheWrite?: number };
 export type UsageMonth = { month: string; tokens: number; requests: number; failures: number; cost: number; unpriced: number };
 export type Usage = { months?: UsageMonth[]; budget: { monthlyTokens: number; warnPercent: number; currency?: string; prices?: ModelPrice[] }; monthCost?: number; currency?: string; unpricedModels?: number; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: UsageModel[] };
 
@@ -357,21 +357,26 @@ function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageMod
   const { toast } = useToast();
   const key = (providerId: string, model: string) => `${providerId}\u0000${model}`;
   const [currency, setCurrency] = useState("CNY");
-  const [prices, setPrices] = useState<Record<string, { input: string; output: string }>>({});
+  const [prices, setPrices] = useState<Record<string, { input: string; output: string; cacheRead?: string; cacheWrite?: string }>>({});
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     setCurrency(usage.budget.currency || "CNY");
-    const next: Record<string, { input: string; output: string }> = {};
-    for (const price of usage.budget.prices || []) next[key(price.providerId, price.model)] = { input: String(price.input || ""), output: String(price.output || "") };
+    const next: Record<string, { input: string; output: string; cacheRead?: string; cacheWrite?: string }> = {};
+    for (const price of usage.budget.prices || []) next[key(price.providerId, price.model)] = { input: String(price.input || ""), output: String(price.output || ""), cacheRead: String(price.cacheRead ?? ""), cacheWrite: String(price.cacheWrite ?? "") };
     setPrices(next);
   }, [usage]);
   // Models used in the period plus any priced model no longer in use.
   const rows = [...models.map((item) => ({ providerId: item.providerId, model: item.model })), ...(usage.budget.prices || []).filter((price) => !models.some((item) => item.providerId === price.providerId && item.model === price.model))];
-  const edit = (id: string, field: "input" | "output", value: string) => setPrices((current) => ({ ...current, [id]: { input: current[id]?.input || "", output: current[id]?.output || "", [field]: value } }));
+  const edit = (id: string, field: "input" | "output" | "cacheRead" | "cacheWrite", value: string) => setPrices((current) => ({ ...current, [id]: { ...(current[id] ?? { input: "", output: "" }), [field]: value } }));
   async function save() {
     setSaving(true);
     try {
-      const list = rows.map((row) => ({ ...row, input: Number(prices[key(row.providerId, row.model)]?.input || 0), output: Number(prices[key(row.providerId, row.model)]?.output || 0) })).filter((row) => row.input > 0 || row.output > 0);
+      const list = rows.map((row) => {
+        const price = prices[key(row.providerId, row.model)];
+        return { providerId: row.providerId, model: row.model, input: Number(price?.input || 0), output: Number(price?.output || 0),
+          cacheRead: price?.cacheRead ? Number(price.cacheRead) : undefined,
+          cacheWrite: price?.cacheWrite ? Number(price.cacheWrite) : undefined };
+      }).filter((row) => row.input > 0 || row.output > 0);
       await v8Api.call("PUT", "/api/v8/ai/budget", { monthlyTokens: usage.budget.monthlyTokens || 0, warnPercent: usage.budget.warnPercent || 80, currency, prices: list });
       onSaved();
       toast(t("aiUsagePanel.pricesSaved"));
@@ -407,6 +412,8 @@ function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageMod
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <label className="space-y-1"><span className="text-micro text-muted-foreground">{t("aiUsagePanel.input1m")}</span><Input type="number" inputMode="decimal" min={0} step="0.01" className="h-9 w-full rounded-md border bg-background px-2" value={prices[id]?.input || ""} onChange={(event) => edit(id, "input", event.target.value)} /></label>
                   <label className="space-y-1"><span className="text-micro text-muted-foreground">{t("aiUsagePanel.output1m")}</span><Input type="number" inputMode="decimal" min={0} step="0.01" className="h-9 w-full rounded-md border bg-background px-2" value={prices[id]?.output || ""} onChange={(event) => edit(id, "output", event.target.value)} /></label>
+                  <label className="space-y-1"><span className="text-micro text-muted-foreground">{t("aiUsagePanel.cacheRead")}</span><Input type="number" inputMode="decimal" min={0} step="any" className="h-9 w-full rounded-md border bg-background px-2" value={prices[id]?.cacheRead || ""} onChange={(event) => edit(id, "cacheRead", event.target.value)} /></label>
+                  <label className="space-y-1"><span className="text-micro text-muted-foreground">{t("aiUsagePanel.cacheWrite")}</span><Input type="number" inputMode="decimal" min={0} step="any" className="h-9 w-full rounded-md border bg-background px-2" value={prices[id]?.cacheWrite || ""} onChange={(event) => edit(id, "cacheWrite", event.target.value)} /></label>
                 </div>
               </div>
             );
@@ -414,7 +421,7 @@ function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageMod
         </div>
         <div className="hidden overflow-x-auto sm:block">
           <Table dense>
-            <TableHeader><TableRow><TableHead>{t("aiUsagePanel.model")}</TableHead><TableHead>{t("aiUsagePanel.input1m")}</TableHead><TableHead>{t("aiUsagePanel.output1m")}</TableHead><TableHead className="text-right">{t("aiUsagePanel.thisMonth2")}</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>{t("aiUsagePanel.model")}</TableHead><TableHead>{t("aiUsagePanel.input1m")}</TableHead><TableHead>{t("aiUsagePanel.output1m")}</TableHead><TableHead>{t("aiUsagePanel.cacheRead")}</TableHead><TableHead>{t("aiUsagePanel.cacheWrite")}</TableHead><TableHead className="text-right">{t("aiUsagePanel.thisMonth2")}</TableHead></TableRow></TableHeader>
             <TableBody>
               {rows.map((row) => {
                 const id = key(row.providerId, row.model);
@@ -424,6 +431,8 @@ function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageMod
                     <TableCell><span className="block max-w-[14rem] truncate">{row.model}</span><span className="block text-micro text-muted-foreground">{row.providerId}</span></TableCell>
                     <TableCell><Input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.input || ""} onChange={(event) => edit(id, "input", event.target.value)} aria-label={t("aiUsagePanel.inputPrice")} /></TableCell>
                     <TableCell><Input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.output || ""} onChange={(event) => edit(id, "output", event.target.value)} aria-label={t("aiUsagePanel.outputPrice")} /></TableCell>
+                    <TableCell><Input type="number" min={0} step="any" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.cacheRead || ""} onChange={(event) => edit(id, "cacheRead", event.target.value)} aria-label={t("aiUsagePanel.cacheRead")} /></TableCell>
+                    <TableCell><Input type="number" min={0} step="any" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.cacheWrite || ""} onChange={(event) => edit(id, "cacheWrite", event.target.value)} aria-label={t("aiUsagePanel.cacheWrite")} /></TableCell>
                     <TableCell className="text-right tabular-nums text-muted-foreground">{used?.monthCost !== undefined ? formatCost(used.monthCost, usage.currency) : "—"}</TableCell>
                   </TableRow>
                 );

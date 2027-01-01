@@ -1,5 +1,21 @@
 [
   {
+    "release": 552,
+    "date": "2027-01-01",
+    "items": [
+      {
+        "area": "panel",
+        "zh": "AI 助手在小上下文中优先保留本轮问题与关键规则，拒绝被截断或过滤的工具调用。流式回复断线后可恢复会话，并明确标记未完成的回答。",
+        "en": "AI preserves the current question and essential instructions in small contexts, rejects truncated or filtered tool calls, restores interrupted streams and marks incomplete replies."
+      },
+      {
+        "area": "panel",
+        "zh": "修正重复用量统计，支持分别设置缓存读取与写入单价。模型限流时保留已验证的工具能力，减少流式回复的重复解析。",
+        "en": "Deduplicate usage snapshots, support separate cache read and write prices, retain verified tool capabilities during rate limits and avoid decoding streamed events twice."
+      }
+    ]
+  },
+  {
     "release": 551,
     "date": "2026-12-31",
     "items": [

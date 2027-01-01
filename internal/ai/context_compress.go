@@ -59,8 +59,11 @@ func estimateTokens(text string) int {
 }
 
 func sentTokens(messages []ChatMessage) int {
+	return historyTokens(messages, DefaultContextBudget.RecentChars)
+}
+func historyTokens(messages []ChatMessage, budget int) int {
 	total := 0
-	for _, message := range boundedRecentMessages(messages, DefaultContextBudget.RecentChars) {
+	for _, message := range boundedRecentMessages(messages, budget) {
 		total += estimateTokens(message["content"])
 	}
 	return total
@@ -127,10 +130,9 @@ func (s *Service) compressHistory(ctx context.Context, userID string, input Chat
 		return messages, 0, 0
 	}
 	kept := append(append([]ChatMessage{}, history[len(history)-keep:]...), current)
-	saved := sentTokens(history) - sentTokens(kept[:len(kept)-1])
-	if saved <= 0 {
-		return messages, 0, 0
-	}
+	budget := contextPlanFrom(ctx, input.Model).budget()
+	// Include the current question on both sides: it consumes recent space too.
+	saved := max(0, historyTokens(messages, budget.RecentChars)-historyTokens(kept, budget.RecentChars)-estimateTokens(summaryBlock(summary.Summary, budget.SummaryChars)))
 	stats := s.compressionStats(ctx, userID, input.ConversationID)
 	stats.Requests++
 	stats.SavedTokens += int64(saved)

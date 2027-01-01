@@ -30,6 +30,31 @@ func providerFunctionName(name string) string {
 	return "v8_" + value + "_" + hex.EncodeToString(digest[:8])
 }
 
+var errIncompleteAnswer = errorText("模型回复不完整，已停止本轮处理，请检查已返回的内容")
+
+func checkProviderFinish(payload map[string]any) error {
+	if payload["error"] != nil {
+		return classifyStreamError(payload["error"])
+	}
+	choices, _ := payload["choices"].([]any)
+	for _, raw := range choices {
+		c, _ := raw.(map[string]any)
+		if i, ok := c["index"].(float64); ok && i != 0 {
+			continue
+		}
+		switch c["finish_reason"] {
+		case "length", "max_tokens":
+			if len(rawProviderToolCalls(payload)) > 0 {
+				return ErrToolCallCutOff
+			}
+			return errIncompleteAnswer
+		case "content_filter", "refusal":
+			return errIncompleteAnswer
+		}
+	}
+	return nil
+}
+
 func validatedProviderToolCalls(payload map[string]any) (string, []providerToolCall, error) {
 	for _, raw := range rawProviderToolCalls(payload) {
 		call, ok := raw.(map[string]any)
@@ -101,8 +126,9 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 		if json.Unmarshal(data, &response) != nil {
 			return nil, errors.New("AI provider response is not valid JSON")
 		}
-		return response, nil
+		return response, checkProviderFinish(response)
 	}
+	observer := streamObserver(reader)
 	reader = io.LimitReader(reader, maxProviderBody+1)
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
@@ -111,19 +137,21 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 	var content strings.Builder
 	done, finished := false, false
 	finishReason := ""
+	var frame providerEvent
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
+		event, terminal, parseErr := frame.take(scanner.Bytes())
+		if parseErr != nil {
+			return nil, parseErr
 		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "[DONE]" {
+		if terminal {
 			done = true
 			break
 		}
-		var event map[string]any
-		if json.Unmarshal([]byte(data), &event) != nil {
-			return nil, errors.New("AI provider stream contains invalid JSON")
+		if event == nil {
+			continue
+		}
+		if observer != nil {
+			observer.observe(event)
 		}
 		if event["error"] != nil {
 			return nil, classifyStreamError(event["error"])
@@ -135,6 +163,9 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 				continue
 			}
 			if finish, ok := choice["finish_reason"].(string); ok && finish != "" {
+				if finished && finishReason != finish {
+					return nil, errIncompleteAnswer
+				}
 				finished = true
 				finishReason = finish
 			}
@@ -199,8 +230,8 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 	switch {
 	case finishReason == "length" && (len(parts) > 0 || content.Len() == 0):
 		return nil, ErrToolCallCutOff
-	case finishReason == "content_filter" && len(parts) > 0:
-		return nil, errors.New("AI provider filtered the tool call")
+	case finishReason == "length" || finishReason == "max_tokens" || finishReason == "content_filter" || finishReason == "refusal":
+		return nil, errIncompleteAnswer
 	}
 	indices := make([]int, 0, len(parts))
 	for index := range parts {

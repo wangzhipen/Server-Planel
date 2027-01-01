@@ -105,6 +105,7 @@ func (m *usageMeter) useBudgetModel(provider, model string) {
 			m.previous = append(m.previous, part)
 		}
 		m.prompt, m.completion, m.total = 0, 0, 0
+		m.cached, m.written = 0, 0
 		m.reported, m.pending, m.estimated = false, false, false
 		m.requestBytes, m.responseBytes = 0, 0
 	}

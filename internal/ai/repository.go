@@ -82,6 +82,14 @@ func ensureUsagePurpose(ctx context.Context, db *sql.DB) {
 			return
 		}
 	}
+	for _, column := range []string{"cache_read_tokens", "cache_write_tokens"} {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE ai_usage_records ADD COLUMN "+column+" BIGINT NOT NULL DEFAULT 0"); err != nil {
+			lower := strings.ToLower(err.Error())
+			if !strings.Contains(lower, "duplicate column") && !strings.Contains(lower, "already exists") {
+				return
+			}
+		}
+	}
 	usagePurposeReady.Store(true)
 }
 
@@ -335,6 +343,7 @@ func chatMessages(ctx context.Context, db *sql.DB, userID, conversationID string
 }
 
 type usageRecord struct {
+	CacheRead, CacheWrite                                           int64
 	UserID, ConversationID, MessageID, ProviderID, Model, ErrorCode string
 	// Purpose is what the call was for; empty is a chat turn.
 	Purpose                                                string
@@ -354,7 +363,7 @@ func recordUsage(ctx context.Context, db interface {
 		_, err := db.ExecContext(ctx, `INSERT INTO ai_usage_records (id,conversation_id,message_id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), nullable(item.ConversationID), nullable(item.MessageID), item.ProviderID, item.Model, item.PromptTokens, item.CompletionTokens, item.TotalTokens, item.LatencyMS, boolInt(item.Streaming), boolInt(item.Success), item.ErrorCode, item.UserID, formatTime(item.CreatedAt))
 		return err
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO ai_usage_records (id,conversation_id,message_id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at,purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), nullable(item.ConversationID), nullable(item.MessageID), item.ProviderID, item.Model, item.PromptTokens, item.CompletionTokens, item.TotalTokens, item.LatencyMS, boolInt(item.Streaming), boolInt(item.Success), item.ErrorCode, item.UserID, formatTime(item.CreatedAt), purpose)
+	_, err := db.ExecContext(ctx, `INSERT INTO ai_usage_records (id,conversation_id,message_id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at,purpose,cache_read_tokens,cache_write_tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), nullable(item.ConversationID), nullable(item.MessageID), item.ProviderID, item.Model, item.PromptTokens, item.CompletionTokens, item.TotalTokens, item.LatencyMS, boolInt(item.Streaming), boolInt(item.Success), item.ErrorCode, item.UserID, formatTime(item.CreatedAt), purpose, item.CacheRead, item.CacheWrite)
 	return err
 }
 

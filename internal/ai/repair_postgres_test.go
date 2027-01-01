@@ -74,6 +74,12 @@ func TestRepairPostgres(t *testing.T) {
 		return s
 	}
 	s := makeService()
+	t.Run("cache usage migration and billing", func(t *testing.T) {
+		if err := EnsureExtensionSchema(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+		checkCacheAccounting(t, makeService())
+	})
 	t.Run("durable claim across service instances", func(t *testing.T) {
 		var count atomic.Int32
 		tool := LocalTool{Name: "fixture_change", Run: func(context.Context, LocalCall) (any, error) { count.Add(1); return "ok", nil }}

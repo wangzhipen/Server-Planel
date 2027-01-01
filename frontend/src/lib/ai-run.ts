@@ -30,12 +30,18 @@ export async function followRun(options: FollowRunOptions): Promise<"done" | "go
   let response = options.first ?? null;
   let droppedAt = 0;
   let retries = 0;
+  let reset = false;
   let handlerFailed = false;
   let handlerError: unknown;
   const consume = (message: SSEMessage) => {
     droppedAt = 0;
     retries = 0;
-    if (message.id && /^\d+$/.test(message.id)) seen = Number(message.id);
+    if (reset || message.event === "reset") { reset = true; return; }
+    if (message.id && /^\d+$/.test(message.id)) {
+      const seq = Number(message.id);
+      if (seq <= seen) return;
+      seen = seq;
+    }
     try {
       options.onMessage(message);
     } catch (error) {
@@ -57,6 +63,7 @@ export async function followRun(options: FollowRunOptions): Promise<"done" | "go
         options.onResumed?.();
       }
       const result = await readSSEStream(response, consume);
+      if (reset) return "gone";
       if (result.done) return "done";
     } catch (error) {
       if (handlerFailed) throw handlerError;

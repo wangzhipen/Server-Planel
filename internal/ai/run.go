@@ -52,6 +52,8 @@ type RunView struct {
 
 // Run buffers the events of one turn for whoever is watching it.
 type Run struct {
+	evictedThrough int
+	storedReplay   bool
 	id             string
 	userID         string
 	conversationID string
@@ -116,6 +118,7 @@ func (r *Run) append(frame runFrame) {
 	r.entries = append(r.entries, frame)
 	r.bytes += len(frame.data)
 	for r.bytes > runMaxBytes && len(r.entries) > 1 {
+		r.evictedThrough = r.entries[0].seq
 		r.bytes -= len(r.entries[0].data)
 		r.entries[0] = runFrame{}
 		r.entries = r.entries[1:]
@@ -149,6 +152,12 @@ func (r *Run) read(from int) (frames []runFrame, next int, done bool, changed <-
 	return frames, from, r.done, r.changed
 }
 
+func (r *Run) hasEvicted(from int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return from < r.evictedThrough || (r.storedReplay && from > 0)
+}
+
 // Pump copies events to a viewer until the run ends or the viewer leaves.
 // Leaving returns the viewer's context error and the run keeps working.
 func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
@@ -156,6 +165,9 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 	if r.retired {
 		r.mu.Unlock()
 		return ErrRunNotFound
+	}
+	if from < 0 {
+		from = 0
 	}
 	r.viewers++
 	r.mu.Unlock()
@@ -199,6 +211,32 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 	defer ping.Stop()
 	for {
 		frames, next, done, changed := r.read(from)
+		if len(frames) > 0 && frames[0].seq > from+1 && r.hasEvicted(from) {
+			if !done {
+				// Only restore the authorised conversation once persistence has finished.
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-changed:
+					continue
+				case <-ping.C:
+					if err := prepareWrite(); err != nil {
+						return err
+					}
+					if _, err := io.WriteString(output, ": v8-ping\n\n"); err != nil {
+						return err
+					}
+					flush()
+					continue
+				}
+			}
+			if err := prepareWrite(); err != nil {
+				return err
+			}
+			_, _ = io.WriteString(output, "event: reset\ndata: {\"type\":\"reset\"}\n\n")
+			flush()
+			return errors.New("AI event history expired")
+		}
 		for _, frame := range frames {
 			if err := prepareWrite(); err != nil {
 				return err

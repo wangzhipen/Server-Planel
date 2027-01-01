@@ -141,7 +141,7 @@ var complaintNumber = regexp.MustCompile(`\d{3,7}`)
 // lowers the limit in payload, remembers the ceiling and returns true; the
 // request can then be sent again.
 func lowerOutputLimit(payload map[string]any, model, body string) bool {
-	if !outputLimitComplaint.MatchString(body) {
+	if contextTooLong(body) || !outputLimitComplaint.MatchString(body) {
 		return false
 	}
 	for _, key := range []string{"max_tokens", "max_completion_tokens"} {

@@ -261,7 +261,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       try {
         event = JSON.parse(message.data) as Record<string, unknown>;
       } catch {
-        return;
+        throw new ChatEventError(tx("回复数据不完整，请重新打开会话", "Incomplete response. Reopen the conversation."), runId);
       }
       if (!started) {
         started = true;
@@ -409,9 +409,11 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   /** The turn ended: settle what is on screen. */
   async function settleTurn(outcome: "done" | "gone", conversation: string) {
     const finishedAt = Date.now();
+    const owner = abortRef.current;
     if (outcome === "gone" && conversation) {
       // Finished long enough ago that the panel only has the stored result.
       const detail = await v8Api.getAIConversation(conversation);
+      if (abortRef.current !== owner || owner?.signal.aborted) return;
       setItems(transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>));
       return;
     }

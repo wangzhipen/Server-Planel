@@ -221,6 +221,11 @@ func anthropicRequest(payload map[string]any) map[string]any {
 		converted[len(converted)-1].(map[string]any)["cache_control"] = map[string]any{"type": "ephemeral"}
 		out["tools"] = converted
 		out["tool_choice"] = map[string]any{"type": "auto"}
+		if choice, ok := payload["tool_choice"].(map[string]any); ok {
+			if fn, ok := choice["function"].(map[string]any); ok && textValue(fn["name"]) != "" {
+				out["tool_choice"] = map[string]any{"type": "tool", "name": fn["name"]}
+			}
+		}
 	}
 	return out
 }
@@ -273,7 +278,9 @@ func anthropicFinish(reason string) string {
 	switch reason {
 	case "tool_use":
 		return "tool_calls"
-	case "max_tokens":
+	case "refusal":
+		return "content_filter"
+	case "max_tokens", "model_context_window_exceeded":
 		return "length"
 	case "":
 		return ""
@@ -301,14 +308,17 @@ func translateAnthropicStream(source io.Reader, target io.Writer) error {
 		return map[string]any{"choices": []any{choice}}
 	}
 	toolIndex := map[float64]int{}
-	var inputTokens, outputTokens, cachedTokens float64
+	var inputTokens, outputTokens, cachedTokens, createdTokens float64
+	var frame providerEvent
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
+		event, terminal, parseErr := frame.take(scanner.Bytes())
+		if parseErr != nil {
+			return parseErr
 		}
-		var event map[string]any
-		if json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event) != nil {
+		if terminal {
+			break
+		}
+		if event == nil {
 			continue
 		}
 		var err error
@@ -317,6 +327,8 @@ func translateAnthropicStream(source io.Reader, target io.Writer) error {
 			message, _ := event["message"].(map[string]any)
 			usage, _ := message["usage"].(map[string]any)
 			inputTokens, _ = usage["input_tokens"].(float64)
+			createdTokens, _ = usage["cache_creation_input_tokens"].(float64)
+			inputTokens += createdTokens
 			if cached, ok := usage["cache_read_input_tokens"].(float64); ok {
 				inputTokens += cached
 				cachedTokens = cached
@@ -349,7 +361,7 @@ func translateAnthropicStream(source io.Reader, target io.Writer) error {
 				err = emit(chunk(map[string]any{}, finish))
 			}
 		case "message_stop":
-			if err = emit(map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": inputTokens, "completion_tokens": outputTokens, "total_tokens": inputTokens + outputTokens, "prompt_cache_hit_tokens": cachedTokens}}); err == nil {
+			if err = emit(map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": inputTokens, "completion_tokens": outputTokens, "total_tokens": inputTokens + outputTokens, "prompt_cache_hit_tokens": cachedTokens, "cache_creation_input_tokens": createdTokens}}); err == nil {
 				_, err = io.WriteString(target, "data: [DONE]\n\n")
 			}
 		case "error":
@@ -374,6 +386,8 @@ func translateAnthropicMessage(data []byte) ([]byte, error) {
 		} `json:"content"`
 		StopReason string `json:"stop_reason"`
 		Usage      struct {
+			CacheRead    float64 `json:"cache_read_input_tokens"`
+			CacheWrite   float64 `json:"cache_creation_input_tokens"`
 			InputTokens  float64 `json:"input_tokens"`
 			OutputTokens float64 `json:"output_tokens"`
 		} `json:"usage"`
@@ -401,8 +415,9 @@ func translateAnthropicMessage(data []byte) ([]byte, error) {
 	if len(calls) > 0 {
 		reply["tool_calls"] = calls
 	}
+	message.Usage.InputTokens += message.Usage.CacheRead + message.Usage.CacheWrite
 	return json.Marshal(map[string]any{
 		"choices": []any{map[string]any{"index": 0, "message": reply, "finish_reason": anthropicFinish(message.StopReason)}},
-		"usage":   map[string]any{"prompt_tokens": message.Usage.InputTokens, "completion_tokens": message.Usage.OutputTokens, "total_tokens": message.Usage.InputTokens + message.Usage.OutputTokens},
+		"usage":   map[string]any{"prompt_cache_hit_tokens": message.Usage.CacheRead, "cache_creation_input_tokens": message.Usage.CacheWrite, "prompt_tokens": message.Usage.InputTokens, "completion_tokens": message.Usage.OutputTokens, "total_tokens": message.Usage.InputTokens + message.Usage.OutputTokens},
 	})
 }

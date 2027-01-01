@@ -6,13 +6,14 @@ import (
 )
 
 // ModelPrice is what a provider charges for one model, per million tokens.
-// Cached prompt tokens are not priced separately: providers discount them
-// differently, so the estimate errs on the high side.
+// Optional cache rates default to the input rate. Explicit zero means free.
 type ModelPrice struct {
-	ProviderID string  `json:"providerId"`
-	Model      string  `json:"model"`
-	Input      float64 `json:"input"`
-	Output     float64 `json:"output"`
+	CacheRead  *float64 `json:"cacheRead,omitempty"`
+	CacheWrite *float64 `json:"cacheWrite,omitempty"`
+	ProviderID string   `json:"providerId"`
+	Model      string   `json:"model"`
+	Input      float64  `json:"input"`
+	Output     float64  `json:"output"`
 }
 
 const maxModelPrices = 80
@@ -25,7 +26,7 @@ func normalizePrices(prices []ModelPrice) ([]ModelPrice, error) {
 		if price.Model == "" || len(price.Model) > 200 || len(price.ProviderID) > 200 {
 			continue
 		}
-		if invalidPrice(price.Input) || invalidPrice(price.Output) {
+		if invalidPrice(price.Input) || invalidPrice(price.Output) || price.CacheRead != nil && invalidPrice(*price.CacheRead) || price.CacheWrite != nil && invalidPrice(*price.CacheWrite) {
 			return nil, ErrInvalid
 		}
 		key := price.ProviderID + "\x00" + price.Model
@@ -66,4 +67,18 @@ func priceFor(prices []ModelPrice, providerID, model string) (ModelPrice, bool) 
 
 func tokenCost(price ModelPrice, prompt, completion int64) float64 {
 	return (float64(prompt)*price.Input + float64(completion)*price.Output) / 1e6
+}
+
+func cacheCost(price ModelPrice, prompt, output, read, write int64) float64 {
+	read = min(max(0, read), prompt)
+	write = min(max(0, write), prompt-read)
+	cost := tokenCost(price, prompt-read-write, output)
+	readRate, writeRate := price.Input, price.Input
+	if price.CacheRead != nil {
+		readRate = *price.CacheRead
+	}
+	if price.CacheWrite != nil {
+		writeRate = *price.CacheWrite
+	}
+	return cost + (float64(read)*readRate+float64(write)*writeRate)/1e6
 }

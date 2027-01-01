@@ -58,7 +58,7 @@ cat <<'EOF'
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", "-c", command)
-	cmd.Env = []string{"PATH=" + shellDir + ":/usr/bin:/bin", "HOME=" + dir}
+	cmd.Env = []string{"PATH=" + shellDir + ":/usr/bin:/bin", "HOME=" + dir, "TMPDIR=" + shellDir}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)

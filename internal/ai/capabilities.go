@@ -186,6 +186,12 @@ func capabilityContractHash(items []capabilityRecord) string {
 // AI provider is configured, keeping the frontend contract well-formed.
 func EmptyProviderCapabilityContractHash() string { return capabilityContractHash(nil) }
 
+type probeActorKey struct{}
+
+func WithProbeActor(ctx context.Context, user string) context.Context {
+	return context.WithValue(ctx, probeActorKey{}, user)
+}
+
 // TestProviderCapabilities probes independent protocol surfaces and persists
 // only the resulting booleans. A rejected optional capability is a valid test
 // result, not an endpoint error; callers receive the complete report.
@@ -235,7 +241,34 @@ func (s *Service) TestProviderCapabilities(ctx context.Context, providerID, mode
 		wrapped.Transport = anthropicTransport{inner: inner}
 		client = &wrapped
 	}
+	if s.extensions() {
+		if err := s.checkBudget(ctx); err != nil {
+			return CapabilityReport{}, err
+		}
+	}
+	actor, _ := ctx.Value(probeActorKey{}).(string)
+	meter := &usageMeter{}
+	if limit := s.Budget(ctx).MonthlyTokens; limit > 0 {
+		available := limit - s.MonthTokens(ctx)
+		if available <= 0 {
+			return CapabilityReport{}, ErrBudgetExceeded
+		}
+		meter.setCap(available)
+	}
+	ctx = context.WithValue(ctx, usageMeterKey{}, meter)
 	report := probeProviderCapabilities(ctx, client, endpoint, apiKey, providerID, model)
+	if s.extensions() {
+		if err := s.recordTurnUsage(ctx, usageRecord{UserID: actor, ProviderID: providerID, Model: model, Success: report.Known, Purpose: PurposeProbe}); err != nil && !s.schemaBootstrap {
+			return report, err
+		}
+	}
+	if !report.Known {
+		return report, ErrProviderUnavailable
+	}
+	base, key, _, _, resolveErr := s.resolveProvider(ctx, providerID)
+	if resolveErr != nil || base != baseURL || key != apiKey {
+		return CapabilityReport{}, ErrProviderUnavailable
+	}
 	if err := saveProviderCapability(ctx, s.db, report, s.schemaBootstrap); err != nil {
 		return CapabilityReport{}, err
 	}
@@ -250,6 +283,9 @@ type capabilityProbeResponse struct {
 
 func probeProviderCapabilities(ctx context.Context, client *http.Client, endpoint, apiKey, provider, model string) CapabilityReport {
 	probe := func(payload map[string]any) capabilityProbeResponse {
+		if ctx.Err() != nil || meterFrom(ctx).overCap() {
+			return capabilityProbeResponse{}
+		}
 		body, err := json.Marshal(payload)
 		if err != nil {
 			return capabilityProbeResponse{}
@@ -261,12 +297,19 @@ func probeProviderCapabilities(ctx context.Context, client *http.Client, endpoin
 		request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Accept", "application/json, text/event-stream")
-		response, err := client.Do(request)
+		response, err := meterFrom(ctx).do(client, request, len(body))
 		if err != nil {
 			return capabilityProbeResponse{}
 		}
 		defer response.Body.Close()
-		data, _ := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
+		reader := io.Reader(response.Body)
+		if response.StatusCode/100 == 2 {
+			reader = meteredBody(ctx, reader, response.Header.Get("Content-Type"))
+		}
+		data, readErr := io.ReadAll(io.LimitReader(reader, maxProviderBody+1))
+		if readErr != nil || len(data) > maxProviderBody {
+			return capabilityProbeResponse{}
+		}
 		return capabilityProbeResponse{Status: response.StatusCode, ContentType: response.Header.Get("Content-Type"), Body: data}
 	}
 	valid := func(response capabilityProbeResponse) bool {
@@ -278,7 +321,7 @@ func probeProviderCapabilities(ctx context.Context, client *http.Client, endpoin
 			return consumeSSE(bytes.NewReader(response.Body), io.Discard, &content) == nil && strings.TrimSpace(content.String()) != ""
 		}
 		var decoded map[string]any
-		if json.Unmarshal(response.Body, &decoded) != nil {
+		if json.Unmarshal(response.Body, &decoded) != nil || checkProviderFinish(decoded) != nil {
 			return false
 		}
 		content, calls := providerToolCalls(decoded)
@@ -298,6 +341,11 @@ func probeProviderCapabilities(ctx context.Context, client *http.Client, endpoin
 	toolsPayload["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": "server_panel_readonly_probe"}}
 	applySamplingPayload(toolsPayload, model)
 	tools := probe(toolsPayload)
+	// Only advertise native tools when the actual streaming combination works.
+	if toolResponseValid(tools, "server_panel_readonly_probe") {
+		toolsPayload["stream"] = true
+		tools = probe(toolsPayload)
+	}
 	jsonPayload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "user", "content": "Return a JSON object with the key status."}}, "response_format": map[string]string{"type": "json_object"}}
 	applySamplingPayload(jsonPayload, model)
 	jsonMode := probe(jsonPayload)
@@ -305,7 +353,15 @@ func probeProviderCapabilities(ctx context.Context, client *http.Client, endpoin
 	applySamplingPayload(visionPayload, model)
 	vision := probe(visionPayload)
 	report := CapabilityReport{Provider: provider, Model: model, Chat: valid(chat), Stream: streamResponseValid(stream), Tools: toolResponseValid(tools, "server_panel_readonly_probe"), JSONMode: jsonResponseValid(jsonMode), Vision: valid(vision), Known: true, UpdatedAt: time.Now().UTC()}
-	report.Fallback = report.Chat && !report.Tools
+	for _, res := range []capabilityProbeResponse{chat, stream, tools, jsonMode, vision} {
+		if res.Status/100 != 2 && res.Status != 400 && res.Status != 422 {
+			report.Known = false
+		}
+	}
+	if !report.Chat || !report.Tools && !((tools.Status == 400 || tools.Status == 422) && rejectsField(string(tools.Body), "tools", "tool_choice", "function calling")) {
+		report.Known = false
+	}
+	report.Fallback = report.Known && report.Chat && !report.Tools
 	return report
 }
 
@@ -321,7 +377,7 @@ func responseContent(response capabilityProbeResponse) (string, []providerToolCa
 		return content.String(), nil, strings.TrimSpace(content.String()) != ""
 	}
 	var decoded map[string]any
-	if json.Unmarshal(response.Body, &decoded) != nil {
+	if json.Unmarshal(response.Body, &decoded) != nil || checkProviderFinish(decoded) != nil {
 		return "", nil, false
 	}
 	content, calls := providerToolCalls(decoded)
@@ -348,11 +404,17 @@ func toolResponseValid(response capabilityProbeResponse, expectedTool string) bo
 		if err != nil {
 			return false
 		}
-		_, calls = providerToolCalls(decoded)
+		_, calls, err = validatedProviderToolCalls(decoded)
+		if err != nil {
+			return false
+		}
 	} else {
-		var ok bool
-		_, calls, ok = responseContent(response)
-		if !ok {
+		decoded, err := decodeProviderTools(bytes.NewReader(response.Body), response.ContentType)
+		if err != nil || response.Status/100 != 2 {
+			return false
+		}
+		_, calls, err = validatedProviderToolCalls(decoded)
+		if err != nil {
 			return false
 		}
 	}
