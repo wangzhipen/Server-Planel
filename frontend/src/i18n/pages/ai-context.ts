@@ -3,6 +3,7 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
+  incompleteResponse: "回复数据不完整，请重新打开会话",
   chip: "上下文 {percent}%",
   title: "本轮请求约 {tokens} tokens，可用 {working}（模型窗口 {window}）。超过一半时折叠较早的工具结果，超过四分之三时把较早的步骤整理成工作摘要。",
   compactions: "已整理 {n} 次",
@@ -23,6 +24,7 @@ const zh = {
 };
 
 const en = {
+  incompleteResponse: "Incomplete response. Reopen the conversation.",
   chip: "Context {percent}%",
   title: "This request is about {tokens} tokens of {working} usable ({window} model window). Past half, earlier tool results are folded; past three quarters, earlier steps are written up as a work summary.",
   compactions: "Compacted {n} times",

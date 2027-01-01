@@ -261,7 +261,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       try {
         event = JSON.parse(message.data) as Record<string, unknown>;
       } catch {
-        throw new ChatEventError(tx("回复数据不完整，请重新打开会话", "Incomplete response. Reopen the conversation."), runId);
+        throw new ChatEventError(t("aiContext.incompleteResponse"), runId);
       }
       if (!started) {
         started = true;
